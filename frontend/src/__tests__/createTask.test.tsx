@@ -272,3 +272,52 @@ describe("«Создать задачу» in the composer and the dialog", () =>
     expect(onAnswerNormally).toHaveBeenCalledWith({ ...request, skill_id: "answer", work_context: undefined });
   });
 });
+
+describe("the header of an answer that carries a task card", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const request: AskRequest = { question: "создай задачу обновить витрину", sources: ["team"], include_drafts: false, include_deprecated: false };
+
+  it("a task draft is labelled «Черновик задачи», not as a partially supported answer with checked citations", async () => {
+    routes();
+    const answer: AskResponse = {
+      ...supportedAnswer,
+      mode: "internal_api",
+      confidence: "partial",
+      citations: [],
+      answer: "Проверьте черновик задачи и нажмите «Создать задачу». Задача создаётся только кнопкой.",
+      skill: { id: "create_task", name: "Создать задачу", access: "draft" },
+      task_draft: draft(),
+    };
+    renderRoutes("/", { "/": <AnswerView answer={answer} request={request} turnNo={1} onRefine={vi.fn()} onAskCorporate={vi.fn()} /> });
+    expect(await screen.findByText("Черновик задачи")).toBeInTheDocument();
+    expect(screen.queryByText("Частично подтверждено")).not.toBeInTheDocument();
+    expect(screen.queryByText(/цитаты сверены/)).not.toBeInTheDocument();
+    expect(screen.getByText("Внутренняя модель")).toBeInTheDocument();
+  });
+
+  it("a plan or change proposal is labelled «Предложение»", () => {
+    mockApi([{ path: /^\/api\/work-ai\//, body: { id: "WAP-0123456789abcdef", state: "ready", stale_reasons: [] } }]);
+    const answer: AskResponse = {
+      ...supportedAnswer,
+      mode: "internal_api",
+      confidence: "partial",
+      citations: [],
+      answer: "Подготовлено предложение плана.",
+      work_proposal: {
+        kind: "task_plan",
+        id: "WAP-0123456789abcdef",
+        project_key: "RAG",
+        state: "ready",
+        app_path: "/projects/RAG?proposal=WAP-0123456789abcdef",
+        task_count: 3,
+        dependency_count: 1,
+        change_count: 0,
+        revised_from: null,
+        requires_confirmation: true,
+      },
+    };
+    renderRoutes("/", { "/": <AnswerView answer={answer} request={request} turnNo={1} onRefine={vi.fn()} onAskCorporate={vi.fn()} /> });
+    expect(screen.getByText("Предложение")).toBeInTheDocument();
+    expect(screen.queryByText("Частично подтверждено")).not.toBeInTheDocument();
+  });
+});

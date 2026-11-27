@@ -4997,6 +4997,12 @@ dd a.button {
   color: var(--demo-text);
 }
 
+/* an answer with a task card (draft, plan, change proposal): a neutral «to check» label, not a support level */
+.confidence--card {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
 .confidence--insufficient_evidence {
   border: 1px dashed var(--line-field);
   color: var(--text-secondary);
