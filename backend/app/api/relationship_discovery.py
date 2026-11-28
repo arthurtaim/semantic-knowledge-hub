@@ -167,6 +167,8 @@ class SelectionIn(BaseModel):
 
 class SubmitIn(SelectionIn):
     client_request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    # the `fingerprint` of the preview the reviewer saw; the UI always sends it (DEF-33)
+    preview_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class PromotionDocOut(BaseModel):
@@ -182,6 +184,7 @@ class PromotionDocOut(BaseModel):
 
 class PromotionOut(BaseModel):
     documents: list[PromotionDocOut]
+    fingerprint: str  # send it back with the submit: the drafts are exactly what this preview showed
     note: str
 
 
@@ -263,7 +266,8 @@ async def preview_promotion(
     snapshot = await container.knowledge.snapshot(user)
     graph = await container.entity_graph.graph(user)
     documents = []
-    for plan in await service.preview_promotion(user, body.candidate_ids):
+    plans = await service.preview_promotion(user, body.candidate_ids)
+    for plan in plans:
         doc, raw = plan["document"], plan["raw"]
         issues = [i.model_dump() for i in decl.validate(raw)]
         impact: dict[str, Any] = {"new_entities": [], "new_relations": []}
@@ -309,6 +313,7 @@ async def preview_promotion(
         )
     return PromotionOut(
         documents=documents,
+        fingerprint=service.selection_fingerprint([r for plan in plans for r in plan["rows"]]),
         note="Связи станут фактами графа только после ревью, merge и синхронизации этих документов.",
     )
 
@@ -321,7 +326,7 @@ async def submit(
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> SubmitOut:
     proposals, candidates = await container.relationship_discovery.submit(
-        user, body.candidate_ids, request_id_of(request)
+        user, body.candidate_ids, request_id_of(request), body.preview_fingerprint
     )
     return SubmitOut(
         proposals=proposals,

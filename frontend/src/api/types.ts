@@ -3225,6 +3225,8 @@ export interface PromotionPreview {
     impact: { new_entities: { id: string; name: string; kind: string }[]; new_relations: { subject_id: string; predicate: string; object_id: string; status: string }[] };
     candidate_ids: string[];
   }[];
+  /** Send back with the submit: the drafts are exactly what this preview showed (DEF-33). */
+  fingerprint: string;
   note: string;
 }
 

@@ -253,6 +253,14 @@ _DRAFT_FIELDS = frozenset(
 _OPEN = tuple(sorted(s.value for s in OPEN_STATUSES))
 
 
+class DuplicateClientRequest(Exception):  # a signal carrying the winning row, not a failure
+    """Another request with the same (author, client_request_id) already created its draft."""
+
+    def __init__(self, row: sqlite3.Row) -> None:
+        super().__init__(row["id"])
+        self.row = row
+
+
 class ProposalStore:
     """SQLite store for proposal records and a content-free audit trail."""
 
@@ -285,12 +293,51 @@ class ProposalStore:
             for old, new in LEGACY_STATUS_MAP.items():
                 self._conn.execute("UPDATE proposals SET status = ? WHERE status = ?", (new, old))
                 self._conn.execute("UPDATE audit_events SET status = ? WHERE status = ?", (new, old))
+        self.client_request_unique = self._unique_client_requests()
+
+    def _unique_client_requests(self) -> bool:
+        """One draft per (author, client_request_id) also across processes (DEF-25, M8 R1). A store that already
+        holds duplicates keeps working: the index is skipped (logged) and `insert` still checks in-process."""
+        try:
+            with self._conn:
+                self._conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS proposals_client_request "
+                    "ON proposals(author, client_request_id) WHERE client_request_id IS NOT NULL"
+                )
+            return True
+        except sqlite3.IntegrityError:
+            logger.warning("proposals: duplicate client_request_id rows exist; unique index not created")
+            return False
 
     def insert(self, row: dict[str, Any]) -> None:
+        """Atomic per (author, client_request_id): a concurrent request that got there first wins and this one
+        raises `DuplicateClientRequest` with its row — the caller answers with that draft (DEF-25)."""
         columns = ", ".join(row)
         placeholders = ", ".join(f":{k}" for k in row)
-        with self._lock, self._conn:
-            self._conn.execute(f"INSERT INTO proposals ({columns}) VALUES ({placeholders})", row)
+        request = row.get("client_request_id")
+        with self._lock:
+            if request:
+                existing = self._conn.execute(
+                    "SELECT * FROM proposals WHERE author = ? AND client_request_id = ?",
+                    (row["author"], request),
+                ).fetchone()
+                if existing is not None:
+                    raise DuplicateClientRequest(existing)
+            try:
+                with self._conn:
+                    self._conn.execute(f"INSERT INTO proposals ({columns}) VALUES ({placeholders})", row)
+            except sqlite3.IntegrityError:
+                existing = (
+                    self._conn.execute(
+                        "SELECT * FROM proposals WHERE author = ? AND client_request_id = ?",
+                        (row["author"], request),
+                    ).fetchone()
+                    if request
+                    else None
+                )
+                if existing is None:
+                    raise
+                raise DuplicateClientRequest(existing) from None
 
     def get(self, proposal_id: str) -> sqlite3.Row | None:
         with self._lock:
@@ -775,6 +822,30 @@ class ProposalService:
         diff = compute_diff(doc.raw, proposed, doc.path)
         proposal_id = uuid.uuid4().hex
         now = _now().isoformat()
+        try:
+            self._insert_update(proposal_id, now, doc, proposed, payload, user, issues, diff)
+        except DuplicateClientRequest as dup:  # a concurrent retry of the same request created it first
+            return await self._detail(dup.row, user)
+        self._store.audit(user.user_id, "created", proposal_id, doc.id, doc.revision, S.draft.value)
+        logger.info(
+            "proposal created id=%s document=%s errors=%d",
+            proposal_id,
+            doc.id,
+            sum(1 for i in issues if i.severity == "error"),
+        )
+        return await self._detail(self._row(proposal_id), user)
+
+    def _insert_update(
+        self,
+        proposal_id: str,
+        now: str,
+        doc: Any,
+        proposed: str,
+        payload: DraftCreate,
+        user: UserContext,
+        issues: list[Any],
+        diff: Any,
+    ) -> None:
         self._store.insert(
             {
                 "id": proposal_id,
@@ -799,14 +870,6 @@ class ProposalService:
                 "client_request_id": payload.client_request_id,
             }
         )
-        self._store.audit(user.user_id, "created", proposal_id, doc.id, doc.revision, S.draft.value)
-        logger.info(
-            "proposal created id=%s document=%s errors=%d",
-            proposal_id,
-            doc.id,
-            sum(1 for i in issues if i.severity == "error"),
-        )
-        return await self._detail(self._row(proposal_id), user)
 
     # --- new documents (operation=create) --------------------------------------------------------
     @staticmethod
@@ -839,18 +902,21 @@ class ProposalService:
             self._raise_taken(check)
             document_id = metadata.id.strip()
             proposal_id = uuid.uuid4().hex
-            self._insert_create(
-                user,
-                proposal_id,
-                template_id=template.id if template else None,
-                template_version=template.version if template else None,
-                document_id=document_id,
-                title=metadata.title.strip(),
-                check=check,
-                reason=payload.reason,
-                origin=payload.origin,
-                client_request_id=payload.client_request_id,
-            )
+            try:
+                self._insert_create(
+                    user,
+                    proposal_id,
+                    template_id=template.id if template else None,
+                    template_version=template.version if template else None,
+                    document_id=document_id,
+                    title=metadata.title.strip(),
+                    check=check,
+                    reason=payload.reason,
+                    origin=payload.origin,
+                    client_request_id=payload.client_request_id,
+                )
+            except DuplicateClientRequest as dup:
+                return await self._detail(dup.row, user)
         self._store.audit(user.user_id, "created_new_document", proposal_id, document_id, None, S.draft.value)
         logger.info("new-document draft created id=%s errors=%d", proposal_id, len(check.errors))
         return await self._detail(self._row(proposal_id), user)
@@ -937,18 +1003,21 @@ class ProposalService:
             )
             self._raise_taken(check)
             proposal_id = uuid.uuid4().hex
-            self._insert_create(
-                user,
-                proposal_id,
-                template_id=template.id if template else None,
-                template_version=template.version if template else None,
-                document_id=document_id,
-                title=str(parsed.metadata["title"]),
-                check=check,
-                reason=reason,
-                origin="import",
-                client_request_id=client_request_id,
-            )
+            try:
+                self._insert_create(
+                    user,
+                    proposal_id,
+                    template_id=template.id if template else None,
+                    template_version=template.version if template else None,
+                    document_id=document_id,
+                    title=str(parsed.metadata["title"]),
+                    check=check,
+                    reason=reason,
+                    origin="import",
+                    client_request_id=client_request_id,
+                )
+            except DuplicateClientRequest as dup:
+                return await self._detail(dup.row, user)
         self._store.audit(user.user_id, "imported_document", proposal_id, document_id, None, S.draft.value)
         return await self._detail(self._row(proposal_id), user)
 

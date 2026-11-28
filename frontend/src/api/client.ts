@@ -686,10 +686,10 @@ export const api = {
     request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}/review`, { method: "POST", body: json(payload) }),
   discoveryPreview: (candidateIds: string[]) =>
     request<PromotionPreview>("/relationship-discovery/candidates/preview-promotion", { method: "POST", body: json({ candidate_ids: candidateIds }) }),
-  discoverySubmit: (candidateIds: string[], clientRequestId: string) =>
+  discoverySubmit: (candidateIds: string[], clientRequestId: string, previewFingerprint: string) =>
     request<PromotionResult>("/relationship-discovery/candidates/submit", {
       method: "POST",
-      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId }),
+      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId, preview_fingerprint: previewFingerprint }),
     }),
 
   // --- discovery memory: optional relevance feedback, erase, operator stats ---

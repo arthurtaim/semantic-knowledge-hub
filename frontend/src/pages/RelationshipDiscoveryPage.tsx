@@ -75,7 +75,8 @@ export function RelationshipDiscoveryPage() {
   const [mode, setMode] = useState<"auto" | "rules" | "model">("auto");
   const [running, setRunning] = useState<DiscoveryRun | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [preview, setPreview] = useState<PromotionPreview | null>(null);
+  // the preview and the exact selection it was made for: a changed selection drops it (DEF-33)
+  const [preview, setPreview] = useState<{ ids: string[]; plan: PromotionPreview } | null>(null);
   const [result, setResult] = useState<PromotionResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -128,6 +129,7 @@ export function RelationshipDiscoveryPage() {
 
   async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
     setActionError(null);
+    setPreview(null); // a reviewed candidate changes what a submit would send: check it again
     try {
       await api.discoveryReview(candidate.id, {
         expected_source_revision: candidate.source_revision,
@@ -145,7 +147,8 @@ export function RelationshipDiscoveryPage() {
     setActionError(null);
     setResult(null);
     try {
-      setPreview(await api.discoveryPreview([...selected]));
+      const ids = [...selected];
+      setPreview({ ids, plan: await api.discoveryPreview(ids) });
     } catch (e) {
       setActionError(err(e));
     }
@@ -156,7 +159,8 @@ export function RelationshipDiscoveryPage() {
     submitting.current = true;
     setBusy(true);
     try {
-      setResult(await api.discoverySubmit([...selected], newRequestId()));
+      // exactly the previewed candidates, bound by the preview's fingerprint: never a diff nobody saw
+      setResult(await api.discoverySubmit(preview.ids, newRequestId(), preview.plan.fingerprint));
       setPreview(null);
       setSelected(new Set());
       await load();
@@ -248,14 +252,15 @@ export function RelationshipDiscoveryPage() {
               key={c.id}
               candidate={c}
               selected={selected.has(c.id)}
-              onSelect={(on) =>
+              onSelect={(on) => {
+                setPreview(null); // another selection needs its own «Проверить отправку»
                 setSelected((prev) => {
                   const next = new Set(prev);
                   if (on) next.add(c.id);
                   else next.delete(c.id);
                   return next;
-                })
-              }
+                });
+              }}
               onReview={(payload) => void reviewOne(c, payload)}
             />
           ))}
@@ -269,8 +274,8 @@ export function RelationshipDiscoveryPage() {
           </Button>
           {preview ? (
             <div className="discovery__preview">
-              <p>{preview.note}</p>
-              {preview.documents.map((d) => (
+              <p>{preview.plan.note}</p>
+              {preview.plan.documents.map((d) => (
                 <div key={d.document_id} className="discovery__plan">
                   <h3>
                     {d.document_title} <code className="doc-id">{d.document_id}</code>
@@ -293,8 +298,8 @@ export function RelationshipDiscoveryPage() {
                   </pre>
                 </div>
               ))}
-              <Button onClick={() => void submit()} disabled={busy || preview.documents.some((d) => !d.valid)}>
-                Создать черновики ({selected.size})
+              <Button onClick={() => void submit()} disabled={busy || preview.plan.documents.some((d) => !d.valid)}>
+                Создать черновики ({preview.ids.length})
               </Button>
             </div>
           ) : null}

@@ -116,6 +116,7 @@ class RelationshipDiscoveryService:
         self.limits = limits or DiscoveryLimits()
         self._clock = clock
         self._run_lock = asyncio.Lock()
+        self._submit_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -679,6 +680,27 @@ class RelationshipDiscoveryService:
             groups.setdefault(row["source_doc_id"], []).append(row)
         return snapshot, graph, groups
 
+    @staticmethod
+    def selection_fingerprint(rows: list[dict[str, Any]]) -> str:
+        """What a reviewer saw in «Проверить отправку»: the candidates, their triples, quotes and source revisions.
+        Unchanged by the submit itself (review state, draft link), changed by any edit or a new selection (DEF-33)."""
+        parts = sorted(
+            "|".join(
+                str(r[k])
+                for k in (
+                    "id",
+                    "source_doc_id",
+                    "source_revision",
+                    "predicate",
+                    "subject_json",
+                    "object_json",
+                    "excerpt",
+                )
+            )
+            for r in rows
+        )
+        return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
     async def preview_promotion(self, user: UserContext, candidate_ids: list[str]) -> list[dict[str, Any]]:
         snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=False)
         out = []
@@ -690,11 +712,37 @@ class RelationshipDiscoveryService:
         return out
 
     async def submit(
-        self, user: UserContext, candidate_ids: list[str], request_id: str | None
+        self,
+        user: UserContext,
+        candidate_ids: list[str],
+        request_id: str | None,
+        preview_fingerprint: str | None = None,
     ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
         """All-or-nothing: every document's declarations are built and validated BEFORE the first draft is created.
-        A candidate whose earlier draft was rejected is sent again as a NEW draft."""
+        A candidate whose earlier draft was rejected is sent again as a NEW draft.
+
+        Serialized: concurrent submits of the same candidates create ONE draft — the later ones find them
+        `submitted` and replay it (DEF-25; the proposal store also refuses a second draft per request id). With
+        `preview_fingerprint` the selection must be exactly the one the reviewer previewed (DEF-33)."""
+        async with self._submit_lock:
+            return await self._submit(user, candidate_ids, request_id, preview_fingerprint)
+
+    async def _submit(
+        self,
+        user: UserContext,
+        candidate_ids: list[str],
+        request_id: str | None,
+        preview_fingerprint: str | None,
+    ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
         snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=True)
+        if preview_fingerprint is not None and preview_fingerprint != self.selection_fingerprint(
+            [r for rows in groups.values() for r in rows]
+        ):
+            raise ApiError(
+                409,
+                "preview_mismatch",
+                "Выбор или кандидаты изменились после «Проверить отправку»: проверьте отправку заново.",
+            )
         plans: list[tuple[Any, list[dict[str, Any]], str, set[str]]] = []
         replays: set[str] = set()
         for doc_id, rows in groups.items():
