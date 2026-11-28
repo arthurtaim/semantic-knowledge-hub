@@ -125,6 +125,31 @@ describe("Предметные сущности", () => {
     expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
   });
 
+  it("hypotheses are an opt-in dashed overlay, never part of the verified neighbourhood", async () => {
+    const hypothesis = {
+      id: "d".repeat(32), source_doc_id: "DEMO-INT-001", source_title: "ARIS → Catalog", source_revision: "r", current_source_revision: "r",
+      source_status: "approved", triple_key: "t", supporting_documents: 1, extraction_run_id: "r".repeat(32),
+      subject: { label: "INT-ARIS-CAT", kind: "integration", resolution: "resolved", entity_id: FLOW.id, candidates: [], proposed_key: null },
+      predicate: "writes_to", predicate_label: "записывает в",
+      object: { label: "DATASET-NEW", kind: "dataset", resolution: "new", entity_id: null, candidates: [], proposed_key: "DATASET-NEW" },
+      section: null, start_offset: 0, end_offset: 10, excerpt: "q", excerpt_hash: "h", confidence: 0.7, method: "rule", certainty: "explicit",
+      explanation: "e", model_provider: null, model_version: null, prompt_version: null, review_state: "pending_review", reviewer: null,
+      reviewed_at: null, rejection_reason: null, supersedes_candidate: null, proposal_id: null, revision: 1, created_at: 1, conflicts: [],
+    };
+    const calls = mockApi([
+      { path: /\/api\/relationship-discovery\/candidates/, body: { items: [hypothesis], total: 1, counts: {} } },
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT\/neighbors/, body: NEAR },
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT(\?|$)/, body: DETAIL },
+      { path: /\/api\/entity-graph\/entities/, body: page([ARIS, CAT, FLOW]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${encodeURIComponent(FLOW.id)}`, ROUTES);
+    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("relationship-discovery"))).toBe(false); // opt-in
+    await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
+    expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
+    expect(screen.getByText(/Пунктир — гипотеза/)).toBeInTheDocument();
+  });
+
   it("an unknown or hidden entity says so without details", async () => {
     mockApi([
       { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-NOPE/, status: 404, body: { code: "entity_not_found", message: "Сущность не найдена.", request_id: "t" } },

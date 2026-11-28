@@ -16037,3 +16037,100 @@ input.plan-task__title {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --- M10 «Связи на проверке» (/graph/discovery) -------------------------------------------------------------- */
+.discovery {
+  padding-bottom: var(--space-5);
+}
+
+.discovery__runs,
+.discovery__states,
+.discovery__group,
+.discovery__submit {
+  margin: var(--space-3) var(--space-5) 0;
+}
+
+.discovery__runs h2,
+.discovery__submit h2,
+.discovery__group h2 {
+  font-size: 1rem;
+  margin: 0 0 var(--space-2);
+}
+
+.discovery__run-bar,
+.candidate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.discovery__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.discovery__states button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.candidate {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-2);
+  max-width: 72rem;
+}
+
+.candidate__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.candidate__triple {
+  margin: 0;
+  flex: 1;
+}
+
+.candidate__predicate {
+  color: var(--text-secondary);
+}
+
+.candidate__endpoint {
+  margin: var(--space-1) 0;
+  color: var(--accent);
+}
+
+.candidate__conflict {
+  margin: var(--space-1) 0;
+  color: var(--danger);
+}
+
+.candidate__fix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.candidate__actions input:not([type="checkbox"]) {
+  min-width: 16rem;
+  flex: 1;
+}
+
+.discovery__diff {
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--space-2);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+}

@@ -11,6 +11,7 @@ import { CorporatePage } from "./pages/CorporatePage";
 import { DocumentCreatePage } from "./pages/DocumentCreatePage";
 import { DocumentPage } from "./pages/DocumentPage";
 import { ExplorerPage } from "./pages/ExplorerPage";
+import { RelationshipDiscoveryPage } from "./pages/RelationshipDiscoveryPage";
 import { EntityGraphPage } from "./pages/EntityGraphPage";
 import { GraphPage } from "./pages/GraphPage";
 import { HomePage } from "./pages/HomePage";
@@ -58,6 +59,7 @@ export function App() {
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/graph" element={<GraphPage />} />
           <Route path="/graph/entities" element={<EntityGraphPage />} />
+          <Route path="/graph/discovery" element={<RelationshipDiscoveryPage />} />
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/templates/new" element={<TemplateEditorPage />} />
           <Route path="/templates/:id" element={<TemplateDetailPage />} />

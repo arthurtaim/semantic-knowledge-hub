@@ -1,4 +1,8 @@
 import type {
+  CandidatePage,
+  CandidateReview,
+  DiscoveryRun,
+  DiscoveryStatus,
   EntityDetail,
   EntityDiagnostics,
   EntityOntology,
@@ -6,6 +10,9 @@ import type {
   EntityPath,
   EntitySubgraph,
   OnboardingBatch,
+  PromotionPreview,
+  PromotionResult,
+  RelationCandidateDetail,
   OnboardingBatchListItem,
   OnboardingCapabilities,
   OnboardingConfirmResult,
@@ -665,6 +672,25 @@ export const api = {
   entityPath: (source: string, target: string, status?: string) =>
     request<EntityPath>(`/entity-graph/path${query({ source, target, status })}`),
   entityDiagnostics: () => request<EntityDiagnostics>("/entity-graph/diagnostics"),
+
+  // --- M10 relationship discovery: candidates are hypotheses; nothing here changes the graph ---
+  discoveryStatus: () => request<DiscoveryStatus>("/relationship-discovery/status"),
+  discoveryRuns: () => request<DiscoveryRun[]>("/relationship-discovery/runs"),
+  discoveryRun: (id: string) => request<DiscoveryRun>(`/relationship-discovery/runs/${seg(id)}`),
+  discoveryStart: (payload: { mode: "auto" | "rules" | "model"; document_ids?: string[] }) =>
+    request<DiscoveryRun>("/relationship-discovery/runs", { method: "POST", body: json(payload) }),
+  discoveryCandidates: (params: { state?: string; document_id?: string } = {}) =>
+    request<CandidatePage>(`/relationship-discovery/candidates${query({ ...params })}`),
+  discoveryCandidate: (id: string) => request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}`),
+  discoveryReview: (id: string, payload: CandidateReview) =>
+    request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}/review`, { method: "POST", body: json(payload) }),
+  discoveryPreview: (candidateIds: string[]) =>
+    request<PromotionPreview>("/relationship-discovery/candidates/preview-promotion", { method: "POST", body: json({ candidate_ids: candidateIds }) }),
+  discoverySubmit: (candidateIds: string[], clientRequestId: string) =>
+    request<PromotionResult>("/relationship-discovery/candidates/submit", {
+      method: "POST",
+      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId }),
+    }),
 
   // --- discovery memory: optional relevance feedback, erase, operator stats ---
   discoveryFeedback: (payload: { trace_id: string; source_id: string; verdict: DiscoveryVerdict }) =>

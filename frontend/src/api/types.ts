@@ -3097,3 +3097,131 @@ export interface EntityDiagnostics {
   generation: string;
   stale: boolean;
 }
+
+// --- M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md, API v0.12) ---------------------------------------
+export type CandidateState =
+  | "pending_review"
+  | "accepted_for_submission"
+  | "rejected"
+  | "needs_more_evidence"
+  | "stale"
+  | "submitted"
+  | "materialized_verified";
+
+export interface CandidateEndpoint {
+  label: string;
+  kind: EntityKind | null;
+  /** resolved — a known entity; ambiguous — several match (choose one); new — not in the graph yet (needs a key). */
+  resolution: "resolved" | "ambiguous" | "new" | "unknown";
+  entity_id: string | null;
+  candidates: string[];
+  proposed_key: string | null;
+}
+
+export interface RelationCandidate {
+  id: string;
+  extraction_run_id: string;
+  source_doc_id: string;
+  source_title: string;
+  source_revision: string;
+  current_source_revision: string | null;
+  source_status: string;
+  triple_key: string;
+  supporting_documents: number;
+  subject: CandidateEndpoint;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  object: CandidateEndpoint;
+  section: string | null;
+  start_offset: number;
+  end_offset: number;
+  excerpt: string;
+  excerpt_hash: string;
+  confidence: number | null;
+  method: "rule" | "model";
+  certainty: "explicit" | "uncertain";
+  explanation: string;
+  model_provider: string | null;
+  model_version: string | null;
+  prompt_version: string | null;
+  review_state: CandidateState;
+  reviewer: string | null;
+  reviewed_at: number | null;
+  rejection_reason: string | null;
+  supersedes_candidate: string | null;
+  proposal_id: string | null;
+  revision: number;
+  created_at: number;
+  conflicts: { source_doc_id: string; excerpt: string; start_offset: number; end_offset: number }[];
+}
+
+export interface RelationCandidateDetail extends RelationCandidate {
+  events: { action: string; actor: string; reason: string | null; request_id: string | null; source_revision: string; created_at: number }[];
+}
+
+export interface CandidatePage {
+  items: RelationCandidate[];
+  total: number;
+  counts: Record<string, number>;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  actor: string;
+  mode: "auto" | "rules" | "model";
+  state: "queued" | "running" | "completed" | "completed_rules_only" | "failed" | "interrupted";
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  documents_total: number;
+  documents_done: number;
+  candidates: number;
+  negatives: number;
+  unsupported: number;
+  suppressed: number;
+  already_verified: number;
+  model_calls: number;
+  model_provider: string | null;
+  model_version: string | null;
+  prompt_version: string | null;
+  note: string | null;
+}
+
+export interface DiscoveryStatus {
+  model_available: boolean;
+  schema_version: number;
+  limits: Record<string, number>;
+  note: string | null;
+}
+
+export interface CandidateReview {
+  action: "accept" | "reject" | "edit" | "needs_more_evidence";
+  expected_source_revision: string;
+  expected_revision: number;
+  reason?: string;
+  edit?: {
+    predicate?: EntityPredicate;
+    subject?: { entity_id?: string; key?: string; kind?: EntityKind; name?: string };
+    object?: { entity_id?: string; key?: string; kind?: EntityKind; name?: string };
+  };
+}
+
+export interface PromotionPreview {
+  documents: {
+    document_id: string;
+    document_title: string;
+    base_revision: string;
+    valid: boolean;
+    issues: { code: string; message: string }[];
+    diff: DiffLine[];
+    impact: { new_entities: { id: string; name: string; kind: string }[]; new_relations: { subject_id: string; predicate: string; object_id: string; status: string }[] };
+    candidate_ids: string[];
+  }[];
+  note: string;
+}
+
+export interface PromotionResult {
+  proposals: { id: string; document_id: string; status: string }[];
+  candidates: RelationCandidateDetail[];
+  note: string;
+}

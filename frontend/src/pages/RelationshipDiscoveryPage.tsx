@@ -1,0 +1,459 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError, api } from "../api/client";
+import type {
+  CandidateEndpoint,
+  CandidateReview,
+  DiscoveryRun,
+  DiscoveryStatus,
+  PromotionPreview,
+  PromotionResult,
+  RelationCandidate,
+} from "../api/types";
+import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
+import { GraphViewsNav } from "../components/GraphViewsNav";
+import { Button } from "../components/ui/Button";
+import { ENTITY_KIND_LABEL, ENTITY_KIND_ORDER, PREDICATE_LABEL, shortRevision } from "../lib/entityGraph";
+import { newRequestId } from "../lib/requestId";
+
+/**
+ * `/graph/discovery` — «Связи на проверке» (M10, docs/RELATIONSHIP_DISCOVERY.md). Relationship candidates are
+ * hypotheses found in approved documents (rules, optionally a model): each shows the exact quote, the document and
+ * revision, how it was found and what contradicts it. A person accepts, rejects or corrects each one; accepted relations
+ * become ordinary drafts of the source documents after a side-effect-free check — and graph facts only after review,
+ * merge and synchronisation.
+ */
+
+const STATES: { value: string; label: string }[] = [
+  { value: "open", label: "Открытые" },
+  { value: "accepted_for_submission", label: "Принятые" },
+  { value: "submitted", label: "Отправленные" },
+  { value: "materialized_verified", label: "В графе" },
+  { value: "rejected", label: "Отклонённые" },
+  { value: "stale", label: "Устаревшие" },
+  { value: "all", label: "Все" },
+];
+
+const STATE_LABEL: Record<string, string> = {
+  pending_review: "Ждёт решения",
+  accepted_for_submission: "Принята — не отправлена",
+  rejected: "Отклонена",
+  needs_more_evidence: "Нужно больше данных",
+  stale: "Документ изменился",
+  submitted: "Черновик создан",
+  materialized_verified: "Подтверждена в графе",
+};
+
+const RUN_STATE: Record<DiscoveryRun["state"], string> = {
+  queued: "в очереди",
+  running: "идёт",
+  completed: "готово",
+  completed_rules_only: "готово (только правила)",
+  failed: "ошибка",
+  interrupted: "прерван",
+};
+
+function err(e: unknown): ApiError {
+  return e instanceof ApiError ? e : new ApiError(0, "client_error", String(e), null);
+}
+
+function endpointNote(ep: CandidateEndpoint): string | null {
+  if (ep.resolution === "resolved") return null;
+  if (ep.resolution === "ambiguous") return `«${ep.label}» неоднозначно: ${ep.candidates.length} сущности`;
+  if (ep.proposed_key) return `новая сущность ${ep.proposed_key}`;
+  return `«${ep.label}»: задайте ключ новой сущности`;
+}
+
+export function RelationshipDiscoveryPage() {
+  const [params, setParams] = useSearchParams();
+  const state = params.get("state") ?? "open";
+  const [status, setStatus] = useState<DiscoveryStatus | null>(null);
+  const [items, setItems] = useState<RelationCandidate[] | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [loadError, setLoadError] = useState<ApiError | null>(null);
+  const [runs, setRuns] = useState<DiscoveryRun[]>([]);
+  const [mode, setMode] = useState<"auto" | "rules" | "model">("auto");
+  const [running, setRunning] = useState<DiscoveryRun | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [preview, setPreview] = useState<PromotionPreview | null>(null);
+  const [result, setResult] = useState<PromotionResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<ApiError | null>(null);
+  const submitting = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const page = await api.discoveryCandidates({ state: state === "open" ? undefined : state });
+      setItems(page.items);
+      setCounts(page.counts);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(err(e));
+    }
+  }, [state]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    api.discoveryStatus().then(setStatus).catch(() => setStatus(null));
+    api.discoveryRuns().then(setRuns).catch(() => setRuns([]));
+  }, []);
+
+  useEffect(() => {
+    if (!running || !["queued", "running"].includes(running.state)) return;
+    const timer = window.setTimeout(() => {
+      api
+        .discoveryRun(running.id)
+        .then((next) => {
+          setRunning(next);
+          if (!["queued", "running"].includes(next.state)) {
+            setRuns((prev) => [next, ...prev.filter((r) => r.id !== next.id)]);
+            void load();
+          }
+        })
+        .catch((e: unknown) => setActionError(err(e)));
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [running, load]);
+
+  async function startRun() {
+    setActionError(null);
+    try {
+      setRunning(await api.discoveryStart({ mode }));
+    } catch (e) {
+      setActionError(err(e));
+    }
+  }
+
+  async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
+    setActionError(null);
+    try {
+      await api.discoveryReview(candidate.id, {
+        expected_source_revision: candidate.source_revision,
+        expected_revision: candidate.revision,
+        ...payload,
+      });
+      await load();
+    } catch (e) {
+      setActionError(err(e));
+      await load();
+    }
+  }
+
+  async function check() {
+    setActionError(null);
+    setResult(null);
+    try {
+      setPreview(await api.discoveryPreview([...selected]));
+    } catch (e) {
+      setActionError(err(e));
+    }
+  }
+
+  async function submit() {
+    if (submitting.current || !preview) return;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      setResult(await api.discoverySubmit([...selected], newRequestId()));
+      setPreview(null);
+      setSelected(new Set());
+      await load();
+    } catch (e) {
+      setActionError(err(e));
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  const groups = useMemo(() => {
+    const map = new Map<string, RelationCandidate[]>();
+    for (const item of items ?? []) map.set(item.source_doc_id, [...(map.get(item.source_doc_id) ?? []), item]);
+    return [...map.entries()];
+  }, [items]);
+
+  return (
+    <div className="discovery">
+      <GraphViewsNav current="/graph/discovery" />
+      <header className="entity-graph__head">
+        <h1>Связи на проверке</h1>
+        <p className="muted">
+          Гипотезы о связях систем, интеграций, датасетов и ограничений, найденные в утверждённых документах. Они не становятся
+          фактами графа сами: принятая связь превращается в черновик изменения документа и попадает в граф только после ревью,
+          merge и синхронизации.
+        </p>
+      </header>
+      {status?.note ? <Notice tone="info"><p>{status.note}</p></Notice> : null}
+      <section className="discovery__runs" aria-labelledby="discovery-runs-title">
+        <h2 id="discovery-runs-title">Поиск связей</h2>
+        <div className="discovery__run-bar">
+          <label htmlFor="discovery-mode">Способ</label>
+          <select id="discovery-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+            <option value="auto">Авто (модель, если подключена)</option>
+            <option value="rules">Только правила</option>
+            <option value="model" disabled={!status?.model_available}>
+              С языковой моделью
+            </option>
+          </select>
+          <Button size="sm" onClick={() => void startRun()} disabled={running !== null && ["queued", "running"].includes(running.state)}>
+            Найти связи
+          </Button>
+        </div>
+        {running ? (
+          <p role="status">
+            Прогон: {RUN_STATE[running.state]} — документов {running.documents_done} из {running.documents_total}, новых кандидатов{" "}
+            {running.candidates}
+            {running.unsupported ? `, отброшено без опоры ${running.unsupported}` : ""}
+            {running.suppressed ? `, ранее отклонённых ${running.suppressed}` : ""}. {running.note ?? ""}
+          </p>
+        ) : null}
+        {runs.length && !running ? (
+          <p className="muted">
+            Последний прогон: {RUN_STATE[runs[0]!.state]}, документов {runs[0]!.documents_total}, кандидатов {runs[0]!.candidates}.
+          </p>
+        ) : null}
+      </section>
+      <nav className="discovery__states" aria-label="Состояние кандидатов">
+        {STATES.map((s) => (
+          <button
+            key={s.value}
+            type="button"
+            className={s.value === state ? "graph-views__link graph-views__link--current" : "graph-views__link"}
+            aria-pressed={s.value === state}
+            onClick={() => setParams(s.value === "open" ? {} : { state: s.value })}
+          >
+            {s.label}
+            {s.value !== "open" && s.value !== "all" && counts[s.value] ? ` (${counts[s.value]})` : ""}
+          </button>
+        ))}
+      </nav>
+      {actionError ? <ErrorState error={actionError} title="Действие не выполнено" /> : null}
+      {loadError ? <ErrorState error={loadError} title="Кандидаты не загружены" /> : null}
+      {items === null && !loadError ? <Loading label="Загрузка кандидатов…" /> : null}
+      {items !== null && items.length === 0 ? (
+        <EmptyState title="Кандидатов нет">
+          <p>Запустите поиск связей или выберите другое состояние.</p>
+        </EmptyState>
+      ) : null}
+      {groups.map(([docId, list]) => (
+        <section key={docId} className="discovery__group" aria-label={`${list[0]!.source_title} (${docId})`}>
+          <h2>
+            <Link to={`/documents/${docId}`}>{list[0]!.source_title}</Link> <code className="doc-id">{docId}</code>
+            <span className="muted"> · ревизия {shortRevision(list[0]!.source_revision)}</span>
+          </h2>
+          {list.map((c) => (
+            <CandidateCard
+              key={c.id}
+              candidate={c}
+              selected={selected.has(c.id)}
+              onSelect={(on) =>
+                setSelected((prev) => {
+                  const next = new Set(prev);
+                  if (on) next.add(c.id);
+                  else next.delete(c.id);
+                  return next;
+                })
+              }
+              onReview={(payload) => void reviewOne(c, payload)}
+            />
+          ))}
+        </section>
+      ))}
+      {selected.size > 0 || preview || result ? (
+        <section className="discovery__submit" aria-labelledby="discovery-submit-title">
+          <h2 id="discovery-submit-title">Отправка принятых связей</h2>
+          <Button size="sm" onClick={() => void check()} disabled={selected.size === 0}>
+            Проверить отправку ({selected.size})
+          </Button>
+          {preview ? (
+            <div className="discovery__preview">
+              <p>{preview.note}</p>
+              {preview.documents.map((d) => (
+                <div key={d.document_id} className="discovery__plan">
+                  <h3>
+                    {d.document_title} <code className="doc-id">{d.document_id}</code>
+                  </h3>
+                  {d.valid ? null : (
+                    <Notice tone="danger">
+                      <ul>
+                        {d.issues.map((i, n) => (
+                          <li key={n}>{i.message}</li>
+                        ))}
+                      </ul>
+                    </Notice>
+                  )}
+                  {d.impact.new_entities.length ? <p>Новые сущности: {d.impact.new_entities.map((e) => e.name).join(", ")}</p> : null}
+                  <pre className="discovery__diff" aria-label={`Изменение ${d.document_id}`}>
+                    {d.diff
+                      .filter((l) => l.kind === "add" || l.kind === "remove")
+                      .map((l) => `${l.kind === "add" ? "+" : "−"} ${l.text}`)
+                      .join("\n")}
+                  </pre>
+                </div>
+              ))}
+              <Button onClick={() => void submit()} disabled={busy || preview.documents.some((d) => !d.valid)}>
+                Создать черновики ({selected.size})
+              </Button>
+            </div>
+          ) : null}
+          {result ? (
+            <div role="status">
+              <p>{result.note}</p>
+              <ul>
+                {result.proposals.map((p) => (
+                  <li key={p.id}>
+                    <Link to={`/proposals/${p.id}`}>черновик {p.document_id}</Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function CandidateCard({
+  candidate: c,
+  selected,
+  onSelect,
+  onReview,
+}: {
+  candidate: RelationCandidate;
+  selected: boolean;
+  onSelect: (on: boolean) => void;
+  onReview: (payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [choice, setChoice] = useState<Record<"subject" | "object", string>>({ subject: "", object: "" });
+  const [newKey, setNewKey] = useState<Record<"subject" | "object", { key: string; kind: string }>>({
+    subject: { key: "", kind: c.subject.kind ?? "" },
+    object: { key: "", kind: c.object.kind ?? "" },
+  });
+  const unresolved = (["subject", "object"] as const).filter(
+    (side) => c[side].resolution === "ambiguous" || (c[side].resolution !== "resolved" && !c[side].proposed_key),
+  );
+  const open = ["pending_review", "needs_more_evidence"].includes(c.review_state);
+  const reasonId = `reason-${c.id}`;
+  const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
+  return (
+    <article className="candidate" aria-label={title}>
+      <header className="candidate__head">
+        {c.review_state === "accepted_for_submission" ? (
+          <label className="candidate__pick">
+            <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Отправить: ${title}`} />
+          </label>
+        ) : null}
+        <p className="candidate__triple">
+          <strong>{c.subject.label}</strong> <span className="candidate__predicate">{c.predicate_label}</span> <strong>{c.object.label}</strong>
+        </p>
+        <span className="entity-status">{STATE_LABEL[c.review_state] ?? c.review_state}</span>
+      </header>
+      <blockquote className="entity-evidence__quote">{c.excerpt}</blockquote>
+      <p className="entity-evidence__source">
+        {c.section ? `Раздел «${c.section}» · ` : ""}
+        {c.method === "model" ? `предложено моделью${c.confidence !== null ? `, уверенность ${Math.round(c.confidence * 100)} %` : ""}` : "найдено по правилам"}
+        {c.certainty === "uncertain" ? " · неуверенная формулировка" : ""}
+        {c.supporting_documents > 1 ? ` · подтверждают ${c.supporting_documents} документа` : ""}
+      </p>
+      <p className="muted">{c.explanation}</p>
+      {[c.subject, c.object].map((ep, i) => {
+        const note = endpointNote(ep);
+        return note ? (
+          <p key={i} className="candidate__endpoint">
+            {note}
+          </p>
+        ) : null;
+      })}
+      {c.conflicts.map((x) => (
+        <p key={x.source_doc_id + x.start_offset} className="candidate__conflict">
+          Противоречит: {x.source_doc_id} — «{x.excerpt}»
+        </p>
+      ))}
+      {c.rejection_reason ? <p className="muted">Причина отклонения: {c.rejection_reason}</p> : null}
+      {c.proposal_id ? (
+        <p>
+          <Link to={`/proposals/${c.proposal_id}`}>Черновик изменения документа</Link>
+        </p>
+      ) : null}
+      {open ? (
+        <div className="candidate__actions">
+          {unresolved.map((side) =>
+            c[side].resolution === "ambiguous" ? (
+              <div key={side} className="candidate__fix">
+                <label htmlFor={`${c.id}-${side}`}>Какая сущность «{c[side].label}»</label>
+                <select id={`${c.id}-${side}`} value={choice[side]} onChange={(e) => setChoice({ ...choice, [side]: e.target.value })}>
+                  <option value="">Выберите</option>
+                  {c[side].candidates.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div key={side} className="candidate__fix">
+                <label htmlFor={`${c.id}-${side}-key`}>Ключ новой сущности «{c[side].label}»</label>
+                <input
+                  id={`${c.id}-${side}-key`}
+                  value={newKey[side].key}
+                  placeholder="Например, SYS-ARIS"
+                  onChange={(e) => setNewKey({ ...newKey, [side]: { ...newKey[side], key: e.target.value.toUpperCase() } })}
+                />
+                <select
+                  aria-label={`Вид сущности «${c[side].label}»`}
+                  value={newKey[side].kind}
+                  onChange={(e) => setNewKey({ ...newKey, [side]: { ...newKey[side], kind: e.target.value } })}
+                >
+                  <option value="">Вид</option>
+                  {ENTITY_KIND_ORDER.map((k) => (
+                    <option key={k} value={k}>
+                      {ENTITY_KIND_LABEL[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ),
+          )}
+          {unresolved.length ? (
+            <Button
+              size="sm"
+              onClick={() =>
+                onReview({
+                  action: "edit",
+                  edit: Object.fromEntries(
+                    unresolved.map((side) => [
+                      side,
+                      c[side].resolution === "ambiguous"
+                        ? { entity_id: choice[side] }
+                        : { key: newKey[side].key, kind: newKey[side].kind as never, name: c[side].label },
+                    ]),
+                  ),
+                })
+              }
+              disabled={unresolved.some((side) => (c[side].resolution === "ambiguous" ? !choice[side] : !newKey[side].key || !newKey[side].kind))}
+            >
+              Уточнить
+            </Button>
+          ) : null}
+          <label htmlFor={reasonId} className="visually-hidden">
+            Комментарий к решению
+          </label>
+          <input id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Комментарий (обязателен для отклонения и при противоречии)" />
+          <Button size="sm" onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })} disabled={unresolved.length > 0}>
+            Принять
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => onReview({ action: "reject", reason: reason.trim() })} disabled={!reason.trim()}>
+            Отклонить
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => onReview({ action: "needs_more_evidence", ...(reason.trim() ? { reason: reason.trim() } : {}) })}>
+            Нужно больше данных
+          </Button>
+        </div>
+      ) : null}
+    </article>
+  );
+}

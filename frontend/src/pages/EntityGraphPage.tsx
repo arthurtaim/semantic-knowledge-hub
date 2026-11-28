@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
-import type { EntityDetail, EntityEvidence, EntityKind, EntityPath, EntityRelationView, EntitySubgraph, EntitySummary } from "../api/types";
+import type {
+  EntityDetail,
+  EntityEvidence,
+  EntityKind,
+  EntityPath,
+  EntityRelationView,
+  EntitySubgraph,
+  EntitySummary,
+  GraphEdge,
+  GraphNode,
+  RelationCandidate,
+} from "../api/types";
 import { GraphCanvas } from "../components/GraphCanvas";
 import { GraphViewsNav } from "../components/GraphViewsNav";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
@@ -115,8 +126,26 @@ export function EntityGraphPage() {
     };
   }, [selected, status, depth]);
 
-  const nodes = useMemo(() => (near ? near.nodes.map(entityNode) : []), [near]);
-  const edges = useMemo(() => (near ? near.edges.map(entityEdge) : []), [near]);
+  // M10 hypotheses: opt-in, drawn dashed, never part of the verified neighbourhood or a path
+  const [overlay, setOverlay] = useState(false);
+  const [hypotheses, setHypotheses] = useState<RelationCandidate[]>([]);
+  useEffect(() => {
+    if (!overlay) {
+      setHypotheses([]);
+      return;
+    }
+    let active = true;
+    api
+      .discoveryCandidates()
+      .then((page) => active && setHypotheses(page.items))
+      .catch(() => active && setHypotheses([]));
+    return () => {
+      active = false;
+    };
+  }, [overlay]);
+  const verifiedNodes = useMemo(() => (near ? near.nodes.map(entityNode) : []), [near]);
+  const verifiedEdges = useMemo(() => (near ? near.edges.map(entityEdge) : []), [near]);
+  const { nodes, edges } = useMemo(() => overlayHypotheses(verifiedNodes, verifiedEdges, hypotheses), [verifiedNodes, verifiedEdges, hypotheses]);
   const layout = useMemo(() => layoutGraph(nodes, edges, near?.focus ?? null), [nodes, edges, near]);
   const positions = useNodePositions(`entities|${selected ?? ""}|${depth}|${all ? "all" : "verified"}`, `entities|${selected ?? ""}`);
   const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
@@ -163,6 +192,10 @@ export function EntityGraphPage() {
             <label className="entity-graph__toggle">
               <input type="checkbox" checked={all} onChange={(e) => update({ status: e.target.checked ? "all" : null })} /> Показать
               неутверждённые и устаревшие
+            </label>
+            <label className="entity-graph__toggle">
+              <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Показать гипотезы (не
+              подтверждено)
             </label>
           </form>
           <p className="muted entity-graph__scope">
@@ -231,6 +264,7 @@ export function EntityGraphPage() {
                   <option value={1}>1 шаг</option>
                   <option value={2}>2 шага</option>
                 </select>
+                {overlay ? <span className="muted">Пунктир — гипотеза из «Связей на проверке», не подтверждена.</span> : null}
                 {near.partial ? (
                   <span className="muted">
                     Показано {near.nodes.length} из {near.total_nodes}
@@ -390,4 +424,47 @@ function EntityInspector({ detail, candidates, status }: { detail: EntityDetail;
       </p>
     </section>
   );
+}
+
+/** Hypotheses that touch the shown neighbourhood, as dashed edges (origin `ai_suggestion`) and draft-styled nodes. */
+function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: RelationCandidate[]): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  if (!hypotheses.length) return { nodes, edges };
+  const ids = new Set(nodes.map((n) => n.id));
+  const extraNodes: GraphNode[] = [];
+  const extraEdges: GraphEdge[] = [];
+  const nodeFor = (ep: RelationCandidate["subject"]): string => {
+    if (ep.entity_id) return ep.entity_id;
+    const id = `hyp:${ep.proposed_key ?? ep.label}`;
+    if (!ids.has(id)) {
+      ids.add(id);
+      extraNodes.push({
+        ...entityNode({ id, kind: ep.kind ?? "dataset", kind_label: "", key: ep.proposed_key ?? ep.label, name: ep.label, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null }),
+      });
+    }
+    return id;
+  };
+  for (const h of hypotheses) {
+    const touches = (h.subject.entity_id && ids.has(h.subject.entity_id)) || (h.object.entity_id && ids.has(h.object.entity_id));
+    if (!touches) continue;
+    const source = nodeFor(h.subject);
+    const target = nodeFor(h.object);
+    if (!ids.has(source) || !ids.has(target)) continue;
+    extraEdges.push({
+      id: `hyp:${h.id}`,
+      source,
+      target,
+      type: h.predicate,
+      origin: "ai_suggestion",
+      verified: false,
+      declared_in: h.source_doc_id,
+      field: null,
+      path: null,
+      revision: h.source_revision,
+      status: "active",
+      expires_at: null,
+      feedback: null,
+      provenance: [`гипотеза: ${h.source_doc_id}`],
+    });
+  }
+  return { nodes: [...nodes, ...extraNodes], edges: [...edges, ...extraEdges] };
 }
