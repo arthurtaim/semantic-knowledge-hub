@@ -511,6 +511,7 @@ def build_container(settings: Settings) -> Container:
         ai_items=settings.onboarding_ai_items,
     )
     onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
+    onboarding.entity_graph = entity_graph  # M10: relation hypotheses across the staged files
     relationship_discovery = RelationshipDiscoveryService(
         DiscoveryCandidateStore(settings.app_state_file),
         knowledge=knowledge,

@@ -46,17 +46,20 @@ from app.domain.onboarding import (
     ItemSummary,
     OnboardingCapabilities,
     PlannedItem,
+    RelationSuggestion,
     SuggestResult,
 )
 from app.domain.proposals import DraftCreate, NewDocumentDraftCreate, NewDocumentMetadata
-from app.domain.schema import load_frontmatter, split_frontmatter
+from app.domain.schema import load_frontmatter, parse_document, split_frontmatter
 from app.errors import ApiError
 from app.services.attachments import AttachmentLimits
+from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
 from app.services.metadata import MetadataService
 from app.services.onboarding.analysis import ItemAnalysis, analyze_file, resolve_batch
 from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
+from app.services.onboarding.relations import declarations_for, discover_batch_relations
 from app.services.onboarding.store import OnboardingStore
 from app.services.proposals import ProposalService
 
@@ -98,6 +101,9 @@ class OnboardingService:
         self._locks: dict[str, asyncio.Lock] = {}
         self._parse_limits = AttachmentLimits(file_bytes=limits.file_bytes)
         self.suggester: Any = None  # set by the container: OnboardingSuggester (model suggestions), optional
+        self.entity_graph: Any = (
+            None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
+        )
 
     @property
     def knowledge(self) -> KnowledgeService:
@@ -146,6 +152,8 @@ class OnboardingService:
         for ordinal, incoming in enumerate(ingested.files):
             analysed.append(await analyze_file(user, incoming, ordinal, self._metadata, self._parse_limits))
         resolve_batch(analysed, snapshot, self._proposals._store.open_create_ids())
+        graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
+        discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
         now = self._clock()
         batch_id = uuid.uuid4().hex
         upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
@@ -285,6 +293,7 @@ class OnboardingService:
             errors=sum(1 for x in diagnostics if x["severity"] == "error"),
             warnings=sum(1 for x in diagnostics if x["severity"] == "warning"),
             links=len(a.get("links") or []),
+            relations=len(a.get("relations") or []),
             needs_review=parse_status == "parsed"
             and not d.reviewed
             and (not a.get("has_valid_yaml") or operation == "update"),
@@ -371,6 +380,12 @@ class OnboardingService:
             diagnostics=[Diagnostic.model_validate(x) for x in a.get("diagnostics") or []],
             fields=fields,
             candidate_links=links,
+            relation_candidates=[
+                RelationSuggestion.model_validate(
+                    {**rel, "selected_by_user": rel["relation_id"] in set(d.selected_relations or [])}
+                )
+                for rel in a.get("relations") or []
+            ],
             decisions=d,
             body_preview=a.get("body_preview") or "",
             preview_html=a.get("preview_html") or "",
@@ -427,6 +442,17 @@ class OnboardingService:
                         422, "link_unresolved", "Связь не разрешена (документ не найден или неоднозначен)."
                     )
             d.selected_links = list(dict.fromkeys(patch.selected_links))
+        if patch.selected_relations is not None:
+            relations = {rel["relation_id"]: rel for rel in a.get("relations") or []}
+            for relation_id in patch.selected_relations:
+                rel = relations.get(relation_id)
+                if rel is None:
+                    raise ApiError(422, "relation_unknown", "Такой связи в файле нет.")
+                if not rel["selectable"]:
+                    raise ApiError(
+                        422, "relation_unresolved", rel.get("unresolved_reason") or "Сущность не определена."
+                    )
+            d.selected_relations = list(dict.fromkeys(patch.selected_relations))
         if patch.reviewed is not None:
             d.reviewed = patch.reviewed
         if not self._store.update_item(
@@ -549,6 +575,7 @@ class OnboardingService:
                 title=title,
                 template_id=self._value(a, d, "template_id"),
                 related_ids=related,
+                entity_relations=len(d.selected_relations or []),
                 errors=errors,
             )
             (blocked if errors else planned).append(plan)
@@ -703,6 +730,14 @@ class OnboardingService:
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
         content = row["content"] or ""
+        chosen = set(d.selected_relations or [])
+        selected = [r for r in a.get("relations") or [] if r["relation_id"] in chosen]
+        declared = (
+            {str(e["key"]) for e in parse_document(content).metadata.get("entities", [])}
+            if content
+            else set()
+        )
+        change = declarations_for(selected, declared) if selected else None
         reason = REASON.format(batch=batch_id[:8], path=row["path"])[:2000]
         request_id = (
             f"onb-{batch_id[:16]}-{item.item_id[:16]}"  # per item: a crash/retry finds the same draft
@@ -710,6 +745,8 @@ class OnboardingService:
         try:
             if item.operation == "update":
                 existing = a["existing_doc"]
+                if change is not None:  # M10: the selected relations as declarations of the change
+                    content = apply_declarations(content, change)
                 detail = await self._proposals.create(
                     user,
                     DraftCreate(
@@ -726,6 +763,8 @@ class OnboardingService:
             ):  # the file's own YAML is kept; the person's decisions are merged into it
                 if d.fields or set(item.related_ids) != set(a.get("yaml_related_ids") or []):
                     content = self._merged_yaml(content, d, item)
+                if change is not None:
+                    content = apply_declarations(content, change)
                 detail = await self._proposals.create_imported(
                     user, content, reason=reason, client_request_id=request_id
                 )
@@ -743,6 +782,8 @@ class OnboardingService:
                     type=DocType(doc_type)
                     if doc_type in {t.value for t in DocType} and not item.template_id
                     else None,
+                    entities=change.add_entities if change else [],
+                    entity_relations=change.add_relations if change else [],
                 )
                 body = (a.get("body") or content).strip("\n") + "\n"
                 detail = await self._proposals.create_new_document(

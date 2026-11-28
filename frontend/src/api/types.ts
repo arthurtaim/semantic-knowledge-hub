@@ -2850,6 +2850,7 @@ export interface OnboardingItem {
   errors: number;
   warnings: number;
   links: number;
+  relations?: number;
   needs_review: boolean;
   excluded: boolean;
   ai_state: OnboardingAiState;
@@ -2870,6 +2871,8 @@ export interface OnboardingItemDetail extends OnboardingItem {
   diagnostics: OnboardingDiagnostic[];
   fields: OnboardingField[];
   candidate_links: OnboardingLink[];
+  /** M10: entity relation hypotheses across the batch (unchecked; a chosen one becomes a declaration of the draft). */
+  relation_candidates?: OnboardingRelation[];
   decisions: OnboardingDecisions;
   body_preview: string;
   preview_html: string;
@@ -2933,6 +2936,7 @@ export interface OnboardingItemPatch {
   operation?: OnboardingOperation;
   fields?: Record<string, unknown>;
   selected_links?: string[];
+  selected_relations?: string[];
   reviewed?: boolean;
 }
 
@@ -3224,4 +3228,25 @@ export interface PromotionResult {
   proposals: { id: string; document_id: string; status: string }[];
   candidates: RelationCandidateDetail[];
   note: string;
+}
+
+export interface OnboardingRelation {
+  relation_id: string;
+  subject: CandidateEndpoint | (Omit<CandidateEndpoint, "resolution"> & { resolution: "in_batch" });
+  predicate: EntityPredicate;
+  predicate_label: string;
+  object: CandidateEndpoint | (Omit<CandidateEndpoint, "resolution"> & { resolution: "in_batch" });
+  excerpt: string;
+  section: string | null;
+  start_offset: number;
+  end_offset: number;
+  method: string;
+  certainty: string;
+  explanation: string;
+  selectable: boolean;
+  unresolved_reason: string | null;
+  conflicts: { path: string; excerpt: string }[];
+  selected_by_user: boolean;
+  status: "candidate";
+  bound_to_entity_graph: false;
 }

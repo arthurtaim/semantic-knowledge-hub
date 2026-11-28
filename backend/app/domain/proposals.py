@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -114,6 +114,10 @@ class NewDocumentMetadata(BaseModel):
     related_ids: list[str] = Field(default_factory=list, max_length=50)
     source_refs: list[str] = Field(default_factory=list, max_length=50)
     summary: str | None = Field(default=None, max_length=1000)
+    # M9/M10 (docs/ENTITY_GRAPH.md): entity declarations written into the generated frontmatter as they are; the
+    # document check validates them like a hand-written file. Empty: none (a stored draft keeps its own).
+    entities: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    entity_relations: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     # The catalogue section. A document of a template takes the template's type (another value is
     # `422 template_type_mismatch`); a blank document takes this one — on creation `guide` when it is empty,
     # on a save the type it already has. Only the existing `DocType` values (never invented).

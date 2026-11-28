@@ -69,6 +69,7 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
   const [error, setError] = useState<ApiError | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Set<string>>(new Set());
+  const [relations, setRelations] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -76,6 +77,7 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
     setDetail(item);
     setDraft(Object.fromEntries(EDITABLE.map((name) => [name, asText(current(item.fields, name)?.value)])));
     setLinks(new Set(item.candidate_links.filter((l) => l.selected_by_user).map((l) => l.link_id)));
+    setRelations(new Set((item.relation_candidates ?? []).filter((r) => r.selected_by_user).map((r) => r.relation_id)));
   }
 
   useEffect(() => {
@@ -119,7 +121,10 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
       fields[name] = name === "tags" ? value.split(",").map((t) => t.trim()).filter(Boolean) : value || null;
     }
     const selected = [...links];
-    void save({ fields, selected_links: selected, reviewed: true }, "Решения сохранены, файл отмечен как проверенный.");
+    void save(
+      { fields, selected_links: selected, ...((detail.relation_candidates ?? []).length ? { selected_relations: [...relations] } : {}), reviewed: true },
+      "Решения сохранены, файл отмечен как проверенный.",
+    );
   }
 
   if (error) return <ErrorState error={error} title="Файл не открывается" />;
@@ -269,6 +274,44 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
             </ul>
           )}
           <p className="muted onb-links__note">Связь — только кандидат: в графе она появится после ревью, merge и синхронизации документа.</p>
+
+          {(detail.relation_candidates ?? []).length ? (
+            <>
+              <h3 className="onb-inspector__sub">Сущности и связи (гипотезы)</h3>
+              <ul className="onb-links" aria-label="Связи сущностей (гипотезы)">
+                {(detail.relation_candidates ?? []).map((rel) => (
+                  <li key={rel.relation_id}>
+                    <label className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={relations.has(rel.relation_id)}
+                        disabled={!editable || !rel.selectable}
+                        onChange={(e) => {
+                          const next = new Set(relations);
+                          if (e.target.checked) next.add(rel.relation_id);
+                          else next.delete(rel.relation_id);
+                          setRelations(next);
+                        }}
+                      />{" "}
+                      {rel.subject.label} {rel.predicate_label} {rel.object.label}
+                    </label>
+                    <span className="onb-evidence">«{rel.excerpt}»</span>
+                    {rel.unresolved_reason ? <span className="muted"> {rel.unresolved_reason}</span> : null}
+                    {rel.conflicts.map((c) => (
+                      <span key={c.path} className="candidate__conflict">
+                        {" "}
+                        Противоречит: {c.path} — «{c.excerpt}»
+                      </span>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted onb-links__note">
+                Отмеченная связь попадёт в черновик документа как объявление с этой цитатой. Фактом графа она станет только после
+                ревью, merge и синхронизации.
+              </p>
+            </>
+          ) : null}
 
           {editable ? (
             <div className="onb-inspector__actions">

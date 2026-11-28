@@ -194,6 +194,49 @@ describe("Массовый импорт", () => {
     expect(within(panel).getByRole("button", { name: "Сохранить решения" })).toBeEnabled();
   });
 
+  it("entity relation hypotheses are unchecked, quoted and saved only when chosen", async () => {
+    const rel = {
+      relation_id: "r1",
+      subject: { label: "INT-ZETA-DEMO", kind: "integration", resolution: "new", entity_id: null, candidates: [], proposed_key: "INT-ZETA-DEMO" },
+      predicate: "writes_to",
+      predicate_label: "записывает в",
+      object: { label: "DATASET-ZETA-DEMO", kind: "dataset", resolution: "in_batch", entity_id: "ent:dataset:DATASET-ZETA-DEMO", candidates: [], proposed_key: null },
+      excerpt: "INT-ZETA-DEMO writes `model_code` into dataset DATASET-ZETA-DEMO every night.",
+      section: "Поток Zeta",
+      start_offset: 0,
+      end_offset: 70,
+      method: "rule",
+      certainty: "explicit",
+      explanation: "e",
+      selectable: true,
+      unresolved_reason: null,
+      conflicts: [{ path: "denial.md", excerpt: "INT-ZETA-DEMO does not write into DATASET-ZETA-DEMO." }],
+      selected_by_user: false,
+      status: "candidate",
+      bound_to_entity_graph: false,
+    };
+    const blocked = { ...rel, relation_id: "r2", object: { ...rel.object, label: "STAGE", resolution: "ambiguous", entity_id: null }, selectable: false, unresolved_reason: "«STAGE» соответствует нескольким сущностям", conflicts: [], excerpt: "INT-ZETA-DEMO writes into STAGE every night." };
+    const calls = mockApi([
+      ...base,
+      { path: new RegExp(`/api/onboarding/batches/${BATCH}$`), body: batch() },
+      { path: /\/items\/aaaaaaaaaaaaaaaa$/, body: { ...DETAIL, relation_candidates: [rel, blocked] } },
+      { method: "PATCH", path: /\/items\/aaaaaaaaaaaaaaaa$/, body: { ...DETAIL, relation_candidates: [{ ...rel, selected_by_user: true }, blocked], revision: 2 } },
+    ]);
+    renderRoutes(`/documents/onboarding?batch=${BATCH}`, ROUTES);
+    await userEvent.click(await screen.findByRole("button", { name: "profile.md" }));
+    const panel = await screen.findByRole("region", { name: "Файл profile.md" });
+    const list = within(panel).getByRole("list", { name: "Связи сущностей (гипотезы)" });
+    const box = within(list).getByRole("checkbox", { name: /INT-ZETA-DEMO записывает в DATASET-ZETA-DEMO/ });
+    expect(box).not.toBeChecked();
+    expect(within(list).getByRole("checkbox", { name: /записывает в STAGE/ })).toBeDisabled();
+    expect(within(list).getByText(/Противоречит: denial.md/)).toBeInTheDocument();
+    expect(within(list).getByText(/writes `model_code` into dataset/)).toBeInTheDocument();
+    await userEvent.click(box);
+    await userEvent.click(within(panel).getByRole("button", { name: "Сохранить решения" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ selected_relations: ["r1"] });
+  });
+
   it("an expired batch says so and allows nothing", async () => {
     mockApi([...base, { path: new RegExp(`/api/onboarding/batches/${BATCH}$`), body: batch({ state: "expired" }) }]);
     renderRoutes(`/documents/onboarding?batch=${BATCH}`, ROUTES);

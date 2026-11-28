@@ -96,6 +96,35 @@ class DuplicateRef(BaseModel):
     message: str
 
 
+class RelationSuggestion(BaseModel):
+    """M10 in M8: an entity relation HYPOTHESIS found in a staged file (rules over the whole batch + the reader's
+    verified entity graph). Selected by the person, it is written into the file's draft as an `entity_relations`
+    declaration with its exact quote; it is never a graph fact before the draft is reviewed, merged and synced."""
+
+    relation_id: str
+    subject: dict[
+        str, Any
+    ]  # {label, kind, resolution: resolved|in_batch|ambiguous|new, entity_id, candidates, proposed_key}
+    predicate: str
+    predicate_label: str
+    object: dict[str, Any]
+    excerpt: str
+    section: str | None = None
+    start_offset: int
+    end_offset: int
+    method: str = "rule"
+    certainty: str = "explicit"
+    explanation: str = ""
+    selectable: bool
+    unresolved_reason: str | None = None
+    conflicts: list[dict[str, Any]] = Field(
+        default_factory=list
+    )  # [{path, excerpt}] — a staged file denies it
+    selected_by_user: bool = False
+    status: Literal["candidate"] = "candidate"
+    bound_to_entity_graph: Literal[False] = False
+
+
 class ItemDecisions(BaseModel):
     """What the person decided for one file; empty = the suggestions as shown."""
 
@@ -103,6 +132,7 @@ class ItemDecisions(BaseModel):
     operation: Operation | None = None
     fields: dict[str, Any] = Field(default_factory=dict)  # EDITABLE_FIELDS only
     selected_links: list[str] | None = None  # CandidateLink.link_id; None = the defaults of the analysis
+    selected_relations: list[str] | None = None  # RelationSuggestion.relation_id; None = none selected
     reviewed: bool = False
 
 
@@ -136,6 +166,7 @@ class ItemSummary(BaseModel):
     errors: int = 0
     warnings: int = 0
     links: int = 0
+    relations: int = 0  # M10 relation hypotheses found in the file
     needs_review: bool = True
     excluded: bool = False
     ai_state: AiState = "none"
@@ -148,6 +179,7 @@ class ItemDetail(ItemSummary):
     diagnostics: list[Diagnostic] = Field(default_factory=list)
     fields: list[FieldSuggestion] = Field(default_factory=list)
     candidate_links: list[CandidateLink] = Field(default_factory=list)
+    relation_candidates: list[RelationSuggestion] = Field(default_factory=list)
     decisions: ItemDecisions = Field(default_factory=ItemDecisions)
     body_preview: str = ""  # the extracted text (plain), capped
     preview_html: str = ""  # sanitized HTML rendered by the server; raw bytes are never rendered
@@ -213,6 +245,7 @@ class ItemPatch(BaseModel):
     operation: Operation | None = None
     fields: dict[str, Any] | None = None
     selected_links: list[str] | None = Field(default=None, max_length=200)
+    selected_relations: list[str] | None = Field(default=None, max_length=50)
     reviewed: bool | None = None
 
     @field_validator("fields")
@@ -240,6 +273,7 @@ class PlannedItem(BaseModel):
     title: str
     template_id: str | None
     related_ids: list[str]
+    entity_relations: int = 0  # M10: selected relation declarations written into the draft
     errors: list[Diagnostic] = Field(default_factory=list)
 
 
