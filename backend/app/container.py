@@ -57,6 +57,8 @@ from app.services.onboarding.suggest import OnboardingSuggester
 from app.services.proposals import ProposalService, ProposalStore
 from app.services.publications import PublicationService, PublicationStore
 from app.services.query_rewrite import QueryRewriter, RewriteSettings
+from app.services.relationship_discovery.service import DiscoveryLimits, RelationshipDiscoveryService
+from app.services.relationship_discovery.store import DiscoveryCandidateStore
 from app.services.search import SearchService
 from app.services.skills import AssistantSkillService
 from app.services.template_hub import TemplateHubService
@@ -112,6 +114,7 @@ class Container:
     work_drafts: TaskDraftService
     onboarding: OnboardingService
     entity_graph: EntityGraphService
+    relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
     discovery: DiscoveryStore | None = None
     external: ExternalEvidenceService | None = None
@@ -508,6 +511,17 @@ def build_container(settings: Settings) -> Container:
         ai_items=settings.onboarding_ai_items,
     )
     onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
+    relationship_discovery = RelationshipDiscoveryService(
+        DiscoveryCandidateStore(settings.app_state_file),
+        knowledge=knowledge,
+        entity_graph=entity_graph,
+        proposals=proposal_service,
+        provider=ai,
+        limits=DiscoveryLimits(
+            max_documents=settings.relationship_discovery_max_documents,
+            model_calls=settings.relationship_discovery_model_calls,
+        ),
+    )
     ai_workflows = AiWorkflowService(
         store=AiProposalStore(settings.app_state_file),
         ai=ai,
@@ -627,6 +641,7 @@ def build_container(settings: Settings) -> Container:
         work_drafts=work_drafts,
         onboarding=onboarding,
         entity_graph=entity_graph,
+        relationship_discovery=relationship_discovery,
         conversations=conversations,
         discovery=discovery,
         external=external,

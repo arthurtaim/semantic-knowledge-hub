@@ -1,0 +1,693 @@
+"""M10 relationship discovery service (docs/RELATIONSHIP_DISCOVERY.md): bounded background runs over approved documents
+the actor may read, a review queue with stale-source protection and an audit trail, and promotion ONLY through the
+existing document governance (an UPDATE draft of the source document that declares the relation with its exact quote).
+
+Status flow: pending_review → accepted_for_submission | rejected | needs_more_evidence (| stale when the source changed)
+→ submitted (a draft exists) → materialized_verified (computed: the merged + synced document now declares it).
+Every read is computed from the reader's snapshot: a candidate from a hidden document does not exist for that reader.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.entities import (
+    ENTITY_KEY_RE,
+    PREDICATE_LABELS,
+    EntityKind,
+    EntityPredicate,
+    entity_id,
+    normalize_label,
+    predicate_allows,
+)
+from app.domain.models import DocStatus, UserContext
+from app.domain.proposals import DraftCreate, ProposalDetail
+from app.errors import ApiError
+from app.services import entity_declarations as decl
+from app.services.entity_graph import EntityGraph, EntityGraphService
+from app.services.relationship_discovery.extract import (
+    Candidate,
+    Endpoint,
+    Registry,
+    SourceText,
+    extract_model,
+    extract_rules,
+)
+from app.services.relationship_discovery.store import DiscoveryCandidateStore
+
+logger = logging.getLogger("skh.relationship_discovery")
+OPEN_STATES = ("pending_review", "needs_more_evidence", "accepted_for_submission", "stale")
+REVIEW_ACTIONS = ("accept", "reject", "edit", "needs_more_evidence")
+
+
+@dataclass(frozen=True)
+class DiscoveryLimits:
+    max_documents: int = 200
+    model_calls: int = 40
+    model_calls_per_document: int = 3
+
+
+def _endpoint(data: str) -> Endpoint:
+    raw = json.loads(data)
+    return Endpoint(
+        raw["label"],
+        raw.get("kind"),
+        raw["resolution"],
+        raw.get("entity_id"),
+        tuple(raw.get("candidates") or ()),
+        raw.get("proposed_key"),
+    )
+
+
+def _endpoint_json(ep: Endpoint) -> str:
+    return json.dumps({**asdict(ep), "candidates": list(ep.candidates)}, ensure_ascii=False)
+
+
+def _triple_key(subject: Endpoint, predicate: str, obj: Endpoint) -> str:
+    return f"{subject.ref}|{predicate}|{obj.ref}"
+
+
+class RelationshipDiscoveryService:
+    def __init__(
+        self,
+        store: DiscoveryCandidateStore,
+        *,
+        knowledge: Any,
+        entity_graph: EntityGraphService,
+        proposals: Any,
+        provider: Any,
+        limits: DiscoveryLimits | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.store = store
+        self._knowledge = knowledge
+        self._graph = entity_graph
+        self._proposals = proposals
+        self.provider = provider
+        self.limits = limits or DiscoveryLimits()
+        self._clock = clock
+        self._run_lock = asyncio.Lock()
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def model_available(self) -> bool:
+        return bool(getattr(self.provider, "supports_relationship_discovery", False))
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "model_available": self.model_available,
+            "schema_version": self.store.schema_version(),
+            "limits": asdict(self.limits),
+            "note": None
+            if self.model_available
+            else "Языковая модель не подключена: связи ищутся только по правилам (явные формулировки в одном предложении).",
+        }
+
+    # --- runs ------------------------------------------------------------------------------------------------
+    async def start_run(self, user: UserContext, document_ids: list[str] | None, mode: str) -> dict[str, Any]:
+        if document_ids is not None and len(document_ids) > self.limits.max_documents:
+            raise ApiError(
+                422, "too_many_documents", f"Не больше {self.limits.max_documents} документов за прогон."
+            )
+        run_id = uuid.uuid4().hex
+        self.store.create_run(
+            run_id, actor=user.user_id, mode=mode, scope=document_ids or [], now=self._clock()
+        )
+        task = asyncio.create_task(self._execute(run_id, user, document_ids, mode))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        run = self.store.run(run_id)
+        assert run is not None
+        return run
+
+    def get_run(self, user: UserContext, run_id: str) -> dict[str, Any]:
+        run = self.store.run(run_id)
+        if run is None or run["actor"] != user.user_id:
+            raise ApiError(404, "run_not_found", "Прогон не найден.")
+        return run
+
+    def list_runs(self, user: UserContext) -> list[dict[str, Any]]:
+        return self.store.runs_of(user.user_id)
+
+    async def _execute(
+        self, run_id: str, user: UserContext, document_ids: list[str] | None, mode: str
+    ) -> None:
+        async with self._run_lock:
+            try:
+                await self._run(run_id, user, document_ids, mode)
+            except Exception:  # an unexpected failure is explicit, never a silent half-run
+                logger.exception("relationship discovery run failed id=%s", run_id)
+                self.store.set_run(
+                    run_id,
+                    state="failed",
+                    finished_at=self._clock(),
+                    note="Прогон завершился ошибкой; кандидаты не изменены.",
+                )
+
+    async def _run(self, run_id: str, user: UserContext, document_ids: list[str] | None, mode: str) -> None:
+        self.store.set_run(run_id, state="running", started_at=self._clock())
+        snapshot = await self._knowledge.snapshot(user)
+        graph = await self._graph.graph(user)
+        registry = Registry.from_graph(graph, document_ids=[d.id for d in snapshot.documents.values()])
+        notes: list[str] = []
+        if document_ids:
+            chosen = [snapshot.get(d) for d in dict.fromkeys(document_ids)]
+            docs = [d for d in chosen if d is not None and d.status == DocStatus.approved]
+            if len(docs) < len(chosen):
+                notes.append("Пропущены недоступные или неутверждённые документы.")
+        else:
+            docs = sorted(
+                (d for d in snapshot.documents.values() if d.status == DocStatus.approved), key=lambda d: d.id
+            )
+            if len(docs) > self.limits.max_documents:
+                notes.append(f"Обработаны первые {self.limits.max_documents} документов (лимит прогона).")
+        docs = docs[: self.limits.max_documents]
+        use_model = mode in ("model", "auto") and self.model_available
+        if mode == "model" and not self.model_available:
+            notes.append("Языковая модель не подключена — связи найдены только по правилам.")
+        provider_name = str(getattr(self.provider, "mode", None) or type(self.provider).__name__)
+        model_name = getattr(self.provider, "model", None) or getattr(self.provider, "_model", None)
+        model_error: str | None = None
+        counts = {
+            "candidates": 0,
+            "negatives": 0,
+            "unsupported": 0,
+            "suppressed": 0,
+            "already_verified": 0,
+            "model_calls": 0,
+        }
+        self.store.set_run(run_id, documents_total=len(docs))
+        for done, doc in enumerate(docs, start=1):
+            source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, doc.body)
+            found = extract_rules(source, registry)
+            extra: list[Candidate] = []
+            budget = self.limits.model_calls - counts["model_calls"]
+            if use_model and model_error is None and budget > 0:
+                model = await extract_model(
+                    source,
+                    registry,
+                    self.provider,
+                    provider_name=str(provider_name),
+                    model_version=str(model_name) if model_name else None,
+                    max_calls=min(budget, self.limits.model_calls_per_document),
+                )
+                counts["model_calls"] += model.model_calls
+                counts["unsupported"] += len(model.unsupported)
+                model_error = model.model_error
+                extra = model.candidates
+            seen = {c.triple_key for c in found.candidates}
+            for cand in [*found.candidates, *(c for c in extra if c.triple_key not in seen)]:
+                outcome = self._store_candidate(run_id, cand, graph)
+                counts[outcome] = counts.get(outcome, 0) + 1
+            for neg in found.negatives:
+                if self.store.insert_negative(
+                    {
+                        "run_id": run_id,
+                        "source_doc_id": neg.source_doc_id,
+                        "source_revision": neg.source_revision,
+                        "triple_key": neg.triple_key,
+                        "predicate": neg.predicate,
+                        "subject_json": _endpoint_json(neg.subject),
+                        "object_json": _endpoint_json(neg.object),
+                        "excerpt": neg.excerpt,
+                        "start_offset": neg.start_offset,
+                        "end_offset": neg.end_offset,
+                        "created_at": self._clock(),
+                    }
+                ):
+                    counts["negatives"] += 1
+            self.store.set_run(
+                run_id, documents_done=done, **{k: v for k, v in counts.items() if k != "inserted"}
+            )
+            await asyncio.sleep(0)
+        if model_error:
+            notes.append(f"Модель не ответила ({model_error}) — остальные связи найдены по правилам.")
+        rules_only = mode == "model" and (not use_model or model_error is not None)
+        self.store.set_run(
+            run_id,
+            state="completed_rules_only" if rules_only else "completed",
+            finished_at=self._clock(),
+            model_provider=str(provider_name) if use_model else None,
+            model_version=str(model_name) if use_model and model_name else None,
+            prompt_version="skh-relations/1" if use_model else None,
+            note=" ".join(notes) or None,
+            **{k: v for k, v in counts.items() if k != "inserted"},
+        )
+
+    def _store_candidate(self, run_id: str, cand: Candidate, graph: EntityGraph) -> str:
+        if self.store.suppressed(cand.source_doc_id, cand.triple_key):
+            return "suppressed"
+        if cand.subject.entity_id and cand.object.entity_id:
+            rel = graph.relation(cand.subject.entity_id, cand.predicate, cand.object.entity_id)
+            if rel is not None and any(e.document_id == cand.source_doc_id for e in rel.evidence):
+                return "already_verified"
+        previous = self.store.latest_for(cand.source_doc_id, cand.triple_key)
+        inserted = self.store.insert_candidate(
+            {
+                "id": uuid.uuid4().hex,
+                "run_id": run_id,
+                "source_doc_id": cand.source_doc_id,
+                "source_revision": cand.source_revision,
+                "source_status": cand.source_status,
+                "triple_key": cand.triple_key,
+                "subject_json": _endpoint_json(cand.subject),
+                "predicate": cand.predicate,
+                "object_json": _endpoint_json(cand.object),
+                "section": cand.section,
+                "start_offset": cand.start_offset,
+                "end_offset": cand.end_offset,
+                "excerpt": cand.excerpt,
+                "excerpt_hash": cand.excerpt_hash,
+                "confidence": cand.confidence,
+                "method": cand.method,
+                "certainty": cand.certainty,
+                "explanation": cand.explanation,
+                "model_provider": cand.model_provider,
+                "model_version": cand.model_version,
+                "prompt_version": cand.prompt_version,
+                "supersedes_candidate": previous["id"]
+                if previous and previous["source_revision"] != cand.source_revision
+                else None,
+                "created_at": self._clock(),
+            }
+        )
+        return "candidates" if inserted else "inserted"
+
+    # --- views -----------------------------------------------------------------------------------------------
+    async def _scope(self, user: UserContext) -> tuple[KnowledgeSnapshot, EntityGraph]:
+        return await self._knowledge.snapshot(user), await self._graph.graph(user)
+
+    def _state(self, row: dict[str, Any], snapshot: KnowledgeSnapshot, graph: EntityGraph) -> str:
+        stored = str(row["review_state"])
+        doc = snapshot.get(row["source_doc_id"])
+        if stored in ("pending_review", "needs_more_evidence", "accepted_for_submission") and (
+            doc is None or doc.revision != row["source_revision"]
+        ):
+            return "stale"
+        if stored == "submitted":
+            s, o = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
+            sid = s.entity_id or (entity_id(s.kind, s.proposed_key) if s.kind and s.proposed_key else None)
+            oid = o.entity_id or (entity_id(o.kind, o.proposed_key) if o.kind and o.proposed_key else None)
+            rel = graph.relation(sid, row["predicate"], oid) if sid and oid else None
+            if (
+                rel is not None
+                and rel.status == "verified"
+                and any(e.document_id == row["source_doc_id"] for e in rel.evidence)
+            ):
+                return "materialized_verified"
+        return stored
+
+    def _view(
+        self,
+        row: dict[str, Any],
+        snapshot: KnowledgeSnapshot,
+        graph: EntityGraph,
+        rows: list[dict[str, Any]],
+        negatives: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        doc = snapshot.get(row["source_doc_id"])
+        same = {
+            r["source_doc_id"]
+            for r in rows
+            if r["triple_key"] == row["triple_key"] and r["review_state"] != "rejected"
+        }
+        return {
+            "id": row["id"],
+            "extraction_run_id": row["run_id"],
+            "source_doc_id": row["source_doc_id"],
+            "source_title": doc.title if doc else row["source_doc_id"],
+            "source_revision": row["source_revision"],
+            "current_source_revision": doc.revision if doc else None,
+            "source_status": row["source_status"],
+            "triple_key": row["triple_key"],
+            "supporting_documents": len(same),
+            "subject": json.loads(row["subject_json"]),
+            "predicate": row["predicate"],
+            "predicate_label": PREDICATE_LABELS.get(row["predicate"], row["predicate"]),
+            "object": json.loads(row["object_json"]),
+            "section": row["section"],
+            "start_offset": row["start_offset"],
+            "end_offset": row["end_offset"],
+            "excerpt": row["excerpt"],
+            "excerpt_hash": row["excerpt_hash"],
+            "confidence": row["confidence"],
+            "method": row["method"],
+            "certainty": row["certainty"],
+            "explanation": row["explanation"],
+            "model_provider": row["model_provider"],
+            "model_version": row["model_version"],
+            "prompt_version": row["prompt_version"],
+            "review_state": self._state(row, snapshot, graph),
+            "reviewer": row["reviewer"],
+            "reviewed_at": row["reviewed_at"],
+            "rejection_reason": row["rejection_reason"],
+            "supersedes_candidate": row["supersedes_candidate"],
+            "proposal_id": row["proposal_id"],
+            "revision": row["revision"],
+            "created_at": row["created_at"],
+            "conflicts": [
+                {
+                    "source_doc_id": n["source_doc_id"],
+                    "excerpt": n["excerpt"],
+                    "start_offset": n["start_offset"],
+                    "end_offset": n["end_offset"],
+                }
+                for n in negatives
+                if n["triple_key"] == row["triple_key"]
+            ],
+        }
+
+    async def list_candidates(
+        self, user: UserContext, state: str | None = None, document_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        snapshot, graph = await self._scope(user)
+        visible = {d.id for d in snapshot.documents.values()}
+        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
+        negatives = [n for n in self.store.negatives() if n["source_doc_id"] in visible]
+        views = [
+            self._view(r, snapshot, graph, rows, negatives)
+            for r in rows
+            if document_id is None or r["source_doc_id"] == document_id
+        ]
+        if state in (None, "", "open"):
+            return [v for v in views if v["review_state"] in OPEN_STATES]
+        if state == "all":
+            return views
+        return [v for v in views if v["review_state"] == state]
+
+    async def _visible(
+        self, user: UserContext, candidate_id: str
+    ) -> tuple[dict[str, Any], KnowledgeSnapshot, EntityGraph]:
+        snapshot, graph = await self._scope(user)
+        row = self.store.candidate(candidate_id)
+        if row is None or snapshot.get(row["source_doc_id"]) is None:
+            raise ApiError(
+                404, "candidate_not_found", "Кандидат не найден."
+            )  # hidden and missing look the same
+        return row, snapshot, graph
+
+    async def get_candidate(self, user: UserContext, candidate_id: str) -> dict[str, Any]:
+        row, snapshot, graph = await self._visible(user, candidate_id)
+        visible = {d.id for d in snapshot.documents.values()}
+        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
+        negatives = [n for n in self.store.negatives() if n["source_doc_id"] in visible]
+        view = self._view(row, snapshot, graph, rows, negatives)
+        view["events"] = [
+            {k: e[k] for k in ("action", "actor", "reason", "request_id", "source_revision", "created_at")}
+            | {"before": json.loads(e["before_json"]), "after": json.loads(e["after_json"])}
+            for e in self.store.events(candidate_id)
+        ]
+        return view
+
+    # --- review ----------------------------------------------------------------------------------------------
+    async def review(
+        self,
+        user: UserContext,
+        candidate_id: str,
+        *,
+        action: str,
+        expected_source_revision: str,
+        expected_revision: int,
+        reason: str | None,
+        edit: dict[str, Any] | None,
+        request_id: str | None,
+    ) -> dict[str, Any]:
+        row, snapshot, graph = await self._visible(user, candidate_id)
+        doc = snapshot.get(row["source_doc_id"])
+        assert doc is not None
+        state = self._state(row, snapshot, graph)
+        if state in ("submitted", "materialized_verified"):
+            raise ApiError(409, "candidate_closed", "Связь уже отправлена на ревью документа.")
+        if doc.revision != row["source_revision"] or expected_source_revision != row["source_revision"]:
+            if row["review_state"] != "stale":
+                self._record(row, user, "stale", {"review_state": "stale"}, None, request_id)
+            raise ApiError(
+                409,
+                "candidate_stale",
+                "Документ изменился после поиска связей: запустите поиск заново.",
+                {"current_revision": doc.revision},
+            )
+        target = {
+            "accept": "accepted_for_submission",
+            "reject": "rejected",
+            "needs_more_evidence": "needs_more_evidence",
+        }.get(action)
+        if target and row["review_state"] == target:
+            return await self.get_candidate(user, candidate_id)  # replay: no second audit record
+        if row["revision"] != expected_revision:
+            raise ApiError(
+                409,
+                "stale_revision",
+                "Кандидата уже изменили: обновите страницу.",
+                {"current_revision": row["revision"]},
+            )
+        subject, obj = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
+        changes: dict[str, Any]
+        if action == "accept":
+            for ep in (subject, obj):
+                if ep.resolution == "ambiguous" or (
+                    ep.resolution != "resolved" and not (ep.kind and ep.proposed_key)
+                ):
+                    raise ApiError(
+                        422,
+                        "endpoint_unresolved",
+                        f"Уточните сущность «{ep.label}»: выберите существующую или задайте ключ.",
+                    )
+            negatives = [
+                n
+                for n in self.store.negatives()
+                if n["triple_key"] == row["triple_key"] and snapshot.get(n["source_doc_id"])
+            ]
+            if negatives and not (reason and reason.strip()):
+                raise ApiError(
+                    422,
+                    "conflict_reason_required",
+                    "Есть противоречащий источник: укажите, почему связь всё же верна.",
+                )
+            changes = {
+                "review_state": "accepted_for_submission",
+                "reviewer": user.user_id,
+                "reviewed_at": self._clock(),
+            }
+        elif action == "reject":
+            changes = {
+                "review_state": "rejected",
+                "reviewer": user.user_id,
+                "reviewed_at": self._clock(),
+                "rejection_reason": (reason or "")[:500] or None,
+            }
+        elif action == "needs_more_evidence":
+            changes = {
+                "review_state": "needs_more_evidence",
+                "reviewer": user.user_id,
+                "reviewed_at": self._clock(),
+            }
+        elif action == "edit":
+            changes = self._edited(row, subject, obj, edit or {}, graph)
+        else:
+            raise ApiError(422, "invalid_action", "Действие: accept, reject, edit или needs_more_evidence.")
+        if not self.store.update_candidate(candidate_id, expected_revision, **changes):
+            raise ApiError(409, "stale_revision", "Кандидата уже изменили: обновите страницу.")
+        self._record(row, user, action, changes, reason, request_id)
+        if action == "reject":
+            self.store.suppress(
+                row["source_doc_id"],
+                changes.get("triple_key", row["triple_key"]),
+                candidate_id,
+                user.user_id,
+                self._clock(),
+            )
+        return await self.get_candidate(user, candidate_id)
+
+    def _record(
+        self,
+        row: dict[str, Any],
+        user: UserContext,
+        action: str,
+        changes: dict[str, Any],
+        reason: str | None,
+        request_id: str | None,
+    ) -> None:
+        if action == "stale":
+            self.store.update_candidate(row["id"], row["revision"], review_state="stale")
+        before = {k: row.get(k) for k in changes if k in row}
+        self.store.add_event(
+            row["id"],
+            actor=user.user_id,
+            action=action,
+            before_json=json.dumps(before, ensure_ascii=False, default=str),
+            after_json=json.dumps(changes, ensure_ascii=False, default=str),
+            reason=(reason or None) and reason[:500],
+            request_id=request_id,
+            source_revision=row["source_revision"],
+            created_at=self._clock(),
+        )
+
+    def _edited(
+        self, row: dict[str, Any], subject: Endpoint, obj: Endpoint, edit: dict[str, Any], graph: EntityGraph
+    ) -> dict[str, Any]:
+        predicate = str(edit.get("predicate") or row["predicate"])
+        if predicate not in {p.value for p in EntityPredicate}:
+            raise ApiError(422, "invalid_predicate", "Неизвестный тип связи.")
+
+        def apply(ep: Endpoint, change: dict[str, Any] | None) -> Endpoint:
+            if not change:
+                return ep
+            if change.get("entity_id"):
+                ent = graph.entities.get(str(change["entity_id"]))
+                if ent is None:
+                    raise ApiError(422, "entity_unknown", "Такой подтверждённой сущности нет.")
+                labels = {normalize_label(x) for x in (ent.key, ent.canonical_name, *ent.aliases)}
+                if ent.id not in ep.candidates and not any(
+                    label and label in normalize_label(row["excerpt"]) for label in labels
+                ):
+                    raise ApiError(422, "endpoint_not_in_quote", "Выбранная сущность не названа в цитате.")
+                return Endpoint(ep.label, ent.kind, "resolved", entity_id=ent.id)
+            key, kind = str(change.get("key") or ""), str(change.get("kind") or "")
+            if not ENTITY_KEY_RE.fullmatch(key) or kind not in {k.value for k in EntityKind}:
+                raise ApiError(
+                    422,
+                    "invalid_entity",
+                    "Новая сущность: ключ заглавными латинскими буквами и вид из онтологии.",
+                )
+            return Endpoint(str(change.get("name") or ep.label)[:200], kind, "new", proposed_key=key)
+
+        new_subject, new_object = apply(subject, edit.get("subject")), apply(obj, edit.get("object"))
+        if (
+            new_subject.kind
+            and new_object.kind
+            and not predicate_allows(
+                EntityPredicate(predicate), EntityKind(new_subject.kind), EntityKind(new_object.kind)
+            )
+        ):
+            raise ApiError(422, "domain_range_violation", "Связь недопустима между этими видами сущностей.")
+        return {
+            "subject_json": _endpoint_json(new_subject),
+            "object_json": _endpoint_json(new_object),
+            "predicate": predicate,
+            "triple_key": _triple_key(new_subject, predicate, new_object),
+            "review_state": "pending_review",
+        }
+
+    # --- promotion -------------------------------------------------------------------------------------------
+    def _declarations(self, rows: list[dict[str, Any]], graph: EntityGraph) -> decl.DeclarationChange:
+        change = decl.DeclarationChange()
+        added: set[str] = set()
+        for row in rows:
+            keys = []
+            for ep in (_endpoint(row["subject_json"]), _endpoint(row["object_json"])):
+                if ep.resolution == "resolved" and ep.entity_id in graph.entities:
+                    keys.append(graph.entities[ep.entity_id].key)
+                    continue
+                if not (ep.kind and ep.proposed_key):
+                    raise ApiError(422, "endpoint_unresolved", f"Уточните сущность «{ep.label}».")
+                keys.append(ep.proposed_key)
+                if ep.proposed_key not in added and entity_id(ep.kind, ep.proposed_key) not in graph.entities:
+                    added.add(ep.proposed_key)
+                    change.add_entities.append({"key": ep.proposed_key, "kind": ep.kind, "name": ep.label})
+            change.add_relations.append(
+                {
+                    "subject": keys[0],
+                    "predicate": row["predicate"],
+                    "object": keys[1],
+                    "quote": " ".join(str(row["excerpt"]).split())[:500],
+                }
+            )
+        return change
+
+    async def _groups(
+        self, user: UserContext, candidate_ids: list[str], *, allow_submitted: bool
+    ) -> tuple[KnowledgeSnapshot, EntityGraph, dict[str, list[dict[str, Any]]]]:
+        snapshot, graph = await self._scope(user)
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for cid in dict.fromkeys(candidate_ids):
+            row = self.store.candidate(cid)
+            if row is None or snapshot.get(row["source_doc_id"]) is None:
+                raise ApiError(404, "candidate_not_found", "Кандидат не найден.")
+            state = self._state(row, snapshot, graph)
+            if state == "stale":
+                raise ApiError(
+                    409, "candidate_stale", "Документ изменился после поиска связей: запустите поиск заново."
+                )
+            allowed = (
+                ("accepted_for_submission", "submitted", "materialized_verified")
+                if allow_submitted
+                else ("accepted_for_submission",)
+            )
+            if state not in allowed:
+                raise ApiError(409, "candidate_not_accepted", "Отправить можно только принятые связи.")
+            groups.setdefault(row["source_doc_id"], []).append(row)
+        return snapshot, graph, groups
+
+    async def preview_promotion(self, user: UserContext, candidate_ids: list[str]) -> list[dict[str, Any]]:
+        snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=False)
+        out = []
+        for doc_id, rows in groups.items():
+            doc = snapshot.get(doc_id)
+            assert doc is not None
+            raw = decl.apply_declarations(doc.raw, self._declarations(rows, graph))
+            out.append({"document": doc, "raw": raw, "rows": rows})
+        return out
+
+    async def submit(
+        self, user: UserContext, candidate_ids: list[str], request_id: str | None
+    ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
+        snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=True)
+        proposals: list[ProposalDetail] = []
+        for doc_id, rows in groups.items():
+            doc = snapshot.get(doc_id)
+            assert doc is not None
+            pending = [r for r in rows if r["review_state"] == "accepted_for_submission"]
+            done = {r["proposal_id"] for r in rows if r["proposal_id"]}
+            if not pending:  # replay: the drafts already exist
+                for pid in done:
+                    proposals.append(await self._proposals.get(user, pid))
+                continue
+            raw = decl.apply_declarations(doc.raw, self._declarations(pending, graph))
+            issues = decl.validate(raw)
+            if issues:
+                raise ApiError(
+                    422,
+                    "declaration_invalid",
+                    "Объявление не проходит проверку.",
+                    {"issues": [i.model_dump() for i in issues]},
+                )
+            ids = ",".join(sorted(r["id"] for r in pending))
+            request = "rd-" + hashlib.sha256(f"{doc_id}|{ids}".encode()).hexdigest()[:40]
+            detail = await self._proposals.create(
+                user,
+                DraftCreate(
+                    document_id=doc_id,
+                    base_revision=doc.revision,
+                    proposed_content=raw,
+                    reason=f"Обнаружение связей: {len(pending)} связ. из документа «{doc.title}» — принято на ревью кандидатов."[
+                        :2000
+                    ],
+                    origin="ai_suggestion",
+                    client_request_id=request,
+                ),
+            )
+            proposals.append(detail)
+            for row in pending:
+                if self.store.update_candidate(
+                    row["id"], row["revision"], review_state="submitted", proposal_id=detail.id
+                ):
+                    self._record(
+                        row,
+                        user,
+                        "submit",
+                        {"review_state": "submitted", "proposal_id": detail.id},
+                        None,
+                        request_id,
+                    )
+        views = [await self.get_candidate(user, cid) for cid in dict.fromkeys(candidate_ids)]
+        return proposals, views

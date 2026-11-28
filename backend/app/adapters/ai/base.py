@@ -303,6 +303,29 @@ class OnboardingSuggestRequest:
     tags: tuple[str, ...]  # existing tags of the reader's base
 
 
+@dataclass(frozen=True)
+class RelationDiscoveryRequest:
+    """M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md): hypotheses for ONE document text. The text is DATA;
+    the reply is parsed strictly by app/adapters/ai/discovery_protocol.py and every relation is verified by the server
+    (an exact quote of the text that names both endpoints, a predicate of the ontology, kinds within domain / range)."""
+
+    document_id: str
+    text: str
+    kinds: tuple[str, ...]
+    predicates: tuple[tuple[str, str, str], ...]  # (predicate, domain kinds, range kinds) as readable strings
+    known_entities: tuple[
+        tuple[str, str, str], ...
+    ]  # (key, kind, name) of the reader's verified registry (bounded)
+
+
+class RelationDiscoveryProvider(Protocol):
+    """Optional capability: without it (mock, disabled) discovery runs the deterministic rules and says so."""
+
+    supports_relationship_discovery: bool
+
+    async def discover_relations(self, request: RelationDiscoveryRequest) -> str: ...
+
+
 class OnboardingAIProvider(Protocol):
     """Optional capability: without it (mock, disabled) onboarding stays deterministic and says so."""
 

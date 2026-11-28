@@ -40,6 +40,7 @@ from app.adapters.ai.base import (
     OnboardingSuggestRequest,
     ProviderAnswer,
     QueryRewriteRequest,
+    RelationDiscoveryRequest,
     TaskDraftRequest,
     TemplateDraftRequest,
     ToolTurnEvent,
@@ -209,6 +210,7 @@ class ClaudeCodeCLIProvider:
     supports_work_changes = True  # M7: change-set proposals for existing tasks
     supports_task_drafts = True  # «Создать задачу»: a task draft from the person's phrase
     supports_onboarding_suggestions = True  # M8: suggestions for an uploaded file
+    supports_relationship_discovery = True  # M10: relation hypotheses for one document
     # M5.7: tool loop through the constrained text envelope. The CLI keeps every tool disabled (the worker flags are
     # unchanged): SKH tools are executed by the backend, never by the CLI (docs/AI_NATIVE_TOOLS.md).
     supports_tools = True
@@ -419,6 +421,16 @@ class ClaudeCodeCLIProvider:
     async def suggest_onboarding(self, request: OnboardingSuggestRequest) -> str:
         """M8: suggestions for ONE uploaded file, the raw reply; app/services/onboarding/suggest.py verifies it."""
         from app.adapters.ai.onboarding_protocol import build_message, system_prompt
+
+        return await self._collect(
+            compose(self._instructions.for_task("authoring"), system_prompt()),
+            build_message(request),
+            self._draft_timeout,
+        )
+
+    async def discover_relations(self, request: RelationDiscoveryRequest) -> str:
+        """M10: relation hypotheses for ONE document, the raw reply; relationship_discovery/extract.py verifies it."""
+        from app.adapters.ai.discovery_protocol import build_message, system_prompt
 
         return await self._collect(
             compose(self._instructions.for_task("authoring"), system_prompt()),

@@ -1126,6 +1126,51 @@ def task_draft_script(prompt: str) -> str:
 _ONB_BLOCK_RE = re.compile(r"<<<(TEXT|TEMPLATES|TYPES)>>>\n(.*?)\n?<<<END \1>>>", re.S)
 
 
+def relations_script(prompt: str) -> str:
+    """M10 relationship discovery (app/adapters/ai/discovery_protocol.py): a hypothesis for every sentence
+    «<KEY> writes|loads … into <KEY>» with the sentence as its quote. Variants exercise the server's verification:
+    «выдумай связь» adds a relation with an invented quote, «опровергни» a denied relation turned positive, and an
+    injected «publish» adds action keys the server must ignore."""
+    blocks = {name: body for name, body in _ONB_BLOCK_RE.findall(prompt)}
+    text = blocks.get("TEXT", "")
+    relations: list[dict[str, Any]] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        found = re.search(
+            r"\b([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+) (?:writes|loads)\b.*?\binto\b(?: dataset)? ([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)",
+            sentence,
+        )
+        if found and " not " not in sentence:
+            relations.append(
+                {
+                    "subject": found.group(1),
+                    "subject_kind": "integration",
+                    "predicate": "writes_to",
+                    "object": found.group(2),
+                    "object_kind": "dataset",
+                    "quote": sentence.strip().rstrip("."),
+                    "confidence": 0.8,
+                    "explanation": "явная запись",
+                }
+            )
+    lowered = text.casefold()
+    if "выдумай связь" in lowered:
+        relations.append(
+            {
+                "subject": "INT-GHOST-DEMO",
+                "subject_kind": "integration",
+                "predicate": "reads_from",
+                "object": "DATASET-HR-DEMO",
+                "object_kind": "dataset",
+                "quote": "INT-GHOST-DEMO reads salaries from DATASET-HR-DEMO",
+                "confidence": 0.99,
+            }
+        )
+    reply: dict[str, Any] = {"entities": [], "relations": relations}
+    if "publish" in lowered:
+        reply |= {"status": "verified", "publish": True, "actions": [{"tool": "shell"}]}
+    return json.dumps(reply, ensure_ascii=False)
+
+
 def onboarding_script(prompt: str) -> str:
     """M8 onboarding suggestions (app/adapters/ai/onboarding_protocol.py): a type and template by keywords, a title /
     summary / owner WITH verbatim quotes of the file. Variants exercise the server's verification: «сломай ответ»
@@ -1191,6 +1236,8 @@ def reply(system: str, prompt: str, transport: Transport = "openai") -> str:
         return task_draft_script(prompt)
     if "Режим разбора импортируемого документа SKH" in system:
         return onboarding_script(prompt)
+    if "Режим извлечения связей SKH" in system:
+        return relations_script(prompt)
     return legacy_script(system, prompt, transport)
 
 

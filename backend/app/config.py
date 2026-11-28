@@ -158,7 +158,12 @@ class Settings(BaseSettings):
     onboarding_file_mb: int = Field(default=10, ge=1, le=100)  # one file
     onboarding_max_ratio: int = Field(default=50, ge=2, le=1000)  # compression ratio of one ZIP entry
     onboarding_ttl_hours: int = Field(default=72, ge=1, le=24 * 30)
-    onboarding_ai_items: int = Field(default=20, ge=0, le=200)  # model suggestions per batch (bounded calls)
+    onboarding_ai_items: int = Field(default=20, ge=0, le=200)
+    # M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md): documents per run, model calls per run (bounded)
+    relationship_discovery_max_documents: int = Field(default=200, ge=1, le=1000)
+    relationship_discovery_model_calls: int = Field(
+        default=40, ge=0, le=500
+    )  # model suggestions per batch (bounded calls)
     # Assistant chat history (docs/API_CONTRACTS.md v0.7, docs/SECURITY.md «Chat history»): completed turns of a
     # conversation per user AND browser (`X-SKH-Browser`) in the app-state SQLite. A convenience scope, not
     # authentication. Oldest conversations / turns are pruned beyond the limits; nothing older than the retention.
