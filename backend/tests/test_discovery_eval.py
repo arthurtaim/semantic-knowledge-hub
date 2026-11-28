@@ -14,8 +14,9 @@ CASES = Path(__file__).resolve().parents[2] / "fixtures" / "relationship_eval" /
 def test_the_evaluation_is_labelled_scripted_and_keeps_no_hallucination() -> None:
     report = run(CASES, None)
     assert report["mode"] == "SCRIPTED_ONLY" and report["cases"] >= 50
-    assert set(report["splits"]) == {"train", "dev", "eval"} and report["splits"]["eval"]["cases"] >= 15
+    assert set(report["splits"]) == {"train", "dev", "eval", "holdout2"} and report["splits"]["holdout2"]["cases"] >= 15
     verification = report["verification"]
     assert verification["invented_kept"] == 0 and verification["denied_kept"] == 0
+    assert verification["swapped_predicate_kept"] == 0  # a true pair with a predicate the text does not state
     assert report["all"]["negation_violations"] == 0
     assert report["all"]["unsupported_evidence_rate"] == 0.0

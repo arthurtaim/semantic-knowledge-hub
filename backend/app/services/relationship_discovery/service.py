@@ -26,7 +26,6 @@ from app.domain.entities import (
     EntityKind,
     EntityPredicate,
     entity_id,
-    normalize_label,
     predicate_allows,
 )
 from app.domain.models import DocStatus, UserContext
@@ -39,6 +38,7 @@ from app.services.relationship_discovery.extract import (
     Endpoint,
     Registry,
     SourceText,
+    _named,
     extract_model,
     extract_rules,
 )
@@ -70,6 +70,26 @@ def _endpoint(data: str) -> Endpoint:
 
 def _endpoint_json(ep: Endpoint) -> str:
     return json.dumps({**asdict(ep), "candidates": list(ep.candidates)}, ensure_ascii=False)
+
+
+def _reader_endpoint(raw: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
+    """The endpoint as THIS reader may see it: an entity id (or ambiguity candidates) outside the reader's graph is
+    dropped, so a candidate never reveals an entity of a document the reader cannot open."""
+    ep = dict(raw)
+    shown = [c for c in ep.get("candidates") or [] if c in graph.entities]
+    if ep.get("entity_id") and ep["entity_id"] not in graph.entities:
+        ep["entity_id"], ep["resolution"] = None, "unknown"
+    if ep.get("resolution") == "ambiguous" and len(shown) < 2:
+        ep["resolution"], shown = "unknown", []
+    ep["candidates"] = shown
+    return ep
+
+
+def _opaque(triple_key: str) -> str:
+    return hashlib.sha256(triple_key.encode("utf-8")).hexdigest()[:20]
+
+
+_HIDDEN_EVENT_KEYS = {"subject_json", "object_json", "triple_key"}
 
 
 def _triple_key(subject: Endpoint, predicate: str, obj: Endpoint) -> str:
@@ -150,7 +170,7 @@ class RelationshipDiscoveryService:
                     run_id,
                     state="failed",
                     finished_at=self._clock(),
-                    note="Прогон завершился ошибкой; кандидаты не изменены.",
+                    note="Прогон завершился ошибкой: кандидаты уже обработанных документов сохранены, остальные не искались.",
                 )
 
     async def _run(self, run_id: str, user: UserContext, document_ids: list[str] | None, mode: str) -> None:
@@ -293,6 +313,10 @@ class RelationshipDiscoveryService:
             doc is None or doc.revision != row["source_revision"]
         ):
             return "stale"
+        if stored == "submitted" and row["proposal_id"]:
+            proposal = self._proposals._store.get(row["proposal_id"])
+            if proposal is not None and str(proposal["status"]) in ("rejected", "conflict"):
+                return "accepted_for_submission"  # the draft was turned down: decide again or resubmit
         if stored == "submitted":
             s, o = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
             sid = s.entity_id or (entity_id(s.kind, s.proposed_key) if s.kind and s.proposed_key else None)
@@ -328,12 +352,12 @@ class RelationshipDiscoveryService:
             "source_revision": row["source_revision"],
             "current_source_revision": doc.revision if doc else None,
             "source_status": row["source_status"],
-            "triple_key": row["triple_key"],
+            "triple_key": _opaque(row["triple_key"]),
             "supporting_documents": len(same),
-            "subject": json.loads(row["subject_json"]),
+            "subject": _reader_endpoint(json.loads(row["subject_json"]), graph),
             "predicate": row["predicate"],
             "predicate_label": PREDICATE_LABELS.get(row["predicate"], row["predicate"]),
-            "object": json.loads(row["object_json"]),
+            "object": _reader_endpoint(json.loads(row["object_json"]), graph),
             "section": row["section"],
             "start_offset": row["start_offset"],
             "end_offset": row["end_offset"],
@@ -372,7 +396,7 @@ class RelationshipDiscoveryService:
         snapshot, graph = await self._scope(user)
         visible = {d.id for d in snapshot.documents.values()}
         rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        negatives = [n for n in self.store.negatives() if n["source_doc_id"] in visible]
+        negatives = self._current_negatives(snapshot)
         views = [
             self._view(r, snapshot, graph, rows, negatives)
             for r in rows
@@ -399,14 +423,29 @@ class RelationshipDiscoveryService:
         row, snapshot, graph = await self._visible(user, candidate_id)
         visible = {d.id for d in snapshot.documents.values()}
         rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        negatives = [n for n in self.store.negatives() if n["source_doc_id"] in visible]
-        view = self._view(row, snapshot, graph, rows, negatives)
+        view = self._view(row, snapshot, graph, rows, self._current_negatives(snapshot))
+
+        def shown(raw: str) -> dict[str, Any]:  # endpoint JSON may name entities the reader cannot see
+            data = json.loads(raw)
+            return {k: v for k, v in data.items() if k not in _HIDDEN_EVENT_KEYS} | (
+                {"endpoints_changed": True} if _HIDDEN_EVENT_KEYS & set(data) else {}
+            )
+
         view["events"] = [
             {k: e[k] for k in ("action", "actor", "reason", "request_id", "source_revision", "created_at")}
-            | {"before": json.loads(e["before_json"]), "after": json.loads(e["after_json"])}
+            | {"before": shown(e["before_json"]), "after": shown(e["after_json"])}
             for e in self.store.events(candidate_id)
         ]
         return view
+
+    def _current_negatives(self, snapshot: KnowledgeSnapshot) -> list[dict[str, Any]]:
+        """Denials of documents the reader sees, from their CURRENT revision only (a corrected text retires them)."""
+        out = []
+        for n in self.store.negatives():
+            doc = snapshot.get(n["source_doc_id"])
+            if doc is not None and doc.revision == n["source_revision"]:
+                out.append(n)
+        return out
 
     # --- review ----------------------------------------------------------------------------------------------
     async def review(
@@ -428,7 +467,11 @@ class RelationshipDiscoveryService:
         if state in ("submitted", "materialized_verified"):
             raise ApiError(409, "candidate_closed", "Связь уже отправлена на ревью документа.")
         if doc.revision != row["source_revision"] or expected_source_revision != row["source_revision"]:
-            if row["review_state"] != "stale":
+            if doc.revision != row["source_revision"] and row["review_state"] in (
+                "pending_review",
+                "needs_more_evidence",
+                "accepted_for_submission",
+            ):
                 self._record(row, user, "stale", {"review_state": "stale"}, None, request_id)
             raise ApiError(
                 409,
@@ -441,7 +484,7 @@ class RelationshipDiscoveryService:
             "reject": "rejected",
             "needs_more_evidence": "needs_more_evidence",
         }.get(action)
-        if target and row["review_state"] == target:
+        if target and state == target:
             return await self.get_candidate(user, candidate_id)  # replay: no second audit record
         if row["revision"] != expected_revision:
             raise ApiError(
@@ -450,7 +493,8 @@ class RelationshipDiscoveryService:
                 "Кандидата уже изменили: обновите страницу.",
                 {"current_revision": row["revision"]},
             )
-        subject, obj = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
+        subject = _endpoint(json.dumps(_reader_endpoint(json.loads(row["subject_json"]), graph)))
+        obj = _endpoint(json.dumps(_reader_endpoint(json.loads(row["object_json"]), graph)))
         changes: dict[str, Any]
         if action == "accept":
             for ep in (subject, obj):
@@ -462,11 +506,7 @@ class RelationshipDiscoveryService:
                         "endpoint_unresolved",
                         f"Уточните сущность «{ep.label}»: выберите существующую или задайте ключ.",
                     )
-            negatives = [
-                n
-                for n in self.store.negatives()
-                if n["triple_key"] == row["triple_key"] and snapshot.get(n["source_doc_id"])
-            ]
+            negatives = [n for n in self._current_negatives(snapshot) if n["triple_key"] == row["triple_key"]]
             if negatives and not (reason and reason.strip()):
                 raise ApiError(
                     422,
@@ -546,10 +586,8 @@ class RelationshipDiscoveryService:
                 ent = graph.entities.get(str(change["entity_id"]))
                 if ent is None:
                     raise ApiError(422, "entity_unknown", "Такой подтверждённой сущности нет.")
-                labels = {normalize_label(x) for x in (ent.key, ent.canonical_name, *ent.aliases)}
-                if ent.id not in ep.candidates and not any(
-                    label and label in normalize_label(row["excerpt"]) for label in labels
-                ):
+                labels = (ent.key, ent.canonical_name, *ent.aliases)
+                if ent.id not in ep.candidates and not any(_named(row["excerpt"], label) for label in labels):
                     raise ApiError(422, "endpoint_not_in_quote", "Выбранная сущность не названа в цитате.")
                 return Endpoint(ep.label, ent.kind, "resolved", entity_id=ent.id)
             key, kind = str(change.get("key") or ""), str(change.get("kind") or "")
@@ -559,7 +597,14 @@ class RelationshipDiscoveryService:
                     "invalid_entity",
                     "Новая сущность: ключ заглавными латинскими буквами и вид из онтологии.",
                 )
-            return Endpoint(str(change.get("name") or ep.label)[:200], kind, "new", proposed_key=key)
+            name = str(change.get("name") or ep.label)[:200]
+            if not any(_named(row["excerpt"], label) for label in (key, name)):
+                raise ApiError(
+                    422,
+                    "endpoint_not_in_quote",
+                    "Новая сущность должна быть названа в цитате (ключом или названием).",
+                )
+            return Endpoint(name, kind, "new", proposed_key=key)
 
         new_subject, new_object = apply(subject, edit.get("subject")), apply(obj, edit.get("object"))
         if (
@@ -570,11 +615,17 @@ class RelationshipDiscoveryService:
             )
         ):
             raise ApiError(422, "domain_range_violation", "Связь недопустима между этими видами сущностей.")
+        triple = _triple_key(new_subject, predicate, new_object)
+        twin = self.store.latest_for(row["source_doc_id"], triple)
+        if twin is not None and twin["id"] != row["id"] and twin["source_revision"] == row["source_revision"]:
+            raise ApiError(
+                409, "candidate_duplicate", "Такая связь из этого документа уже есть среди кандидатов."
+            )
         return {
             "subject_json": _endpoint_json(new_subject),
             "object_json": _endpoint_json(new_object),
             "predicate": predicate,
-            "triple_key": _triple_key(new_subject, predicate, new_object),
+            "triple_key": triple,
             "review_state": "pending_review",
         }
 
@@ -641,16 +692,17 @@ class RelationshipDiscoveryService:
     async def submit(
         self, user: UserContext, candidate_ids: list[str], request_id: str | None
     ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
+        """All-or-nothing: every document's declarations are built and validated BEFORE the first draft is created.
+        A candidate whose earlier draft was rejected is sent again as a NEW draft."""
         snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=True)
-        proposals: list[ProposalDetail] = []
+        plans: list[tuple[Any, list[dict[str, Any]], str, set[str]]] = []
+        replays: set[str] = set()
         for doc_id, rows in groups.items():
             doc = snapshot.get(doc_id)
             assert doc is not None
-            pending = [r for r in rows if r["review_state"] == "accepted_for_submission"]
-            done = {r["proposal_id"] for r in rows if r["proposal_id"]}
+            pending = [r for r in rows if self._state(r, snapshot, graph) == "accepted_for_submission"]
             if not pending:  # replay: the drafts already exist
-                for pid in done:
-                    proposals.append(await self._proposals.get(user, pid))
+                replays |= {r["proposal_id"] for r in rows if r["proposal_id"]}
                 continue
             raw = decl.apply_declarations(doc.raw, self._declarations(pending, graph))
             issues = decl.validate(raw)
@@ -658,15 +710,20 @@ class RelationshipDiscoveryService:
                 raise ApiError(
                     422,
                     "declaration_invalid",
-                    "Объявление не проходит проверку.",
-                    {"issues": [i.model_dump() for i in issues]},
+                    f"Объявление для документа {doc_id} не проходит проверку: ничего не отправлено.",
+                    {"document_id": doc_id, "issues": [i.model_dump() for i in issues]},
                 )
+            previous = {r["proposal_id"] for r in pending if r["proposal_id"]}
+            plans.append((doc, pending, raw, previous))
+        proposals: list[ProposalDetail] = [await self._proposals.get(user, pid) for pid in sorted(replays)]
+        for doc, pending, raw, previous in plans:
             ids = ",".join(sorted(r["id"] for r in pending))
-            request = "rd-" + hashlib.sha256(f"{doc_id}|{ids}".encode()).hexdigest()[:40]
+            earlier = ",".join(sorted(previous))
+            request = "rd-" + hashlib.sha256(f"{doc.id}|{ids}|{earlier}".encode()).hexdigest()[:40]
             detail = await self._proposals.create(
                 user,
                 DraftCreate(
-                    document_id=doc_id,
+                    document_id=doc.id,
                     base_revision=doc.revision,
                     proposed_content=raw,
                     reason=f"Обнаружение связей: {len(pending)} связ. из документа «{doc.title}» — принято на ревью кандидатов."[

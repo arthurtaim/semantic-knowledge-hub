@@ -72,6 +72,49 @@ _SCHEMA: list[str] = [
 ]
 
 
+_RUN_COLUMNS = frozenset(
+    {
+        "state",
+        "started_at",
+        "finished_at",
+        "documents_total",
+        "documents_done",
+        "candidates",
+        "negatives",
+        "unsupported",
+        "suppressed",
+        "already_verified",
+        "model_calls",
+        "model_provider",
+        "model_version",
+        "prompt_version",
+        "note",
+    }
+)
+_CANDIDATE_COLUMNS = frozenset(
+    {
+        "review_state",
+        "reviewer",
+        "reviewed_at",
+        "rejection_reason",
+        "proposal_id",
+        "subject_json",
+        "object_json",
+        "predicate",
+        "triple_key",
+        "excerpt",
+        "excerpt_hash",
+    }
+)
+
+
+def _columns(fields: dict[str, Any], allowed: frozenset[str]) -> None:
+    """Column names in an UPDATE come from this code only — never from a request; anything else is a bug."""
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"unknown columns {sorted(unknown)}")
+
+
 class DiscoveryCandidateStore:
     def __init__(self, path: Path | str) -> None:
         self._lock = threading.Lock()
@@ -149,6 +192,7 @@ class DiscoveryCandidateStore:
     def set_run(self, run_id: str, **fields: Any) -> None:
         if not fields:
             return
+        _columns(fields, _RUN_COLUMNS)
         columns = ", ".join(f"{k} = ?" for k in fields)
         with self._tx() as conn:
             conn.execute(f"UPDATE rd_runs SET {columns} WHERE id = ?", (*fields.values(), run_id))  # noqa: S608 - fixed column names
@@ -200,6 +244,7 @@ class DiscoveryCandidateStore:
         return dict(rows[0]) if rows else None
 
     def update_candidate(self, candidate_id: str, expected_revision: int, **fields: Any) -> bool:
+        _columns(fields, _CANDIDATE_COLUMNS)
         columns = ", ".join(f"{k} = ?" for k in fields)
         with self._tx() as conn:
             cursor = conn.execute(

@@ -96,13 +96,39 @@ _CUES: tuple[tuple[EntityPredicate, re.Pattern[str]], ...] = (
     (EntityPredicate.represents, re.compile(r"(?i)(?<!\w)(represents?|представля\w*)(?!\w)")),
 )
 NEGATION_RE = re.compile(
-    r"(?i)((?<!\w)not(?!\w)|n't(?!\w)|(?<!\w)never(?!\w)|(?<!\w)no longer(?!\w)|(?<!\w)не(?!\w)|(?<!\w)нет(?!\w)|(?<!\w)никогда(?!\w))"
+    r"(?i)((?<!\w)not(?!\w)|n't(?!\w)|(?<!\w)never(?!\w)|(?<!\w)no longer(?!\w)|(?<!\w)false that(?!\w)|"
+    r"(?<!\w)не(?!\w)|(?<!\w)нет(?!\w)|(?<!\w)никогда(?!\w)|(?<!\w)неверно(?!\w)|(?<!\w)неправда(?!\w))"
+)
+# A contrast starts a new clause: «X writes into A but does not write into B» — the negation belongs to B only.
+CONTRAST_RE = re.compile(
+    r"(?i)(;|(?<!\w)(?:but|however|whereas|while|though|although|yet|но|однако|а|зато|тогда как)(?!\w))"
 )
 HEDGE_RE = re.compile(
     r"(?i)(?<!\w)(may|might|could|should|planned|proposed?|proposes|может|могут|планиру\w*|предлага\w*|предполага\w*|проект\w*)(?!\w)"
 )
 MAX_GAP = 160
-NEGATION_WINDOW = 25  # characters before the cue a negation must sit in («does not write», «не пишет»)
+MAX_QUOTE = 500  # a declaration quote (domain/entities.py MAX_QUOTE_CHARS)
+
+
+def negated(text: str, cue_start: int, cue_end: int) -> bool:
+    """A negation anywhere in the clause of the cue, from the last contrast before it up to the cue itself
+    («does not, in the current setup, write», «It is not true that X writes», «Неверно, что X записывает»)."""
+    clause_start = 0
+    for m in CONTRAST_RE.finditer(text, 0, cue_start):
+        clause_start = m.end()
+    return NEGATION_RE.search(text[clause_start:cue_end]) is not None
+
+
+def _named(text: str, label: str) -> tuple[int, int] | None:
+    """The span of `label` in `text` on word boundaries (case, «ё», markup quotes ignored); None for < 2 characters."""
+    needle = normalize_label(label)
+    if len(needle) < 2:
+        return None
+    match = re.search(
+        rf"(?<![\w-]){re.escape(needle).replace(chr(92) + ' ', chr(92) + 's+')}(?![\w-])",
+        normalize_label(text),
+    )
+    return (match.start(), match.end()) if match else None
 
 
 # --- inputs -------------------------------------------------------------------------------------------------------
@@ -169,9 +195,11 @@ class Registry:
 
     @classmethod
     def from_graph(cls, graph: EntityGraph, *, document_ids: Iterable[str] = ()) -> Registry:
+        """Only VERIFIED entities resolve: a candidate is never anchored to a draft or deprecated declaration."""
         registry = cls(document_ids=frozenset(d.casefold() for d in document_ids))
         for ent in sorted(graph.entities.values(), key=lambda e: e.id):
-            registry.add(ent.id, ent.kind, ent.key, (ent.canonical_name, *ent.aliases))
+            if ent.status == "verified":
+                registry.add(ent.id, ent.kind, ent.key, (ent.canonical_name, *ent.aliases))
         return registry
 
     def lookup(self, label: str) -> tuple[Resolution, list[tuple[str, str]]]:
@@ -437,7 +465,8 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                         continue
                     _, predicate, hit = max(hits, key=lambda h: h[0])
                     s_end_point, o_end_point = _endpoint(subject), _endpoint(obj)
-                    if NEGATION_RE.search(gap[max(0, hit.start() - NEGATION_WINDOW) : hit.end()]):
+                    cue_at = subject.end + hit.start() - base  # the cue, relative to the sentence
+                    if negated(sentence, cue_at, cue_at + len(hit.group(0))):
                         out.negatives.append(
                             Negative(
                                 source.document_id,
@@ -451,6 +480,14 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                             )
                         )
                         continue
+                    start, end = (
+                        (base, base + len(sentence))
+                        if len(sentence) <= MAX_QUOTE
+                        else (subject.start, obj.end)
+                    )
+                    if end - start > MAX_QUOTE:
+                        continue  # no quote short enough to declare: not a candidate
+                    excerpt = source.body[start:end]
                     candidate = Candidate(
                         source_doc_id=source.document_id,
                         source_revision=source.revision,
@@ -459,10 +496,10 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                         predicate=predicate.value,
                         object=o_end_point,
                         section=chunk.heading,
-                        start_offset=base,
-                        end_offset=base + len(sentence),
-                        excerpt=sentence,
-                        excerpt_hash=_hash(sentence),
+                        start_offset=start,
+                        end_offset=end,
+                        excerpt=excerpt,
+                        excerpt_hash=_hash(excerpt),
                         method="rule",
                         certainty="uncertain" if hedged else "explicit",
                         explanation=f"В одном предложении «{subject.label}» и «{obj.label}» связаны словом «{hit.group(0)}».",
@@ -492,14 +529,29 @@ def _endpoint_for(label: str, kind_hint: str | None, registry: Registry) -> Endp
     return Endpoint(label, kind, "new", proposed_key=_proposed_key(label, kind))
 
 
-def _named_in(excerpt: str, endpoint: Endpoint, registry: Registry) -> bool:
-    text = normalize_label(excerpt)
+def _named_in(excerpt: str, endpoint: Endpoint, registry: Registry) -> tuple[int, int] | None:
+    """Where the quote names the endpoint (its label, or a key / name / alias of the entity it resolved to)."""
     names = {endpoint.label}
     ids = {endpoint.entity_id, *endpoint.candidates} - {None}
     for label, hits in registry.labels.items():
         if any(i in ids for i, _ in hits):
             names.add(label)
-    return any(normalize_label(n) and normalize_label(n) in text for n in names)
+    spans = [span for n in names if (span := _named(excerpt, n)) is not None]
+    return min(spans) if spans else None
+
+
+def _stated(excerpt: str, predicate: str, a: tuple[int, int], b: tuple[int, int]) -> tuple[int, int] | None:
+    """The quote states `predicate` between the two endpoints: the relation cue NEAREST to the later endpoint (any
+    predicate, like the rules) must be a cue of the claimed predicate («reads from X and writes into Y»)."""
+    text = normalize_label(excerpt)
+    lo, hi = (a[1], b[0]) if a[0] <= b[0] else (b[1], a[0])
+    if lo >= hi:
+        return None
+    hits = [(m.start(), p, m) for p, cue in _CUES for m in cue.finditer(text, lo, hi)]
+    if not hits:
+        return None
+    _, nearest, match = max(hits, key=lambda h: h[0])
+    return (match.start(), match.end()) if nearest.value == predicate else None
 
 
 async def extract_model(
@@ -566,10 +618,15 @@ async def extract_model(
             excerpt = source.body[span[0] : span[1]]
             subject = _endpoint_for(rel.subject, rel.subject_kind, registry)
             obj = _endpoint_for(rel.object, rel.object_kind, registry)
-            if not _named_in(excerpt, subject, registry) or not _named_in(excerpt, obj, registry):
+            at_subject, at_object = _named_in(excerpt, subject, registry), _named_in(excerpt, obj, registry)
+            if at_subject is None or at_object is None:
                 drop("endpoint_not_in_quote")
                 continue
-            if NEGATION_RE.search(excerpt):
+            cue = _stated(excerpt, rel.predicate, at_subject, at_object)
+            if cue is None:
+                drop("predicate_not_in_quote")
+                continue
+            if negated(normalize_label(excerpt), *cue):
                 drop("negated")
                 continue
             if (

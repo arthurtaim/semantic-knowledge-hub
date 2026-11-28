@@ -31,6 +31,7 @@ from app.domain.entities import (
     predicate_allows,
 )
 from app.domain.models import DocStatus, DocumentRecord, UserContext
+from app.errors import ApiError
 
 if TYPE_CHECKING:
     from app.services.knowledge import KnowledgeService
@@ -40,6 +41,9 @@ logger = logging.getLogger("skh.entity_graph")
 EntityStatus = Literal["verified", "declared", "deprecated"]
 STATUS_RANK: dict[str, int] = {"verified": 2, "declared": 1, "deprecated": 0}
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
+
+
+_RANK_STATUS: dict[int, EntityStatus] = {2: "verified", 1: "declared", 0: "deprecated"}
 
 
 def status_of(doc: DocumentRecord) -> EntityStatus:
@@ -237,6 +241,9 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             zip(sources, decls, strict=True), key=lambda x: (-STATUS_RANK[status_of(x[0][0])], x[0][0].id)
         )
         (lead_doc, _), lead = ranked[0]
+        top = STATUS_RANK[status_of(lead_doc)]
+        # aliases, description and scope only from declarations of the best status: a draft never reshapes a verified row
+        shown = [d for (doc, _), d in ranked if STATUS_RANK[status_of(doc)] == top]
         names = {d.name for d in decls}
         if len(names) > 1:
             diagnostics.append(
@@ -248,7 +255,7 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     field=f"entities[{lead.index}]",
                 )
             )
-        aliases = tuple(dict.fromkeys(a for d in decls for a in d.aliases if a not in names))
+        aliases = tuple(dict.fromkeys(a for d in shown for a in d.aliases if a not in names))
         entities[ent_id] = Entity(
             id=ent_id,
             kind=lead.kind.value,
@@ -257,8 +264,8 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             aliases=aliases,
             normalized_key=normalize_label(lead.key),
             status=_best([status_of(d) for d, _ in sources]),
-            description=next((d.description for d in decls if d.description), None),
-            scope=next((d.scope for d in decls if d.scope), None),
+            description=next((d.description for d in shown if d.description), None),
+            scope=next((d.scope for d in shown if d.scope), None),
             synthetic=any(d.synthetic or d.is_demo for d, _ in sources),
             provenance=tuple(
                 _mention(doc, f"entities[{decl.index}]", (decl.name, decl.key))
@@ -278,12 +285,30 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     candidates=tuple(sorted(key_ids)),
                 )
             )
-    probe = EntityGraph(generation, entities, [], [], {})
+    key_rank: dict[str, dict[str, int]] = {}
+    label_rank: dict[str, dict[str, int]] = {}
+    for ent_id, sources in declared.items():
+        for doc, index in sources:
+            decl = next(e for e in doc.entities if e.index == index)
+            rank = STATUS_RANK[status_of(doc)]
+            hits = key_rank.setdefault(decl.key.casefold(), {})
+            hits[ent_id] = max(hits.get(ent_id, -1), rank)
+            for label in (decl.key, decl.name, *decl.aliases):
+                hits = label_rank.setdefault(normalize_label(label), {})
+                hits[ent_id] = max(hits.get(ent_id, -1), rank)
 
-    def resolve(doc: DocumentRecord, label: str) -> tuple[str, list[str]]:
-        state, ids = probe.resolve(label) if label.strip().casefold() in probe.by_key else ("unknown", [])
-        if state != "unknown":
-            return state, ids
+    def pick(hits: dict[str, int]) -> tuple[str, list[str], int]:
+        """The best-status matches only: a draft homonym or alias never competes with an approved declaration."""
+        if not hits:
+            return "unknown", [], -1
+        best = max(hits.values())
+        ids = sorted(i for i, r in hits.items() if r == best)
+        return ("resolved" if len(ids) == 1 else "ambiguous"), ids, best
+
+    def resolve(doc: DocumentRecord, label: str) -> tuple[str, list[str], int]:
+        by_key = key_rank.get(label.strip().casefold())
+        if by_key:
+            return pick(by_key)
         local = sorted(
             {
                 entity_id(e.kind, e.key)
@@ -292,19 +317,21 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             }
         )
         if len(local) == 1:
-            return "resolved", local
-        return probe.resolve(label)
+            return "resolved", local, STATUS_RANK[status_of(doc)]
+        return pick(label_rank.get(normalize_label(label), {}))
 
     # 2. relations: endpoints must resolve to one entity each and fit the predicate's domain / range
-    support: dict[tuple[str, str, str], list[tuple[DocumentRecord, EvidenceRef]]] = {}
+    support: dict[tuple[str, str, str], list[tuple[DocumentRecord, EvidenceRef, EntityStatus]]] = {}
     for doc in docs:
         for rel in doc.entity_relations:
             where = f"entity_relations[{rel.index}]"
             ends: list[str] = []
+            ranks: list[int] = []
             for label in (rel.subject, rel.object):
-                state, ids = resolve(doc, label)
+                state, ids, rank = resolve(doc, label)
                 if state == "resolved":
                     ends.append(ids[0])
+                    ranks.append(rank)
                     continue
                 diagnostics.append(
                     GraphDiagnostic(
@@ -346,15 +373,17 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     )
                 )
                 continue
+            # the evidence counts no better than the declarations its endpoints were resolved through
+            effective = _RANK_STATUS[min([STATUS_RANK[status_of(doc)], *ranks])]
             support.setdefault((subject.id, rel.predicate.value, obj.id), []).append(
-                (doc, _evidence(doc, where, rel.quote))
+                (doc, _evidence(doc, where, rel.quote), effective)
             )
     relations: list[EntityRelation] = []
     for (subject_id, predicate, object_id), items in sorted(support.items()):
-        evidence = tuple(ev for _, ev in sorted(items, key=lambda x: (x[0].id, x[1].field)))
+        evidence = tuple(ev for _, ev, _ in sorted(items, key=lambda x: (x[0].id, x[1].field)))
         status = _worst(
             [
-                _best([status_of(doc) for doc, _ in items]),
+                _best([effective for _, _, effective in items]),
                 entities[subject_id].status,
                 entities[object_id].status,
             ]
@@ -416,11 +445,15 @@ class EntityGraphService:
             return self._cache[1]
         try:
             built = self.builder(snapshot, generation)
-        except Exception:
+        except (
+            Exception
+        ) as exc:  # a broken projection must not take the graph down — nor leak another reader's view
             logger.exception("entity graph projection failed generation=%s", generation)
-            if self._healthy is None:
-                raise
             visible = {d.id for d in snapshot.documents.values()}
+            if self._healthy is None or not set(self._healthy.documents) <= visible:
+                raise ApiError(
+                    503, "entity_graph_unavailable", "Граф сущностей сейчас не построен: повторите позже."
+                ) from exc
             fallback = restrict(self._healthy, visible)
             fallback.diagnostics.append(
                 GraphDiagnostic(

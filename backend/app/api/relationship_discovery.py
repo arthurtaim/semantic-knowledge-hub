@@ -289,10 +289,11 @@ async def preview_promotion(
                         for r in result.new_relations
                     ],
                 }
-                issues += [
+                before = {(d.code, d.field, d.label) for d in graph.diagnostics if d.document_id == doc.id}
+                issues += [  # only problems this change would ADD — the same rule as submit
                     {"code": d.code, "severity": d.severity, "message": d.message, "field": d.field}
                     for d in result.diagnostics
-                    if d.severity == "error"
+                    if d.severity == "error" and (d.code, d.field, d.label) not in before
                 ]
         documents.append(
             PromotionDocOut(
