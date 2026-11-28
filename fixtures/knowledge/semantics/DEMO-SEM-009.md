@@ -15,6 +15,27 @@ related_ids: [DEMO-INT-015, DEMO-GOV-003, DEMO-GOV-005, DEMO-SEM-005]
 relations:
   derived_from: [DEMO-SEM-002]
   depends_on: [DEMO-SEM-004]
+entities:
+  - key: DATASET-PROCESS-OVERVIEW
+    kind: dataset
+    name: Process Overview
+    aliases: [DS-001]
+  - key: BE-BUSINESS-PROCESS
+    kind: business_entity
+    name: BusinessProcess
+  - key: ATTR-PROCESS-ID
+    kind: attribute
+    name: process_id
+    scope: DATASET-PROCESS-OVERVIEW
+entity_relations:
+  - subject: DATASET-PROCESS-OVERVIEW
+    predicate: represents
+    object: BE-BUSINESS-PROCESS
+    quote: "BusinessProcess. В датасет попадают только процессы"
+  - subject: DATASET-PROCESS-OVERVIEW
+    predicate: has_attribute
+    object: ATTR-PROCESS-ID
+    quote: "process_id string да Process ID"
 ---
 
 # Датасет Process Overview

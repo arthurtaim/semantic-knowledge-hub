@@ -1,4 +1,10 @@
 import type {
+  EntityDetail,
+  EntityDiagnostics,
+  EntityOntology,
+  EntityPage,
+  EntityPath,
+  EntitySubgraph,
   OnboardingBatch,
   OnboardingBatchListItem,
   OnboardingCapabilities,
@@ -647,6 +653,18 @@ export const api = {
   /** Evidence graph of one answer; 404 `trace_not_found` once the trace expired or was erased. */
   graphQuery: (traceId: string) => request<Subgraph>(`/graph/query/${encodeURIComponent(traceId)}`),
   graphDiagnostics: () => request<GraphDiagnostics>("/graph/diagnostics"),
+
+  // --- M9 entity graph (read-only; computed from the reader's snapshot) ---
+  entityOntology: () => request<EntityOntology>("/entity-graph/ontology"),
+  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number } = {}) =>
+    request<EntityPage>(`/entity-graph/entities${query({ ...params })}`),
+  entity: (id: string, status?: string) =>
+    request<EntityDetail>(`/entity-graph/entities/${encodeURIComponent(id)}${query({ status })}`),
+  entityNeighbours: (id: string, params: { depth?: number; predicate?: string; status?: string; limit?: number; cursor?: number } = {}) =>
+    request<EntitySubgraph>(`/entity-graph/entities/${encodeURIComponent(id)}/neighbors${query({ ...params })}`),
+  entityPath: (source: string, target: string, status?: string) =>
+    request<EntityPath>(`/entity-graph/path${query({ source, target, status })}`),
+  entityDiagnostics: () => request<EntityDiagnostics>("/entity-graph/diagnostics"),
 
   // --- discovery memory: optional relevance feedback, erase, operator stats ---
   discoveryFeedback: (payload: { trace_id: string; source_id: string; verdict: DiscoveryVerdict }) =>

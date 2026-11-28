@@ -13,6 +13,15 @@ summary: "ЧЕРНОВИК, не действует: предлагается о
 related_ids: [DEMO-GOV-005, DEMO-INT-001]
 relations:
   depends_on: [DEMO-INT-013]
+entities:
+  - key: RULE-ARIS-HOURLY
+    kind: constraint
+    name: Ежечасное обновление ARIS (проект)
+entity_relations:
+  - subject: RULE-ARIS-HOURLY
+    predicate: applies_to
+    object: INT-ARIS-CAT
+    quote: "Он предлагает обновлять поток ARIS → Catalog каждый час"
 ---
 
 # Расписание обновления метаданных v2 — проект

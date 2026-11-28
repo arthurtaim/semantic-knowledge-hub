@@ -14,6 +14,11 @@ summary: "Профиль условной системы SYS-CAT: активы B
 related_ids: [DEMO-INT-001, DEMO-INT-004, DEMO-INT-008, DEMO-SEM-011]
 relations:
   depends_on: [DEMO-SRC-008]
+entities:
+  - key: SYS-CAT
+    kind: system
+    name: Data Catalog
+    aliases: [Catalog]
 ---
 
 # Data Catalog: описание и поиск активов

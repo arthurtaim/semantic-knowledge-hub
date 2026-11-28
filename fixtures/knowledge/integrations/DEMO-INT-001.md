@@ -16,6 +16,20 @@ relations:
   consumes: [DEMO-SRC-002]
   produces: [DEMO-SRC-007]
   supersedes: [DEMO-INT-018]
+entities:
+  - key: INT-ARIS-CAT
+    kind: integration
+    name: ARIS → Catalog
+    aliases: ["поток ARIS в каталог"]
+entity_relations:
+  - subject: INT-ARIS-CAT
+    predicate: reads_from
+    object: SYS-ARIS
+    quote: "Поток только читает ARIS и только пишет в каталог"
+  - subject: INT-ARIS-CAT
+    predicate: writes_to
+    object: SYS-CAT
+    quote: "Поток только читает ARIS и только пишет в каталог"
 ---
 
 # ARIS → Catalog: обзор потока (демо)

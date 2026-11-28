@@ -15,6 +15,19 @@ related_ids: [DEMO-INT-011]
 relations:
   depends_on: [DEMO-GOV-003]
   constrains: [DEMO-SEM-009, DEMO-INT-002]
+entities:
+  - key: RULE-ARIS-VALIDATION
+    kind: constraint
+    name: Валидация записей ARIS
+entity_relations:
+  - subject: RULE-ARIS-VALIDATION
+    predicate: applies_to
+    object: INT-ARIS-CAT
+    quote: "Проверки выполняются в потоке ARIS → Catalog над записями"
+  - subject: RULE-ARIS-VALIDATION
+    predicate: applies_to
+    object: DATASET-PROCESS-OVERVIEW
+    quote: "защищают каталог и производный от него датасет Process Overview"
 ---
 
 # ARIS: валидационные ограничения (демо)

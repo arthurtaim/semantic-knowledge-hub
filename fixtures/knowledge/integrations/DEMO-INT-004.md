@@ -15,6 +15,19 @@ related_ids: [DEMO-INT-005, DEMO-INT-013]
 relations:
   consumes: [DEMO-SRC-003]
   produces: [DEMO-SRC-007]
+entities:
+  - key: INT-CATIA-CAT
+    kind: integration
+    name: CATIA → Catalog
+entity_relations:
+  - subject: INT-CATIA-CAT
+    predicate: reads_from
+    object: SYS-CATIA
+    quote: "Поток только читает CATIA и ничего не передаёт обратно в источник"
+  - subject: INT-CATIA-CAT
+    predicate: writes_to
+    object: SYS-CAT
+    quote: "из условного источника CATIA (SYS-CATIA) в Data Catalog"
 ---
 
 # CATIA → Catalog: обзор потока (демо)

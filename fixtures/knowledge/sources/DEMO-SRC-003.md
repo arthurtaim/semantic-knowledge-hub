@@ -14,6 +14,10 @@ summary: "Профиль условной системы SYS-CATIA: детали
 related_ids: [DEMO-INT-004, DEMO-INT-005]
 relations:
   depends_on: [DEMO-SRC-012]
+entities:
+  - key: SYS-CATIA
+    kind: system
+    name: CATIA
 ---
 
 # CATIA: условная модель метаданных изделий

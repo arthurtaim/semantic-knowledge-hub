@@ -1390,7 +1390,10 @@ export type GraphNodeKind =
   | "dataset"
   | "template"
   | "external_page"
-  | "query_context";
+  | "query_context"
+  // M9 entity view only (`lib/entityGraph.ts`): systems, integrations, datasets and business entities reuse the kinds above
+  | "attribute"
+  | "constraint";
 export type GraphSourceKind = "local_markdown" | "gitlab_approved" | "template_registry" | "confluence_mcp" | "query_trace";
 export type GraphRelation =
   | "references"
@@ -1404,7 +1407,14 @@ export type GraphRelation =
   | "supersedes"
   | "uses_template"
   | "retrieved_for"
-  | "cited_in";
+  | "cited_in"
+  // M9 entity predicates (entity view only)
+  | "exposes"
+  | "reads_from"
+  | "writes_to"
+  | "represents"
+  | "has_attribute"
+  | "applies_to";
 /** Where an edge comes from; only `canonical_metadata` and `verified_registry` are confirmed knowledge. */
 export type GraphOrigin = "canonical_metadata" | "verified_registry" | "external_discovery" | "query_trace" | "ai_suggestion";
 export type GraphFeedback = "relevant" | "irrelevant" | "unsure" | "unrated";
@@ -2965,3 +2975,125 @@ export interface OnboardingSuggestResult {
   note: string | null;
 }
 
+
+// --- M9 entity knowledge graph (docs/ENTITY_GRAPH.md, API v0.12) -------------------------------------------------
+export type EntityKind = "system" | "integration" | "dataset" | "business_entity" | "attribute" | "constraint";
+export type EntityPredicate = "exposes" | "reads_from" | "writes_to" | "represents" | "has_attribute" | "applies_to";
+export type EntityStatus = "verified" | "declared" | "deprecated";
+
+export interface EntitySummary {
+  id: string;
+  kind: EntityKind;
+  kind_label: string;
+  key: string;
+  name: string;
+  aliases: string[];
+  status: EntityStatus;
+  /** Relations shown under the current status filter (hidden documents never count). */
+  degree: number;
+  sources: number;
+  synthetic: boolean;
+  scope: string | null;
+}
+
+export interface EntityEvidence {
+  document_id: string;
+  document_title: string;
+  revision: string;
+  status: string;
+  /** "entities[0]" | "entity_relations[2]" — the frontmatter field that declares it. */
+  field: string;
+  path: string;
+  section: string | null;
+  start_offset: number | null;
+  end_offset: number | null;
+  /** The exact excerpt of the document body; null when the declaration has no quote. */
+  excerpt: string | null;
+  snippet_hash: string | null;
+  url: string;
+}
+
+export interface EntityRelationView {
+  id: string;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  direction: "out" | "in";
+  other: EntitySummary;
+  status: EntityStatus;
+  evidence: EntityEvidence[];
+}
+
+export interface EntityDiagnostic {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  document_id: string | null;
+  document_title: string | null;
+  field: string | null;
+  label: string | null;
+  candidates: string[];
+}
+
+export interface EntityDetail extends EntitySummary {
+  description: string | null;
+  provenance: EntityEvidence[];
+  relations: EntityRelationView[];
+  documents: { id: string; title: string; status: string; revision: string; url: string }[];
+  diagnostics: EntityDiagnostic[];
+  generation: string;
+  stale: boolean;
+  ontology_version: string;
+}
+
+export interface EntityPage {
+  items: EntitySummary[];
+  total: number;
+  next_cursor: string | null;
+  generation: string;
+  stale: boolean;
+  fingerprint: string;
+  ontology_version: string;
+}
+
+export interface EntityEdge {
+  id: string;
+  source: string;
+  target: string;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  status: EntityStatus;
+  evidence: EntityEvidence[];
+}
+
+export interface EntitySubgraph {
+  nodes: EntitySummary[];
+  edges: EntityEdge[];
+  focus: string | null;
+  total_nodes: number;
+  partial: boolean;
+  next_cursor: number | null;
+  generation: string;
+  stale: boolean;
+}
+
+export interface EntityPath {
+  found: boolean;
+  nodes: EntitySummary[];
+  edges: EntityEdge[];
+  generation: string;
+}
+
+export interface EntityOntology {
+  version: string;
+  kinds: { id: EntityKind; label: string }[];
+  predicates: { id: EntityPredicate; label: string; domain: EntityKind[]; range: EntityKind[] }[];
+  statuses: { id: EntityStatus; label: string }[];
+  limits: Record<string, number>;
+}
+
+export interface EntityDiagnostics {
+  items: EntityDiagnostic[];
+  counts: Record<string, number>;
+  generation: string;
+  stale: boolean;
+}

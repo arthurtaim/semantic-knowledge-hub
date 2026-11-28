@@ -7989,6 +7989,15 @@ a.fact-item__title:hover {
   --node-color: var(--graph-query-context);
 }
 
+/* M9 entity view: attributes and constraints (systems, integrations, datasets, business entities reuse the kinds above). */
+.graph-node--attribute {
+  --node-color: var(--graph-template);
+}
+
+.graph-node--constraint {
+  --node-color: var(--graph-external-page);
+}
+
 .graph-node__shape {
   fill: var(--node-color);
   stroke: var(--graph-node-stroke);
@@ -15823,6 +15832,208 @@ input.plan-task__title {
 
   .onb-layout--open,
   .onb-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- M9 «Предметные сущности» (/graph/entities) and the views of the knowledge map ------------------------------ */
+.graph-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.graph-views__link {
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-nav);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.graph-views__link:hover {
+  background: var(--bg-hover);
+}
+
+.graph-views__link--current {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.entity-graph__head {
+  padding: var(--space-3) var(--space-5) 0;
+}
+
+.entity-graph__head p {
+  max-width: 72ch;
+}
+
+.entity-graph__layout {
+  display: grid;
+  grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  align-items: start;
+}
+
+.entity-graph__filters {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.entity-graph__filters input,
+.entity-graph__filters select {
+  width: 100%;
+}
+
+.entity-graph__toggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.entity-graph__scope {
+  margin: var(--space-2) 0;
+}
+
+.entity-graph__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.entity-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entity-item:hover {
+  background: var(--bg-hover);
+}
+
+.entity-item--current {
+  background: var(--bg-selected);
+}
+
+.entity-item__name {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+
+.entity-kind {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-status {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-status--declared {
+  color: var(--accent);
+}
+
+.entity-status--deprecated {
+  color: var(--danger);
+}
+
+.entity-graph__map {
+  min-height: 28rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.entity-graph__map .graph-canvas {
+  flex: 1;
+  min-height: 26rem;
+}
+
+.entity-graph__bar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.entity-inspector {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  padding: var(--space-3) var(--space-4);
+}
+
+.entity-inspector h2 {
+  margin: 0.125rem 0 var(--space-2);
+}
+
+.entity-inspector h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.entity-relations,
+.entity-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.entity-relation__head {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+}
+
+.entity-evidence__quote {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--line);
+  color: var(--text);
+}
+
+.entity-evidence__source {
+  margin: var(--space-1) 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-path {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.entity-path select {
+  flex: 1;
+  min-width: 0;
+}
+
+.entity-inspector__generation {
+  margin-top: var(--space-4);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 1100px) {
+  .entity-graph__layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,0 +1,136 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EntityDetail, EntityPage, EntitySubgraph, EntitySummary } from "../api/types";
+import { EntityGraphPage } from "../pages/EntityGraphPage";
+import { mockApi, renderRoutes } from "./helpers";
+
+/* M9 «Предметные сущности»: entities by kind (paged), an inspector with typed relations and their evidence (quote,
+ * document, revision), verified only by default, unconfirmed ones only on request, and a neighbourhood on the map. */
+
+afterEach(() => vi.restoreAllMocks());
+
+const ROUTES = { "/graph/entities": <EntityGraphPage /> };
+
+function summary(overrides: Partial<EntitySummary>): EntitySummary {
+  return {
+    id: "ent:integration:INT-ARIS-CAT",
+    kind: "integration",
+    kind_label: "Интеграция",
+    key: "INT-ARIS-CAT",
+    name: "ARIS → Catalog",
+    aliases: [],
+    status: "verified",
+    degree: 2,
+    sources: 1,
+    synthetic: true,
+    scope: null,
+    ...overrides,
+  };
+}
+
+const ARIS = summary({ id: "ent:system:SYS-ARIS", kind: "system", kind_label: "Система", key: "SYS-ARIS", name: "ARIS", degree: 1 });
+const FLOW = summary({});
+const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+
+function page(items: EntitySummary[], next: string | null = null): EntityPage {
+  return { items, total: 4, next_cursor: next, generation: "g7", stale: false, fingerprint: "f", ontology_version: "skh-entities/1" };
+}
+
+const EVIDENCE = {
+  document_id: "DEMO-INT-001",
+  document_title: "ARIS → Catalog: обзор потока",
+  revision: "sha256:1a2b3c4d5e6f7a8b",
+  status: "approved",
+  field: "entity_relations[1]",
+  path: "integrations/DEMO-INT-001.md",
+  section: "Источник и получатель",
+  start_offset: 10,
+  end_offset: 60,
+  excerpt: "Поток только читает ARIS и только пишет в каталог",
+  snippet_hash: "h",
+  url: "/documents/DEMO-INT-001",
+};
+
+const DETAIL: EntityDetail = {
+  ...FLOW,
+  description: null,
+  provenance: [{ ...EVIDENCE, field: "entities[0]", excerpt: "ARIS → Catalog" }],
+  relations: [
+    { id: "r1", predicate: "reads_from", predicate_label: "читает из", direction: "out", other: ARIS, status: "verified", evidence: [EVIDENCE] },
+    { id: "r2", predicate: "writes_to", predicate_label: "записывает в", direction: "out", other: CAT, status: "verified", evidence: [EVIDENCE] },
+  ],
+  documents: [{ id: "DEMO-INT-001", title: "ARIS → Catalog: обзор потока", status: "approved", revision: "sha256:1a2b", url: "/documents/DEMO-INT-001" }],
+  diagnostics: [],
+  generation: "g7",
+  stale: false,
+  ontology_version: "skh-entities/1",
+};
+
+const NEAR: EntitySubgraph = {
+  nodes: [FLOW, ARIS, CAT],
+  edges: [
+    { id: "r1", source: FLOW.id, target: ARIS.id, predicate: "reads_from", predicate_label: "читает из", status: "verified", evidence: [EVIDENCE] },
+    { id: "r2", source: FLOW.id, target: CAT.id, predicate: "writes_to", predicate_label: "записывает в", status: "verified", evidence: [EVIDENCE] },
+  ],
+  focus: FLOW.id,
+  total_nodes: 3,
+  partial: false,
+  next_cursor: null,
+  generation: "g7",
+  stale: false,
+};
+
+describe("Предметные сущности", () => {
+  it("lists verified entities by kind and pages with the server cursor", async () => {
+    const calls = mockApi([
+      { path: /\/api\/entity-graph\/entities\?.*cursor=c1/, body: page([summary({ id: "ent:constraint:RULE-1", kind: "constraint", kind_label: "Ограничение / правило", key: "RULE-1", name: "Правило" })]) },
+      { path: /\/api\/entity-graph\/entities/, body: page([ARIS, CAT, FLOW], "c1") },
+    ]);
+    renderRoutes("/graph/entities", ROUTES);
+    const list = await screen.findByRole("list", { name: "Сущности" });
+    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      expect.stringContaining("ARIS"),
+      expect.stringContaining("Data Catalog"),
+      expect.stringContaining("ARIS → Catalog"),
+    ]);
+    expect(screen.getByText(/Показаны только подтверждённые/)).toBeInTheDocument();
+    expect(calls[0]?.url).not.toContain("status=");
+    await userEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    expect(await within(list).findByText("Правило")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("cursor=c1"))).toBe(true);
+  });
+
+  it("shows unconfirmed entities only on request", async () => {
+    const calls = mockApi([{ path: /\/api\/entity-graph\/entities/, body: page([FLOW]) }]);
+    renderRoutes("/graph/entities", ROUTES);
+    await screen.findByRole("list", { name: "Сущности" });
+    await userEvent.click(screen.getByRole("checkbox", { name: /неутверждённые и устаревшие/ }));
+    await waitFor(() => expect(calls.some((c) => c.url.includes("status=all"))).toBe(true));
+  });
+
+  it("opens an entity: typed relations with the exact quote, document and revision; the neighbourhood on the map", async () => {
+    mockApi([
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT\/neighbors/, body: NEAR },
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT(\?|$)/, body: DETAIL },
+      { path: /\/api\/entity-graph\/entities/, body: page([ARIS, CAT, FLOW]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${encodeURIComponent(FLOW.id)}`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    expect(within(panel).getByText("Подтверждено")).toBeInTheDocument();
+    const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
+    expect(within(writes).getByText("Поток только читает ARIS и только пишет в каталог")).toBeInTheDocument();
+    expect(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ })).toHaveAttribute("href", "/documents/DEMO-INT-001");
+    expect(within(writes).getByText(/ревизия 1a2b3c4d5e…/)).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+  });
+
+  it("an unknown or hidden entity says so without details", async () => {
+    mockApi([
+      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-NOPE/, status: 404, body: { code: "entity_not_found", message: "Сущность не найдена.", request_id: "t" } },
+      { path: /\/api\/entity-graph\/entities/, body: page([]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${encodeURIComponent("ent:system:SYS-NOPE")}`, ROUTES);
+    expect(await screen.findByText(/Сущность не найдена или недоступна/)).toBeInTheDocument();
+  });
+});

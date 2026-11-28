@@ -133,6 +133,8 @@ export function defaultCrumbs(pathname: string, askAvailable: boolean): Crumb[] 
   if (pathname === "/documents/onboarding") return [DOCS, { label: "Массовый импорт" }];
   if (pathname.startsWith("/documents/")) return [DOCS, { label: "Документ" }];
   if (pathname === "/graph") return [{ label: "Карта знаний" }];
+  if (pathname === "/graph/entities") return [{ label: "Карта знаний", to: "/graph" }, { label: "Предметные сущности" }];
+  if (pathname === "/graph/discovery") return [{ label: "Карта знаний", to: "/graph" }, { label: "Связи на проверке" }];
   if (pathname === "/templates") return [{ label: "Шаблоны" }];
   if (pathname === "/templates/new") return [{ label: "Шаблоны", to: "/templates" }, { label: "Новый шаблон" }];
   if (/^\/templates\/[^/]+\/edit$/.test(pathname)) return [{ label: "Шаблоны", to: "/templates" }, { label: "Редактор шаблона" }];
@@ -173,6 +175,8 @@ function isDocumentPage(pathname: string): boolean {
 export function contentWidth(pathname: string): "wide" | "text" | "default" {
   if (
     pathname === "/graph" ||
+    pathname === "/graph/entities" ||
+    pathname === "/graph/discovery" ||
     pathname === "/documents" ||
     pathname === "/proposals" ||
     pathname === "/publications" ||
