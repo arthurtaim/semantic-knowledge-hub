@@ -310,7 +310,10 @@ def build_proposal_publisher(settings: Settings, repository: KnowledgeRepository
         return DisabledProposalPublisher()
     if not isinstance(repository, GitLabKnowledgeRepository):
         raise ConfigurationError("GITLAB_PROPOSALS_ENABLED=true требует KNOWLEDGE_BACKEND=gitlab.")
-    return GitLabMRPublisher(repository)
+    allowed = settings.gitlab_write_allowed_project_id_list
+    if not allowed and settings.integration_profile == "integration_mock":
+        return GitLabMRPublisher(repository)  # declared test doubles only (enforced by the profile rules)
+    return GitLabMRPublisher(repository, allowed_project_ids=frozenset(allowed))
 
 
 def build_confluence_publisher(settings: Settings) -> ConfluencePublisher:

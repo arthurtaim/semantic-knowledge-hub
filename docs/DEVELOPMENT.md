@@ -226,6 +226,7 @@ cd frontend && npx playwright test                             # нужен за
 | `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 подсказок модели на пакет |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |
 | `GITLAB_PROPOSALS_ENABLED` | `false` | `true` — ветка + коммит + Draft MR (нужен `KNOWLEDGE_BACKEND=gitlab`; запрещено в `live_read_only`) |
+| `GITLAB_WRITE_ALLOWED_PROJECT_IDS` | пусто | Числовые ID проектов GitLab, в которые разрешена запись. Обязателен в `live_write_staging`: без него backend не стартует, другой проект — отказ `403 gitlab_write_target_not_allowed` до записи |
 | `DOCUMENT_TEMPLATES_DIR` | пусто | Каталог шаблонов; пусто — встроенные `backend/app/document_templates/` |
 | `CONFLUENCE_REST_URL` | пусто | Confluence DC с context path; пусто — публикация выключена; задан — задания и dry-run (только чтение) |
 | `CONFLUENCE_REST_TOKEN_FILE` | пусто | Файл с **отдельным** токеном публикации (совпадение с токеном MCP блокирует старт) |

@@ -1238,7 +1238,12 @@ class ProposalService:
             result = await self._publisher.publish_proposal(publication, user)
         except PublicationError as exc:
             self._fail(user, row, exc.code, exc.message, uncertain=exc.uncertain)
-            status_code = 409 if exc.code == "gitlab_branch_conflict" else (503 if not exc.retryable else 502)
+            if exc.code == "gitlab_write_target_not_allowed":
+                status_code = 403
+            elif exc.code == "gitlab_branch_conflict":
+                status_code = 409
+            else:
+                status_code = 503 if not exc.retryable else 502
             raise ApiError(
                 status_code,
                 exc.code,

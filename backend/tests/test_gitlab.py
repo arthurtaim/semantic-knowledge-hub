@@ -19,7 +19,7 @@ from app.adapters.gitlab.client import GitLabClient, GitLabError, validate_gitla
 from app.adapters.gitlab.publisher import GitLabMRPublisher, branch_name
 from app.adapters.gitlab.repository import GitLabKnowledgeRepository
 from app.adapters.knowledge.base import RepositoryUnavailableError
-from app.adapters.publishers.base import ProposalForPublication, PublisherDisabledError
+from app.adapters.publishers.base import ProposalForPublication, PublicationError, PublisherDisabledError
 from app.domain.models import UserContext
 from tests.conftest import FIXTURES_DIR, make_doc
 
@@ -42,6 +42,7 @@ class FakeGitLab:
         self.mrs: list[dict[str, Any]] = []
         self.requests: list[httpx.Request] = []
         self.fail: dict[str, list[int]] = {}
+        self.project_numeric_id: int | None = 42
 
     def _maybe_fail(self, key: str) -> httpx.Response | None:
         queue = self.fail.get(key)
@@ -55,7 +56,8 @@ class FakeGitLab:
         path = request.url.path
         params = request.url.params
         if path == PROJECT:
-            return self._maybe_fail("project") or httpx.Response(200, json={"id": 42})
+            body = {} if self.project_numeric_id is None else {"id": self.project_numeric_id}
+            return self._maybe_fail("project") or httpx.Response(200, json=body)
         if path == f"{PROJECT}/repository/tree":
             failure = self._maybe_fail("tree")
             if failure:
@@ -314,6 +316,7 @@ def test_end_to_end_open_mr_through_api(
         gitlab_project_id="42",
         gitlab_token=TOKEN,
         gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
         gitlab_refresh_seconds=0,
     )
     items = client.get("/api/documents").json()["items"]
@@ -498,3 +501,119 @@ def test_mr_creation_failure_without_mr_is_an_error() -> None:
     with pytest.raises(PublisherDisabledError) as exc:
         asyncio.run(GitLabMRPublisher(repo).publish_proposal(proposal, USER))
     assert exc.value.code == "gitlab_mr_rejected" and not exc.value.uncertain
+
+
+def _writes(fake: FakeGitLab) -> list[httpx.Request]:
+    return [r for r in fake.requests if r.method not in ("GET", "HEAD")]
+
+
+def test_publisher_refuses_a_project_outside_the_write_allowlist() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    publisher = GitLabMRPublisher(repo, allowed_project_ids=frozenset({"7"}))
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(publisher.publish_proposal(proposal_for(repo), USER))
+    assert info.value.code == "gitlab_write_target_not_allowed"
+    assert info.value.retryable is False
+    assert _writes(fake) == [] and fake.branches == {"main"} and fake.mrs == []
+
+
+def test_publisher_writes_only_after_resolving_an_allowlisted_project() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    result = asyncio.run(
+        GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(
+            proposal_for(repo), USER
+        )
+    )
+    assert result.state == "created" and len(fake.mrs) == 1
+    first_write = next(i for i, r in enumerate(fake.requests) if r.method not in ("GET", "HEAD"))
+    assert any(r.url.path == PROJECT for r in fake.requests[:first_write]), "target resolved before writing"
+
+
+@pytest.mark.parametrize("numeric_id", [None, 99])
+def test_publisher_fails_closed_when_the_target_is_unknown_or_different(numeric_id: int | None) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.project_numeric_id = numeric_id  # no id in the answer / the path resolves to another project
+    repo = make_repo(fake)
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(
+                proposal_for(repo), USER
+            )
+        )
+    assert info.value.code == "gitlab_write_target_not_allowed"
+    assert _writes(fake) == []
+
+
+def test_publisher_fails_closed_when_the_project_cannot_be_read() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    proposal = proposal_for(repo)  # reads the snapshot first; the project lookup fails only afterwards
+    fake.fail["project"] = [404]
+    with pytest.raises(PublicationError):
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(proposal, USER)
+        )
+    assert _writes(fake) == []
+
+
+def test_empty_allowlist_refuses_every_write() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset()).publish_proposal(
+                proposal_for(repo), USER
+            )
+        )
+    assert info.value.code == "gitlab_write_target_not_allowed" and _writes(fake) == []
+
+
+def test_publisher_status_shows_the_write_target_check() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    allowed = asyncio.run(GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).status())
+    assert allowed.state == "connected" and allowed.details["write_allowed_project_ids"] == "42"
+    refused = asyncio.run(GitLabMRPublisher(repo, allowed_project_ids=frozenset({"7"})).status())
+    assert refused.state == "error" and "42" in refused.human_readable_message
+
+
+def test_api_submit_to_a_foreign_project_is_refused_with_403(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    original = GitLabClient.__init__
+
+    def patched(self: GitLabClient, **kwargs: Any) -> None:
+        kwargs["transport"] = httpx.MockTransport(fake.handler)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(GitLabClient, "__init__", patched)
+    client = client_factory(
+        integration_profile="live_write_staging",
+        knowledge_backend="gitlab",
+        gitlab_url="https://gitlab.internal.example",
+        gitlab_project_id="42",
+        gitlab_token=TOKEN,
+        gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
+        gitlab_refresh_seconds=0,
+    )
+    doc = client.get(f"/api/documents/{client.get('/api/documents').json()['items'][0]['id']}").json()
+    draft = client.post(
+        "/api/drafts",
+        json={
+            "document_id": doc["id"],
+            "base_revision": doc["revision"],
+            "proposed_content": doc["raw"] + "\nX\n",
+            "reason": "guard test",
+        },
+    ).json()
+    client.post(f"/api/drafts/{draft['id']}/mark-ready")
+    fake.project_numeric_id = 99  # GitLab now resolves the configured project to a different one
+    refused = client.post(f"/api/drafts/{draft['id']}/submit")
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["code"] == "gitlab_write_target_not_allowed"
+    assert _writes(fake) == []
+    assert client.get(f"/api/drafts/{draft['id']}").json()["status"] == "submission_failed"

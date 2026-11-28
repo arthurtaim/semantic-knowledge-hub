@@ -176,6 +176,14 @@ class GitLabKnowledgeRepository:
         web_url = self.merge_request_web_url_ok(payload.get("web_url"))
         self._project_web_url = web_url.rstrip("/") if web_url else None
 
+    async def resolve_project_numeric_id(self) -> str | None:
+        """Numeric ID GitLab reports for the configured project (ID or path). None: no usable answer."""
+        payload = json_body(await self._client.request("GET", self._client.project_path()))
+        value = payload.get("id") if isinstance(payload, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).isdigit():
+            return None
+        return str(value)
+
     async def _list_markdown_files(self) -> list[dict[str, Any]]:
         """Walk the repository tree. Uses keyset pagination (recommended by GitLab for the tree
         endpoint: `pagination=keyset`, next page via the `Link` header's `page_token`) and falls back

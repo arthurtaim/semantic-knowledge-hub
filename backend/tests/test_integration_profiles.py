@@ -131,3 +131,37 @@ def test_staging_write_needs_ack_and_corporate_ca(settings_factory: Callable[...
     assert any("CONFLUENCE_REST_CA_BUNDLE" in p for p in found)
     ok = {**staging, "confluence_publish_staging_ack": "SKHTEST", "confluence_rest_ca_bundle": "/run/ca.pem"}
     assert problems(settings_factory, **ok) == []
+
+
+def test_gitlab_staging_write_needs_an_explicit_project_allowlist(
+    settings_factory: Callable[..., Settings],
+) -> None:
+    """GITLAB_PROPOSALS_ENABLED alone never authorises writes to a real GitLab (W1)."""
+    staging = {**GITLAB, "integration_profile": "live_write_staging", "gitlab_proposals_enabled": True}
+    assert any("GITLAB_WRITE_ALLOWED_PROJECT_IDS" in p for p in problems(settings_factory, **staging))
+    other = {**staging, "gitlab_write_allowed_project_ids": "7"}  # GITLAB_PROJECT_ID=1 is not listed
+    assert any(
+        "GITLAB_PROJECT_ID" in p and "GITLAB_WRITE_ALLOWED_PROJECT_IDS" in p
+        for p in problems(settings_factory, **other)
+    )
+    not_numeric = {**staging, "gitlab_write_allowed_project_ids": "group/knowledge"}
+    assert any("числов" in p for p in problems(settings_factory, **not_numeric))
+    ok = {**staging, "gitlab_write_allowed_project_ids": "1, 7"}
+    assert problems(settings_factory, **ok) == []
+    # A path cannot be compared offline: the publisher resolves it and checks the numeric ID before writing.
+    by_path = {**ok, "gitlab_project_id": "group%2Fknowledge"}
+    assert problems(settings_factory, **by_path) == []
+
+
+def test_mock_and_read_only_profiles_do_not_need_the_write_allowlist(
+    settings_factory: Callable[..., Settings],
+) -> None:
+    mock = {
+        **GITLAB,
+        "integration_profile": "integration_mock",
+        "mock_service_hosts": "gitlab.test.example",
+        "gitlab_proposals_enabled": True,
+    }
+    assert problems(settings_factory, **mock) == []
+    read_only = {**GITLAB, "integration_profile": "live_read_only"}
+    assert problems(settings_factory, **read_only) == []

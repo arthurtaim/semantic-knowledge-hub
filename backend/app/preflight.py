@@ -112,6 +112,16 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
             if settings.gitlab_proposals_enabled
             else "выключена (GITLAB_PROPOSALS_ENABLED=false)",
         )
+        if settings.gitlab_proposals_enabled or settings.gitlab_write_allowed_project_ids:
+            allowed = ", ".join(settings.gitlab_write_allowed_project_id_list)
+            add(
+                "GitLab",
+                "разрешённые для записи проекты",
+                "info" if allowed else "warning",
+                f"ID {allowed} (GITLAB_WRITE_ALLOWED_PROJECT_IDS; другой проект — отказ до записи)"
+                if allowed
+                else "не заданы (GITLAB_WRITE_ALLOWED_PROJECT_IDS): в реальный GitLab ничего не записывается",
+            )
     else:
         add("GitLab", "источник знаний", "info", "локальный workspace (KNOWLEDGE_BACKEND=local)")
 

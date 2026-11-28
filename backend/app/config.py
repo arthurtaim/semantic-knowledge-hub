@@ -104,6 +104,10 @@ class Settings(BaseSettings):
     # PEM bundle with the corporate CA for TLS to GitLab (empty = system trust store).
     gitlab_ca_bundle: str = ""
     gitlab_proposals_enabled: bool = False
+    # Numeric IDs of the only GitLab projects SKH may write to (branches, commits, MRs). Required for a real
+    # GitLab (live_write_staging): GITLAB_PROPOSALS_ENABLED alone never authorises writes. The publisher
+    # resolves GITLAB_PROJECT_ID to its numeric ID before every submission and refuses anything else.
+    gitlab_write_allowed_project_ids: str = ""
     gitlab_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
     gitlab_knowledge_path: str = ""
     gitlab_allow_insecure_http: bool = False
@@ -353,6 +357,10 @@ class Settings(BaseSettings):
         return [h.lower() for h in _split_csv(self.ai_allowed_hosts)]
 
     @property
+    def gitlab_write_allowed_project_id_list(self) -> list[str]:
+        return _split_csv(self.gitlab_write_allowed_project_ids)
+
+    @property
     def confluence_space_list(self) -> list[str]:
         return _split_csv(self.confluence_allowlisted_spaces)
 
@@ -495,6 +503,7 @@ def security_violations(settings: Settings, *, in_container: bool | None = None)
             )
     problems.extend(_profile_violations(settings))
     problems.extend(_publisher_violations(settings))
+    problems.extend(_gitlab_write_violations(settings))
     problems.extend(_claude_cli_violations(settings))
     # TLS is never switched off for real hosts: plain http is accepted only for declared test doubles.
     for name, url, enabled in (
@@ -654,6 +663,31 @@ def _publisher_violations(settings: Settings) -> list[str]:
                 f"CONFLUENCE_PUBLISH_ENABLED=true недопустим при INTEGRATION_PROFILE={profile}: запись разрешена "
                 "только в локальный mock (integration_mock) или в согласованный staging (live_write_staging)."
             )
+    return problems
+
+
+def _gitlab_write_violations(settings: Settings) -> list[str]:
+    """Writes to a real GitLab need an explicit project allowlist (fail closed; integration_mock only
+    addresses declared test doubles, live_read_only refuses writes altogether)."""
+    allowed = settings.gitlab_write_allowed_project_id_list
+    problems: list[str] = []
+    if any(not re.fullmatch(r"\d{1,20}", item) for item in allowed):
+        problems.append(
+            "GITLAB_WRITE_ALLOWED_PROJECT_IDS — список числовых ID проектов GitLab через запятую."
+        )
+        return problems
+    if not settings.gitlab_proposals_enabled or settings.integration_profile != "live_write_staging":
+        return problems
+    if not allowed:
+        problems.append(
+            "Запись в реальный GitLab: GITLAB_PROPOSALS_ENABLED=true требует GITLAB_WRITE_ALLOWED_PROJECT_IDS — "
+            "числовой ID тестового проекта, в который разрешено создавать ветки, коммиты и MR."
+        )
+    elif settings.gitlab_project_id.isdigit() and settings.gitlab_project_id not in allowed:
+        problems.append(
+            f"GITLAB_PROJECT_ID={settings.gitlab_project_id} не входит в GITLAB_WRITE_ALLOWED_PROJECT_IDS: "
+            "запись в этот проект не разрешена."
+        )
     return problems
 
 

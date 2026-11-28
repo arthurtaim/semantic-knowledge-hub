@@ -8,7 +8,9 @@ Safety rules (docs/GITLAB_KNOWLEDGE_WORKFLOW.md):
 - writes (POST) are never retried automatically; after a timeout or a lost answer the actual state
   (branch, commit trailer, MR) is inspected before anything is written again;
 - one MR per proposal: an existing MR of the branch (opened, merged or closed) is always reused;
-- the MR is a request for human review. Merge happens only in GitLab, by reviewers.
+- the MR is a request for human review. Merge happens only in GitLab, by reviewers;
+- writes go only to an allowlisted project: before every submission the configured project is resolved
+  to its numeric ID and anything outside GITLAB_WRITE_ALLOWED_PROJECT_IDS is refused before any write.
 """
 
 from __future__ import annotations
@@ -54,9 +56,27 @@ def _trailer(proposal_id: str) -> str:
 class GitLabMRPublisher:
     enabled = True
 
-    def __init__(self, repository: GitLabKnowledgeRepository) -> None:
+    def __init__(
+        self, repository: GitLabKnowledgeRepository, *, allowed_project_ids: frozenset[str] | None = None
+    ) -> None:
+        """`allowed_project_ids`: numeric GitLab project IDs writes may target. None = no allowlist (only
+        for declared test doubles); an empty set refuses every write."""
         self._repository = repository
         self._client: GitLabClient = repository.client
+        self._allowed = allowed_project_ids
+
+    async def _verify_write_target(self) -> None:
+        """Fail closed: resolve the configured project and refuse anything outside the allowlist."""
+        if self._allowed is None:
+            return
+        resolved = await self._repository.resolve_project_numeric_id()
+        if resolved is None or resolved not in self._allowed:
+            raise PublicationError(
+                "gitlab_write_target_not_allowed",
+                f"Проект GitLab {self._repository.project_id} (ID {resolved or 'не определён'}) не входит в "
+                "GITLAB_WRITE_ALLOWED_PROJECT_IDS; ничего не записано.",
+                retryable=False,
+            )
 
     @property
     def target_branch(self) -> str:
@@ -276,6 +296,8 @@ class GitLabMRPublisher:
                 "gitlab_unsafe_branch", "Запрещено коммитить в основную ветку.", retryable=False
             )
         try:
+            # 0. The write target must be the allowlisted project (checked before every submission).
+            await self._verify_write_target()
             # 1. Idempotency first: an MR for this proposal means the work is done (or decided).
             existing = await self._find_mr(branch)
             if existing is not None:
@@ -366,17 +388,34 @@ class GitLabMRPublisher:
 
     async def status(self) -> IntegrationStatus:
         repo_status = await self._repository.status()
+        details = {"target_branch": self.target_branch, "branch_prefix": BRANCH_PREFIX}
+        message = (
+            f"Включено: предложение «Готово к ревью» отправляется в ветку {BRANCH_PREFIX}… и MR в "
+            f"{self.target_branch}. Merge выполняют только ревьюеры GitLab."
+        )
+        state = "connected" if repo_status.state == "connected" else "error"
+        if self._allowed is not None:
+            details["write_allowed_project_ids"] = ",".join(sorted(self._allowed))
+            try:
+                resolved = await self._repository.resolve_project_numeric_id()
+            except GitLabError:
+                resolved = None
+            if resolved is None or resolved not in self._allowed:
+                state = "error"
+                message = (
+                    f"Запись отключена: проект GitLab {self._repository.project_id} (ID "
+                    f"{resolved or 'не определён'}) не входит в GITLAB_WRITE_ALLOWED_PROJECT_IDS."
+                )
+            else:
+                details["write_target_project_id"] = resolved
         return IntegrationStatus(
             name="gitlab_proposals",
             title="GitLab Merge Requests для предложений",
             kind="proposal_publisher",
-            state="connected" if repo_status.state == "connected" else "error",
+            state=state,
             capabilities=["create_branch", "commit", "open_merge_request", "read_merge_request_state"],
-            details={"target_branch": self.target_branch, "branch_prefix": BRANCH_PREFIX},
-            human_readable_message=(
-                f"Включено: предложение «Готово к ревью» отправляется в ветку {BRANCH_PREFIX}… и MR в "
-                f"{self.target_branch}. Merge выполняют только ревьюеры GitLab."
-            ),
+            details=details,
+            human_readable_message=message,
         )
 
 

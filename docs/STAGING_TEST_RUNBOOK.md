@@ -146,7 +146,10 @@ make readiness      # Confluence REST: чтение пространства и 
 
 ## 6. Этап B — запись в GitLab (MR), только по отдельному разрешению
 1. Выдать токен с scope `api` (роль Developer). Убедиться, что `main` защищена: push запрещён, merge только через MR.
-2. `INTEGRATION_PROFILE=live_write_staging`, `GITLAB_PROPOSALS_ENABLED=true`, `APP_PUBLIC_URL=http://127.0.0.1:5173`, перезапуск.
+2. `INTEGRATION_PROFILE=live_write_staging`, `GITLAB_PROPOSALS_ENABLED=true`,
+   `GITLAB_WRITE_ALLOWED_PROJECT_IDS=<числовой ID тестового проекта>`, `APP_PUBLIC_URL=http://127.0.0.1:5173`, перезапуск.
+   Без `GITLAB_WRITE_ALLOWED_PROJECT_IDS` backend не стартует; проект с другим ID — отказ до записи
+   (`403 gitlab_write_target_not_allowed`).
 3. Сценарий изменения: предложение → «Готово к ревью» → «Отправить в GitLab» → в GitLab появились ветка
    `kb/update/<ID>-…`, один коммит с `Proposal-Id`, `Operation: update`, `Base-Revision`, MR `Draft:` в `main`.
    Описание содержит документ, причину и базовую ревизию.
