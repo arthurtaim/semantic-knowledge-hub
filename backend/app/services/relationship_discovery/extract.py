@@ -96,7 +96,10 @@ _CUES: tuple[tuple[EntityPredicate, re.Pattern[str]], ...] = (
     (EntityPredicate.represents, re.compile(r"(?i)(?<!\w)(represents?|представля\w*)(?!\w)")),
 )
 NEGATION_RE = re.compile(
-    r"(?i)((?<!\w)not(?!\w)|n't(?!\w)|(?<!\w)never(?!\w)|(?<!\w)no longer(?!\w)|(?<!\w)false that(?!\w)|"
+    r"(?i)((?<!\w)not(?!\w)|n['’]t(?!\w)|(?<!\w)cannot(?!\w)|(?<!\w)never(?!\w)|(?<!\w)no longer(?!\w)|"
+    # a contraction without its apostrophe: what normalize_label leaves of «doesn't» (DEF-26)
+    r"(?<!\w)(?:do|does|did|is|are|was|were|has|have|had|should|could|would|must|need)nt(?!\w)|"
+    r"(?<!\w)false that(?!\w)|"
     r"(?<!\w)не(?!\w)|(?<!\w)нет(?!\w)|(?<!\w)никогда(?!\w)|(?<!\w)неверно(?!\w)|(?<!\w)неправда(?!\w))"
 )
 # A contrast starts a new clause: «X writes into A but does not write into B» — the negation belongs to B only.
@@ -554,6 +557,38 @@ def _stated(excerpt: str, predicate: str, a: tuple[int, int], b: tuple[int, int]
     return (match.start(), match.end()) if nearest.value == predicate else None
 
 
+def _sentence_of(
+    body: str,
+    sentences: list[tuple[int, int]],
+    span: tuple[int, int],
+    subject: Endpoint,
+    obj: Endpoint,
+    predicate: str,
+    registry: Registry,
+) -> tuple[int, int] | None:
+    """The sentence of the source in which the quote names BOTH endpoints and states the predicate between them. A
+    quote glued from neighbouring sentences («X writes reports. Y …») has none (DEF-27)."""
+    for start, end in sentences:
+        lo, hi = max(start, span[0]), min(end, span[1])
+        if lo >= hi:
+            continue
+        part = body[lo:hi]
+        at_s, at_o = _named_in(part, subject, registry), _named_in(part, obj, registry)
+        if at_s is not None and at_o is not None and _stated(part, predicate, at_s, at_o) is not None:
+            return start, end
+    return None
+
+
+def _negated_in_sentence(sentence: str, excerpt: str, cue: tuple[int, int]) -> bool:
+    """A negation in the clause of the cue anywhere in the SOURCE sentence, also before the quote the model chose
+    («Неверно, что X записывает в Y», «It is not true that X writes to Y»): DEF-26."""
+    text, quoted = normalize_label(sentence), normalize_label(excerpt)
+    at = text.find(quoted)
+    if at < 0:  # cannot place the quote: any negation in the sentence counts
+        return NEGATION_RE.search(text) is not None
+    return negated(text, at + cue[0], at + cue[1])
+
+
 async def extract_model(
     source: SourceText,
     registry: Registry,
@@ -584,6 +619,7 @@ async def extract_model(
     )
     seen: set[str] = set()
     dropped: set[tuple[str, str, str, str]] = set()
+    body_sentences = _sentences(source.body)
     for text in batches[:max_calls]:
         out.model_calls += 1
         request = RelationDiscoveryRequest(
@@ -626,7 +662,19 @@ async def extract_model(
             if cue is None:
                 drop("predicate_not_in_quote")
                 continue
-            if negated(normalize_label(excerpt), *cue):
+            sentence = _sentence_of(source.body, body_sentences, span, subject, obj, rel.predicate, registry)
+            if sentence is None:
+                drop("crosses_sentence")
+                continue
+            # the evidence is the part of the quote inside that one sentence
+            span = (max(span[0], sentence[0]), min(span[1], sentence[1]))
+            excerpt = source.body[span[0] : span[1]]
+            at_subject, at_object = _named_in(excerpt, subject, registry), _named_in(excerpt, obj, registry)
+            cue = _stated(excerpt, rel.predicate, at_subject, at_object) if at_subject and at_object else None
+            if cue is None:  # cannot happen after _sentence_of; kept as a guard
+                drop("crosses_sentence")
+                continue
+            if _negated_in_sentence(source.body[sentence[0] : sentence[1]], excerpt, cue):
                 drop("negated")
                 continue
             if (
