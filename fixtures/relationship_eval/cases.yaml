@@ -352,3 +352,107 @@ cases:
     text: "Dataset DS-CUSTOMER-360 has the column customer_id and represents BE-CUSTOMER."
     entities: [[DS-CUSTOMER-360, dataset], [customer_id, attribute], [BE-CUSTOMER, business_entity]]
     relations: [[DS-CUSTOMER-360, has_attribute, customer_id], [DS-CUSTOMER-360, represents, BE-CUSTOMER]]
+
+  # ---------------- holdout2 (frozen 2026-11-28 in a commit of its own, BEFORE the post-audit extractor fixes) ------
+  # Written after the independent audit; the earlier `eval` split is not provably independent (the extractor changed in
+  # the commit that added it) and is reported as dev-quality. Never used to change the extractor.
+  - id: RE-H2-01
+    split: holdout2
+    domain: aris
+    text: "Integration INT-ARIS-SYNC2 reads from system SYS-ARIS-MAIN every hour."
+    entities: [[INT-ARIS-SYNC2, integration], [SYS-ARIS-MAIN, system]]
+    relations: [[INT-ARIS-SYNC2, reads_from, SYS-ARIS-MAIN]]
+  - id: RE-H2-02
+    split: holdout2
+    domain: aris
+    text: "INT-ARIS-SYNC2 does not, in the current synthetic setup, write into DS-ARIS-LEGACY."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-LEGACY, dataset]]
+    negatives: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-LEGACY]]
+  - id: RE-H2-03
+    split: holdout2
+    domain: aris
+    text: "Интеграция INT-ARIS-SYNC2 записывает модели в датасет DS-ARIS-MODELS."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-MODELS, dataset]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+  - id: RE-H2-04
+    split: holdout2
+    domain: catia
+    text: "It is not true that INT-CATIA-SYNC2 writes into DS-CATIA-SALARY."
+    entities: [[INT-CATIA-SYNC2, integration], [DS-CATIA-SALARY, dataset]]
+    negatives: [[INT-CATIA-SYNC2, writes_to, DS-CATIA-SALARY]]
+  - id: RE-H2-05
+    split: holdout2
+    domain: catia
+    text: "INT-CATIA-SYNC2 reads from system SYS-CATIA-MAIN and loads drawings into dataset DS-CATIA-DRAWINGS."
+    entities: [[INT-CATIA-SYNC2, integration], [SYS-CATIA-MAIN, system], [DS-CATIA-DRAWINGS, dataset]]
+    relations: [[INT-CATIA-SYNC2, reads_from, SYS-CATIA-MAIN], [INT-CATIA-SYNC2, writes_to, DS-CATIA-DRAWINGS]]
+  - id: RE-H2-06
+    split: holdout2
+    domain: catia
+    text: "Система SYS-CATIA-MAIN предоставляет интеграцию INT-CATIA-SYNC2 для каталога."
+    entities: [[SYS-CATIA-MAIN, system], [INT-CATIA-SYNC2, integration]]
+    relations: [[SYS-CATIA-MAIN, exposes, INT-CATIA-SYNC2]]
+  - id: RE-H2-07
+    split: holdout2
+    domain: constraint
+    text: "Rule RULE-DRAWING-REV applies to dataset DS-CATIA-DRAWINGS and blocks unrevised drawings."
+    entities: [[RULE-DRAWING-REV, constraint], [DS-CATIA-DRAWINGS, dataset]]
+    relations: [[RULE-DRAWING-REV, applies_to, DS-CATIA-DRAWINGS]]
+  - id: RE-H2-08
+    split: holdout2
+    domain: constraint
+    text: "Неверно, что правило RULE-DRAWING-REV применяется к датасету DS-ARIS-MODELS."
+    entities: [[RULE-DRAWING-REV, constraint], [DS-ARIS-MODELS, dataset]]
+    negatives: [[RULE-DRAWING-REV, applies_to, DS-ARIS-MODELS]]
+  - id: RE-H2-09
+    split: holdout2
+    domain: dataset
+    text: "Dataset DS-ARIS-MODELS has the field model_version."
+    entities: [[DS-ARIS-MODELS, dataset], [model_version, attribute]]
+    relations: [[DS-ARIS-MODELS, has_attribute, model_version]]
+  - id: RE-H2-10
+    split: holdout2
+    domain: dataset
+    text: "Датасет DS-ARIS-MODELS представляет бизнес-сущность BE-PROCESS-MODEL."
+    entities: [[DS-ARIS-MODELS, dataset], [BE-PROCESS-MODEL, business_entity]]
+    relations: [[DS-ARIS-MODELS, represents, BE-PROCESS-MODEL]]
+  - id: RE-H2-11
+    split: holdout2
+    domain: mixed
+    text: "INT-ARIS-SYNC2 and SYS-CATIA-MAIN appear together in the outage report."
+    entities: [[INT-ARIS-SYNC2, integration], [SYS-CATIA-MAIN, system]]
+  - id: RE-H2-12
+    split: holdout2
+    domain: dataset
+    text: "DS-ARIS-MODELS is refreshed by INT-ARIS-SYNC2 after every model release."
+    entities: [[DS-ARIS-MODELS, dataset], [INT-ARIS-SYNC2, integration]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+  - id: RE-H2-13
+    split: holdout2
+    domain: aris
+    text: "INT-ARIS-SYNC2 writes into DS-ARIS-MODELS but no longer writes into DS-ARIS-LEGACY."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-MODELS, dataset], [DS-ARIS-LEGACY, dataset]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+    negatives: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-LEGACY]]
+  - id: RE-H2-14
+    split: holdout2
+    domain: mixed
+    text: "INT-QUEUE-SYNC2 reads from Bus."
+    registry:
+      - {key: SYS-BUS-ORDERS, kind: system, name: Bus}
+      - {key: SYS-BUS-EVENTS, kind: system, name: Bus}
+    entities: [[INT-QUEUE-SYNC2, integration], [Bus, system]]
+    relations: [[INT-QUEUE-SYNC2, reads_from, Bus]]
+    ambiguous: [Bus]
+  - id: RE-H2-15
+    split: holdout2
+    domain: dataset
+    text: "Интеграция INT-ERP-SYNC2 может загружать проводки в датасет DS-ERP-LEDGER2."
+    entities: [[INT-ERP-SYNC2, integration], [DS-ERP-LEDGER2, dataset]]
+    relations: [[INT-ERP-SYNC2, writes_to, DS-ERP-LEDGER2, uncertain]]
+  - id: RE-H2-16
+    split: holdout2
+    domain: constraint
+    text: "Ограничение RULE-LEDGER-BALANCE ограничивает атрибут amount_total в датасете DS-ERP-LEDGER2."
+    entities: [[RULE-LEDGER-BALANCE, constraint], [amount_total, attribute], [DS-ERP-LEDGER2, dataset]]
+    relations: [[RULE-LEDGER-BALANCE, applies_to, amount_total]]

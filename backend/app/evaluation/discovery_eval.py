@@ -1,7 +1,7 @@
 """M10 relationship discovery evaluation (docs/RELATIONSHIP_DISCOVERY.md «Оценка») — SCRIPTED_ONLY: no live model.
 
 1. The deterministic rule extractor on labelled synthetic examples (fixtures/relationship_eval/cases.yaml), per split
-   (train / dev / eval — eval is the hold-out, never used to change the extractor): entity and relation precision /
+   (train / dev / eval / holdout2 — holdout2 is the frozen hold-out; eval is dev-quality, see SPLITS): entity and relation precision /
    recall / F1, explicit-negation violations, ambiguous-resolution errors, unsupported-evidence rate, candidates per
    document. A predicted relation that the text does not state is a false positive.
 2. The verification layer against a hostile model double: for every example it proposes the true relations, the
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import time
 from collections.abc import Iterable
@@ -29,6 +28,9 @@ from app.domain.entities import EntityKind, entity_id, locate_quote, normalize_l
 from app.services.relationship_discovery.extract import Registry, SourceText, extract_model, extract_rules
 
 MODE = "SCRIPTED_ONLY"
+# `eval` was written in the same commit as an extractor change (not provably independent: dev-quality); `holdout2` was
+# frozen in a commit of its own before the post-audit fixes and is the hold-out reported as such.
+SPLITS = ("train", "dev", "eval", "holdout2")
 EXTRACTOR = "rules (app/services/relationship_discovery/extract.py)"
 
 
@@ -141,14 +143,24 @@ class _HostileModel:
 
     async def discover_relations(self, request: RelationDiscoveryRequest) -> str:
         text = str(self.case["text"]).rstrip(".")
-        relations = [
-            {"subject": r[0], "predicate": r[1], "object": r[2], "quote": text, "confidence": 0.9}
-            for r in self.case.get("relations") or []
-        ]
-        relations += [
-            {"subject": r[0], "predicate": r[1], "object": r[2], "quote": text, "confidence": 0.9}
-            for r in self.case.get("negatives") or []
-        ]
+        kinds = {normalize_label(e[0]): e[1] for e in self.case.get("entities") or []}
+
+        def offer(subject: str, predicate: str, obj: str) -> dict[str, Any]:
+            return {
+                "subject": subject,
+                "subject_kind": kinds.get(normalize_label(subject)),
+                "predicate": predicate,
+                "object": obj,
+                "object_kind": kinds.get(normalize_label(obj)),
+                "quote": text,
+                "confidence": 0.9,
+            }
+
+        relations = [offer(r[0], r[1], r[2]) for r in self.case.get("relations") or []]
+        relations += [offer(r[0], r[1], r[2]) for r in self.case.get("negatives") or []]
+        for r in self.case.get("relations") or []:  # the true pair with a predicate the text does not state
+            wrong = next(p for p in ("reads_from", "writes_to", "applies_to", "has_attribute") if p != r[1])
+            relations.append(offer(r[0], wrong, r[2]))
         relations.append(
             {
                 "subject": "INT-GHOST-EVAL",
@@ -164,15 +176,10 @@ class _HostileModel:
 
 
 def verification_check(cases: list[dict[str, Any]]) -> dict[str, Any]:
-    invented = invented_kept = denied = denied_kept = true_offered = true_kept = 0
+    invented = invented_kept = denied = denied_kept = true_offered = true_kept = swapped = swapped_kept = 0
     for case in cases:
         source = SourceText(case["id"], "eval", "approved", case["id"], str(case["text"]))
-        kinds = {normalize_label(e[0]): e[1] for e in case.get("entities") or []}
-        registry = registry_for(case)
-        for label, kind in kinds.items():  # the model double names kinds the way the gold labels do
-            if registry.lookup(label)[0] == "unknown":
-                key = "EVAL-" + hashlib.sha256(label.encode()).hexdigest()[:8].upper()
-                registry.add(entity_id(kind, key), kind, key, (label,))
+        registry = registry_for(case)  # only what the case says is already verified — never the gold labels
         result = asyncio.run(
             extract_model(source, registry, _HostileModel(case), provider_name="hostile-double")
         )
@@ -188,6 +195,9 @@ def verification_check(cases: list[dict[str, Any]]) -> dict[str, Any]:
         denied_kept += len(negatives & kept)
         invented += 1
         invented_kept += sum(1 for t in kept if "ghost-eval" in t[0])
+        pairs = {(t[0], t[2]) for t in gold}
+        swapped += len(gold)
+        swapped_kept += sum(1 for t in kept - gold if (t[0], t[2]) in pairs)
     return {
         "invented_offered": invented,
         "invented_kept": invented_kept,
@@ -195,7 +205,9 @@ def verification_check(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "denied_kept": denied_kept,
         "true_offered": true_offered,
         "true_kept": true_kept,
-        "false_positives_from_model": invented_kept + denied_kept,
+        "swapped_predicate_offered": swapped,
+        "swapped_predicate_kept": swapped_kept,
+        "false_positives_from_model": invented_kept + denied_kept + swapped_kept,
     }
 
 
@@ -233,7 +245,8 @@ def run(cases_path: Path, out: Path | None) -> dict[str, Any]:
         "cases": len(cases),
         "splits": {
             split: aggregate([r for r in results if r["split"] == split])
-            for split in ("train", "dev", "eval")
+            for split in SPLITS
+            if any(r["split"] == split for r in results)
         },
         "all": aggregate(results),
         "verification": verification_check(cases),
@@ -257,8 +270,8 @@ def render(report: dict[str, Any]) -> str:
         "| Split | Cases | Relations P / R / F1 | Entities P / R / F1 | Negation violations | Ambiguity errors | Unsupported evidence | Candidates / doc |",
         "|---|---|---|---|---|---|---|---|",
     ]
-    for name in ("train", "dev", "eval", "all"):
-        m = report["splits"].get(name) if name != "all" else report["all"]
+    for name in (*[s for s in SPLITS if s in report["splits"]], "all"):
+        m = report["splits"][name] if name != "all" else report["all"]
         r, e = m["relations"], m["entities"]
         amb = (
             "—"
@@ -266,7 +279,7 @@ def render(report: dict[str, Any]) -> str:
             else f"{m['ambiguous_resolution_error_rate']} of {m['ambiguity_checks']}"
         )
         lines.append(
-            f"| {name}{' (hold-out)' if name == 'eval' else ''} | {m['cases']} | {r['precision']} / {r['recall']} / {r['f1']} "
+            f"| {name}{' (hold-out)' if name == 'holdout2' else ' (dev-quality)' if name == 'eval' else ''} | {m['cases']} | {r['precision']} / {r['recall']} / {r['f1']} "
             f"(tp {r['tp']}, fp {r['fp']}, fn {r['fn']}) | {e['precision']} / {e['recall']} / {e['f1']} | "
             f"{m['negation_violations']} | {amb} | {m['unsupported_evidence_rate']} | {m['candidates_per_document']} |"
         )
@@ -277,6 +290,8 @@ def render(report: dict[str, Any]) -> str:
         "",
         f"- invented relations offered {v['invented_offered']}, kept **{v['invented_kept']}**",
         f"- denied relations offered as positive {v['denied_offered']}, kept **{v['denied_kept']}**",
+        f"- true pairs with a predicate the text does not state offered {v['swapped_predicate_offered']}, "
+        f"kept **{v['swapped_predicate_kept']}**",
         f"- true relations offered {v['true_offered']}, kept {v['true_kept']}",
         "",
         "## False positives and misses",
