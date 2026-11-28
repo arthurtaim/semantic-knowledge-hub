@@ -243,19 +243,23 @@ def test_i5_an_edit_cannot_point_an_endpoint_at_an_entity_the_quote_does_not_nam
 
 
 def test_m1_an_edit_into_an_existing_relation_is_409_not_500(
-    client_factory: Callable[..., TestClient], two: Path
+    client_factory: Callable[..., TestClient], workspace: Path
 ) -> None:
+    write_doc(
+        workspace,
+        "DEMO-RD-M1.md",
+        doc("DEMO-RD-M1", "# M1\n\nINT-EDIT-DEMO writes into DS-EDIT-ONE and DS-EDIT-TWO.\n"),
+    )
     client = client_factory()
     run(client, mode="rules")
-    one, other = sorted(candidates(client, document_id="DEMO-RD-E"), key=lambda c: c["object"]["label"])
-    clash = review(
-        client,
-        other,
-        "edit",
-        edit={"object": {"key": "DS-EDIT-ONE", "kind": "dataset", "name": "DS-EDIT-ONE"}},
+    two = next(
+        c for c in candidates(client, document_id="DEMO-RD-M1") if c["object"]["label"] == "DS-EDIT-TWO"
     )
-    assert clash.status_code in (409, 422), clash.text
-    assert clash.json()["code"] in ("candidate_duplicate", "endpoint_not_in_quote")
+    # grounded (DS-EDIT-ONE is named in the same quote) but it is the other candidate's relation
+    clash = review(
+        client, two, "edit", edit={"object": {"key": "DS-EDIT-ONE", "kind": "dataset", "name": "DS-EDIT-ONE"}}
+    )
+    assert clash.status_code == 409 and clash.json()["code"] == "candidate_duplicate", clash.text
 
 
 def test_m2_a_wrong_client_revision_on_an_unchanged_source_does_not_mark_the_candidate_stale(
