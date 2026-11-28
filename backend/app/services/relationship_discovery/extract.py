@@ -102,6 +102,7 @@ HEDGE_RE = re.compile(
     r"(?i)(?<!\w)(may|might|could|should|planned|proposed?|proposes|может|могут|планиру\w*|предлага\w*|предполага\w*|проект\w*)(?!\w)"
 )
 MAX_GAP = 160
+NEGATION_WINDOW = 25  # characters before the cue a negation must sit in («does not write», «не пишет»)
 
 
 # --- inputs -------------------------------------------------------------------------------------------------------
@@ -268,6 +269,7 @@ class Extraction:
     negatives: list[Negative] = field(default_factory=list)
     unsupported: list[Unsupported] = field(default_factory=list)
     new_entities: list[Endpoint] = field(default_factory=list)
+    mentions: list[Endpoint] = field(default_factory=list)  # every typed entity mention (evaluation, UI)
     model_calls: int = 0
     model_error: str | None = None
 
@@ -405,12 +407,16 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
     doc_kinds = _typed_keys(source.body, registry)
     seen: set[str] = set()
     new_seen: set[str] = set()
+    mention_seen: set[str] = set()
     for chunk in chunks:
         for s_start, s_end in _sentences(chunk.text):
             sentence = chunk.text[s_start:s_end]
             base = chunk.start + s_start
             mentions = _mentions(sentence, base, registry, doc_kinds)
             for m in mentions:
+                if m.kind and m.label not in mention_seen:
+                    mention_seen.add(m.label)
+                    out.mentions.append(_endpoint(m))
                 if m.resolution == "new" and m.kind and m.label not in new_seen:
                     new_seen.add(m.label)
                     out.new_entities.append(_endpoint(m))
@@ -420,47 +426,51 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                     gap = source.body[subject.end : obj.start]
                     if len(gap) > MAX_GAP or not subject.kind or not obj.kind or subject.label == obj.label:
                         continue
-                    for predicate, cue in _CUES:
-                        hit = cue.search(gap)
-                        if hit is None or not predicate_allows(
-                            predicate, EntityKind(subject.kind), EntityKind(obj.kind)
-                        ):
-                            continue
-                        s_end_point, o_end_point = _endpoint(subject), _endpoint(obj)
-                        if NEGATION_RE.search(gap):
-                            out.negatives.append(
-                                Negative(
-                                    source.document_id,
-                                    source.revision,
-                                    s_end_point,
-                                    predicate.value,
-                                    o_end_point,
-                                    sentence,
-                                    base,
-                                    base + len(sentence),
-                                )
+                    # one predicate per pair: the cue nearest to the object («reads from X and writes into Y»)
+                    hits = [
+                        (m.start(), predicate, m)
+                        for predicate, cue in _CUES
+                        if predicate_allows(predicate, EntityKind(subject.kind), EntityKind(obj.kind))
+                        for m in cue.finditer(gap)
+                    ]
+                    if not hits:
+                        continue
+                    _, predicate, hit = max(hits, key=lambda h: h[0])
+                    s_end_point, o_end_point = _endpoint(subject), _endpoint(obj)
+                    if NEGATION_RE.search(gap[max(0, hit.start() - NEGATION_WINDOW) : hit.end()]):
+                        out.negatives.append(
+                            Negative(
+                                source.document_id,
+                                source.revision,
+                                s_end_point,
+                                predicate.value,
+                                o_end_point,
+                                sentence,
+                                base,
+                                base + len(sentence),
                             )
-                            continue
-                        candidate = Candidate(
-                            source_doc_id=source.document_id,
-                            source_revision=source.revision,
-                            source_status=source.status,
-                            subject=s_end_point,
-                            predicate=predicate.value,
-                            object=o_end_point,
-                            section=chunk.heading,
-                            start_offset=base,
-                            end_offset=base + len(sentence),
-                            excerpt=sentence,
-                            excerpt_hash=_hash(sentence),
-                            method="rule",
-                            certainty="uncertain" if hedged else "explicit",
-                            explanation=f"В одном предложении «{subject.label}» и «{obj.label}» связаны словом «{hit.group(0)}».",
-                            confidence=0.4 if hedged else 0.7,
                         )
-                        if candidate.triple_key not in seen:
-                            seen.add(candidate.triple_key)
-                            out.candidates.append(candidate)
+                        continue
+                    candidate = Candidate(
+                        source_doc_id=source.document_id,
+                        source_revision=source.revision,
+                        source_status=source.status,
+                        subject=s_end_point,
+                        predicate=predicate.value,
+                        object=o_end_point,
+                        section=chunk.heading,
+                        start_offset=base,
+                        end_offset=base + len(sentence),
+                        excerpt=sentence,
+                        excerpt_hash=_hash(sentence),
+                        method="rule",
+                        certainty="uncertain" if hedged else "explicit",
+                        explanation=f"В одном предложении «{subject.label}» и «{obj.label}» связаны словом «{hit.group(0)}».",
+                        confidence=0.4 if hedged else 0.7,
+                    )
+                    if candidate.triple_key not in seen:
+                        seen.add(candidate.triple_key)
+                        out.candidates.append(candidate)
     return out
 
 

@@ -11,7 +11,7 @@ COMPOSE_MOCK = FRONTEND_PORT=5174 docker compose -p skh-mock -f docker-compose.y
 CLAUDE_TEST_ENV ?= deploy/claude-test/claude-test.env
 COMPOSE_CLAUDE_TEST = docker compose -p semantic-kb-claude-test --env-file $(CLAUDE_TEST_ENV) -f docker-compose.yml -f docker-compose.claude-test.yml
 
-.PHONY: setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
+.PHONY: discovery-eval setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
 	mock-kb-validate mock-kb-sync knowledge-eval knowledge-demo knowledge-eval-live work-eval \
 	preflight preflight-integration integration-up test-live readiness mock-up mock-down mock-e2e mock-readiness mock-logs \
 	claude-test-up claude-test-down claude-test-ps claude-test-logs claude-test-check claude-test-restart-worker
@@ -67,6 +67,9 @@ knowledge-eval: ## Deterministic evaluation (no LLM, no network): 216 gold cases
 
 work-eval: ## Deterministic M6 work evaluation (no AI, no network): acceptance oracles → reports/m6/work-eval/
 	cd backend && ../$(PY) -m app.evaluation.work_eval --out ../reports/m6/work-eval
+
+discovery-eval: ## M10 relationship discovery on 54 labelled synthetic examples (SCRIPTED_ONLY, hold-out split) → reports/relationship-eval/
+	cd backend && ../$(PY) -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out ../reports/relationship-eval
 
 knowledge-demo: ## Five lifecycle demos (add/update/delete/relation/template) + example answer traces → reports/knowledge-eval/
 	cd backend && ../$(PY) -m app.evaluation.lifecycle_demo --out ../reports/knowledge-eval

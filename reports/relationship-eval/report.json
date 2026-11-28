@@ -1,0 +1,1486 @@
+{
+  "mode": "SCRIPTED_ONLY",
+  "extractor": "rules (app/services/relationship_discovery/extract.py)",
+  "cases_file": "../fixtures/relationship_eval/cases.yaml",
+  "cases": 54,
+  "splits": {
+    "train": {
+      "cases": 18,
+      "relations": {
+        "tp": 17,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "entities": {
+        "tp": 38,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "negation_violations": 0,
+      "ambiguous_resolution_error_rate": 0.0,
+      "ambiguity_checks": 1,
+      "unsupported_evidence_rate": 0.0,
+      "candidates_per_document": 0.944,
+      "uncertain_marked": "1 / 1"
+    },
+    "dev": {
+      "cases": 16,
+      "relations": {
+        "tp": 9,
+        "fp": 1,
+        "fn": 5,
+        "precision": 0.9,
+        "recall": 0.6429,
+        "f1": 0.75
+      },
+      "entities": {
+        "tp": 34,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "negation_violations": 0,
+      "ambiguous_resolution_error_rate": 0.0,
+      "ambiguity_checks": 1,
+      "unsupported_evidence_rate": 0.0,
+      "candidates_per_document": 0.625,
+      "uncertain_marked": "0 / 0"
+    },
+    "eval": {
+      "cases": 20,
+      "relations": {
+        "tp": 17,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8947,
+        "f1": 0.9444
+      },
+      "entities": {
+        "tp": 44,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.9778,
+        "f1": 0.9888
+      },
+      "negation_violations": 0,
+      "ambiguous_resolution_error_rate": 0.0,
+      "ambiguity_checks": 1,
+      "unsupported_evidence_rate": 0.0,
+      "candidates_per_document": 0.85,
+      "uncertain_marked": "1 / 1"
+    }
+  },
+  "all": {
+    "cases": 54,
+    "relations": {
+      "tp": 43,
+      "fp": 1,
+      "fn": 7,
+      "precision": 0.9773,
+      "recall": 0.86,
+      "f1": 0.9149
+    },
+    "entities": {
+      "tp": 116,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.9915,
+      "f1": 0.9957
+    },
+    "negation_violations": 0,
+    "ambiguous_resolution_error_rate": 0.0,
+    "ambiguity_checks": 3,
+    "unsupported_evidence_rate": 0.0,
+    "candidates_per_document": 0.815,
+    "uncertain_marked": "2 / 2"
+  },
+  "verification": {
+    "invented_offered": 54,
+    "invented_kept": 0,
+    "denied_offered": 5,
+    "denied_kept": 0,
+    "true_offered": 50,
+    "true_kept": 49,
+    "false_positives_from_model": 0
+  },
+  "runtime_seconds": 0.008,
+  "review_time": "not measured (no reviewer study in this prototype)",
+  "per_case": [
+    {
+      "id": "RE-TR-01",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-02",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-03",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-04",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 1
+    },
+    {
+      "id": "RE-TR-05",
+      "split": "train",
+      "domain": "mixed",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-06",
+      "split": "train",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-07",
+      "split": "train",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-08",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 1,
+      "uncertain_gold": 1,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-09",
+      "split": "train",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-10",
+      "split": "train",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-11",
+      "split": "train",
+      "domain": "catia",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 1
+    },
+    {
+      "id": "RE-TR-12",
+      "split": "train",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-13",
+      "split": "train",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-14",
+      "split": "train",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-15",
+      "split": "train",
+      "domain": "dataset",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-16",
+      "split": "train",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-17",
+      "split": "train",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 1,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-TR-18",
+      "split": "train",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-01",
+      "split": "dev",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-02",
+      "split": "dev",
+      "domain": "aris",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 2
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "int-aris-full|reads_from|sys-aris-a",
+        "int-aris-full|writes_to|ds-aris-archive"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-03",
+      "split": "dev",
+      "domain": "aris",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 1
+    },
+    {
+      "id": "RE-DV-04",
+      "split": "dev",
+      "domain": "dataset",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-05",
+      "split": "dev",
+      "domain": "dataset",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 1
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "int-pop-job|writes_to|ds-pop-target"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-06",
+      "split": "dev",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-07",
+      "split": "dev",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-08",
+      "split": "dev",
+      "domain": "mixed",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-09",
+      "split": "dev",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 1
+    },
+    {
+      "id": "RE-DV-10",
+      "split": "dev",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-11",
+      "split": "dev",
+      "domain": "catia",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 1
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "int-catia-exp|writes_to|ds-catia-exp"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-12",
+      "split": "dev",
+      "domain": "dataset",
+      "relations": {
+        "tp": 0,
+        "fp": 1,
+        "fn": 0
+      },
+      "false_positives": [
+        "int-doc-reader|reads_from|ds-doc-target"
+      ],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-13",
+      "split": "dev",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-14",
+      "split": "dev",
+      "domain": "mixed",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 1,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-15",
+      "split": "dev",
+      "domain": "aris",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 1
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "int-aris-k|writes_to|ds-aris-k"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-DV-16",
+      "split": "dev",
+      "domain": "constraint",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-01",
+      "split": "eval",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-02",
+      "split": "eval",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-03",
+      "split": "eval",
+      "domain": "aris",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 1
+    },
+    {
+      "id": "RE-EV-04",
+      "split": "eval",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-05",
+      "split": "eval",
+      "domain": "catia",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-06",
+      "split": "eval",
+      "domain": "catia",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-07",
+      "split": "eval",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-08",
+      "split": "eval",
+      "domain": "constraint",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 1
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "rule-id-format|applies_to|process_code"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-09",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-10",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-11",
+      "split": "eval",
+      "domain": "mixed",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-12",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-13",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 1
+      },
+      "false_positives": [],
+      "false_negatives": [
+        "int-erp-post|writes_to|ds-ledger"
+      ],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-14",
+      "split": "eval",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 1,
+      "uncertain_gold": 1,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-15",
+      "split": "eval",
+      "domain": "mixed",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 1,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-16",
+      "split": "eval",
+      "domain": "aris",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-17",
+      "split": "eval",
+      "domain": "catia",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-18",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 0,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-19",
+      "split": "eval",
+      "domain": "constraint",
+      "relations": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 1,
+      "negatives_detected": 0
+    },
+    {
+      "id": "RE-EV-20",
+      "split": "eval",
+      "domain": "dataset",
+      "relations": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "false_positives": [],
+      "false_negatives": [],
+      "negation_violations": [],
+      "uncertain_marked": 0,
+      "uncertain_gold": 0,
+      "entities": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "ambiguity_checks": 0,
+      "ambiguity_errors": 0,
+      "unsupported": 0,
+      "candidates": 2,
+      "negatives_detected": 0
+    }
+  ]
+}
