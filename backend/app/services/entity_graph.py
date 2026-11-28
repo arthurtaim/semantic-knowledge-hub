@@ -109,7 +109,8 @@ class EntityRelation:
 @dataclass(frozen=True)
 class GraphDiagnostic:
     code: (
-        str  # unresolved_reference | ambiguous_reference | domain_range_violation | entity_name_conflict | …
+        str  # unresolved_reference | ambiguous_reference | domain_range_violation | entity_name_conflict |
+        # entity_key_kind_conflict | entity_key_alias_conflict | …
     )
     severity: Literal["error", "warning"]
     message: str
@@ -287,15 +288,56 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             )
     key_rank: dict[str, dict[str, int]] = {}
     label_rank: dict[str, dict[str, int]] = {}
+    name_rank: dict[str, dict[str, int]] = {}  # names and aliases only, without keys
+    key_declarers: dict[str, list[DocumentRecord]] = {}
     for ent_id, sources in declared.items():
         for doc, index in sources:
             decl = next(e for e in doc.entities if e.index == index)
             rank = STATUS_RANK[status_of(doc)]
             hits = key_rank.setdefault(decl.key.casefold(), {})
             hits[ent_id] = max(hits.get(ent_id, -1), rank)
+            key_declarers.setdefault(decl.key.casefold(), []).append(doc)
             for label in (decl.key, decl.name, *decl.aliases):
                 hits = label_rank.setdefault(normalize_label(label), {})
                 hits[ent_id] = max(hits.get(ent_id, -1), rank)
+            for label in (decl.name, *decl.aliases):
+                hits = name_rank.setdefault(normalize_label(label), {})
+                hits[ent_id] = max(hits.get(ent_id, -1), rank)
+
+    def better_named(label: str, by_key: dict[str, int]) -> dict[str, int]:
+        """Entities whose name or alias equals ``label`` and whose declarations outrank every key match (DEF-01)."""
+        best_key = max(by_key.values())
+        named = name_rank.get(normalize_label(label), {})
+        return {i: r for i, r in named.items() if i not in by_key and r > best_key}
+
+    # A key that collides with another entity's name or alias: said out loud, whichever side wins.
+    for key_cf, by_key in sorted(key_rank.items()):
+        named = {i: r for i, r in name_rank.get(normalize_label(key_cf), {}).items() if i not in by_key}
+        if not named:
+            continue
+        key_ids = sorted(by_key)
+        key_label = entities[key_ids[0]].key
+        declarer = min(key_declarers[key_cf], key=lambda d: (-STATUS_RANK[status_of(d)], d.id))
+        if max(named.values()) > max(by_key.values()):
+            message = (
+                f"Ключ {key_label} совпадает с названием или псевдонимом сущности лучшего статуса "
+                f"({', '.join(sorted(named))}); ссылки «{key_label}» разрешаются на неё, а не на этот ключ."
+            )
+        else:
+            message = (
+                f"Ключ {key_label} совпадает с названием или псевдонимом другой сущности "
+                f"({', '.join(sorted(named))}); ссылки «{key_label}» разрешаются на ключ."
+            )
+        diagnostics.append(
+            GraphDiagnostic(
+                "entity_key_alias_conflict",
+                "warning",
+                message,
+                document_id=declarer.id,
+                label=key_label,
+                candidates=tuple(sorted({*key_ids, *named})),
+            )
+        )
 
     def pick(hits: dict[str, int]) -> tuple[str, list[str], int]:
         """The best-status matches only: a draft homonym or alias never competes with an approved declaration."""
@@ -307,7 +349,9 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
 
     def resolve(doc: DocumentRecord, label: str) -> tuple[str, list[str], int]:
         by_key = key_rank.get(label.strip().casefold())
-        if by_key:
+        # an exact key wins only if no name or alias of a better status says otherwise: a draft or deprecated key
+        # never re-points a reference that an approved alias already resolves (DEF-01)
+        if by_key and not better_named(label, by_key):
             return pick(by_key)
         local = sorted(
             {
