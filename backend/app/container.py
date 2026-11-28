@@ -42,6 +42,7 @@ from app.services.attachments import AttachmentService, AttachmentStore
 from app.services.authoring import AuthoringService
 from app.services.conversations import ConversationLimits, ConversationService, ConversationStore
 from app.services.discovery import DiscoveryStore
+from app.services.entity_graph import EntityGraphService
 from app.services.evidence_gate import EvidenceGate, GateSettings
 from app.services.external import ExternalEvidenceService, ExternalLimits
 from app.services.graph import GraphService
@@ -110,6 +111,7 @@ class Container:
     work_changes: WorkChangeService
     work_drafts: TaskDraftService
     onboarding: OnboardingService
+    entity_graph: EntityGraphService
     conversations: ConversationService
     discovery: DiscoveryStore | None = None
     external: ExternalEvidenceService | None = None
@@ -487,6 +489,7 @@ def build_container(settings: Settings) -> Container:
         after_sync=publications.on_document_merged,
     )
     graph_service = GraphService(knowledge, templates.graph_entries)
+    entity_graph = EntityGraphService(knowledge)
     link_service = LinkService(knowledge)
     metadata_service = MetadataService(knowledge, authoring, repository)
     onboarding = OnboardingService(
@@ -623,6 +626,7 @@ def build_container(settings: Settings) -> Container:
         work_changes=work_changes,
         work_drafts=work_drafts,
         onboarding=onboarding,
+        entity_graph=entity_graph,
         conversations=conversations,
         discovery=discovery,
         external=external,

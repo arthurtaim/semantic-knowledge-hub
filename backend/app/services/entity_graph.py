@@ -1,0 +1,436 @@
+"""M9 entity knowledge graph (docs/ENTITY_GRAPH.md): typed domain entities and typed relations projected from the
+`entities:` / `entity_relations:` declarations of the reader's snapshot — the same snapshot (and generation) the
+catalog, the FTS index and the document graph serve.
+
+* Pure and deterministic: the same snapshot gives the same ids, entities, relations and evidence (EG-02).
+* Nothing is inferred: an entity exists only where a document declares it; a relation only where a document declares
+  it AND both endpoints resolve to exactly one declared entity of a kind the predicate allows. Everything else is a
+  diagnostic (unresolved / ambiguous / domain-range), never a partial or implicit fact (EG-05).
+* Status follows the sources: approved → `verified`, draft / in_review → `declared`, deprecated → `deprecated`; an
+  edge keeps every supporting evidence independently and is never better than its endpoints (EG-03).
+* ACL by construction: built from the reader's snapshot only, so a hidden document contributes nothing (EG-06).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Literal
+
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.entities import (
+    ONTOLOGY_VERSION,
+    EntityKind,
+    entity_id,
+    locate_quote,
+    normalize_label,
+    predicate_allows,
+)
+from app.domain.models import DocStatus, DocumentRecord, UserContext
+
+if TYPE_CHECKING:
+    from app.services.knowledge import KnowledgeService
+
+logger = logging.getLogger("skh.entity_graph")
+
+EntityStatus = Literal["verified", "declared", "deprecated"]
+STATUS_RANK: dict[str, int] = {"verified": 2, "declared": 1, "deprecated": 0}
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
+
+
+def status_of(doc: DocumentRecord) -> EntityStatus:
+    if doc.status == DocStatus.approved:
+        return "verified"
+    if doc.status == DocStatus.deprecated:
+        return "deprecated"
+    return "declared"
+
+
+def _best(statuses: list[EntityStatus]) -> EntityStatus:
+    return max(statuses, key=lambda s: STATUS_RANK[s])
+
+
+def _worst(statuses: list[EntityStatus]) -> EntityStatus:
+    return min(statuses, key=lambda s: STATUS_RANK[s])
+
+
+@dataclass(frozen=True)
+class EvidenceRef:
+    """Where a fact is declared: the document, its revision, the frontmatter field and — when the declaration
+    carries a quote — the exact span of the body (offsets, section, excerpt and its sha256)."""
+
+    document_id: str
+    revision: str
+    status: str  # the document's status
+    field: str  # "entities[0]" | "entity_relations[2]"
+    path: str
+    section: str | None = None
+    start_offset: int | None = None
+    end_offset: int | None = None
+    excerpt: str | None = None
+    snippet_hash: str | None = None
+    source_type: str = "document"
+
+
+@dataclass(frozen=True)
+class Entity:
+    id: str
+    kind: str
+    key: str
+    canonical_name: str
+    aliases: tuple[str, ...]
+    normalized_key: str
+    status: EntityStatus
+    description: str | None
+    scope: str | None
+    synthetic: bool
+    provenance: tuple[EvidenceRef, ...]
+    ontology_version: str = ONTOLOGY_VERSION
+
+
+@dataclass(frozen=True)
+class EntityRelation:
+    id: str
+    subject_id: str
+    predicate: str
+    object_id: str
+    status: EntityStatus
+    evidence: tuple[EvidenceRef, ...]
+
+
+@dataclass(frozen=True)
+class GraphDiagnostic:
+    code: (
+        str  # unresolved_reference | ambiguous_reference | domain_range_violation | entity_name_conflict | …
+    )
+    severity: Literal["error", "warning"]
+    message: str
+    document_id: str | None = None
+    field: str | None = None
+    label: str | None = None  # the reference as the reader's own document wrote it
+    candidates: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DocRef:
+    id: str
+    title: str
+    status: str
+    revision: str
+    path: str
+
+
+@dataclass
+class EntityGraph:
+    generation: str
+    entities: dict[str, Entity]
+    relations: list[EntityRelation]
+    diagnostics: list[GraphDiagnostic]
+    documents: dict[str, DocRef]
+    ontology_version: str = ONTOLOGY_VERSION
+    stale: bool = False  # served from the last healthy projection after a failed rebuild
+    by_key: dict[str, list[str]] = field(default_factory=dict, compare=False)
+    by_label: dict[str, list[str]] = field(default_factory=dict, compare=False)
+    out_adj: dict[str, list[EntityRelation]] = field(default_factory=dict, compare=False)
+    in_adj: dict[str, list[EntityRelation]] = field(default_factory=dict, compare=False)
+    _triples: dict[tuple[str, str, str], EntityRelation] = field(default_factory=dict, compare=False)
+
+    def __post_init__(self) -> None:
+        for ent in self.entities.values():
+            self.by_key.setdefault(ent.key.casefold(), []).append(ent.id)
+            for label in {ent.canonical_name, *ent.aliases, ent.key}:
+                ids = self.by_label.setdefault(normalize_label(label), [])
+                if ent.id not in ids:
+                    ids.append(ent.id)
+        for rel in self.relations:
+            self.out_adj.setdefault(rel.subject_id, []).append(rel)
+            self.in_adj.setdefault(rel.object_id, []).append(rel)
+            self._triples[(rel.subject_id, rel.predicate, rel.object_id)] = rel
+
+    def relation(self, subject_id: str, predicate: str, object_id: str) -> EntityRelation | None:
+        return self._triples.get((subject_id, predicate, object_id))
+
+    def resolve(self, label: str) -> tuple[Literal["resolved", "ambiguous", "unknown"], list[str]]:
+        """A key (exact, case-insensitive) first, then names and aliases; several matches are `ambiguous`."""
+        ids = self.by_key.get(label.strip().casefold()) or self.by_label.get(normalize_label(label)) or []
+        if not ids:
+            return "unknown", []
+        return ("resolved" if len(ids) == 1 else "ambiguous"), sorted(ids)
+
+    def fingerprint(self) -> str:
+        payload = {
+            "ontology": self.ontology_version,
+            "entities": [asdict(self.entities[k]) for k in sorted(self.entities)],
+            "relations": [asdict(r) for r in self.relations],
+            "diagnostics": [asdict(d) for d in self.diagnostics],
+        }
+        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def _section_of(body: str, offset: int) -> str | None:
+    section = None
+    for match in _HEADING_RE.finditer(body):
+        if match.start() > offset:
+            break
+        section = match.group(2).strip()
+    return section
+
+
+def _evidence(doc: DocumentRecord, field_name: str, quote: str | None) -> EvidenceRef:
+    span = locate_quote(quote, doc.body) if quote else None
+    if span is None:
+        return EvidenceRef(doc.id, doc.revision, doc.status.value, field_name, doc.path)
+    start, end = span
+    excerpt = doc.body[start:end]
+    return EvidenceRef(
+        doc.id,
+        doc.revision,
+        doc.status.value,
+        field_name,
+        doc.path,
+        section=_section_of(doc.body, start),
+        start_offset=start,
+        end_offset=end,
+        excerpt=excerpt,
+        snippet_hash=hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
+    )
+
+
+def _mention(doc: DocumentRecord, field_name: str, labels: tuple[str, ...]) -> EvidenceRef:
+    """Provenance of an entity declaration: the field, plus the first mention of its name / key in the body."""
+    for label in labels:
+        index = doc.body.casefold().find(label.casefold()) if label else -1
+        if index >= 0:
+            excerpt = doc.body[index : index + len(label)]
+            return EvidenceRef(
+                doc.id,
+                doc.revision,
+                doc.status.value,
+                field_name,
+                doc.path,
+                section=_section_of(doc.body, index),
+                start_offset=index,
+                end_offset=index + len(label),
+                excerpt=excerpt,
+                snippet_hash=hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
+            )
+    return EvidenceRef(doc.id, doc.revision, doc.status.value, field_name, doc.path)
+
+
+def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGraph:
+    docs = sorted(snapshot.documents.values(), key=lambda d: d.id)
+    diagnostics: list[GraphDiagnostic] = []
+    # 1. entities: one per (kind, key); every declaring document is a provenance ref
+    declared: dict[str, list[tuple[DocumentRecord, int]]] = {}
+    for doc in docs:
+        for decl in doc.entities:
+            declared.setdefault(entity_id(decl.kind, decl.key), []).append((doc, decl.index))
+    entities: dict[str, Entity] = {}
+    for ent_id in sorted(declared):
+        sources = declared[ent_id]
+        decls = [next(e for e in d.entities if e.index == i) for d, i in sources]
+        ranked = sorted(
+            zip(sources, decls, strict=True), key=lambda x: (-STATUS_RANK[status_of(x[0][0])], x[0][0].id)
+        )
+        (lead_doc, _), lead = ranked[0]
+        names = {d.name for d in decls}
+        if len(names) > 1:
+            diagnostics.append(
+                GraphDiagnostic(
+                    "entity_name_conflict",
+                    "warning",
+                    f"Сущность {lead.key} названа по-разному: {', '.join(sorted(names))}; показано «{lead.name}».",
+                    document_id=lead_doc.id,
+                    field=f"entities[{lead.index}]",
+                )
+            )
+        aliases = tuple(dict.fromkeys(a for d in decls for a in d.aliases if a not in names))
+        entities[ent_id] = Entity(
+            id=ent_id,
+            kind=lead.kind.value,
+            key=lead.key,
+            canonical_name=lead.name,
+            aliases=aliases,
+            normalized_key=normalize_label(lead.key),
+            status=_best([status_of(d) for d, _ in sources]),
+            description=next((d.description for d in decls if d.description), None),
+            scope=next((d.scope for d in decls if d.scope), None),
+            synthetic=any(d.synthetic or d.is_demo for d, _ in sources),
+            provenance=tuple(
+                _mention(doc, f"entities[{decl.index}]", (decl.name, decl.key))
+                for (doc, _), decl in sorted(zip(sources, decls, strict=True), key=lambda x: x[0][0].id)
+            ),
+        )
+    keys: dict[str, list[str]] = {}
+    for ent in entities.values():
+        keys.setdefault(ent.key.casefold(), []).append(ent.id)
+    for key_ids in keys.values():
+        if len(key_ids) > 1:
+            diagnostics.append(
+                GraphDiagnostic(
+                    "entity_key_kind_conflict",
+                    "warning",
+                    f"Ключ {entities[key_ids[0]].key} объявлен для разных видов сущностей.",
+                    candidates=tuple(sorted(key_ids)),
+                )
+            )
+    probe = EntityGraph(generation, entities, [], [], {})
+
+    def resolve(doc: DocumentRecord, label: str) -> tuple[str, list[str]]:
+        state, ids = probe.resolve(label) if label.strip().casefold() in probe.by_key else ("unknown", [])
+        if state != "unknown":
+            return state, ids
+        local = sorted(
+            {
+                entity_id(e.kind, e.key)
+                for e in doc.entities
+                if normalize_label(label) in {normalize_label(x) for x in (e.name, *e.aliases)}
+            }
+        )
+        if len(local) == 1:
+            return "resolved", local
+        return probe.resolve(label)
+
+    # 2. relations: endpoints must resolve to one entity each and fit the predicate's domain / range
+    support: dict[tuple[str, str, str], list[tuple[DocumentRecord, EvidenceRef]]] = {}
+    for doc in docs:
+        for rel in doc.entity_relations:
+            where = f"entity_relations[{rel.index}]"
+            ends: list[str] = []
+            for label in (rel.subject, rel.object):
+                state, ids = resolve(doc, label)
+                if state == "resolved":
+                    ends.append(ids[0])
+                    continue
+                diagnostics.append(
+                    GraphDiagnostic(
+                        "ambiguous_reference" if state == "ambiguous" else "unresolved_reference",
+                        "error",
+                        (
+                            f"«{label}» соответствует нескольким сущностям — укажите ключ."
+                            if state == "ambiguous"
+                            else f"Сущность «{label}» не объявлена ни в одном доступном документе."
+                        ),
+                        document_id=doc.id,
+                        field=where,
+                        label=label,
+                        candidates=tuple(ids),
+                    )
+                )
+            if len(ends) != 2:
+                continue
+            subject, obj = entities[ends[0]], entities[ends[1]]
+            if not predicate_allows(rel.predicate, EntityKind(subject.kind), EntityKind(obj.kind)):
+                diagnostics.append(
+                    GraphDiagnostic(
+                        "domain_range_violation",
+                        "error",
+                        f"Связь «{rel.predicate.value}» недопустима: {subject.kind} → {obj.kind}.",
+                        document_id=doc.id,
+                        field=where,
+                    )
+                )
+                continue
+            if subject.id == obj.id:
+                diagnostics.append(
+                    GraphDiagnostic(
+                        "self_entity_relation",
+                        "error",
+                        f"«{rel.subject}» и «{rel.object}» — одна и та же сущность.",
+                        document_id=doc.id,
+                        field=where,
+                    )
+                )
+                continue
+            support.setdefault((subject.id, rel.predicate.value, obj.id), []).append(
+                (doc, _evidence(doc, where, rel.quote))
+            )
+    relations: list[EntityRelation] = []
+    for (subject_id, predicate, object_id), items in sorted(support.items()):
+        evidence = tuple(ev for _, ev in sorted(items, key=lambda x: (x[0].id, x[1].field)))
+        status = _worst(
+            [
+                _best([status_of(doc) for doc, _ in items]),
+                entities[subject_id].status,
+                entities[object_id].status,
+            ]
+        )
+        relations.append(
+            EntityRelation(
+                id=f"rel:{subject_id}>{predicate}>{object_id}",
+                subject_id=subject_id,
+                predicate=predicate,
+                object_id=object_id,
+                status=status,
+                evidence=evidence,
+            )
+        )
+    documents = {d.id: DocRef(d.id, d.title, d.status.value, d.revision, d.path) for d in docs}
+    return EntityGraph(generation, entities, relations, diagnostics, documents)
+
+
+def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
+    """The projection limited to documents the reader can see now (used when serving the last healthy projection):
+    evidence of other documents is dropped, entities and relations without remaining evidence disappear."""
+    entities: dict[str, Entity] = {}
+    for ent in graph.entities.values():
+        provenance = tuple(p for p in ent.provenance if p.document_id in visible)
+        if provenance:
+            entities[ent.id] = Entity(**{**ent.__dict__, "provenance": provenance})
+    relations = []
+    for rel in graph.relations:
+        evidence = tuple(e for e in rel.evidence if e.document_id in visible)
+        if evidence and rel.subject_id in entities and rel.object_id in entities:
+            relations.append(EntityRelation(**{**rel.__dict__, "evidence": evidence}))
+    diagnostics = [d for d in graph.diagnostics if d.document_id is None or d.document_id in visible]
+    documents = {k: v for k, v in graph.documents.items() if k in visible}
+    return EntityGraph(
+        graph.generation, entities, relations, diagnostics, documents, graph.ontology_version, stale=True
+    )
+
+
+class EntityGraphService:
+    """One projection per (generation, reader snapshot) — like the document graph, a projection built from a larger
+    snapshot is never served to another reader. A failed rebuild keeps serving the last healthy projection,
+    restricted to the documents this reader can see now and marked `stale` (EG-09)."""
+
+    def __init__(
+        self,
+        knowledge: KnowledgeService,
+        builder: Callable[[KnowledgeSnapshot, str], EntityGraph] = build_entity_graph,
+    ) -> None:
+        self._knowledge = knowledge
+        self.builder = builder
+        self._cache: tuple[tuple[str, str], EntityGraph] | None = None
+        self._healthy: EntityGraph | None = None
+
+    async def graph(self, user: UserContext) -> EntityGraph:
+        snapshot = await self._knowledge.snapshot(user)
+        generation = self._knowledge.generation_label(snapshot)
+        key = (generation, snapshot.version)
+        if self._cache is not None and self._cache[0] == key:
+            return self._cache[1]
+        try:
+            built = self.builder(snapshot, generation)
+        except Exception:
+            logger.exception("entity graph projection failed generation=%s", generation)
+            if self._healthy is None:
+                raise
+            visible = {d.id for d in snapshot.documents.values()}
+            fallback = restrict(self._healthy, visible)
+            fallback.diagnostics.append(
+                GraphDiagnostic(
+                    "projection_failed",
+                    "error",
+                    f"Граф сущностей поколения {generation} не построен: показана последняя исправная проекция "
+                    f"({self._healthy.generation}).",
+                )
+            )
+            return fallback
+        self._cache = (key, built)
+        self._healthy = built
+        return built

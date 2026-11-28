@@ -18,6 +18,7 @@ from app.api import (
     authoring,
     discovery,
     drafts,
+    entity_graph,
     graph,
     knowledge,
     links,
@@ -124,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         links.router,
         metadata.router,
         onboarding.router,
+        entity_graph.router,
         template_studio.router,  # before templates.router: `/api/templates/studio/...` is not a template id
         templates.router,
         template_apply.router,
