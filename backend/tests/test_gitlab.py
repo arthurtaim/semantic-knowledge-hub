@@ -617,3 +617,24 @@ def test_api_submit_to_a_foreign_project_is_refused_with_403(
     assert refused.json()["code"] == "gitlab_write_target_not_allowed"
     assert _writes(fake) == []
     assert client.get(f"/api/drafts/{draft['id']}").json()["status"] == "submission_failed"
+
+
+@pytest.mark.parametrize("project_id", ["group%2Fknowledge", "group/knowledge", "GROUP%2fknowledge"])
+def test_project_path_is_encoded_exactly_once(project_id: str) -> None:
+    """Found on a real GitLab CE: a documented pre-encoded path (`group%2Fknowledge`) was sent as
+    `group%252Fknowledge` → 404. Both the raw and the pre-encoded form address the same project."""
+    client = GitLabClient(
+        base_url="https://gitlab.internal.example", project_id=project_id, token=SecretStr(TOKEN)
+    )
+    expected = (
+        "/api/v4/projects/GROUP%2Fknowledge"
+        if project_id.startswith("GROUP")
+        else "/api/v4/projects/group%2Fknowledge"
+    )
+    assert client.project_path() == expected
+    assert client.project_path("/repository/tree").endswith("%2Fknowledge/repository/tree")
+
+
+def test_numeric_project_id_is_unchanged() -> None:
+    client = GitLabClient(base_url="https://gitlab.internal.example", project_id="42", token=SecretStr(TOKEN))
+    assert client.project_path() == PROJECT
