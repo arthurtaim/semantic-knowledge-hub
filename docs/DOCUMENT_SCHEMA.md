@@ -32,6 +32,15 @@ This page is a documentation-template example, not a bank architecture fact.
 
 Required fields: `id`, `title`, `type`, `status`, `owner`, `tags`. Optional: `reviewed_at`, `updated_at` (`YYYY-MM-DD`, the date the document was last changed — the catalog's «Обновлён»; a value that is not a date is a warning, never a load error), `related_ids`, `source_refs`, `confluence_page_id` (prefer separate sync-state mapping to avoid putting platform-specific IDs in content), `summary`. Since M5 the publisher **ignores** `confluence_page_id` (warning `frontmatter_page_id_ignored`): the target page comes only from the application's mapping (`docs/CONFLUENCE_MAPPING.md`). New documents get their front matter generated from templates (`docs/DOCUMENT_TEMPLATES.md`).
 
+### Entity declarations (M9, optional)
+
+`entities: [{key, kind, name, aliases?, scope?, description?}]` and `entity_relations: [{subject, predicate, object,
+quote?}]` declare domain entities and typed relations between them (ontology `skh-entities/1`: kinds `system`,
+`integration`, `dataset`, `business_entity`, `attribute`, `constraint`; predicates `exposes`, `reads_from`,
+`writes_to`, `represents`, `has_attribute`, `applies_to` with domain / range). A malformed block, an unknown kind or
+predicate, a quote that is not in the body or a domain / range violation between entities of the same document is a
+document error. Details: `docs/ENTITY_GRAPH.md`.
+
 ## 2. Controlled vocabulary
 - `type`: `overview`, `architecture`, `domain`, `integration`, `process`, `decision`, `standard`, `glossary`.
 - `status`: `draft`, `in_review`, `approved`, `deprecated`.

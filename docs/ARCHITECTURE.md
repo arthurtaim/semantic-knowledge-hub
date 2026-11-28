@@ -175,3 +175,13 @@ front of the existing draft lifecycle, not a second one: ingest (bounded, in mem
 batch-level duplicates / conflicts / UPDATE detection → person's decisions → one explicit idempotent confirm that calls
 `ProposalService` (`origin=import`). Canonical knowledge, FTS5 and the graph change only after review + merge + sync.
 Optional model suggestions go through the vendor-neutral `onboarding_protocol.py` and are verified by the server.
+
+## 13. M9 entity graph and M10 relationship discovery
+
+Entities and typed entity relations are declared in document frontmatter (`entities`, `entity_relations`, ontology
+`skh-entities/1`) and projected by `services/entity_graph.py` from the reader's snapshot — the same snapshot and
+generation as FTS5 and the document graph; no graph database (ADR-051). Relationship discovery
+(`services/relationship_discovery/`) proposes candidates with rules and an optional provider-neutral model
+(`adapters/ai/discovery_protocol.py`), verifies every quote, keeps candidates and review events in a versioned
+app-state store and promotes accepted ones only as UPDATE drafts of the source documents (ADR-052, ADR-053). M8
+batches run the same rules across their files. Docs: `docs/ENTITY_GRAPH.md`, `docs/RELATIONSHIP_DISCOVERY.md`.

@@ -2,7 +2,7 @@
 
 These are proposed MVP HTTP contracts. Claude Code may refine field details but must document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.11 (… + M8 bulk import)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
+**Current implemented contract: v0.12 (… + M8 bulk import, M9 entity graph, M10 relationship discovery)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
 
 ## 1. Health and integrations
 - `GET /api/health` -> `{ "status": "ok", "mode": "local_demo" }` (no secrets).
@@ -869,3 +869,61 @@ merge and sync (`BatchOut.index_unchanged = true`).
   `nested_archive`, `file_too_large`, `unsupported_format`, `parser_unavailable`, `parse_failed`, `binary_content`,
   `executable_content`, `empty_file`, `encoding_guessed`, `extracted_text`, `invalid_yaml`, `yaml_repair`,
   `existing_document`, `declared_id_not_used`, `template_section_missing`.
+
+## Implemented contract (v0.12, M9 entity graph + M10 relationship discovery — `docs/ENTITY_GRAPH.md`, `docs/RELATIONSHIP_DISCOVERY.md`)
+
+All changes are additive; `/api/graph/*` is unchanged.
+
+**Documents.** Optional frontmatter `entities: [{key, kind, name, aliases?, scope?, description?}]` and
+`entity_relations: [{subject, predicate, object, quote?}]` (ontology `skh-entities/1`; validated like `relations`).
+`NewDocumentMetadata` adds optional `entities`, `entity_relations` (written into the generated frontmatter).
+
+**M9 `/api/entity-graph`** (`read_knowledge`; `proposals` needs `create_proposal`). Every response is computed from the
+reader's snapshot: a hidden document contributes no entity, relation, evidence, count or diagnostic; an unknown and a
+hidden entity are both `404 entity_not_found`. `status` = comma list of `verified|declared|deprecated` or `all`
+(default `verified`).
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /ontology` | `{version, kinds[{id,label}], predicates[{id,label,domain[],range[]}], statuses[], limits}` | — |
+| `GET /entities?kind=&q=&status=&cursor=&limit≤200` | `{items[EntitySummary], total, next_cursor (opaque keyset), generation, stale, fingerprint, ontology_version}` | `422 invalid_status\|invalid_cursor` |
+| `GET /entities/{ent:kind:KEY}?status=` | `EntityDetail` = summary + `{description, provenance[Evidence], relations[{id, predicate, predicate_label, direction: out\|in, other: EntitySummary, status, evidence[Evidence]}], documents[], diagnostics[], generation, stale, ontology_version}` | `404` |
+| `GET /entities/{id}/neighbors?depth≤2&predicate=&status=&limit≤200&cursor=` | `{nodes[EntitySummary], edges[{id, source, target, predicate, predicate_label, status, evidence[]}], focus, total_nodes, partial, next_cursor, generation, stale}` | `404`, `422 invalid_predicate` |
+| `GET /path?source=&target=&predicate=&max_depth≤6&directed=&status=` | `{found, nodes[], edges[], generation}` | `404` (either end unknown or hidden) |
+| `GET /diagnostics` | `{items[{code, severity, message, document_id, document_title, field, label, candidates[]}], counts, generation, stale}` — codes `unresolved_reference`, `ambiguous_reference`, `domain_range_violation`, `self_entity_relation`, `entity_name_conflict`, `entity_key_kind_conflict`, `projection_failed` | — |
+| `POST /preview` `{document_id, base_revision, expected_generation?, add_entities[], add_relations[], remove_relations[]}` | `{document_id, base_revision, generation, valid, issues[], diff[], additions, deletions, impact{new_entities[], new_relations[], removed_relations[]}, note}` — no writes | `404 document_not_found`, `409 revision_conflict\|generation_changed` |
+| `POST /proposals` (preview body + `reason`, `client_request_id?`) | `201 ProposalDetail` (operation `update`, status `draft`) | preview errors + `422 declaration_invalid` (`details.issues`), `409 declaration_no_change` |
+
+`EntitySummary`: `{id, kind, kind_label, key, name, aliases[], status, degree, sources, synthetic, scope}`.
+`Evidence`: `{document_id, document_title, revision, status, field, path, section, start_offset, end_offset, excerpt,
+snippet_hash, url}`.
+
+**M10 `/api/relationship-discovery`** (reading `read_knowledge`; runs, review, preview and submit `create_proposal` —
+a reader gets `403` for any candidate id; a candidate from a hidden document is `404 candidate_not_found` like a
+missing one).
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /status` | `{model_available, schema_version, limits{max_documents, model_calls, model_calls_per_document}, note}` | — |
+| `POST /runs` `{mode: auto\|rules\|model, document_ids?}` | `202 Run` — a bounded background job | `422 too_many_documents` |
+| `GET /runs`, `GET /runs/{id}` | `Run {id, actor, mode, state: queued\|running\|completed\|completed_rules_only\|failed\|interrupted, documents_total, documents_done, candidates, negatives, unsupported, suppressed, already_verified, model_calls, model_provider, model_version, prompt_version, note, …}` | `404 run_not_found` (another actor's run) |
+| `GET /candidates?state=open\|all\|<state>&document_id=` | `{items[Candidate], total, counts}` | — |
+| `GET /candidates/{id}` | `Candidate` + `events[{action, actor, reason, request_id, source_revision, created_at, before, after}]` | `404` |
+| `POST /candidates/{id}/review` `{action: accept\|reject\|edit\|needs_more_evidence, expected_source_revision, expected_revision, reason?, edit?{predicate?, subject?{entity_id?\|key,kind,name}, object?{…}}}` | `200 Candidate` (a replayed decision adds no event) | `409 candidate_stale\|stale_revision\|candidate_closed`, `422 endpoint_unresolved\|conflict_reason_required\|endpoint_not_in_quote\|domain_range_violation\|invalid_entity\|entity_unknown` |
+| `POST /candidates/preview-promotion` `{candidate_ids}` | `{documents[{document_id, document_title, base_revision, valid, issues[], diff[], impact, candidate_ids}], note}` — no writes | `404`, `409 candidate_stale\|candidate_not_accepted` |
+| `POST /candidates/submit` `{candidate_ids, client_request_id}` | `{proposals[ProposalDetail], candidates[], note}` — one UPDATE draft per source document, idempotent | preview errors + `422 declaration_invalid` |
+
+`Candidate`: `{id, extraction_run_id, source_doc_id, source_title, source_revision, current_source_revision,
+source_status, triple_key, supporting_documents, subject{label, kind, resolution: resolved|ambiguous|new|unknown,
+entity_id, candidates[], proposed_key}, predicate, predicate_label, object{…}, section, start_offset, end_offset,
+excerpt, excerpt_hash, confidence, method: rule|model, certainty: explicit|uncertain, explanation, model_provider,
+model_version, prompt_version, review_state: pending_review|accepted_for_submission|rejected|needs_more_evidence|stale|
+submitted|materialized_verified, reviewer, reviewed_at, rejection_reason, supersedes_candidate, proposal_id, revision,
+created_at, conflicts[{source_doc_id, excerpt, start_offset, end_offset}]}`.
+
+**M8 (additive).** `ItemSummary.relations`, `ItemDetail.relation_candidates[{relation_id, subject, predicate,
+predicate_label, object, excerpt, section, start_offset, end_offset, method, certainty, explanation, selectable,
+unresolved_reason, conflicts[{path, excerpt}], selected_by_user, status: "candidate", bound_to_entity_graph: false}]`
+(endpoint `resolution` may be `in_batch`); `ItemPatch.selected_relations` (`422 relation_unknown|relation_unresolved`);
+`PlannedItem.entity_relations`. A selected relation is written into the file's draft as an `entity_relations`
+declaration with its quote.

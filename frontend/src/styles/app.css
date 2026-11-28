@@ -15883,7 +15883,7 @@ input.plan-task__title {
   gap: var(--space-2);
 }
 
-.entity-graph__filters input,
+.entity-graph__filters input:not([type="checkbox"]),
 .entity-graph__filters select {
   width: 100%;
 }
