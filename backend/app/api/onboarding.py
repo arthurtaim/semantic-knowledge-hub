@@ -95,7 +95,7 @@ async def update_item(
     batch_id: BatchId, item_id: ItemId, payload: ItemPatch, container: Box, user: Writer
 ) -> ItemDetail:
     """The person's decisions for one file (`expected_revision`: a stale edit is 409)."""
-    return container.onboarding.update_item(user, batch_id, item_id, payload)
+    return await container.onboarding.update_item(user, batch_id, item_id, payload)
 
 
 @router.post("/batches/{batch_id}/suggest", response_model=SuggestResult)

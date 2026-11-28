@@ -35,6 +35,8 @@ LinkKind = Literal["wikilink", "related_id", "mention", "similar"]
 ResolveState = Literal["resolved", "in_batch", "missing", "ambiguous"]
 AiState = Literal["none", "done", "failed", "unavailable", "skipped"]
 EDITABLE_FIELDS = ("title", "type", "owner", "tags", "summary", "template_id", "related_ids")
+MAX_SELECTED_RELATIONS = 25
+MAX_RELATION_REASON = 500
 
 _ID_RE = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 
@@ -133,6 +135,8 @@ class ItemDecisions(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)  # EDITABLE_FIELDS only
     selected_links: list[str] | None = None  # CandidateLink.link_id; None = the defaults of the analysis
     selected_relations: list[str] | None = None  # RelationSuggestion.relation_id; None = none selected
+    # relation_id → why a CONTRADICTED relation is still right (required to select it, as in the M10 queue)
+    relation_reasons: dict[str, str] = Field(default_factory=dict)
     reviewed: bool = False
 
 
@@ -245,7 +249,9 @@ class ItemPatch(BaseModel):
     operation: Operation | None = None
     fields: dict[str, Any] | None = None
     selected_links: list[str] | None = Field(default=None, max_length=200)
-    selected_relations: list[str] | None = Field(default=None, max_length=50)
+    # ≤ 25: every relation may bring two new entities, and a draft declares at most 50 (NewDocumentMetadata)
+    selected_relations: list[str] | None = Field(default=None, max_length=MAX_SELECTED_RELATIONS)
+    relation_reasons: dict[str, str] | None = Field(default=None, max_length=MAX_SELECTED_RELATIONS)
     reviewed: bool | None = None
 
     @field_validator("fields")
@@ -256,6 +262,15 @@ class ItemPatch(BaseModel):
         unknown = set(value) - set(EDITABLE_FIELDS)
         if unknown:
             raise ValueError(f"not editable: {sorted(unknown)}")
+        return value
+
+    @field_validator("relation_reasons")
+    @classmethod
+    def _reasons(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        if any(len(k) > 64 or len(v) > MAX_RELATION_REASON for k, v in value.items()):
+            raise ValueError(f"relation reason longer than {MAX_RELATION_REASON} characters")
         return value
 
 
@@ -322,6 +337,8 @@ class SuggestResult(BaseModel):
 
 __all__ = [
     "EDITABLE_FIELDS",
+    "MAX_RELATION_REASON",
+    "MAX_SELECTED_RELATIONS",
     "_ID_RE",
     "BatchCounts",
     "BatchListItem",

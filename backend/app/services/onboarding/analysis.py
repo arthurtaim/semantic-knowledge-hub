@@ -5,6 +5,7 @@ and relation candidates. Works without any model; a model only enriches later (`
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.domain.onboarding import (
     FieldSuggestion,
 )
 from app.domain.proposals import MAX_PROPOSED_CHARS
+from app.domain.safety import find_personal_identifiers, find_secrets
 from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
 from app.domain.wikilinks import extract_wikilinks
 from app.errors import ApiError
@@ -33,6 +35,10 @@ DIFF_LINES = 400
 SNIPPET = 160
 _ORIGIN = {"existing": "frontmatter", "parsed": "parser", "suggested": "heuristic", "system": "system"}
 _REFUSED_STATUS = {"nested_archive": "unsupported"}
+# codes of the single-file preview that keep their own name (a secret is not «invalid YAML»): DEF-06
+_KEPT_CODES = ("secret_detected", "personal_data_detected")
+
+logger = logging.getLogger("skh.onboarding")
 
 
 @dataclass
@@ -59,7 +65,42 @@ def _diag(severity: str, code: str, message: str, fld: str | None = None) -> dic
     return Diagnostic(severity=severity, code=code, message=message, field=fld).model_dump()
 
 
+def sensitive_kinds(text: str) -> list[str]:
+    """Kinds of likely secrets / personal identifiers in a staged text (never the values)."""
+    return [*find_secrets(text), *find_personal_identifiers(text)]
+
+
 async def analyze_file(
+    user: UserContext, incoming: IncomingFile, ordinal: int, metadata: MetadataService, limits: Any
+) -> ItemAnalysis:
+    """One file → one row. Any failure of THIS file is a refused row of the batch, never a failed upload (DEF-02)."""
+    try:
+        return await _analyze_file(user, incoming, ordinal, metadata, limits)
+    except Exception as exc:  # a per-file boundary: the other files of the upload stay
+        logger.warning(
+            "onboarding analysis failed path_chars=%d error=%s", len(incoming.path), type(exc).__name__
+        )
+        data = incoming.data or b""
+        checksum = hashlib.sha256(data).hexdigest()
+        parsed = Parsed("none", "application/octet-stream", "invalid")
+        item = ItemAnalysis(
+            _hex(f"{ordinal}:{incoming.path}:{checksum}")[:16], incoming.path, len(data), checksum, parsed
+        )
+        item.analysis = _empty(
+            incoming.path,
+            [
+                _diag(
+                    "error",
+                    "analysis_failed",
+                    "Файл не удалось разобрать: он исключён, остальные файлы пакета не затронуты.",
+                )
+            ],
+        )
+        item.decisions = {"excluded": True}
+        return item
+
+
+async def _analyze_file(
     user: UserContext, incoming: IncomingFile, ordinal: int, metadata: MetadataService, limits: Any
 ) -> ItemAnalysis:
     data = incoming.data or b""
@@ -90,7 +131,7 @@ async def analyze_file(
         item.analysis = _empty(incoming.path, diagnostics)
         item.decisions = {"excluded": True}
         return item
-    filename = incoming.path.rsplit("/", 1)[-1]
+    filename = incoming.path.rsplit("/", 1)[-1]  # ≤ MAX_PATH_CHARS = ImportPreviewRequest.filename (DEF-02)
     try:
         preview = await metadata.import_preview(user, ImportPreviewRequest(content=text, filename=filename))
     except ApiError as exc:
@@ -103,13 +144,30 @@ async def analyze_file(
     for issue in preview.issues:
         if issue.code == "document_id_taken":
             continue  # an existing document: handled as UPDATE below, not an error
+        if issue.code in _KEPT_CODES:
+            continue  # said once below, for files with and without YAML alike
         code = (
             "invalid_yaml"
             if preview.state == "invalid_metadata" and issue.severity == "error"
             else issue.code
         )
         diagnostics.append(_diag(issue.severity, code, issue.message, issue.field))
-    if preview.state == "invalid_metadata":
+    sensitive = sensitive_kinds(text)
+    if sensitive:  # DEF-06: never sent to a model, never a draft (a draft goes to GitLab)
+        diagnostics.append(
+            _diag(
+                "error",
+                "secret_detected" if find_secrets(text) else "personal_data_detected",
+                f"В файле вероятные секреты или персональные данные ({', '.join(sensitive)}): он не отправляется "
+                "модели и не импортируется. Удалите их из файла и загрузите его заново.",
+            )
+        )
+    yaml_errors = [
+        i
+        for i in preview.issues
+        if i.severity == "error" and i.code not in (*_KEPT_CODES, "document_id_taken")
+    ]
+    if preview.state == "invalid_metadata" and yaml_errors:
         diagnostics.append(
             _diag(
                 "warning",
@@ -179,8 +237,9 @@ async def analyze_file(
         "diff": None,
         "diff_stats": None,
         "ai": {"state": "none"},
+        "sensitive": sensitive,
     }
-    item.decisions = {}
+    item.decisions = {"excluded": True} if sensitive else {}
     return item
 
 

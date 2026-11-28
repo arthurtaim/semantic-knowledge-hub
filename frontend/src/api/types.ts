@@ -2863,6 +2863,9 @@ export interface OnboardingDecisions {
   operation: OnboardingOperation | null;
   fields: Record<string, unknown>;
   selected_links: string[] | null;
+  selected_relations?: string[] | null;
+  /** relation_id → why a contradicted relation is still right (required to select it). */
+  relation_reasons?: Record<string, string>;
   reviewed: boolean;
 }
 
@@ -2937,6 +2940,7 @@ export interface OnboardingItemPatch {
   fields?: Record<string, unknown>;
   selected_links?: string[];
   selected_relations?: string[];
+  relation_reasons?: Record<string, string>;
   reviewed?: boolean;
 }
 

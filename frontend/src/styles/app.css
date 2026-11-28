@@ -16134,3 +16134,14 @@ input.plan-task__title {
   border-radius: var(--radius-control);
   white-space: pre-wrap;
 }
+
+/* DEF-16: the reason a contradicted relation is still chosen (bulk import inspector) */
+.onb-relation__reason {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.onb-relation__reason textarea {
+  width: 100%;
+  box-sizing: border-box;
+}

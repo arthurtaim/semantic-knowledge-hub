@@ -35,6 +35,7 @@ const KIND_LABEL: Record<string, string> = {
   similar: "похожий документ",
 };
 const EDITABLE = ["title", "type", "owner", "tags", "summary", "template_id"] as const;
+const MIN_REASON = 3;
 type Editable = (typeof EDITABLE)[number];
 const FIELD_LABEL: Record<Editable, string> = {
   title: "Название",
@@ -70,6 +71,7 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Set<string>>(new Set());
   const [relations, setRelations] = useState<Set<string>>(new Set());
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -78,6 +80,7 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
     setDraft(Object.fromEntries(EDITABLE.map((name) => [name, asText(current(item.fields, name)?.value)])));
     setLinks(new Set(item.candidate_links.filter((l) => l.selected_by_user).map((l) => l.link_id)));
     setRelations(new Set((item.relation_candidates ?? []).filter((r) => r.selected_by_user).map((r) => r.relation_id)));
+    setReasons({ ...(item.decisions.relation_reasons ?? {}) });
   }
 
   useEffect(() => {
@@ -121,10 +124,20 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
       fields[name] = name === "tags" ? value.split(",").map((t) => t.trim()).filter(Boolean) : value || null;
     }
     const selected = [...links];
-    void save(
-      { fields, selected_links: selected, ...((detail.relation_candidates ?? []).length ? { selected_relations: [...relations] } : {}), reviewed: true },
-      "Решения сохранены, файл отмечен как проверенный.",
-    );
+    // A contradicted relation is chosen only with a reason (the same rule as «Связи на проверке»); the conflict and
+    // the reason go into the draft's description for the reviewer of the merge.
+    const contested = (detail.relation_candidates ?? []).filter((r) => relations.has(r.relation_id) && r.conflicts.length);
+    if (contested.some((r) => (reasons[r.relation_id] ?? "").trim().length < MIN_REASON)) {
+      setMessage("У отмеченной связи есть противоречащий файл: укажите, почему она всё же верна.");
+      return;
+    }
+    const relationPatch = (detail.relation_candidates ?? []).length
+      ? {
+          selected_relations: [...relations],
+          relation_reasons: Object.fromEntries(contested.map((r) => [r.relation_id, (reasons[r.relation_id] ?? "").trim()])),
+        }
+      : {};
+    void save({ fields, selected_links: selected, ...relationPatch, reviewed: true }, "Решения сохранены, файл отмечен как проверенный.");
   }
 
   if (error) return <ErrorState error={error} title="Файл не открывается" />;
@@ -303,6 +316,18 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
                         Противоречит: {c.path} — «{c.excerpt}»
                       </span>
                     ))}
+                    {rel.conflicts.length > 0 && relations.has(rel.relation_id) ? (
+                      <label className="field onb-relation__reason">
+                        <span className="field__label">Почему связь всё же верна (обязательно)</span>
+                        <textarea
+                          value={reasons[rel.relation_id] ?? ""}
+                          maxLength={500}
+                          rows={2}
+                          disabled={!editable}
+                          onChange={(e) => setReasons({ ...reasons, [rel.relation_id]: e.target.value })}
+                        />
+                      </label>
+                    ) : null}
                   </li>
                 ))}
               </ul>

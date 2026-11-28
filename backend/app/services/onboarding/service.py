@@ -24,11 +24,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import annotated_types
 import yaml
+from pydantic import ValidationError
 
 from app.domain.models import DocType, UserContext
 from app.domain.onboarding import (
     EDITABLE_FIELDS,
+    MAX_RELATION_REASON,
     BatchCounts,
     BatchListItem,
     BatchOut,
@@ -67,6 +70,21 @@ logger = logging.getLogger("skh.onboarding")
 
 CLOSED = ("rejected", "expired")
 REASON = "Массовый импорт {batch}: файл «{path}»"
+MIN_RELATION_REASON = 3
+
+
+def _metadata_max_length(name: str) -> int | None:
+    """The limit the draft itself enforces (NewDocumentMetadata): a PATCH never accepts more (DEF-04)."""
+    info = NewDocumentMetadata.model_fields.get(name)
+    for item in info.metadata if info is not None else []:
+        if isinstance(item, annotated_types.MaxLen):
+            return int(item.max_length)
+    return None
+
+
+# per editable text field: what a draft accepts — the PATCH, the plan and the draft agree
+TEXT_LIMITS = {name: _metadata_max_length(name) or 300 for name in ("title", "owner", "summary")}
+LIST_LIMITS = {name: _metadata_max_length(name) or 50 for name in ("tags", "related_ids")}
 
 
 def _now() -> datetime:
@@ -395,7 +413,15 @@ class OnboardingService:
         )
 
     # --- decisions -------------------------------------------------------------------------------------------
-    def update_item(self, user: UserContext, batch_id: str, item_id: str, patch: ItemPatch) -> ItemDetail:
+    async def update_item(
+        self, user: UserContext, batch_id: str, item_id: str, patch: ItemPatch
+    ) -> ItemDetail:
+        """Serialized with confirm and suggest on the batch lock: an edit never lands between a confirm's plan and
+        its drafts (DEF-03); after a confirm it meets the created draft (409 item_confirmed)."""
+        async with self._lock(batch_id):
+            return self._update_item(user, batch_id, item_id, patch)
+
+    def _update_item(self, user: UserContext, batch_id: str, item_id: str, patch: ItemPatch) -> ItemDetail:
         self._open_batch(user, batch_id)
         row = self._item_row(user, batch_id, item_id)
         if row["outcome_json"] and json.loads(row["outcome_json"]).get("state") == "draft_created":
@@ -442,9 +468,20 @@ class OnboardingService:
                         422, "link_unresolved", "Связь не разрешена (документ не найден или неоднозначен)."
                     )
             d.selected_links = list(dict.fromkeys(patch.selected_links))
-        if patch.selected_relations is not None:
+        if patch.selected_relations is not None or patch.relation_reasons is not None:
             relations = {rel["relation_id"]: rel for rel in a.get("relations") or []}
-            for relation_id in patch.selected_relations:
+            chosen = list(
+                dict.fromkeys(
+                    patch.selected_relations
+                    if patch.selected_relations is not None
+                    else d.selected_relations or []
+                )
+            )
+            reasons = {
+                **d.relation_reasons,
+                **{k: v.strip() for k, v in (patch.relation_reasons or {}).items()},
+            }
+            for relation_id in chosen:
                 rel = relations.get(relation_id)
                 if rel is None:
                     raise ApiError(422, "relation_unknown", "Такой связи в файле нет.")
@@ -452,7 +489,20 @@ class OnboardingService:
                     raise ApiError(
                         422, "relation_unresolved", rel.get("unresolved_reason") or "Сущность не определена."
                     )
-            d.selected_relations = list(dict.fromkeys(patch.selected_relations))
+                # DEF-16: the same review rule as the M10 queue — a contradicted relation needs an explicit reason
+                if rel.get("conflicts") and len(reasons.get(relation_id, "")) < MIN_RELATION_REASON:
+                    raise ApiError(
+                        422,
+                        "conflict_reason_required",
+                        "Есть противоречащий файл: укажите, почему связь всё же верна.",
+                        {"relation_id": relation_id},
+                    )
+            d.selected_relations = chosen
+            d.relation_reasons = {
+                k: v[:MAX_RELATION_REASON]
+                for k, v in reasons.items()
+                if k in chosen and relations[k].get("conflicts")
+            }
         if patch.reviewed is not None:
             d.reviewed = patch.reviewed
         if not self._store.update_item(
@@ -472,7 +522,7 @@ class OnboardingService:
                     isinstance(v, str) and 0 < len(v) <= 128 for v in value
                 ):
                     raise ApiError(422, "field_invalid", f"{name}: нужен список строк.", {"field": name})
-                out[name] = list(dict.fromkeys(v.strip() for v in value if v.strip()))[:50]
+                out[name] = list(dict.fromkeys(v.strip() for v in value if v.strip()))[: LIST_LIMITS[name]]
             elif name == "type":  # None: «по шаблону» — the type comes from the template
                 if value is not None and value not in {t.value for t in DocType}:
                     raise ApiError(422, "field_invalid", "Неизвестный тип документа.", {"field": name})
@@ -482,11 +532,13 @@ class OnboardingService:
                     raise ApiError(422, "field_invalid", "Такого шаблона нет.", {"field": name})
                 out[name] = value
             else:
-                if value is not None and (
-                    not isinstance(value, str) or len(value) > (1000 if name == "summary" else 300)
-                ):
+                limit = TEXT_LIMITS.get(name, 300)
+                if value is not None and (not isinstance(value, str) or len(value.strip()) > limit):
                     raise ApiError(
-                        422, "field_invalid", f"{name}: слишком длинное или не текст.", {"field": name}
+                        422,
+                        "field_invalid",
+                        f"{name}: не текст или длиннее {limit} символов.",
+                        {"field": name, "max_length": limit},
                     )
                 out[name] = value.strip() if isinstance(value, str) else value
         if "title" in out and not out["title"]:
@@ -503,9 +555,14 @@ class OnboardingService:
                 return f["value"]
         return None
 
-    async def _plan(self, user: UserContext, batch_id: str, item_ids: list[str]) -> BatchPreview:
+    async def _plan(
+        self, user: UserContext, batch_id: str, item_ids: list[str], used: dict[str, Any] | None = None
+    ) -> BatchPreview:
+        """`used` (confirm) receives the very rows the plan was built from: the drafts are made from them."""
         row = self._open_batch(user, batch_id)
         rows = {r["id"]: r for r in self._store.items(batch_id)}
+        if used is not None:
+            used.update(rows)
         unknown = [i for i in item_ids if i not in rows]
         if unknown:
             raise ApiError(
@@ -533,9 +590,39 @@ class OnboardingService:
                 errors.append(
                     _diag("error", "staging_missing", "Текст файла больше не хранится: загрузите заново.")
                 )
+            if a.get("sensitive"):
+                errors.append(
+                    _diag(
+                        "error",
+                        "secret_detected",
+                        "В файле вероятные секреты или персональные данные: удалите их и загрузите файл заново.",
+                    )
+                )
+            relations = {rel["relation_id"]: rel for rel in a.get("relations") or []}
+            for relation_id in d.selected_relations or []:
+                rel = relations.get(relation_id)
+                if (
+                    rel
+                    and rel.get("conflicts")
+                    and len(d.relation_reasons.get(relation_id, "")) < MIN_RELATION_REASON
+                ):
+                    errors.append(
+                        _diag(
+                            "error",
+                            "conflict_reason_required",
+                            "У выбранной связи есть противоречащий файл: укажите причину в карточке файла.",
+                        )
+                    )
             title = str(self._value(a, d, "title") or "").strip()
             if not title:
                 errors.append(_diag("error", "title_missing", "Укажите название.", "title"))
+            if operation == "create" and not a.get("has_valid_yaml"):  # the fields become NewDocumentMetadata
+                for name, limit in TEXT_LIMITS.items():
+                    value = self._value(a, d, name)
+                    if isinstance(value, str) and len(value.strip()) > limit:
+                        errors.append(
+                            _diag("error", "field_invalid", f"Поле {name} длиннее {limit} символов.", name)
+                        )
             doc_id = a.get("document_id")
             existing_rev = ""
             if operation == "update":
@@ -654,7 +741,8 @@ class OnboardingService:
                     "Пакет изменился: проверьте выбор заново.",
                     {"current_revision": row["revision"]},
                 )
-            plan = await self._plan(user, batch_id, req.item_ids)
+            used: dict[str, Any] = {}
+            plan = await self._plan(user, batch_id, req.item_ids, used)
             if plan.fingerprint != req.fingerprint:
                 raise ApiError(
                     409,
@@ -669,12 +757,36 @@ class OnboardingService:
                     {"blocked": [b.model_dump() for b in plan.blocked]},
                 )
             outcomes: dict[str, DraftOutcome] = {}
+            closed: str | None = None
             for item in plan.planned:
-                outcomes[item.item_id] = await self._create_one(user, batch_id, item)
+                # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
+                # finishes from the plan's snapshot, nothing after it is created (DEF-03)
+                current = self._store.batch(batch_id)
+                closed = closed or (
+                    "rejected"
+                    if current is None
+                    else current["state"]
+                    if current["state"] in CLOSED
+                    else None
+                )
+                if closed is not None:
+                    outcomes[item.item_id] = DraftOutcome(
+                        state="draft_failed",
+                        operation=item.operation,
+                        code="batch_closed",
+                        message="Пакет отменён или истёк во время подтверждения: черновик по файлу не создан.",
+                        document_id=item.document_id,
+                    )
+                else:
+                    outcomes[item.item_id] = await self._create_one(user, batch_id, item, used[item.item_id])
                 self._store.set_outcome(batch_id, item.item_id, outcomes[item.item_id].model_dump())
             failed = sum(1 for o in outcomes.values() if o.state == "draft_failed")
-            state = "partially_confirmed" if failed else "confirmed"
-            self._store.set_batch(batch_id, state=state)
+            current = self._store.batch(batch_id)
+            if closed is None and current is not None and current["state"] in CLOSED:
+                closed = current["state"]
+            state = closed or ("partially_confirmed" if failed else "confirmed")
+            if closed is None:  # a closed batch stays closed: a confirm never reopens a cancelled batch
+                self._store.set_batch(batch_id, state=state)
             result = ConfirmResult(
                 batch_id=batch_id,
                 state=state,
@@ -720,29 +832,51 @@ class OnboardingService:
         )
         return f"---\n{dumped}---\n\n{body}"
 
-    async def _create_one(self, user: UserContext, batch_id: str, item: PlannedItem) -> DraftOutcome:
-        row = self._store.item(batch_id, item.item_id)
-        assert row is not None
+    @staticmethod
+    def _reason(batch_id: str, path: str, selected: list[dict[str, Any]], d: ItemDecisions) -> str:
+        """The draft's reason (and so the MR text): a contradicted relation carries its conflict and the person's
+        reason — the reviewer of the merge sees what the staged files disagreed about (DEF-16)."""
+        parts = [REASON.format(batch=batch_id[:8], path=path)]
+        for rel in selected:
+            if not rel.get("conflicts"):
+                continue
+            where = ", ".join(sorted({str(c.get("path")) for c in rel["conflicts"]}))
+            triple = f"{rel['subject']['label']} {rel.get('predicate_label') or rel['predicate']} {rel['object']['label']}"
+            parts.append(
+                f"Связь «{triple}» оспорена в «{where}»; принята с причиной: {d.relation_reasons.get(rel['relation_id'], '')}"
+            )
+        return ". ".join(parts)[:2000]
+
+    async def _create_one(
+        self, user: UserContext, batch_id: str, item: PlannedItem, row: Any
+    ) -> DraftOutcome:
+        """One draft from the row the plan was built from (`row`). A failure of THIS file (an API refusal, a value
+        the draft refuses) is its outcome (`draft_failed` with a code), never a failed confirm (DEF-04). An
+        infrastructure failure (database, crash) still stops the confirm: the idempotent retry resumes it."""
         if row["outcome_json"]:
             previous = DraftOutcome.model_validate(json.loads(row["outcome_json"]))
             if previous.state == "draft_created":  # confirmed before: never a second draft
                 return previous
+        content: str | None = row["content"]
+        if content is None:  # never a draft from an empty string (DEF-03)
+            return DraftOutcome(
+                state="draft_failed",
+                operation=item.operation,
+                code="staging_missing",
+                message="Текст файла больше не хранится: загрузите файл заново.",
+                document_id=item.document_id,
+            )
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
-        content = row["content"] or ""
         chosen = set(d.selected_relations or [])
         selected = [r for r in a.get("relations") or [] if r["relation_id"] in chosen]
-        declared = (
-            {str(e["key"]) for e in parse_document(content).metadata.get("entities", [])}
-            if content
-            else set()
-        )
-        change = declarations_for(selected, declared) if selected else None
-        reason = REASON.format(batch=batch_id[:8], path=row["path"])[:2000]
+        reason = self._reason(batch_id, row["path"], selected, d)
         request_id = (
             f"onb-{batch_id[:16]}-{item.item_id[:16]}"  # per item: a crash/retry finds the same draft
         )
         try:
+            declared = {str(e["key"]) for e in parse_document(content).metadata.get("entities", [])}
+            change = declarations_for(selected, declared) if selected else None
             if item.operation == "update":
                 existing = a["existing_doc"]
                 if change is not None:  # M10: the selected relations as declarations of the change
@@ -805,6 +939,21 @@ class OnboardingService:
                 message=exc.message,
                 document_id=item.document_id,
             )
+        except ValidationError as exc:  # a value the draft refuses: named, never echoed (it is file text)
+            fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})
+            logger.warning(
+                "onboarding draft invalid batch=%s item=%s fields=%s",
+                batch_id,
+                item.item_id,
+                ",".join(fields),
+            )
+            return DraftOutcome(
+                state="draft_failed",
+                operation=item.operation,
+                code="draft_invalid",
+                message=f"Черновик не прошёл проверку полей: {', '.join(fields)}. Исправьте их и подтвердите снова.",
+                document_id=item.document_id,
+            )
         return DraftOutcome(
             state="draft_created",
             proposal_id=detail.id,
@@ -814,7 +963,16 @@ class OnboardingService:
 
     # --- model suggestions (bounded, optional) ------------------------------------------------------------
     async def suggest(self, user: UserContext, batch_id: str, item_ids: list[str]) -> SuggestResult:
-        """Model suggestions for up to 10 files. Without a model: `unavailable`, the deterministic analysis stays."""
+        """Model suggestions for up to 10 files. Without a model: `unavailable`, the deterministic analysis stays.
+        Serialized with confirm and edits on the batch lock (the per-batch budget is counted inside it)."""
+        async with self._lock(batch_id):
+            return await self._suggest(user, batch_id, item_ids)
+
+    def is_closed(self, batch_id: str) -> bool:
+        row = self._store.batch(batch_id)
+        return row is None or row["state"] in CLOSED
+
+    async def _suggest(self, user: UserContext, batch_id: str, item_ids: list[str]) -> SuggestResult:
         self._open_batch(user, batch_id)
         rows = {r["id"]: r for r in self._store.items(batch_id)}
         unknown = [i for i in item_ids if i not in rows]
@@ -830,13 +988,15 @@ class OnboardingService:
                 states[item_id] = "unavailable"
         else:
             states, note = await self.suggester.run(self, user, batch_id, [rows[i] for i in item_ids])
-        revision = self._store.set_batch(batch_id, state="review")
+        # a batch cancelled while the model answered stays cancelled (never back to «review»)
+        revision = self._store.set_batch(batch_id, state=None if self.is_closed(batch_id) else "review")
         return SuggestResult(batch_id=batch_id, revision=revision, states=states, note=note)
 
     # --- cancel ----------------------------------------------------------------------------------------------
     def cancel(self, user: UserContext, batch_id: str) -> BatchOut:
+        """Closes the batch at once (one transaction: state + dropped staged text). It does not wait for a running
+        confirm or model call: they see the closed batch before their next file and stop (DEF-03)."""
         self._open_batch(user, batch_id)
-        self._store.drop_content(batch_id)
-        self._store.set_batch(batch_id, state="rejected")
-        logger.info("onboarding batch cancelled id=%s", batch_id)
+        self._store.close_batch(batch_id, "rejected")
+        logger.info("onboarding batch cancelled id=%s running=%s", batch_id, self._lock(batch_id).locked())
         return self.get_batch(user, batch_id)

@@ -232,9 +232,17 @@ describe("Массовый импорт", () => {
     expect(within(list).getByText(/Противоречит: denial.md/)).toBeInTheDocument();
     expect(within(list).getByText(/writes `model_code` into dataset/)).toBeInTheDocument();
     await userEvent.click(box);
+    // DEF-16: a contradicted relation is saved only with a reason
+    await userEvent.click(within(panel).getByRole("button", { name: "Сохранить решения" }));
+    expect(await within(panel).findByText(/укажите, почему она всё же верна/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    await userEvent.type(within(list).getByLabelText(/Почему связь всё же верна/), "Опровержение устарело");
     await userEvent.click(within(panel).getByRole("button", { name: "Сохранить решения" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ selected_relations: ["r1"] });
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+      selected_relations: ["r1"],
+      relation_reasons: { r1: "Опровержение устарело" },
+    });
   });
 
   it("an expired batch says so and allows nothing", async () => {

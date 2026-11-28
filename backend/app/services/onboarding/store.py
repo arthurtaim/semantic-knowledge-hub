@@ -106,6 +106,15 @@ class OnboardingStore:
         with self._tx() as conn:
             _scrub_items(conn, batch_id)
 
+    def close_batch(self, batch_id: str, state: str) -> None:
+        """Cancel: the state and the dropped staged text in ONE transaction (a running confirm sees both or none)."""
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE onboarding_batches SET state = ?, revision = revision + 1 WHERE id = ?",
+                (state, batch_id),
+            )
+            _scrub_items(conn, batch_id)
+
     # --- items -----------------------------------------------------------------------------------------------
     def items(self, batch_id: str) -> list[sqlite3.Row]:
         with self._lock:
@@ -188,6 +197,12 @@ def _scrub(analysis: dict[str, Any]) -> dict[str, Any]:
     for link in analysis.get("links") or []:
         if isinstance(link.get("evidence"), dict):
             link["evidence"] = {**link["evidence"], "snippet": "", "line": None}
+    # M10 relation hypotheses quote whole sentences of the file (and of the files that deny them): DEF-05
+    for rel in analysis.get("relations") or []:
+        rel["excerpt"] = ""
+        rel["explanation"] = ""
+        rel["section"] = None
+        rel["conflicts"] = [{"path": c.get("path"), "excerpt": ""} for c in rel.get("conflicts") or []]
     return analysis
 
 
