@@ -88,17 +88,27 @@ describe("DEF-15 — «Повторить разбор»", () => {
 
   it("one file from its inspector: parsed again, the panel reloads it and keeps focus", async () => {
     let current = batch([OK, F1]);
-    let itemBody = detail({ ...F1, diagnostics: timeout, body_preview: "", preview_html: "" });
+    let reparsed = false;
+    let release: (() => void) | null = null;
     const calls = mockApi([
       ...base,
       batchRoute(() => current),
-      { path: /\/items\/1111111111111111$/, body: () => itemBody },
+      {
+        path: /\/items\/1111111111111111$/,
+        // the panel's reload after the retry is held, to see what the panel shows meanwhile
+        respond: () =>
+          reparsed
+            ? new Promise<Response>((resolve) => {
+                release = () => resolve(json(detail({ ...parsedAgain(F1) })));
+              })
+            : json(detail({ ...F1, diagnostics: timeout, body_preview: "", preview_html: "" })),
+      },
       {
         method: "POST",
         path: /\/reparse$/,
         respond: () => {
           current = batch([OK, parsedAgain(F1)]);
-          itemBody = detail({ ...parsedAgain(F1) });
+          reparsed = true;
           return json(current);
         },
       },
@@ -108,9 +118,13 @@ describe("DEF-15 — «Повторить разбор»", () => {
     const panel = await screen.findByRole("region", { name: "Файл отчёт-1.pdf" });
     expect(within(panel).getByText(/Разбор файла занял больше 20 с/)).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Повторить разбор" }));
-    expect(await within(panel).findByText(/Разбор повторён: разобрано 1 из 1/)).toBeInTheDocument();
+    const outcome = await within(panel).findByText(/Разбор повторён: разобрано 1 из 1/);
     expect(calls.find((c) => c.url.endsWith("/reparse"))?.body).toEqual({ item_ids: ["1111111111111111"], expected_revisions: { "1111111111111111": 3 } });
+    await waitFor(() => expect(release).not.toBeNull());
+    expect(outcome).toBeInTheDocument(); // while the panel reloads, the outcome stays visible
+    (release as (() => void) | null)?.(); // TS does not see the assignment made inside the mock
     expect(await within(panel).findByRole("button", { name: "Сохранить решения" })).toBeInTheDocument();
+    expect(outcome).toBeInTheDocument(); // one status slot: the reload neither hides nor replaces the message
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     expect(within(panel).queryByRole("button", { name: "Повторить разбор" })).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Выбрать «отчёт-1.pdf»" })).not.toBeChecked();

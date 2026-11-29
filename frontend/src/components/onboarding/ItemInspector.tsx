@@ -115,9 +115,10 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
     setReasons({ ...(item.decisions.relation_reasons ?? {}) });
   }
 
+  // A reload of the same file (`version`: a bulk change, «Повторить разбор») keeps the shown file until the new one
+  // arrives — the panel and its status message stay in place; another file starts from «Открываю файл…».
   useEffect(() => {
     let alive = true;
-    setDetail(null);
     setError(null);
     api
       .onboardingItem(batchId, itemId)
@@ -129,7 +130,8 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   }, [batchId, itemId, version]);
   // DEF-13: an opened file takes focus (and scrolls into view) — the panel follows the whole table in the DOM.
   useEffect(() => {
-    setMessage(null); // a reload of the same file (version) keeps the outcome message
+    setDetail(null);
+    setMessage(null);
     panelRef.current?.focus();
   }, [itemId]);
   // after «Повторить разбор» the button may be gone (the file parsed): focus stays in the panel, never on <body>
@@ -246,11 +248,6 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
           </Button>
           <span className="muted">Ошибка может пройти при повторе: файл разберётся заново из сохранённой копии. Черновик не создаётся.</span>
         </div>
-      ) : null}
-      {!importable && message ? (
-        <p className="onb-message" role="status">
-          {message}
-        </p>
       ) : null}
       {risky.length > 0 ? (
         <div className="notice notice--warning" role="note" aria-label="Опасная разметка">
@@ -466,12 +463,16 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
               </Button>
             </div>
           ) : null}
-          {message ? (
-            <p className="onb-message" role="status">
-              {message}
-            </p>
-          ) : null}
-
+        </>
+      ) : null}
+      {/* one status slot for every state of the file (before and after «Повторить разбор») */}
+      {message ? (
+        <p className="onb-message" role="status">
+          {message}
+        </p>
+      ) : null}
+      {importable ? (
+        <>
           <h3 className="onb-inspector__sub">{update ? "Изменения относительно текущей версии" : "Предпросмотр"}</h3>
           {update && detail.diff ? (
             <DiffView
