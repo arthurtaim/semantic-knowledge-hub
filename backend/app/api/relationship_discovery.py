@@ -51,6 +51,10 @@ class RunOut(BaseModel):
     already_verified: int
     superseded: int = 0  # hypotheses a person had corrected in this source revision (DEF-47)
     model_calls: int
+    # DEF-31: what the run really did — every finished document was read by the model or by the rules only
+    documents_model: int = 0
+    documents_rules_only: int = 0
+    documents_failed: int = 0
     model_provider: str | None
     model_version: str | None
     prompt_version: str | None

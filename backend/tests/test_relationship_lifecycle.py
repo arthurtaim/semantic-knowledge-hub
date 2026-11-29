@@ -1,12 +1,13 @@
 """M10 candidate lifecycle remediation (independent audit M8–M10 at b86da94, agent D): DEF-44 (a rejection needs a
-reason), DEF-46 (a reopen lifts the suppression), DEF-47 (an edit supersedes the original hypothesis), the additive
-store schema v2. Synthetic documents only."""
+reason), DEF-46 (a reopen lifts the suppression), DEF-47 (an edit supersedes the original hypothesis), DEF-31 and
+audit O5 (an honest run status), the additive store schema v2. Synthetic documents only."""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -281,3 +282,112 @@ def test_def47_a_new_source_revision_is_read_afresh(
     fresh = _one(client, "DEMO-RD-STAGE", state="pending_review")
     assert fresh["object"]["resolution"] == "ambiguous" and fresh["supersedes_candidate"] == cand["id"]
     assert _detail(client, cand["id"])["review_state"] == "stale"
+
+
+# --- DEF-31 (+ audit O5): the run says what it really did ----------------------------------------------------------------
+class _CountingModel:
+    supports_relationship_discovery = True
+    model = "scripted-counting"
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.documents: list[str] = []
+        self.error = error
+
+    async def discover_relations(self, request: Any) -> str:
+        self.documents.append(request.document_id)
+        if self.error is not None:
+            raise self.error
+        return '{"relations": []}'
+
+
+def _flows(root: Path, n: int) -> None:
+    for i in range(n):
+        write_doc(
+            root,
+            f"DEMO-RD-F{i:02d}.md",
+            doc(f"DEMO-RD-F{i:02d}", f"# Поток\n\nINT-F{i:02d}-FLOW записывает в DATASET-F{i:02d}.\n"),
+        )
+
+
+@pytest.mark.usefixtures("kb")
+@pytest.mark.parametrize("mode", ["model", "auto"])
+def test_def31_an_exhausted_model_budget_is_reported_with_counts(
+    client_factory: Callable[..., TestClient], workspace: Path, mode: str
+) -> None:
+    _flows(workspace, 8)
+    client = client_factory(relationship_discovery_model_calls=3)
+    model = _CountingModel()
+    client.app.state.container.relationship_discovery.provider = model  # type: ignore[attr-defined]
+    result = run(client, mode=mode)
+    total = result["documents_total"]
+    assert total >= 10 and len(model.documents) == result["model_calls"] == 3
+    assert result["documents_done"] == total and result["documents_failed"] == 0
+    assert result["documents_model"] == 3 and result["documents_rules_only"] == total - 3
+    assert result["state"] == "completed"
+    note = result["note"] or ""
+    assert f"Модель проверила 3 из {total}" in note and "лимит 3 вызовов" in note
+    assert f"{total - 3} — только по правилам" in note
+    assert result["candidates"] >= 10  # rules still read every document
+
+
+@pytest.mark.usefixtures("kb")
+def test_def31_a_rules_run_counts_every_document_as_rules_only(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    result = run(client, mode="rules")
+    total = result["documents_total"]
+    assert (result["documents_model"], result["documents_rules_only"], result["documents_failed"]) == (
+        0,
+        total,
+        0,
+    )
+    assert result["note"] is None and result["state"] == "completed"
+
+
+@pytest.mark.usefixtures("kb")
+def test_o5_an_adapter_raising_an_unexpected_error_does_not_fail_the_rules(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    """A provider error that is not AIProviderError (asyncio.TimeoutError from a misbehaving adapter) stops the MODEL
+    for the rest of the run; rules still read every document and the run says so."""
+    _flows(workspace, 3)
+    client = client_factory()
+    model = _CountingModel(TimeoutError())
+    client.app.state.container.relationship_discovery.provider = model  # type: ignore[attr-defined]
+    result = run(client, mode="auto")
+    total = result["documents_total"]
+    assert (
+        result["state"] == "completed" and len(model.documents) == 1
+    )  # the model is not retried per document
+    assert (result["documents_model"], result["documents_rules_only"], result["documents_failed"]) == (
+        0,
+        total,
+        0,
+    )
+    assert "Модель не ответила (TimeoutError)" in (result["note"] or "")
+    assert result["candidates"] >= 5
+    model_mode = run(client_factory(), mode="model")  # a fresh app: no model, rules only
+    assert model_mode["state"] == "completed_rules_only"
+
+
+@pytest.mark.usefixtures("kb")
+def test_def31_a_document_whose_extraction_fails_is_named_and_the_run_goes_on(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.relationship_discovery import service as module
+
+    real = module.extract_rules_async
+
+    async def flaky(source: Any, registry: Any, *args: Any) -> Any:
+        if source.document_id == "DEMO-RD-A":
+            raise ValueError("synthetic extraction bug")
+        return await real(source, registry, *args)
+
+    monkeypatch.setattr(module, "extract_rules_async", flaky)
+    client = client_factory()
+    result = run(client, mode="rules")
+    assert result["state"] == "completed" and result["documents_failed"] == 1
+    assert result["documents_rules_only"] == result["documents_total"] - 1
+    assert "DEMO-RD-A" in (result["note"] or "") and "ошибк" in (result["note"] or "").lower()
+    assert {c["source_doc_id"] for c in candidates(client, state="all")} == {"DEMO-RD-B"}

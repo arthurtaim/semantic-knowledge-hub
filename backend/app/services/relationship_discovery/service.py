@@ -206,33 +206,67 @@ class RelationshipDiscoveryService:
             "already_verified": 0,
             "superseded": 0,
             "model_calls": 0,
+            # DEF-31: every finished document is either read by the model or by the rules only; a failed one by neither
+            "documents_model": 0,
+            "documents_rules_only": 0,
+            "documents_failed": 0,
         }
         self.store.set_run(run_id, documents_total=len(docs))
         bounded: list[str] = []  # documents whose extraction hit a bound (size, names per sentence, deadline)
+        failed: list[str] = []  # documents whose extraction raised: named in the note, the run goes on
+        budget_hit = False
         for done, doc in enumerate(docs, start=1):
             source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, doc.body)
-            found = await extract_rules_async(source, registry)  # bounded, off the event loop (DEF-32)
+            try:
+                found = await extract_rules_async(source, registry)  # bounded, off the event loop (DEF-32)
+            except Exception:  # one broken document must not cost the others their search (DEF-31)
+                logger.exception(
+                    "relationship discovery extraction failed run=%s document=%s", run_id, doc.id
+                )
+                failed.append(doc.id)
+                counts["documents_failed"] += 1
+                self.store.set_run(run_id, documents_done=done, **counts)
+                continue
             if found.limits_hit:
                 bounded.append(doc.id)
             extra: list[Candidate] = []
             budget = self.limits.model_calls - counts["model_calls"]
-            if use_model and model_error is None and budget > 0:
-                model = await extract_model(
-                    source,
-                    registry,
-                    self.provider,
-                    provider_name=str(provider_name),
-                    model_version=str(model_name) if model_name else None,
-                    max_calls=min(budget, self.limits.model_calls_per_document),
-                )
-                counts["model_calls"] += model.model_calls
-                counts["unsupported"] += len(model.unsupported)
-                model_error = model.model_error
-                extra = model.candidates
+            read_by_model = False
+            if use_model and model_error is None and budget <= 0:
+                budget_hit = True
+            elif use_model and model_error is None:
+                try:
+                    model = await extract_model(
+                        source,
+                        registry,
+                        self.provider,
+                        provider_name=str(provider_name),
+                        model_version=str(model_name) if model_name else None,
+                        max_calls=min(budget, self.limits.model_calls_per_document),
+                    )
+                except (
+                    Exception
+                ) as exc:  # an adapter error that is not AIProviderError stops the MODEL, not the run (O5)
+                    logger.warning(
+                        "relationship discovery model failed run=%s document=%s error=%s",
+                        run_id,
+                        doc.id,
+                        type(exc).__name__,
+                    )
+                    counts["model_calls"] += 1  # at least the call that failed
+                    model_error = type(exc).__name__
+                else:
+                    counts["model_calls"] += model.model_calls
+                    counts["unsupported"] += len(model.unsupported)
+                    model_error = model.model_error
+                    extra = model.candidates
+                    read_by_model = model.model_error is None
+            counts["documents_model" if read_by_model else "documents_rules_only"] += 1
             seen = {c.triple_key for c in found.candidates}
             for cand in [*found.candidates, *(c for c in extra if c.triple_key not in seen)]:
                 outcome = self._store_candidate(run_id, cand, graph)
-                counts[outcome] = counts.get(outcome, 0) + 1
+                if outcome in counts:  # "inserted": the same hypothesis is already stored — nothing to count
+                    counts[outcome] += 1
             for neg in found.negatives:
                 if self.store.insert_negative(
                     {
@@ -250,27 +284,44 @@ class RelationshipDiscoveryService:
                     }
                 ):
                     counts["negatives"] += 1
-            self.store.set_run(
-                run_id, documents_done=done, **{k: v for k, v in counts.items() if k != "inserted"}
-            )
+            self.store.set_run(run_id, documents_done=done, **counts)
             await asyncio.sleep(0)
         if bounded:
             more = f" и ещё {len(bounded) - 5}" if len(bounded) > 5 else ""
             notes.append(
                 f"Проверены не полностью (предел объёма или времени): {', '.join(bounded[:5])}{more}."
             )
+        if failed:
+            more = f" и ещё {len(failed) - 5}" if len(failed) > 5 else ""
+            notes.append(f"Ошибка при обработке, связи не искались: {', '.join(failed[:5])}{more}.")
         if model_error:
             notes.append(f"Модель не ответила ({model_error}) — остальные связи найдены по правилам.")
-        rules_only = mode == "model" and (not use_model or model_error is not None)
+        if use_model and counts["documents_rules_only"]:
+            read = counts["documents_model"]
+            finished = read + counts["documents_rules_only"]
+            cause = (
+                f": исчерпан лимит {self.limits.model_calls} вызовов модели за прогон,"
+                if budget_hit and model_error is None
+                else ","
+            )
+            notes.append(
+                f"Модель проверила {read} из {finished} документов{cause} "
+                f"остальные {counts['documents_rules_only']} — только по правилам."
+            )
+        # «rules only» is what happened, not what was asked: a model run in which the model read no document
+        rules_only = mode == "model" and counts["documents_model"] == 0
+        state = "completed_rules_only" if rules_only else "completed"
+        if docs and len(failed) == len(docs):
+            state = "failed"
         self.store.set_run(
             run_id,
-            state="completed_rules_only" if rules_only else "completed",
+            state=state,
             finished_at=self._clock(),
             model_provider=str(provider_name) if use_model else None,
             model_version=str(model_name) if use_model and model_name else None,
             prompt_version="skh-relations/1" if use_model else None,
             note=" ".join(notes) or None,
-            **{k: v for k, v in counts.items() if k != "inserted"},
+            **counts,
         )
 
     def _store_candidate(self, run_id: str, cand: Candidate, graph: EntityGraph) -> str:
