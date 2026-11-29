@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.markdown import render_html
 from app.domain.models import UserContext
 from app.domain.onboarding import (
     CandidateLink,
@@ -245,6 +246,22 @@ def _analyze_sync(
         return item
     check(abandoned)
     item.content = text
+    preview_html = preview.preview_html
+    if (
+        len(preview.body) > PREVIEW_CHARS
+    ):  # staged once: the preview is a window, the draft gets the whole text
+        snapshot = run_coroutine(metadata._knowledge.snapshot(user))
+        preview_html = render_html(
+            preview.body[:PREVIEW_CHARS], metadata._knowledge.wikilink_resolver(snapshot)
+        )
+        diagnostics.append(
+            _diag(
+                "info",
+                "preview_truncated",
+                f"Предпросмотр показывает первые {PREVIEW_CHARS:,} символов (из {len(preview.body):,}); в черновик "
+                "попадёт весь текст.".replace(",", " "),
+            )
+        )
     for issue in preview.issues:
         if issue.code == "document_id_taken":
             continue  # an existing document: handled as UPDATE below, not an error
@@ -331,7 +348,7 @@ def _analyze_sync(
         "links": [],
         "diagnostics": diagnostics,
         "duplicates": [],
-        "preview_html": preview.preview_html,
+        "preview_html": preview_html,
         "body": preview.body,
         "body_preview": preview.body[:PREVIEW_CHARS],
         "has_frontmatter": preview.has_frontmatter,
@@ -370,6 +387,36 @@ def _empty(path: str, diagnostics: list[dict[str, Any]]) -> dict[str, Any]:
         "diff_stats": None,
         "ai": {"state": "none"},
     }
+
+
+def stored_analysis(item: ItemAnalysis) -> dict[str, Any]:
+    """What staging keeps of an analysis (DEF-08): the text lives once, in `content`. The body is not stored again —
+    only where it starts in `content` (`body_start`) — and its preview window is cut from `content` when read."""
+    a = {k: v for k, v in item.analysis.items() if k not in ("body", "body_preview")}
+    body = str(item.analysis.get("body") or "")
+    if body.strip():
+        start = _body_start(item.content or "", body)
+        if start is None:
+            a["body"] = body  # not a suffix of the staged text (never expected): kept as it was
+        else:
+            a["body_start"] = start
+    return a
+
+
+def _body_start(content: str, body: str) -> int | None:
+    stripped = body.strip("\n")
+    start = len(content.rstrip("\n")) - len(stripped)
+    return start if start >= 0 and content[start:].strip("\n") == stripped else None
+
+
+def body_of(analysis: dict[str, Any], content: str | None) -> str:
+    """The Markdown body of a staged file: stored (older rows) or cut from the staged text; "" once it is dropped."""
+    if "body" in analysis:
+        return str(analysis["body"] or "")
+    start = analysis.get("body_start")
+    if content is None or not isinstance(start, int):
+        return ""
+    return content[start:].strip("\n") + "\n"
 
 
 def _declared_id(text: str) -> str | None:

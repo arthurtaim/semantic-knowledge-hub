@@ -167,6 +167,11 @@ class Settings(BaseSettings):
     # to 10 s, then 503 onboarding_busy) and the per-file analysis deadline in seconds (a slower file is refused).
     onboarding_analysis_workers: int = Field(default=2, ge=1, le=16)
     onboarding_file_seconds: float = Field(default=20.0, ge=0.1, le=600)
+    # DEF-08: staged bytes (text + analysis) of open batches per person and for everyone (MB), and the days a closed
+    # (cancelled / expired) batch's row is kept after its TTL before it is deleted.
+    onboarding_user_quota_mb: int = Field(default=300, ge=1, le=100_000)
+    onboarding_total_quota_mb: int = Field(default=1000, ge=1, le=1_000_000)
+    onboarding_retention_days: int = Field(default=30, ge=1, le=3650)
     # M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md): documents per run, model calls per run (bounded)
     relationship_discovery_max_documents: int = Field(default=200, ge=1, le=1000)
     relationship_discovery_model_calls: int = Field(

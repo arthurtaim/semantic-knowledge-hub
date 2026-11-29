@@ -276,3 +276,137 @@ def test_def07_a_heavy_upload_does_not_stall_other_requests(
     status, stall = asyncio.run(scenario())
     assert status == 201
     assert stall < 0.5, f"event loop stalled for {stall:.2f} s"
+
+
+# --- DEF-08: staging stores the text once, has quotas and gives space back -------------------------------------
+def _db_size(client: TestClient) -> int:
+    path = client.app.state.container.settings.app_state_file  # type: ignore[attr-defined]
+    return int(path.stat().st_size)
+
+
+def _rows(client: TestClient, batch_id: str) -> list[Any]:
+    return list(client.app.state.container.onboarding.store.items(batch_id))  # type: ignore[attr-defined]
+
+
+def test_def08_the_staged_text_is_stored_once(client: TestClient) -> None:
+    files = {f"t/{i}.md": f"# Документ {i}\n\n" + prose(200_000, 300 + i) for i in range(4)}
+    before = _db_size(client)
+    response = upload(client, zip_bytes(files))
+    assert response.status_code == 201, response.text
+    batch = response.json()
+    for row in _rows(client, batch["batch_id"]):
+        analysis = row["analysis_json"]
+        assert '"body":' not in analysis and '"body_preview":' not in analysis
+        assert len(analysis.encode()) < 0.3 * len(row["content"].encode())  # the preview window, not the text
+    growth = (_db_size(client) - before) / batch["bytes_total"]
+    assert growth < 1.6, f"staging grew {growth:.2f}× the staged text"
+
+
+def test_def08_a_long_file_keeps_its_preview_window_and_the_whole_text_reaches_the_draft(
+    client: TestClient,
+) -> None:
+    from tests.test_onboarding import confirm, preview
+
+    body = prose(60_000, 9)
+    response = upload(client, zip_bytes({"long.md": "# Длинный\n\n" + body}))
+    batch = response.json()
+    (item,) = batch["items"]
+    detail = client.get(f"{API}/batches/{batch['batch_id']}/items/{item['item_id']}").json()
+    assert len(detail["body_preview"]) == 20_000 and detail["body_preview"].startswith("# Длинный")
+    assert detail["preview_html"] and "preview_truncated" in {d["code"] for d in detail["diagnostics"]}
+    plan = preview(client, batch, [item["item_id"]])
+    outcome = confirm(client, batch["batch_id"], plan, [item["item_id"]]).json()["outcomes"][item["item_id"]]
+    draft = client.get(f"/api/drafts/{outcome['proposal_id']}").json()
+    assert body.strip() in draft["proposed_content"]
+
+
+def test_def08_a_users_staging_quota_is_honest_and_freed_by_cancel(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory(onboarding_user_quota_mb=1)
+    first = upload(client, zip_bytes({"a.md": "# A\n\n" + prose(600_000, 1)}))
+    assert first.status_code == 201, first.text
+    refused = upload(client, zip_bytes({"b.md": "# B\n\n" + prose(600_000, 2)}))
+    body = refused.json()
+    assert refused.status_code == 413 and body["code"] == "staging_quota_exceeded"
+    assert body["details"]["limit_mb"] == 1 and body["details"]["used_mb"] > 0
+    assert len(client.get(f"{API}/batches").json()) == 1  # nothing half-stored
+    assert client.post(f"{API}/batches/{first.json()['batch_id']}/cancel").status_code == 200
+    assert upload(client, zip_bytes({"b.md": "# B\n\n" + prose(600_000, 2)})).status_code == 201
+
+
+def test_def08_the_global_staging_quota_answers_503(client_factory: Callable[..., TestClient]) -> None:
+    client = client_factory(onboarding_total_quota_mb=1)
+    assert upload(client, zip_bytes({"a.md": "# A\n\n" + prose(850_000, 3)})).status_code == 201
+    refused = upload(client, zip_bytes({"b.md": "# B\n\n" + prose(300_000, 4)}))
+    assert refused.status_code == 503 and refused.json()["code"] == "staging_full"
+    assert refused.json()["details"]["retryable"] is True
+
+
+def test_def08_freed_staging_space_is_reused(client: TestClient) -> None:
+    data = zip_bytes({f"r/{i}.md": f"# R {i}\n\n" + prose(150_000, 40 + i) for i in range(4)})
+    start = _db_size(client)
+    first = upload(client, data).json()
+    grown = _db_size(client) - start
+    assert client.post(f"{API}/batches/{first['batch_id']}/cancel").status_code == 200
+    second = upload(client, data)
+    assert second.status_code == 201
+    assert _db_size(client) - start < grown * 1.25  # the pages of the cancelled batch were reused
+
+
+def test_def08_closed_batches_are_purged_after_the_retention(client: TestClient) -> None:
+    from datetime import timedelta
+
+    service = client.app.state.container.onboarding  # type: ignore[attr-defined]
+    batch = upload(client, zip_bytes({"a.md": "# A\n\nSYNTHETIC.\n"})).json()
+    kept = upload(client, zip_bytes({"b.md": "# B\n\nSYNTHETIC.\n"})).json()
+    assert client.post(f"{API}/batches/{batch['batch_id']}/cancel").status_code == 200
+    real = service._clock
+    service._clock = lambda: real() + timedelta(hours=72, days=29)  # within the retention: kept, without text
+    assert client.get(f"{API}/batches/{batch['batch_id']}").json()["state"] in ("rejected", "expired")
+    assert client.get(f"{API}/batches/{kept['batch_id']}").json()["state"] == "expired"
+    service._clock = lambda: real() + timedelta(hours=72, days=31)  # past it: the rows are deleted
+    for gone in (batch, kept):
+        assert client.get(f"{API}/batches/{gone['batch_id']}").status_code == 404
+        assert service.store.items(gone["batch_id"]) == []
+
+
+def test_def08_an_old_staging_database_gains_the_size_column(tmp_path: Any) -> None:
+    import json
+    import sqlite3
+
+    from app.services.onboarding.store import OnboardingStore
+
+    path = tmp_path / "old.sqlite3"
+    with sqlite3.connect(path) as conn:  # the schema before DEF-08 (M8 / phase 1)
+        conn.execute(
+            "CREATE TABLE onboarding_batches (id TEXT PRIMARY KEY, actor TEXT NOT NULL, source_kind TEXT NOT NULL, "
+            "state TEXT NOT NULL, file_count INTEGER NOT NULL, bytes_total INTEGER NOT NULL, upload_hash TEXT NOT "
+            "NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, expires_ts REAL "
+            "NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE onboarding_items (id TEXT NOT NULL, batch_id TEXT NOT NULL, ord INTEGER NOT NULL, path "
+            "TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, media_type TEXT NOT NULL, parser TEXT NOT "
+            "NULL, parse_status TEXT NOT NULL, analysis_json TEXT NOT NULL, content TEXT, decisions_json TEXT NOT "
+            "NULL, ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, PRIMARY KEY (batch_id, id))"
+        )
+        analysis = json.dumps({"body": "Текст\n", "title": "A"}, ensure_ascii=False)
+        for batch_id, state in (("open", "parsed"), ("gone", "rejected")):
+            conn.execute(
+                "INSERT INTO onboarding_batches VALUES (?, 'u', 'zip', ?, 1, 10, 'h', 1, 't', 't', 0)",
+                (batch_id, state),
+            )
+            conn.execute(
+                "INSERT INTO onboarding_items VALUES ('i', ?, 0, 'a.md', 10, 'c', 'text/markdown', 'markdown', "
+                "'parsed', ?, ?, '{}', '{}', 1, NULL)",
+                (batch_id, analysis, "# A\n\nТекст\n" if state == "parsed" else None),
+            )
+    store = OnboardingStore(path)
+    expected = len("# A\n\nТекст\n".encode()) + len(analysis.encode())
+    assert store.staged_usage("u") == (expected, expected)
+    assert store.batch("gone")["staged_bytes"] == 0  # type: ignore[index]
+    store.close()
+    again = OnboardingStore(path)  # idempotent: a second start changes nothing
+    assert again.staged_usage("u") == (expected, expected)
+    again.close()

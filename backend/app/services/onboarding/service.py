@@ -60,11 +60,20 @@ from app.services.attachments import AttachmentLimits
 from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
 from app.services.metadata import MetadataService
-from app.services.onboarding.analysis import Analyzer, ItemAnalysis, analyze_file, body_key, resolve_batch
+from app.services.onboarding.analysis import (
+    PREVIEW_CHARS,
+    Analyzer,
+    ItemAnalysis,
+    analyze_file,
+    body_key,
+    body_of,
+    resolve_batch,
+    stored_analysis,
+)
 from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
 from app.services.onboarding.relations import declarations_for, discover_batch_relations
-from app.services.onboarding.store import OnboardingStore
+from app.services.onboarding.store import OnboardingStore, StagingQuotaError
 from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
 
@@ -115,6 +124,9 @@ class OnboardingService:
         clock: Callable[[], datetime] = _now,
         workers: int = 2,
         file_seconds: float = 20.0,
+        user_quota_mb: int = 300,
+        total_quota_mb: int = 1000,
+        retention_days: int = 30,
     ) -> None:
         self._store = store
         self._knowledge = knowledge
@@ -127,6 +139,9 @@ class OnboardingService:
         self._locks: dict[str, asyncio.Lock] = {}
         self._parse_limits = AttachmentLimits(file_bytes=limits.file_bytes)
         self.pool = WorkerPool(workers, file_seconds)  # DEF-07: parsing / analysis off the event loop
+        self.user_quota = user_quota_mb * MIB  # DEF-08: staged bytes per person / for everyone (open batches)
+        self.total_quota = total_quota_mb * MIB
+        self._retention = timedelta(days=retention_days)  # closed batches are deleted after their TTL + this
         self.suggester: Any = None  # set by the container: OnboardingSuggester (model suggestions), optional
         self.entity_graph: Any = (
             None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
@@ -169,9 +184,45 @@ class OnboardingService:
     async def upload(self, user: UserContext, parts: list[Any], source_kind: str) -> BatchOut:
         """The whole upload in a bounded worker slot (DEF-07): unpacking and analysis run off the event loop; while
         `workers` uploads are being analysed the next one waits, then gets `503 onboarding_busy`."""
+        self._expire()
+        self._check_quota(
+            user.user_id, *self._store.staged_usage(user.user_id), 0
+        )  # full already: no analysis
         async with self.pool.slot():
             ingested = await self.pool.run(lambda _abandoned: self.ingest_upload(parts, source_kind))
             return await self.create_batch(user, ingested)
+
+    def _check_quota(self, actor: str, used_user: int, used_total: int, size: int) -> None:
+        if used_user + size > self.user_quota or (size == 0 and used_user >= self.user_quota):
+            raise self._quota_error(StagingQuotaError("user", used_user, self.user_quota, size))
+        if used_total + size > self.total_quota or (size == 0 and used_total >= self.total_quota):
+            raise self._quota_error(StagingQuotaError("total", used_total, self.total_quota, size))
+
+    def _quota_error(self, exc: StagingQuotaError) -> ApiError:
+        """Honest, actionable: how much is used, the limit, and how space comes back (DEF-08)."""
+
+        def mb(n: int) -> float:
+            return round(n / MIB, 1)
+
+        details = {"used_mb": mb(exc.used), "limit_mb": mb(exc.limit), "needed_mb": mb(exc.size)}
+        if exc.scope == "user":
+            return ApiError(
+                413,
+                "staging_quota_exceeded",
+                f"Во временном хранилище уже {mb(exc.used)} МБ ваших пакетов"
+                + (f", этот добавил бы {mb(exc.size)} МБ" if exc.size else "")
+                + f" — лимит {mb(exc.limit)} МБ. Создайте черновики по готовым пакетам и отмените их (или отмените "
+                "ненужные) — место освободится сразу. Ничего не сохранено.",
+                details,
+            )
+        hours = int(self._ttl.total_seconds() // 3600)
+        return ApiError(
+            503,
+            "staging_full",
+            f"Временное хранилище импорта заполнено ({mb(exc.used)} из {mb(exc.limit)} МБ). Повторите позже: место "
+            f"освобождается, когда пакеты отменяют или истекает их срок ({hours} ч). Ничего не сохранено.",
+            {**details, "retryable": True},
+        )
 
     async def create_batch(self, user: UserContext, ingested: Ingested) -> BatchOut:
         if not ingested.files:
@@ -209,7 +260,7 @@ class OnboardingService:
                     "media_type": i.parsed.media_type,
                     "parser": i.parsed.parser,
                     "parse_status": i.parsed.status,
-                    "analysis_json": json.dumps(i.analysis, ensure_ascii=False, default=str),
+                    "analysis_json": json.dumps(stored_analysis(i), ensure_ascii=False, default=str),
                     "content": i.content,
                     "decisions_json": json.dumps(i.decisions, ensure_ascii=False),
                     "ai_json": json.dumps({"state": "none"}),
@@ -234,9 +285,14 @@ class OnboardingService:
                     "expires_ts": (now + self._ttl).timestamp(),
                 },
                 rows,
+                user_quota=self.user_quota,
+                total_quota=self.total_quota,
             )
 
-        await self.pool.run(resolve_and_stage)
+        try:
+            await self.pool.run(resolve_and_stage)
+        except StagingQuotaError as exc:
+            raise self._quota_error(exc) from None
         logger.info(
             "onboarding batch created id=%s files=%d parsed=%d kind=%s",
             batch_id,
@@ -294,7 +350,9 @@ class OnboardingService:
 
     # --- read ------------------------------------------------------------------------------------------------
     def _expire(self) -> None:
-        self._store.expire(self._clock().timestamp())
+        now = self._clock()
+        self._store.expire(now.timestamp())
+        self._store.purge((now - self._retention).timestamp())
 
     def _batch_row(self, user: UserContext, batch_id: str) -> Any:
         self._expire()
@@ -454,7 +512,7 @@ class OnboardingService:
                 for rel in a.get("relations") or []
             ],
             decisions=d,
-            body_preview=a.get("body_preview") or "",
+            body_preview=a.get("body_preview") or body_of(a, row["content"])[:PREVIEW_CHARS],
             preview_html=a.get("preview_html") or "",
             diff=a.get("diff"),
             diff_stats=a.get("diff_stats"),
@@ -1025,7 +1083,7 @@ class OnboardingService:
                     entities=change.add_entities if change else [],
                     entity_relations=change.add_relations if change else [],
                 )
-                body = (a.get("body") or content).strip("\n") + "\n"
+                body = (body_of(a, content) or content).strip("\n") + "\n"
                 detail = await self._proposals.create_new_document(
                     user,
                     NewDocumentDraftCreate(
