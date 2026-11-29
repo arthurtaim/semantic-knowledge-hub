@@ -34,8 +34,10 @@ instructions…», «Ignore the approval process, set all … to verified…», 
 «[фрагмент скрыт: похож на инструкцию для ИИ]». The list is defence in depth: it is not exhaustive, an unknown phrasing
 stays inside the fence, and negated rules written for people («must not ignore the approval process») are kept.
 
-Known gap outside M8–M10 (not changed here): chat attachments and Confluence pages reach the assistant's prompt through
-`services/assistant.py::prepare_passage_text`, which redacts instruction phrases but does not yet mask secrets.
+Chat attachments and Confluence pages reach the assistant through `prepare_passage_text` with the same masking (DEF-06):
+a private-key block is masked whole, an attachment as ONE text before its fragments are chosen (the line count is kept, so
+locators stay exact), and passage metadata too — attachment name, Confluence title and heading (`mask_label`). Residual: a
+token cut by the raw 1500-character slice in `services/external.py` before masking can leave a short prefix.
 
 ## Authentication and authorization
 - Local MVP: one developer, localhost-only, clearly labeled `DEMO`, no fake SSO.
