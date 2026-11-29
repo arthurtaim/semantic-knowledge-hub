@@ -87,6 +87,23 @@ def summary_line(text: str, limit: int) -> str:
     return line[:cut].rstrip(" ,;:—–") + "…"
 
 
+# The MR description carries the FULL reason — a bulk-import draft lists every contested relation with the person's
+# reason (DEF-16). GitLab accepts ~1 MB per description; this generous bound keeps the rest of the description and is
+# never silent: a cut says how much was left out.
+MR_DESCRIPTION_REASON_MAX = 200_000
+
+
+def description_reason(reason: str, limit: int = MR_DESCRIPTION_REASON_MAX) -> str:
+    """The reason as the MR description quotes it: whole, or cut at `limit` with a note saying so."""
+    text = reason.strip().replace("\r", "")
+    if len(text) <= limit:
+        return text
+    return (
+        f"{text[:limit].rstrip()}\n… [причина обрезана: показано {limit} из {len(text)} символов; полный текст — "
+        "в предложении]"
+    )
+
+
 class GitLabMRPublisher:
     enabled = True
 
@@ -244,7 +261,7 @@ class GitLabMRPublisher:
         return f"{prefix} — {reason}" if reason else prefix[:MR_TITLE_MAX]
 
     def _description(self, proposal: ProposalForPublication, user: UserContext) -> str:
-        reason = proposal.reason.strip().replace("\r", "")[:1500]
+        reason = description_reason(proposal.reason)
         lines = [
             "Предложение изменения из Semantic Knowledge Hub. Требует ревью по правилам защищённой ветки;",
             "создание этого MR не означает утверждение изменения.",
