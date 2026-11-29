@@ -247,3 +247,39 @@ describe("DEF-35 every card carries its own source revision; a stale one says wh
     expect(within(card).queryByRole("button", { name: "Принять" })).toBeNull();
   });
 });
+
+describe("DEF-45 a candidate whose draft ended without merge asks for a new decision", () => {
+  const REJECTED_DRAFT = hypothesis({ id: "d".repeat(32), review_state: "draft_rejected", revision: 4, proposal_id: "p-old" });
+
+  it("is labelled «Черновик отклонён», says how the draft ended and offers the decisions again — never a silent «принят»", async () => {
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates\?/, body: list([REJECTED_DRAFT]) },
+      { path: /\/api\/relationship-discovery\/candidates$/, body: list([REJECTED_DRAFT]) },
+      {
+        path: new RegExp(`/api/relationship-discovery/candidates/${"d".repeat(32)}$`),
+        body: {
+          ...REJECTED_DRAFT,
+          events: [
+            { action: "submit", actor: "demo", reason: null, request_id: "r1", source_revision: "sha256:aaa", created_at: 1, before: {}, after: { review_state: "submitted" } },
+            { action: "draft_rejected", actor: "reviewer", reason: "Связь описана неверно", request_id: null, source_revision: "sha256:aaa", created_at: 2, before: {}, after: { review_state: "draft_rejected", draft_outcome: "merge_request_closed", proposal_id: "p-old" } },
+          ],
+        },
+      },
+      { method: "POST", path: /\/review$/, body: { ...REJECTED_DRAFT, review_state: "accepted_for_submission", revision: 5, events: [] } },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article", { name: /INT-ARIS-CAT записывает в DATASET-NEW/ });
+    expect(within(card).getByText("Черновик отклонён")).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/Принята/);
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect(await within(card).findByText(/MR закрыт в GitLab/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("«Связь описана неверно»");
+    expect(within(card).getByRole("link", { name: "Закрытый черновик" })).toHaveAttribute("href", "/proposals/p-old");
+    expect(within(card).getByRole("button", { name: "Нужно больше данных" })).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Отклонить" })).toBeDisabled();
+    await userEvent.click(within(card).getByRole("button", { name: "Принять заново" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action: "accept", expected_source_revision: "sha256:aaa", expected_revision: 4 });
+  });
+});

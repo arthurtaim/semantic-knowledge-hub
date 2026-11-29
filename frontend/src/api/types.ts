@@ -3203,7 +3203,17 @@ export interface RelationCandidate {
 }
 
 export interface RelationCandidateDetail extends RelationCandidate {
-  events: { action: string; actor: string; reason: string | null; request_id: string | null; source_revision: string; created_at: number }[];
+  events: {
+    action: string;
+    actor: string;
+    reason: string | null;
+    request_id: string | null;
+    source_revision: string;
+    created_at: number;
+    before?: Record<string, unknown>;
+    /** `draft_rejected`: `{review_state, draft_outcome: rejected | merge_request_closed | conflict | deleted, proposal_id}`. */
+    after?: Record<string, unknown>;
+  }[];
 }
 
 export interface CandidatePage {

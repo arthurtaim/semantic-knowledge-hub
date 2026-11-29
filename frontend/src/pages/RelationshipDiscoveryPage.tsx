@@ -44,7 +44,38 @@ const STATE_LABEL: Record<string, string> = {
   stale: "Документ изменился",
   submitted: "Черновик создан",
   materialized_verified: "Подтверждена в графе",
+  draft_rejected: "Черновик отклонён",
 };
+
+/** How a promotion draft ended without merge (journal event `draft_rejected`, `after.draft_outcome`, DEF-45). */
+const DRAFT_OUTCOME: Record<string, string> = {
+  rejected: "черновик отклонён на ревью",
+  merge_request_closed: "MR закрыт в GitLab без merge",
+  conflict: "конфликт при merge",
+  deleted: "черновик удалён",
+};
+
+/** The last `draft_rejected` event of a candidate: how its draft ended and the reviewer's comment. */
+function useDraftOutcome(c: RelationCandidate): { outcome: string | null; reason: string | null } | null {
+  const [found, setFound] = useState<{ outcome: string | null; reason: string | null } | null>(null);
+  const rejected = c.review_state === "draft_rejected";
+  useEffect(() => {
+    if (!rejected) return undefined;
+    let active = true;
+    api
+      .discoveryCandidate(c.id)
+      .then((d) => {
+        const event = [...d.events].reverse().find((e) => e.action === "draft_rejected");
+        const outcome = event?.after?.draft_outcome;
+        if (active) setFound({ outcome: typeof outcome === "string" ? outcome : null, reason: event?.reason ?? null });
+      })
+      .catch(() => active && setFound(null));
+    return () => {
+      active = false;
+    };
+  }, [c.id, c.revision, rejected]);
+  return rejected ? found : null;
+}
 
 const RUN_STATE: Record<DiscoveryRun["state"], string> = {
   queued: "в очереди",
@@ -406,7 +437,10 @@ function CandidateCard({
   );
   // DEF-35: found in an older revision than the document's current one — the server would refuse a decision
   const stale = c.review_state === "stale" || (c.current_source_revision !== null && c.current_source_revision !== c.source_revision);
-  const open = !stale && ["pending_review", "needs_more_evidence"].includes(c.review_state);
+  // DEF-45: a draft that ended without merge puts the decision back in the person's hands — never a silent «принят»
+  const open = !stale && ["pending_review", "needs_more_evidence", "draft_rejected"].includes(c.review_state);
+  const draftRejected = c.review_state === "draft_rejected";
+  const draft = useDraftOutcome(c);
   const reasonId = `reason-${c.id}`;
   const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
   return (
@@ -459,7 +493,19 @@ function CandidateCard({
         </p>
       ))}
       {c.rejection_reason ? <p className="muted">Причина отклонения: {c.rejection_reason}</p> : null}
-      {c.proposal_id ? (
+      {draftRejected ? (
+        <p className="candidate__draft-rejected" role="note">
+          Черновик изменения закрыт без merge{draft?.outcome ? ` — ${DRAFT_OUTCOME[draft.outcome] ?? draft.outcome}` : ""}
+          {draft?.reason ? ` («${draft.reason}»)` : ""}. Связь не в графе и не принята: примите её заново, чтобы отправить
+          новый черновик, или отклоните с причиной.
+          {c.proposal_id ? (
+            <>
+              {" "}
+              <Link to={`/proposals/${c.proposal_id}`}>Закрытый черновик</Link>
+            </>
+          ) : null}
+        </p>
+      ) : c.proposal_id ? (
         <p>
           <Link to={`/proposals/${c.proposal_id}`}>Черновик изменения документа</Link>
         </p>
@@ -529,7 +575,7 @@ function CandidateCard({
           </label>
           <input id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Комментарий (обязателен для отклонения и при противоречии)" />
           <Button size="sm" onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })} disabled={unresolved.length > 0}>
-            Принять
+            {draftRejected ? "Принять заново" : "Принять"}
           </Button>
           <Button size="sm" variant="quiet" onClick={() => onReview({ action: "reject", reason: reason.trim() })} disabled={!reason.trim()}>
             Отклонить
