@@ -13,10 +13,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.knowledge.records import assemble_snapshot
 from app.api.entity_graph import _View
-from app.domain.models import DocumentRecord
+from app.domain.models import DocumentRecord, UserContext
 from app.services.entity_graph import EntityGraph, build_entity_graph
 from tests.conftest import write_doc
+from tests.support.work_identity import ServerSideTestIdentity
 from tests.test_entity_graph import record, snapshot
 
 API = "/api/entity-graph"
@@ -262,3 +264,118 @@ def get_doc(client: TestClient, doc_id: str) -> Any:
     response = client.get(f"/api/documents/{doc_id}")
     assert response.status_code == 200, response.text
     return response.json()
+
+
+# --- O-01: a projection is shared only between readers who see exactly the same documents ----------------------------
+ACL_PUB = (
+    "entities:\n"
+    "  - key: SYS-ACL-PUB\n    kind: system\n    name: Публичная система\n"
+    "  - key: INT-ACL-PUB\n    kind: integration\n    name: Публичный поток\n"
+    "entity_relations:\n"
+    "  - subject: SYS-ACL-PUB\n    predicate: exposes\n    object: INT-ACL-PUB\n"
+)
+ACL_HID = (
+    "entities:\n"
+    "  - key: INT-ACL-SECRETFLOW\n    kind: integration\n    name: Тайный поток\n"
+    "entity_relations:\n"
+    "  - subject: SYS-ACL-PUB\n    predicate: exposes\n    object: INT-ACL-SECRETFLOW\n"
+)
+SECRETS = ("SECRETFLOW", "Тайный", "DEMO-ACL-HID")
+
+
+def _readers(client: TestClient, hidden: set[str]) -> ServerSideTestIdentity:
+    """`owner` sees everything; `guest` sees the snapshot without `hidden` under the SAME snapshot version and the
+    same generation — nothing in the KnowledgeSnapshot contract makes the version track the reader's visibility."""
+    container = client.app.state.container  # type: ignore[attr-defined]
+    knowledge = container.knowledge
+    original = knowledge.snapshot
+
+    async def scoped(user: UserContext) -> Any:
+        full = await original(user)
+        if user.user_id == "owner":
+            return full
+        return assemble_snapshot([d for d in full.documents.values() if d.id not in hidden], full.version, [])
+
+    knowledge.snapshot = scoped
+    identity = ServerSideTestIdentity()
+    container.identity = identity
+    return identity
+
+
+def _as(identity: ServerSideTestIdentity, user_id: str) -> None:
+    identity.current = UserContext(user_id=user_id, display_name=user_id, roles=[], is_demo=True)
+
+
+def _acl_workspace(workspace: Path) -> None:
+    body = "# ACL\n\nСинтетический документ для проверки видимости графа.\n"
+    write_doc(workspace, "DEMO-ACL-PUB.md", doc_text("DEMO-ACL-PUB", ACL_PUB, body))
+    write_doc(workspace, "DEMO-ACL-HID.md", doc_text("DEMO-ACL-HID", ACL_HID, body))
+
+
+def _graph_dump(client: TestClient) -> str:
+    return "".join(
+        client.get(p).text
+        for p in (
+            f"{API}/entities?status=all",
+            f"{API}/entities/ent:system:SYS-ACL-PUB",
+            f"{API}/diagnostics",
+            "/api/graph/overview",
+            "/api/graph/node/doc:DEMO-ACL-PUB/neighbors",
+        )
+    )
+
+
+def test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _acl_workspace(workspace)
+    client = client_factory()
+    identity = _readers(client, {"DEMO-ACL-HID"})
+    _as(identity, "owner")
+    owner = _graph_dump(client)
+    assert all(s in owner for s in SECRETS)  # the owner's projections are cached now
+    _as(identity, "guest")
+    guest = _graph_dump(client)
+    assert not [s for s in SECRETS if s in guest]
+    assert get(client, "/entities/ent:system:SYS-ACL-PUB")["degree"] == 1
+    _as(identity, "owner")  # and back: the guest's smaller projection is not served to the owner either
+    assert get(client, "/entities/ent:system:SYS-ACL-PUB")["degree"] == 2
+
+
+def test_o01_an_acl_change_without_a_new_generation_or_version_reprojects(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _acl_workspace(workspace)
+    client = client_factory()
+    hidden: set[str] = set()
+    identity = _readers(client, hidden)
+    _as(identity, "guest")
+    before = get(client, "/entities", status="all")
+    graph_before = client.get("/api/graph/overview").text
+    assert "ent:integration:INT-ACL-SECRETFLOW" in {e["id"] for e in before["items"]}
+    assert "DEMO-ACL-HID" in graph_before
+    hidden.add("DEMO-ACL-HID")  # access revoked; the knowledge itself (generation, version) did not change
+    after = get(client, "/entities", status="all")
+    assert after["generation"] == before["generation"]
+    assert not [s for s in SECRETS if s in _graph_dump(client)]
+
+
+def test_o01_readers_who_see_the_same_documents_share_one_projection(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _acl_workspace(workspace)
+    client = client_factory()
+    identity = _readers(client, set())
+    service = client.app.state.container.entity_graph  # type: ignore[attr-defined]
+    builds: list[str] = []
+    real = service.builder
+
+    def counting(snap: Any, generation: str) -> EntityGraph:
+        builds.append(generation)
+        return real(snap, generation)
+
+    service.builder = counting
+    for user in ("owner", "guest", "owner", "guest"):
+        _as(identity, user)
+        get(client, "/entities")
+    assert len(builds) == 1  # same documents, same generation: one projection, no rebuild per reader

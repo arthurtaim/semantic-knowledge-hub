@@ -33,6 +33,7 @@ from app.domain.entities import (
 )
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.errors import ApiError
+from app.services.graph import ReaderScopes
 
 if TYPE_CHECKING:
     from app.services.knowledge import KnowledgeService
@@ -513,7 +514,7 @@ def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
 
 
 class EntityGraphService:
-    """One projection per (generation, reader snapshot) — like the document graph, a projection built from a larger
+    """One projection per (generation, reader snapshot version, documents the reader sees) — like the document graph, a projection built from a larger
     snapshot is never served to another reader. A failed rebuild keeps serving the last healthy projection,
     restricted to the documents this reader can see now and marked `stale` (EG-09)."""
 
@@ -524,13 +525,16 @@ class EntityGraphService:
     ) -> None:
         self._knowledge = knowledge
         self.builder = builder
-        self._cache: tuple[tuple[str, str], EntityGraph] | None = None
+        self._cache: tuple[tuple[str, str, str], EntityGraph] | None = None
         self._healthy: EntityGraph | None = None
+        self._scopes = ReaderScopes()
 
     async def graph(self, user: UserContext) -> EntityGraph:
         snapshot = await self._knowledge.snapshot(user)
         generation = self._knowledge.generation_label(snapshot)
-        key = (generation, snapshot.version)
+        # keyed by the documents this reader sees, not only by the version: two readers share a projection only when
+        # they see the same documents, and an access change rebuilds it (audit O-01)
+        key = (generation, snapshot.version, self._scopes.of(snapshot))
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
         try:
