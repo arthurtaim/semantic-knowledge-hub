@@ -202,3 +202,36 @@ describe("DEF-24 the entity page filters by relation type", () => {
     expect(again.some((c) => c.url.includes("predicate="))).toBe(false);
   });
 });
+
+describe("DEF-22 the path target is searched beyond the loaded page", () => {
+  it("finds any entity by name, key or alias on the server and builds the path to it", async () => {
+    const calls = mockApi([
+      { path: /\/api\/entity-graph\/entities\?.*q=%D0%94%D0%B0%D0%BB/, body: page([FAR], 1) },
+      { path: /\/api\/entity-graph\/entities\?.*q=%D0%A1/, body: { ...page([FAR, ARIS], 45), next_cursor: "c2" } },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS], [edge("r-ok", FLOW, ARIS, "reads_from", "verified", "читает из")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
+      { path: /\/api\/entity-graph\/path/, body: { found: true, nodes: [FLOW, ARIS, FAR], edges: [edge("p1", FLOW, ARIS, "reads_from", "verified", "читает из"), edge("p2", ARIS, FAR, "writes_to", "verified", "записывает в")], generation: "g7" } },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS], 267) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}&status=all`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    const select = within(panel).getByLabelText("Сущность назначения");
+    // without a search: the loaded page only, and the reader is told to search for the rest
+    expect(within(select).queryByRole("option", { name: /Дальний справочник/ })).toBeNull();
+
+    await userEvent.type(within(panel).getByLabelText("Найти сущность назначения"), "С");
+    expect(await within(panel).findByText(/Показаны первые 2 из 45/)).toBeInTheDocument();
+
+    await userEvent.type(within(panel).getByLabelText("Найти сущность назначения"), "{backspace}Дал");
+    expect(await within(select).findByRole("option", { name: /Дальний справочник/ })).toBeInTheDocument();
+    const search = calls.filter((c) => c.url.includes("q=%D0%94%D0%B0%D0%BB")).at(-1)!;
+    expect(search.url).toContain("status=all");
+    expect(search.url).toContain("limit=");
+
+    await userEvent.selectOptions(select, FAR.id);
+    await userEvent.click(within(panel).getByRole("button", { name: "Найти путь" }));
+    expect(await within(panel).findByRole("list", { name: "Путь" })).toHaveTextContent("ARIS — записывает в → Дальний справочник");
+    const pathCall = calls.find((c) => c.url.includes("/api/entity-graph/path"))!;
+    expect(pathCall.url).toContain(`target=${enc(FAR.id)}`);
+  });
+});

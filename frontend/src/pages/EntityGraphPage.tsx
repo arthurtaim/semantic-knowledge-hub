@@ -357,6 +357,10 @@ function EntityLegend({ shown }: { shown: ReadonlySet<EntityEdgeState> }) {
   );
 }
 
+/** The path target search: one server page of matches, after a short pause in typing. */
+const PATH_SEARCH_LIMIT = 20;
+const PATH_SEARCH_DELAY_MS = 250;
+
 function Evidence({ evidence }: { evidence: EntityEvidence }) {
   return (
     <div className="entity-evidence">
@@ -387,6 +391,29 @@ function EntityInspector({
 }) {
   const relations = predicate ? detail.relations.filter((rel) => rel.predicate === predicate) : detail.relations;
   const [target, setTarget] = useState("");
+  // DEF-22: any entity can be the target — searched on the server, not only the page loaded in the list
+  const [targetQuery, setTargetQuery] = useState("");
+  const [found, setFound] = useState<{ items: EntitySummary[]; total: number; failed: boolean } | null>(null);
+  useEffect(() => {
+    const q = targetQuery.trim();
+    if (!q) {
+      setFound(null);
+      return undefined;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      api
+        .entities({ q, status, limit: PATH_SEARCH_LIMIT })
+        .then((result) => active && setFound({ items: result.items, total: result.total, failed: false }))
+        .catch(() => active && setFound({ items: [], total: 0, failed: true }));
+    }, PATH_SEARCH_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [targetQuery, status]);
+  const options = (found ? found.items : candidates).filter((c) => c.id !== detail.id);
+  const chosen = options.some((c) => c.id === target) ? target : "";
   const [path, setPath] = useState<EntityPath | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   useEffect(() => {
@@ -395,10 +422,10 @@ function EntityInspector({
   }, [detail.id, predicate]);
 
   async function findPath() {
-    if (!target) return;
+    if (!chosen) return;
     try {
       setPathError(null);
-      setPath(await api.entityPath(detail.id, target, status, predicate || undefined));
+      setPath(await api.entityPath(detail.id, chosen, status, predicate || undefined));
     } catch (err) {
       setPathError(err instanceof ApiError ? err.message : "Путь не найден.");
     }
@@ -458,21 +485,42 @@ function EntityInspector({
         </>
       ) : null}
       <h3>Путь до другой сущности</h3>
+      <label htmlFor="entity-path-q" className="entity-path__label">
+        Найти сущность назначения
+      </label>
+      <input
+        id="entity-path-q"
+        type="search"
+        className="entity-path__search"
+        value={targetQuery}
+        onChange={(e) => setTargetQuery(e.target.value)}
+        placeholder="Название, ключ или псевдоним"
+        aria-describedby="entity-path-found"
+      />
+      <p id="entity-path-found" className="muted entity-path__found" aria-live="polite">
+        {found === null
+          ? `Без поиска — сущности из списка слева (${options.length}).`
+          : found.failed
+            ? "Поиск не удался — попробуйте ещё раз."
+            : found.total === 0
+              ? "Ничего не найдено."
+              : found.total > found.items.length
+                ? `Показаны первые ${found.items.length} из ${found.total} — уточните запрос.`
+                : `Найдено: ${found.total}.`}
+      </p>
       <div className="entity-path">
         <label htmlFor="entity-path-target" className="visually-hidden">
           Сущность назначения
         </label>
-        <select id="entity-path-target" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <select id="entity-path-target" value={chosen} onChange={(e) => setTarget(e.target.value)}>
           <option value="">Выберите сущность</option>
-          {candidates
-            .filter((c) => c.id !== detail.id)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.kind_label})
-              </option>
-            ))}
+          {options.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.kind_label}) · {c.key}
+            </option>
+          ))}
         </select>
-        <Button size="sm" onClick={() => void findPath()} disabled={!target}>
+        <Button size="sm" onClick={() => void findPath()} disabled={!chosen}>
           Найти путь
         </Button>
       </div>

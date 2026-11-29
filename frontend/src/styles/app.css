@@ -16082,6 +16082,21 @@ input.plan-task__title {
   min-width: 0;
 }
 
+.entity-path__label {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+
+.entity-path__search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.entity-path__found {
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: 0.8125rem;
+}
+
 .entity-inspector__generation {
   margin-top: var(--space-4);
   font-size: 0.8125rem;
