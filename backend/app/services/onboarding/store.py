@@ -32,6 +32,8 @@ class OnboardingStore:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # dropped staged text is overwritten, not left in free pages of the file (cancel / TTL / purge, DEF-05)
+        self._conn.execute("PRAGMA secure_delete = ON")
         with self._conn:
             for statement in _SCHEMA:
                 self._conn.execute(statement)

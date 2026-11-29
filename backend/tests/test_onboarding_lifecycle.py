@@ -4,7 +4,9 @@ batches and case variants (DEF-09, DEF-37, DEF-40), control characters (DEF-38),
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +17,7 @@ from app.config import Settings
 from app.main import create_app
 from tests.conftest import CLIENT_HEADERS, TEST_TODAY
 from tests.test_onboarding import batch_of, by_path, confirm, preview
+from tests.test_onboarding_relations import DATASET_FILE, DENIAL_FILE, FLOW_FILE
 
 API = "/api/onboarding"
 NO_YAML = "# Профиль синтетического набора\n\nSYNTHETIC набор обновляется ежедневно и хранит `model_code`.\n"
@@ -246,3 +249,26 @@ def test_def39_a_failure_before_any_draft_says_nothing_was_created(
     body = confirm(lenient, batch["batch_id"], plan, ids, "none-key-1").json()
     assert body["code"] == "confirm_interrupted" and body["details"]["created"] == 0
     assert "0 из 5" in body["message"]
+
+
+# --- DEF-05: a closed batch keeps no file text anywhere in the app-state database --------------------------------
+@pytest.mark.parametrize("close", ["cancel", "expire"])
+def test_def05_no_staged_quote_survives_in_any_table_or_in_the_file(client: TestClient, close: str) -> None:
+    batch = batch_of(client, {"dataset.md": DATASET_FILE, "flow.md": FLOW_FILE, "denial.md": DENIAL_FILE})
+    markers = ("writes `model_code` into", "does not write into")
+    container = client.app.state.container  # type: ignore[attr-defined]
+    if close == "cancel":
+        assert client.post(f"{API}/batches/{batch['batch_id']}/cancel").status_code == 200
+    else:
+        container.onboarding.store.expire(time.time() + 365 * 24 * 3600)
+    path = container.settings.app_state_file
+    with sqlite3.connect(str(path)) as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        dump = json.dumps(
+            {t: [list(map(str, r)) for r in conn.execute(f"SELECT * FROM {t}")] for t in tables},  # noqa: S608
+            ensure_ascii=False,
+        )
+    raw = path.read_bytes()
+    for marker in markers:
+        assert marker not in dump, (close, marker)
+        assert marker.encode() not in raw, (close, marker)  # secure_delete: not even in freed pages
