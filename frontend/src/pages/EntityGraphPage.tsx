@@ -55,7 +55,7 @@ export function EntityGraphPage() {
   const status = all ? "all" : undefined;
   // DEF-24: one relation type for the map, the relations, the hypotheses and the path (an unknown one is ignored)
   const rawPredicate = params.get("predicate") ?? "";
-  const predicate = (rawPredicate in PREDICATE_LABEL ? rawPredicate : "") as EntityPredicate | "";
+  const predicate = (Object.prototype.hasOwnProperty.call(PREDICATE_LABEL, rawPredicate) ? rawPredicate : "") as EntityPredicate | "";
   const [query, setQuery] = useState(q);
 
   const update = useCallback(

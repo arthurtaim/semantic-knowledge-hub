@@ -168,7 +168,7 @@ export function shortRevision(revision: string): string {
 export function parseEntityId(id: string): { kind: EntityKind | null; key: string } {
   const [prefix, kind, ...rest] = id.split(":");
   if (prefix !== "ent" || !kind || !rest.length) return { kind: null, key: id };
-  return { kind: kind in ENTITY_KIND_LABEL ? (kind as EntityKind) : null, key: rest.join(":") };
+  return { kind: Object.prototype.hasOwnProperty.call(ENTITY_KIND_LABEL, kind) ? (kind as EntityKind) : null, key: rest.join(":") };
 }
 
 /** «STAGE · SYS-STAGE-ARIS · область SYS-ARIS» from the card; «SYS-STAGE-ARIS · Система» from the id alone. */
