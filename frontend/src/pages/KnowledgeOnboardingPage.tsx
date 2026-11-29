@@ -134,14 +134,23 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
       >
         <p>Перетащите сюда ZIP-архив или файлы — или выберите их:</p>
         <div className="onb-drop__actions">
+          {/* DEF-11: each hidden input precedes its visible label, which shows the input's keyboard focus */}
+          <input
+            id="onb-files"
+            className="visually-hidden onb-pick"
+            type="file"
+            multiple
+            accept=".zip,.md,.markdown,.txt,.pdf,.docx"
+            disabled={pending}
+            onChange={(e) => pick(e, "files")}
+          />
           <label className="button button--primary" htmlFor="onb-files">
             Выбрать файлы или ZIP
           </label>
-          <input id="onb-files" className="visually-hidden" type="file" multiple accept=".zip,.md,.markdown,.txt,.pdf,.docx" disabled={pending} onChange={(e) => pick(e, "files")} />
+          <input id="onb-folder" ref={folderRef} className="visually-hidden onb-pick" type="file" multiple disabled={pending} onChange={(e) => pick(e, "folder")} />
           <label className="button" htmlFor="onb-folder">
             Выбрать папку
           </label>
-          <input id="onb-folder" ref={folderRef} className="visually-hidden" type="file" multiple disabled={pending} onChange={(e) => pick(e, "folder")} />
         </div>
         {caps ? (
           <p className="muted onb-drop__limits">
@@ -359,11 +368,17 @@ export function KnowledgeOnboardingPage() {
                     <th scope="col">
                       <span className="visually-hidden">Выбор</span>
                     </th>
-                    <th scope="col">Файл</th>
+                    <th scope="col" className="onb-col-file">
+                      Файл
+                    </th>
                     <th scope="col">Состояние</th>
                     <th scope="col">Операция</th>
-                    <th scope="col">Тип / шаблон</th>
-                    <th scope="col">ID</th>
+                    <th scope="col" className="onb-col-id">
+                      Тип / шаблон
+                    </th>
+                    <th scope="col" className="onb-col-id">
+                      ID
+                    </th>
                     <th scope="col">Связи</th>
                     <th scope="col">Замечания</th>
                   </tr>
@@ -380,7 +395,7 @@ export function KnowledgeOnboardingPage() {
                           onChange={(e) => toggle(item.item_id, e.target.checked)}
                         />
                       </td>
-                      <td>
+                      <td className="onb-col-file">
                         <button type="button" className="link-button onb-file" onClick={() => setOpen(item.item_id)}>
                           {item.display_name}
                         </button>
@@ -391,8 +406,8 @@ export function KnowledgeOnboardingPage() {
                         {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
                       </td>
                       <td>{OPERATION_LABEL[item.proposed_operation]}</td>
-                      <td>{[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}</td>
-                      <td>{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
+                      <td className="onb-col-id">{[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}</td>
+                      <td className="onb-col-id">{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
                       <td>{item.links}</td>
                       <td>
                         {item.errors ? `ошибок ${item.errors}` : ""}
