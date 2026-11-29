@@ -48,6 +48,35 @@ const STATE_LABEL: Record<string, string> = {
   draft_rejected: "Черновик отклонён",
 };
 
+/**
+ * DEF-31: what a run really did — how many documents the model read, how many only the rules, how many failed — and
+ * the run's own note (e.g. «Модель проверила 3 из 12 документов: исчерпан лимит…»). Nothing is implied beyond it.
+ */
+function RunSummary({ run, title, live = false }: { run: DiscoveryRun; title: string; live?: boolean }) {
+  const counted = run.documents_model !== undefined || run.documents_rules_only !== undefined;
+  const failed = run.documents_failed ?? 0;
+  const skipped = [
+    run.unsupported ? `отброшено без опоры ${run.unsupported}` : null,
+    run.suppressed ? `ранее отклонённых не показано ${run.suppressed}` : null,
+    run.superseded ? `уже исправленных человеком не создано ${run.superseded}` : null,
+  ].filter(Boolean);
+  return (
+    <div className="discovery__run" role={live ? "status" : undefined}>
+      <p>
+        {title}: {RUN_STATE[run.state]} — документов {run.documents_done} из {run.documents_total}, новых гипотез {run.candidates}
+        {skipped.length ? `; ${skipped.join(", ")}` : ""}.
+      </p>
+      {counted ? (
+        <p className={failed ? "discovery__run-counts discovery__run-failed" : "discovery__run-counts"}>
+          Проверила модель: {run.documents_model ?? 0} из {run.documents_total} · только правила: {run.documents_rules_only ?? 0}
+          {failed ? ` · с ошибкой: ${failed}` : ""}
+        </p>
+      ) : null}
+      {run.note ? <p className="muted">{run.note}</p> : null}
+    </div>
+  );
+}
+
 /** DEF-30: what kind of statement of another document a candidate runs into. */
 const CONFLICT_LABEL: Record<string, string> = {
   negation: "Отрицается",
@@ -314,19 +343,8 @@ export function RelationshipDiscoveryPage() {
             Найти связи
           </Button>
         </div>
-        {running ? (
-          <p role="status">
-            Прогон: {RUN_STATE[running.state]} — документов {running.documents_done} из {running.documents_total}, новых кандидатов{" "}
-            {running.candidates}
-            {running.unsupported ? `, отброшено без опоры ${running.unsupported}` : ""}
-            {running.suppressed ? `, ранее отклонённых ${running.suppressed}` : ""}. {running.note ?? ""}
-          </p>
-        ) : null}
-        {runs.length && !running ? (
-          <p className="muted">
-            Последний прогон: {RUN_STATE[runs[0]!.state]}, документов {runs[0]!.documents_total}, кандидатов {runs[0]!.candidates}.
-          </p>
-        ) : null}
+        {running ? <RunSummary run={running} title="Прогон" live /> : null}
+        {runs.length && !running ? <RunSummary run={runs[0]!} title="Последний прогон" /> : null}
       </section>
       <nav className="discovery__states" aria-label="Состояние кандидатов">
         {STATES.map((s) => (

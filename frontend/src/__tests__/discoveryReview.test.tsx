@@ -353,3 +353,62 @@ describe("DEF-44 a rejection needs a non-blank reason — in the page and on the
     expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ action: "reject", reason: "Дубль связи из DEMO-RD-B" });
   });
 });
+
+describe("DEF-31 a run says honestly what read the documents", () => {
+  const RUN = {
+    id: "r".repeat(32),
+    actor: "demo",
+    mode: "model" as const,
+    state: "completed" as const,
+    created_at: 1,
+    started_at: 1,
+    finished_at: 2,
+    documents_total: 12,
+    documents_done: 12,
+    candidates: 4,
+    negatives: 1,
+    unsupported: 2,
+    suppressed: 1,
+    already_verified: 0,
+    superseded: 1,
+    model_calls: 3,
+    documents_model: 3,
+    documents_rules_only: 8,
+    documents_failed: 1,
+    model_provider: "mock",
+    model_version: "m1",
+    prompt_version: "skh-relations/2",
+    note: "Модель проверила 3 из 12 документов: исчерпан лимит 3 вызовов модели за прогон, остальные 9 — только по правилам. Ошибка в DEMO-RD-X.",
+  };
+
+  it("shows the model / rules-only / failed counters and the run's own note for the last run", async () => {
+    mockApi([
+      { path: /\/api\/relationship-discovery\/status$/, body: { model_available: true, schema_version: 2, limits: {}, note: null } },
+      { path: /\/api\/relationship-discovery\/runs$/, body: [RUN] },
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([]) },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const runs = await screen.findByRole("region", { name: "Поиск связей" });
+    const summary = await within(runs).findByText(/Последний прогон/);
+    const block = summary.closest(".discovery__run") as HTMLElement;
+    expect(block).toHaveTextContent("Последний прогон: готово — документов 12 из 12, новых гипотез 4");
+    expect(block).toHaveTextContent("Проверила модель: 3 из 12 · только правила: 8 · с ошибкой: 1");
+    expect(block).toHaveTextContent("отброшено без опоры 2, ранее отклонённых не показано 1, уже исправленных человеком не создано 1");
+    expect(block).toHaveTextContent(RUN.note);
+    expect(block.querySelector(".discovery__run-failed")).not.toBeNull();
+  });
+
+  it("a rules-only run says so instead of implying a model", async () => {
+    const RULES = { ...RUN, mode: "rules" as const, documents_model: 0, documents_rules_only: 12, documents_failed: 0, note: null, model_calls: 0 };
+    mockApi([
+      { path: /\/api\/relationship-discovery\/status$/, body: { model_available: false, schema_version: 2, limits: {}, note: null } },
+      { path: /\/api\/relationship-discovery\/runs$/, body: [RULES] },
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([]) },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const summary = await screen.findByText(/Последний прогон/);
+    const block = summary.closest(".discovery__run") as HTMLElement;
+    expect(block).toHaveTextContent("Проверила модель: 0 из 12 · только правила: 12");
+    expect(block).not.toHaveTextContent("с ошибкой");
+  });
+});
