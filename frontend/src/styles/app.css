@@ -15698,6 +15698,18 @@ input.plan-task__title {
   display: block;
 }
 
+.onb-bulk__template {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.onb-bulk__template select {
+  max-width: 16rem;
+}
+
 .onb-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

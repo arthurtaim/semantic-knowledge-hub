@@ -84,13 +84,15 @@ interface Props {
   itemId: string;
   /** The file's path from the batch table: names the panel while it loads. */
   path?: string;
+  /** Bumped when the page changed this file itself (a bulk operation): the panel reloads it, focus stays put. */
+  version?: number;
   templates: { id: string; title: string }[];
   locked: boolean;
   onChanged: () => void;
   onClose: () => void;
 }
 
-export function ItemInspector({ batchId, itemId, path, templates, locked, onChanged, onClose }: Props) {
+export function ItemInspector({ batchId, itemId, path, version = 0, templates, locked, onChanged, onClose }: Props) {
   const id = useId();
   const panelRef = useRef<HTMLElement>(null);
   const [detail, setDetail] = useState<OnboardingItemDetail | null>(null);
@@ -122,7 +124,7 @@ export function ItemInspector({ batchId, itemId, path, templates, locked, onChan
     return () => {
       alive = false;
     };
-  }, [batchId, itemId]);
+  }, [batchId, itemId, version]);
   // DEF-13: an opened file takes focus (and scrolls into view) — the panel follows the whole table in the DOM.
   useEffect(() => {
     panelRef.current?.focus();

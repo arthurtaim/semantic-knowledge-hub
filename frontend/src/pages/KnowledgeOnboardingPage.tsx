@@ -14,6 +14,7 @@ import { ErrorState, Loading, Notice } from "../components/Feedback";
 import { ItemInspector } from "../components/onboarding/ItemInspector";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { Button } from "../components/ui/Button";
+import { pluralRu } from "../lib/labels";
 import { newRequestId } from "../lib/requestId";
 
 /*
@@ -22,8 +23,9 @@ import { newRequestId } from "../lib/requestId";
  * The person reviews each file, selects files explicitly (nothing is preselected) and creates DRAFTS with a separate
  * action; drafts then go through the ordinary review → GitLab merge request → merge → sync. The batch is in the URL
  * (`?batch=`), so a reload resumes it; a repeated confirm returns the same drafts, and the links to created drafts come
- * from the outcomes the server stores per file (DEF-12), not only from the last confirm of this tab. Focus follows the
- * inspector and every action (DEF-13).
+ * from the outcomes the server stores per file (DEF-12), not only from the last confirm of this tab.
+ * Bulk template / exclude (DEF-15) are the ordinary per-file PATCH with each file's revision, one file after another —
+ * they never create a draft; focus follows the inspector and every action (DEF-13).
  */
 
 const STATUS_LABEL: Record<string, string> = {
@@ -49,6 +51,9 @@ const STATE_LABEL: Record<string, string> = {
   expired: "срок хранения истёк",
 };
 const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков"];
+const NO_TEMPLATE = "__none__";
+
+const files = (n: number) => `${n} ${pluralRu(n, "файл", "файла", "файлов")}`;
 
 function draftLabel(outcome: OnboardingOutcome): string {
   return `черновик ${outcome.document_id ?? ""}`.trim();
@@ -201,6 +206,9 @@ export function KnowledgeOnboardingPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [bulkTemplate, setBulkTemplate] = useState("");
+  const [inspectorVersion, setInspectorVersion] = useState(0);
+  const bulkTemplateId = useId();
   const cancelQuestionId = useId();
 
   // DEF-13: where focus goes after the next render (an action replaced or disabled the control that had it).
@@ -247,6 +255,13 @@ export function KnowledgeOnboardingPage() {
       .then((list) => setTemplates(list.map((t) => ({ id: t.id, title: t.title }))))
       .catch(() => setTemplates([]));
   }, []);
+  // A file that stopped being eligible (excluded, draft created) leaves the selection.
+  useEffect(() => {
+    if (!batch) return;
+    const ok = new Set(batch.items.filter(eligible).map((i) => i.item_id));
+    setSelected((prev) => ([...prev].every((id) => ok.has(id)) ? prev : new Set([...prev].filter((id) => ok.has(id)))));
+  }, [batch]);
+
   const closed = batch ? batch.state === "rejected" || batch.state === "expired" : false;
   const items = batch?.items ?? [];
   const ready = items.filter(eligible);
@@ -291,6 +306,59 @@ export function KnowledgeOnboardingPage() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /*
+   * DEF-15: a template for the group / exclude the group — the same PATCH the inspector sends, file by file with each
+   * file's revision (a stale file is refused by the server and reported, never overwritten). Nothing is marked
+   * reviewed and no draft is created; an UPDATE keeps its fields (the server locks them), so a template skips it.
+   */
+  async function applyToSelected(kind: "template" | "exclude") {
+    if (!batch || closed || selected.size === 0 || busy !== null) return;
+    if (kind === "template" && !bulkTemplate) {
+      setStatus("Выберите шаблон для выбранных файлов.");
+      return;
+    }
+    const templateId = bulkTemplate === NO_TEMPLATE ? null : bulkTemplate;
+    const templateTitle = templates.find((t) => t.id === templateId)?.title ?? templateId;
+    const chosen = items.filter((i) => selected.has(i.item_id));
+    const targets = kind === "template" ? chosen.filter((i) => i.proposed_operation !== "update") : chosen;
+    const skipped = chosen.length - targets.length;
+    const verb = kind === "template" ? "Шаблон" : "Исключение";
+    setBusy(kind);
+    setPlan(null);
+    const failures: string[] = [];
+    let done = 0;
+    for (const [n, target] of targets.entries()) {
+      if (n % 10 === 0) setStatus(`${verb}: ${Math.min(n + 10, targets.length)} из ${targets.length}…`);
+      try {
+        await api.onboardingPatchItem(
+          batch.batch_id,
+          target.item_id,
+          kind === "template" ? { expected_revision: target.revision, fields: { template_id: templateId } } : { expected_revision: target.revision, excluded: true },
+        );
+        done += 1;
+      } catch (err) {
+        failures.push(`${target.display_name}: ${err instanceof ApiError ? err.message : "нет связи с сервером."}`);
+        if (!(err instanceof ApiError) || err.status === 0) break; // the server is unreachable: stop, report the rest as not changed
+      }
+    }
+    if (open && targets.some((t) => t.item_id === open)) setInspectorVersion((v) => v + 1); // its revision changed
+    const notChanged = targets.length - done;
+    const head =
+      kind === "exclude"
+        ? `Исключено из импорта: ${files(done)}`
+        : templateId
+          ? `Шаблон «${templateTitle}» назначен: ${done} ${pluralRu(done, "файлу", "файлам", "файлам")}`
+          : `Шаблон снят у ${done} ${pluralRu(done, "файла", "файлов", "файлов")}`;
+    const parts = [head];
+    if (skipped) parts.push(`пропущено (изменение существующего документа): ${skipped}`);
+    if (notChanged) parts.push(`не изменено: ${notChanged} — ${failures.slice(0, 3).join(" ")}${failures.length > 3 ? " …" : ""}`.trim());
+    const text = parts.join("; ");
+    const tail = kind === "exclude" ? " Вернуть файл можно в его карточке." : " Проверку каждого файла это не заменяет.";
+    setStatus(`${/[.…]$/.test(text) ? text : `${text}.`}${tail}`);
+    await load();
+    setBusy(null);
   }
 
   async function review() {
@@ -356,6 +424,7 @@ export function KnowledgeOnboardingPage() {
   for (const [itemId, outcome] of Object.entries(result?.outcomes ?? {})) if (!outcomes.some(([id]) => id === itemId)) outcomes.push([itemId, outcome]);
   const createdCount = outcomes.filter(([, o]) => o.state === "draft_created").length;
   const failedCount = outcomes.length - createdCount;
+  const bulkOff = closed || selected.size === 0 || busy !== null;
   return (
     <div className="onboarding">
       <PageToolbar
@@ -408,11 +477,29 @@ export function KnowledgeOnboardingPage() {
             </Button>
             <Button
               size="sm"
-              aria-disabled={closed || selected.size === 0 || busy !== null || !batch.ai_available || undefined}
+              aria-disabled={bulkOff || !batch.ai_available || undefined}
               title={batch.ai_available ? undefined : "Языковая модель не подключена"}
               onClick={() => void suggest()}
             >
               Подсказки ИИ для выбранных
+            </Button>
+            <span className="onb-bulk__template">
+              <label htmlFor={bulkTemplateId}>Шаблон для выбранных</label>
+              <select id={bulkTemplateId} value={bulkTemplate} disabled={closed} onChange={(e) => setBulkTemplate(e.target.value)}>
+                <option value="">— выберите —</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+                <option value={NO_TEMPLATE}>Без шаблона</option>
+              </select>
+              <Button size="sm" aria-disabled={bulkOff || !bulkTemplate || undefined} onClick={() => void applyToSelected("template")}>
+                Назначить шаблон ({selected.size})
+              </Button>
+            </span>
+            <Button size="sm" aria-disabled={bulkOff || undefined} onClick={() => void applyToSelected("exclude")}>
+              Исключить выбранные ({selected.size})
             </Button>
             <span className="muted">Выбрано: {selected.size}</span>
           </div>
@@ -493,6 +580,7 @@ export function KnowledgeOnboardingPage() {
                 batchId={batch.batch_id}
                 itemId={open}
                 path={items.find((i) => i.item_id === open)?.path}
+                version={inspectorVersion}
                 templates={templates}
                 locked={closed}
                 onChanged={() => void load()}
