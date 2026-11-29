@@ -322,3 +322,38 @@ describe("DEF-51 Russian wording on the entity page", () => {
     expect(screen.getByRole("checkbox", { name: "Показать гипотезы (не подтверждены)" })).toBeInTheDocument();
   });
 });
+
+describe("DEF-16 a verified relation another approved document denies is flagged on the relation", () => {
+  it("shows the warning under the contradicted relation with both documents, and among the entity's remarks", async () => {
+    const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+    const MESSAGE =
+      "Связь INT-ARIS-CAT «reads_from» SYS-ARIS подтверждена документом DEMO-INT-001, но утверждённый документ DEMO-DENY её отрицает: «Поток не читает ARIS». Граф не выбирает сторону: исправьте один из документов.";
+    const DETAIL: EntityDetail = {
+      ...detail(FLOW, [
+        { id: "r1", predicate: "reads_from", predicate_label: "читает из", direction: "out", other: ARIS, status: "verified", evidence: [evidence()] },
+        { id: "r2", predicate: "writes_to", predicate_label: "записывает в", direction: "out", other: CAT, status: "verified", evidence: [evidence()] },
+      ]),
+      diagnostics: [
+        { code: "entity_relation_contradicted", severity: "warning", message: MESSAGE, document_id: "DEMO-DENY", document_title: "Опровержение потока", field: null, label: "r1", candidates: [FLOW.id, ARIS.id] },
+      ],
+    };
+    mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS, CAT], [edge("r1", FLOW, ARIS, "reads_from", "verified", "читает из"), edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: DETAIL },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    const contradicted = within(panel).getByRole("listitem", { name: /читает из ARIS/ });
+    const note = within(contradicted).getByRole("note");
+    expect(note).toHaveTextContent(`Оспаривается: ${MESSAGE}`);
+    expect(note).toHaveTextContent("DEMO-INT-001");
+    expect(within(note).getByRole("link", { name: "Опровержение потока" })).toHaveAttribute("href", "/documents/DEMO-DENY");
+    expect(within(within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ })).queryByRole("note")).toBeNull();
+    const remarks = within(panel).getByRole("list", { name: "Замечания" });
+    expect(within(remarks).getByRole("listitem")).toHaveTextContent(`Предупреждение: ${MESSAGE}`);
+    // on the map the contradicted edge says so in its tooltip
+    expect(document.querySelector('[data-edge-id="r1"] title')?.textContent).toMatch(/оспаривается документом DEMO-DENY/);
+    expect(document.querySelector('[data-edge-id="r2"] title')?.textContent).not.toMatch(/оспаривается/);
+  });
+});

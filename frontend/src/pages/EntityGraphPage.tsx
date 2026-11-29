@@ -170,7 +170,19 @@ export function EntityGraphPage() {
   );
   // verified / declared / deprecated / hypothesis: each drawn, described and voiced in its own way (DEF-21)
   const edgeStates = useMemo(() => new Map((near?.edges ?? []).map((e) => [e.id, e.status])), [near]);
-  const describeEdge = useCallback((edge: GraphEdge) => describeEntityEdge(edge, edgeStates), [edgeStates]);
+  // DEF-16: a verified relation another approved document denies says so on the map too (the inspector shows details)
+  const contested = useMemo(
+    () => new Map((detail?.diagnostics ?? []).filter((d) => d.code === CONTRADICTED && d.label).map((d) => [d.label as string, d.document_id ?? ""])),
+    [detail],
+  );
+  const describeEdge = useCallback(
+    (edge: GraphEdge) => {
+      const base = describeEntityEdge(edge, edgeStates);
+      const by = contested.get(edge.id);
+      return by === undefined ? base : { ...base, text: `${base.text} · оспаривается документом ${by}` };
+    },
+    [edgeStates, contested],
+  );
   const shownStates = useMemo(() => {
     const states = new Set<EntityEdgeState>(["verified"]);
     if (all) ["declared", "deprecated"].forEach((state) => states.add(state as EntityEdgeState));
@@ -363,6 +375,9 @@ function EntityLegend({ shown }: { shown: ReadonlySet<EntityEdgeState> }) {
   );
 }
 
+/** The graph's warning: a verified relation that another approved document denies (DEF-16, label = relation id). */
+const CONTRADICTED = "entity_relation_contradicted";
+
 /** The path target search: one server page of matches, after a short pause in typing. */
 const PATH_SEARCH_LIMIT = 20;
 const PATH_SEARCH_DELAY_MS = 250;
@@ -401,6 +416,7 @@ function EntityInspector({
   predicate: EntityPredicate | "";
 }) {
   const relations = predicate ? detail.relations.filter((rel) => rel.predicate === predicate) : detail.relations;
+  const contradictions = (id: string) => detail.diagnostics.filter((d) => d.code === CONTRADICTED && d.label === id);
   const [target, setTarget] = useState("");
   // DEF-22: any entity can be the target — searched on the server, not only the page loaded in the list
   const [targetQuery, setTargetQuery] = useState("");
@@ -471,6 +487,17 @@ function EntityInspector({
               )}
               {rel.status !== "verified" ? <span className={`entity-status entity-status--${rel.status}`}> {ENTITY_STATUS_LABEL[rel.status]}</span> : null}
             </p>
+            {contradictions(rel.id).map((d, i) => (
+              <p key={i} className="entity-relation__contradicted" role="note">
+                Оспаривается: {d.message}
+                {d.document_id ? (
+                  <>
+                    {" "}
+                    <Link to={`/documents/${encodeURIComponent(d.document_id)}`}>{d.document_title ?? d.document_id}</Link>
+                  </>
+                ) : null}
+              </p>
+            ))}
             {rel.evidence.map((ev) => (
               <Evidence key={`${ev.document_id}-${ev.field}`} evidence={ev} />
             ))}
@@ -488,9 +515,12 @@ function EntityInspector({
       {detail.diagnostics.length ? (
         <>
           <h3>Замечания</h3>
-          <ul>
+          <ul aria-label="Замечания" className="entity-remarks">
             {detail.diagnostics.map((d, i) => (
-              <li key={i}>{d.message}</li>
+              <li key={i} className={`entity-remark entity-remark--${d.severity}`}>
+                {d.severity === "warning" ? "Предупреждение: " : "Ошибка: "}
+                {d.message}
+              </li>
             ))}
           </ul>
         </>

@@ -16148,6 +16148,22 @@ input.plan-task__title {
   font-weight: 600;
 }
 
+.entity-relation__contradicted,
+.entity-remark--warning {
+  color: var(--status-draft-text);
+}
+
+.entity-relation__contradicted {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--status-draft-bg);
+}
+
+.entity-remark--error {
+  color: var(--danger-text);
+}
+
 .entity-evidence__quote {
   margin: 0;
   padding: var(--space-1) var(--space-3);
