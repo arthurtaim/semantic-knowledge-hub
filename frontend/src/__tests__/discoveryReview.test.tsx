@@ -325,3 +325,31 @@ describe("DEF-30 conflicts are shown by kind; a reason is required only when a c
     expect(card).not.toHaveTextContent("Чтобы принять, нужен комментарий");
   });
 });
+
+describe("DEF-44 a rejection needs a non-blank reason — in the page and on the server", () => {
+  it("keeps «Отклонить» disabled for a blank comment and shows the server's 422 on the card", async () => {
+    const C = hypothesis({ id: "3".repeat(32) });
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) },
+      {
+        method: "POST",
+        path: /\/review$/,
+        status: 422,
+        body: { code: "rejection_reason_required", message: "Укажите причину отклонения: она попадёт в журнал, а гипотеза больше не появится.", request_id: "t" },
+      },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    const reject = within(card).getByRole("button", { name: "Отклонить" });
+    expect(reject).toBeDisabled();
+    expect(reject).toHaveAccessibleDescription("Отклонить можно только с комментарием: он попадёт в журнал.");
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "   ");
+    expect(reject).toBeDisabled();
+    await userEvent.clear(within(card).getByLabelText("Комментарий к решению"));
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "Дубль связи из DEMO-RD-B");
+    await userEvent.click(reject);
+    expect(await within(card).findByRole("alert")).toHaveTextContent("Укажите причину отклонения: она попадёт в журнал");
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ action: "reject", reason: "Дубль связи из DEMO-RD-B" });
+  });
+});

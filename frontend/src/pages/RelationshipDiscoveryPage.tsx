@@ -227,8 +227,12 @@ export function RelationshipDiscoveryPage() {
     if (preview && (leaving.length || changed)) dropPreview();
   }, [items, selected, preview]);
 
+  // a refused decision is shown on its own card (e.g. `422 rejection_reason_required`, DEF-44), not at the page top
+  const [reviewError, setReviewError] = useState<{ id: string; error: ApiError } | null>(null);
+
   async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
     setActionError(null);
+    setReviewError(null);
     dropPreview(); // a reviewed candidate changes what a submit would send: check it again
     try {
       await api.discoveryReview(candidate.id, {
@@ -238,7 +242,7 @@ export function RelationshipDiscoveryPage() {
       });
       await load();
     } catch (e) {
-      setActionError(err(e));
+      setReviewError({ id: candidate.id, error: err(e) });
       await load();
     }
   }
@@ -367,6 +371,7 @@ export function RelationshipDiscoveryPage() {
                 });
               }}
               onReview={(payload) => void reviewOne(c, payload)}
+              error={reviewError?.id === c.id ? reviewError.error : null}
             />
           ))}
         </section>
@@ -431,11 +436,13 @@ function CandidateCard({
   selected,
   onSelect,
   onReview,
+  error,
 }: {
   candidate: RelationCandidate;
   selected: boolean;
   onSelect: (on: boolean) => void;
   onReview: (payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) => void;
+  error: ApiError | null;
 }) {
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<Record<"subject" | "object", string>>({ subject: "", object: "" });
@@ -603,15 +610,25 @@ function CandidateCard({
           >
             {draftRejected ? "Принять заново" : "Принять"}
           </Button>
-          <Button size="sm" variant="quiet" onClick={() => onReview({ action: "reject", reason: reason.trim() })} disabled={!reason.trim()}>
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => onReview({ action: "reject", reason: reason.trim() })}
+            disabled={!reason.trim()}
+            aria-describedby={`${reasonId}-reject`}
+          >
             Отклонить
           </Button>
+          <span id={`${reasonId}-reject`} className="visually-hidden">
+            Отклонить можно только с комментарием: он попадёт в журнал.
+          </span>
           <Button size="sm" variant="quiet" onClick={() => onReview({ action: "needs_more_evidence", ...(reason.trim() ? { reason: reason.trim() } : {}) })}>
             Нужно больше данных
           </Button>
           {reasonForAccept && !reason.trim() ? <p className="candidate__hint">Чтобы принять, нужен комментарий: связи противоречит другой документ.</p> : null}
         </div>
       ) : null}
+      {error ? <ErrorState error={error} title="Решение не принято" /> : null}
     </article>
   );
 }
