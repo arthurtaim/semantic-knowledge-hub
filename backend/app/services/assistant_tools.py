@@ -54,7 +54,7 @@ from app.domain.models import (
     ToolOutcome,
     UserContext,
 )
-from app.domain.safety import neutralize_citation_markers, redact_prompt_injection
+from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 from app.errors import ApiError
 from app.services import graph as g
 from app.services.knowledge import owner_missing as _owner_missing
@@ -133,7 +133,8 @@ def failure_result(tool: str, operation: str, failure: ToolFailure) -> ToolResul
 
 def _prepare(text: str) -> tuple[str, bool]:
     """Exactly `services.assistant.prepare_passage_text` (not imported: the assistant imports this module)."""
-    return redact_prompt_injection(neutralize_citation_markers(text))
+    masked, _kinds = mask_sensitive(text)
+    return redact_prompt_injection(neutralize_citation_markers(masked))
 
 
 def _doc_path(doc_id: str) -> str:
