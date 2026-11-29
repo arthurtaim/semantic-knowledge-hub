@@ -528,11 +528,18 @@ class RelationshipDiscoveryService:
                 "reviewed_at": self._clock(),
             }
         elif action == "reject":
+            reason = (reason or "").strip()
+            if not reason:  # the documented rule, enforced by the server, not only by the page (DEF-44)
+                raise ApiError(
+                    422,
+                    "rejection_reason_required",
+                    "Укажите причину отклонения: она попадёт в журнал, а гипотеза больше не появится.",
+                )
             changes = {
                 "review_state": "rejected",
                 "reviewer": user.user_id,
                 "reviewed_at": self._clock(),
-                "rejection_reason": (reason or "")[:500] or None,
+                "rejection_reason": reason[:500],
             }
         elif action == "needs_more_evidence":
             changes = {
