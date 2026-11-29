@@ -525,11 +525,19 @@ async def neighbours(
                 order.append(other)
                 frontier.append((other, level + 1))
     page = order[cursor : cursor + limit]
-    ids = {focus.id, *page}
+    # A page carries every edge whose ends are the focus or nodes of this or an EARLIER page, with at least one end
+    # on this page: paging through the neighbourhood delivers each edge exactly once and none is lost between
+    # nodes of different pages (DEF-17). The first page is the focus plus its nodes, as before.
+    held = {focus.id, *order[: cursor + limit]}
+    fresh = set(page) if cursor else {focus.id, *page}
     next_cursor = cursor + limit if cursor + limit < len(order) else None
     return SubgraphOut(
         nodes=[view.summary(focus), *(view.summary(view.entities[i]) for i in page)],
-        edges=[view.edge(r) for r in view.relations if r.subject_id in ids and r.object_id in ids],
+        edges=[
+            view.edge(r)
+            for r in view.relations
+            if r.subject_id in held and r.object_id in held and (r.subject_id in fresh or r.object_id in fresh)
+        ],
         focus=focus.id,
         total_nodes=len(order) + 1,
         partial=next_cursor is not None,
