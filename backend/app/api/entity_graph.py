@@ -365,11 +365,22 @@ def _encode(key: tuple[int, str, str]) -> str:
 
 
 def _decode(cursor: str) -> tuple[int, str, str]:
+    """A cursor is exactly what `_encode` writes — `[kind order, name, id]` — or a 422: never coerced, so a float
+    overflow (`1e400`, `Infinity`), NaN, a bool or a string number cannot reach `int()` (DEF-18)."""
+    invalid = ApiError(422, "invalid_cursor", "Некорректный курсор страницы.")
     try:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-        return int(raw[0]), str(raw[1]), str(raw[2])
-    except (ValueError, TypeError, IndexError, KeyError) as exc:
-        raise ApiError(422, "invalid_cursor", "Некорректный курсор страницы.") from exc
+    except ValueError as exc:  # bad base64 (binascii.Error), bad UTF-8, bad JSON
+        raise invalid from exc
+    if not (
+        isinstance(raw, list)
+        and len(raw) == 3
+        and type(raw[0]) is int
+        and isinstance(raw[1], str)
+        and isinstance(raw[2], str)
+    ):
+        raise invalid
+    return raw[0], raw[1], raw[2]
 
 
 async def _graph(container: Container, user: UserContext) -> EntityGraph:
