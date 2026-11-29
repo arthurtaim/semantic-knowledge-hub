@@ -11,13 +11,44 @@ from collections.abc import Callable
 
 from app.domain.text import split_sentences
 
+# Any PEM / PGP private-key armour line: RSA, EC, DSA, OPENSSH, ENCRYPTED (PKCS#8), «PGP PRIVATE KEY BLOCK», …
+_KEY_ARMOUR = r"-{4,5} ?{edge} (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)? ?-{4,5}"
+_KEY_BEGIN = _KEY_ARMOUR.replace("{edge}", "BEGIN")
+_KEY_END = _KEY_ARMOUR.replace("{edge}", "END")
+# DEF-06 (post-audit): the whole block is masked, not just the BEGIN line — up to END, or to the end of the text when
+# END is missing (a truncated passage). An END without BEGIN (a passage cut inside a key) masks the key material
+# right before it: the run of whitespace-separated base64-looking tokens (`_key_material_start`).
+_KEY_BLOCK_RE = re.compile(_KEY_BEGIN + r".*?(?:" + _KEY_END + r"|\Z)", re.DOTALL)
+_KEY_END_RE = re.compile(_KEY_END)
+# Matched on the REVERSED text before an END line: whitespace-separated base64-looking tokens.
+_KEY_MATERIAL_RE = re.compile(r"\s*(?:[A-Za-z0-9+/=]{4,}(?:\s+|\Z))*")
+_KEY_MATERIAL_WINDOW = 65_536
+
 _TOKEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("private_key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----")),
+    ("private_key", re.compile(_KEY_BEGIN)),
+    ("private_key", _KEY_END_RE),
     ("gitlab_token", re.compile(r"\bglpat-[0-9A-Za-z_-]{20,}")),
     ("github_token", re.compile(r"\bgh[pousr]_[0-9A-Za-z]{30,}")),
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("slack_token", re.compile(r"\bxox[abprs]-[0-9A-Za-z-]{10,}")),
     ("jwt", re.compile(r"\beyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}")),
+    # OpenAI-style (`sk-…`, `sk-proj-…`, `sk-svcacct-…`), Anthropic-style (`sk-ant-…`) and Stripe-style secret keys.
+    ("api_key", re.compile(r"\bsk-(?=[0-9A-Za-z_-]*\d)[0-9A-Za-z_-]{20,}")),
+    ("api_key", re.compile(r"\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}")),
+]
+# Heuristic, like the assignments below: only the VALUE (named group) is replaced, the header name stays readable.
+_HEADER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "authorization_header",
+        re.compile(
+            r"(?i)\bauthorization\s*[:=]\s*[\"']?(?:bearer|basic|token|digest)\s+"
+            r"(?!(?:placeholder|changeme|example|\*+|x+)\b)(?P<value>[0-9A-Za-z._~+/=-]{8,})"
+        ),
+    ),
+    (
+        "authorization_header",
+        re.compile(r"(?i)\bbearer\s+(?P<value>(?=[0-9A-Za-z._~+/-]*\d)[0-9A-Za-z._~+/=-]{20,})"),
+    ),
 ]
 # Heuristic, for prose/config content (not source code where `api_key=settings.x` is normal).
 _ASSIGNMENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -86,7 +117,7 @@ def find_secrets(text: str, *, heuristic: bool = True) -> list[str]:
 
     `heuristic=False` keeps only high-confidence token formats (used for scanning source code).
     """
-    patterns = _TOKEN_PATTERNS + (_ASSIGNMENT_PATTERNS if heuristic else [])
+    patterns = _TOKEN_PATTERNS + (_HEADER_PATTERNS + _ASSIGNMENT_PATTERNS if heuristic else [])
     return sorted({kind for kind, pattern in patterns if pattern.search(text)})
 
 
@@ -105,10 +136,47 @@ def find_personal_identifiers(text: str) -> list[str]:
 SENSITIVE_PLACEHOLDER = "[скрыто: похоже на секрет или персональные данные]"
 
 
+def _placeholder(span: str) -> str:
+    """The placeholder for a masked span, keeping its line breaks: masking never changes the number of lines (the
+    attachment locators map a line of a passage to a unit of the file)."""
+    return SENSITIVE_PLACEHOLDER + "\n" * span.count("\n")
+
+
+def _key_material_start(text: str, end: int, floor: int) -> int:
+    """Start of the private-key material right before an END armour line at `end` (a passage cut inside a key): the
+    run of whitespace-separated base64-looking tokens, never before `floor`. One anchored match on the reversed window,
+    so the whole scan stays linear."""
+    window_start = max(floor, end - _KEY_MATERIAL_WINDOW)
+    match = _KEY_MATERIAL_RE.match(text[window_start:end][::-1])
+    start = end - (match.end() if match else 0)
+    while start < end and text[start].isspace():
+        start += 1
+    return start
+
+
+def _mask_private_keys(text: str, kinds: set[str]) -> str:
+    def block(match: re.Match[str]) -> str:
+        kinds.add("private_key")
+        return _placeholder(match.group(0))
+
+    text = _KEY_BLOCK_RE.sub(block, text)
+    # An END left after the blocks has no BEGIN: mask the key material before it (one pass, no re-slicing).
+    pieces: list[str] = []
+    last = 0
+    for match in _KEY_END_RE.finditer(text):
+        kinds.add("private_key")
+        start = _key_material_start(text, match.start(), last)
+        pieces += [text[last:start], _placeholder(text[start : match.end()])]
+        last = match.end()
+    return "".join(pieces) + text[last:] if pieces else text
+
+
 def mask_sensitive(text: str) -> tuple[str, list[str]]:
     """Replace every likely secret / personal identifier (the `find_secrets` + `find_personal_identifiers` patterns)
     with a visible placeholder; return the masked text and the KINDS found (never the values). The last line before
-    a model prompt (DEF-06): callers still block or warn — masking only guarantees the value never leaves."""
+    a model prompt (DEF-06): callers still block or warn — masking only guarantees the value never leaves. Run it on
+    the WHOLE text, not line by line: a private-key block and `password:` + a value on the next line span lines.
+    The number of lines never changes."""
     kinds: set[str] = set()
 
     def masked(kind: str, keep_key: bool = False) -> Callable[[re.Match[str]], str]:
@@ -116,13 +184,25 @@ def mask_sensitive(text: str) -> tuple[str, list[str]]:
             kinds.add(kind)
             if keep_key:  # `password: …` keeps its key, so the reader knows what was there
                 key = re.match(r"[^:=]*[:=]\s*", match.group(0))
-                return (key.group(0) if key else "") + SENSITIVE_PLACEHOLDER
-            return SENSITIVE_PLACEHOLDER
+                head = key.group(0) if key else ""
+                return head + _placeholder(match.group(0)[len(head) :])
+            return _placeholder(match.group(0))
 
         return replace
 
+    def value_only(kind: str) -> Callable[[re.Match[str]], str]:
+        def replace(match: re.Match[str]) -> str:
+            kinds.add(kind)
+            whole, start = match.group(0), match.start("value") - match.start()
+            return whole[:start] + SENSITIVE_PLACEHOLDER + whole[match.end("value") - match.start() :]
+
+        return replace
+
+    text = _mask_private_keys(text, kinds)
     for kind, pattern in _TOKEN_PATTERNS:
         text = pattern.sub(masked(kind), text)
+    for kind, pattern in _HEADER_PATTERNS:
+        text = pattern.sub(value_only(kind), text)
     for kind, pattern in _ASSIGNMENT_PATTERNS:
         text = pattern.sub(masked(kind, keep_key=True), text)
     text = _SNILS_RE.sub(masked("snils"), text)

@@ -182,6 +182,12 @@ def prepare_passage_text(text: str) -> tuple[str, bool]:
     return redact_prompt_injection(neutralize_citation_markers(masked))
 
 
+def mask_label(value: str) -> str:
+    """An untrusted source title / section heading / file name that goes into a prompt as passage metadata (DEF-06
+    post-audit: a Confluence page title or heading, a chat attachment name): masked like the passage text."""
+    return mask_sensitive(value)[0]
+
+
 def excerpt_display(source: tuple[str, str | None] | None, quote: str) -> list[ExcerptPart] | None:
     """`Citation.excerpt_parts` of a VERIFIED quote from (Markdown body, section anchor) of a team document: tables
     shown as rows. A display aid only: any failure leaves the plain excerpt, never fails the answer."""
@@ -859,8 +865,8 @@ class AssistantService:
                         ContextPassage(
                             cid=next_cid(),
                             document_id=fragment.page_id,
-                            title=fragment.title,
-                            section=fragment.heading,
+                            title=mask_label(fragment.title),
+                            section=mask_label(fragment.heading) if fragment.heading else None,
                             section_anchor=fragment.anchor,
                             status=None,
                             source_type="confluence",
@@ -891,7 +897,7 @@ class AssistantService:
                     ContextPassage(
                         cid=next_cid(),
                         document_id=page.page_id,
-                        title=page.title,
+                        title=mask_label(page.title),
                         section=None,
                         section_anchor=None,
                         status=None,
