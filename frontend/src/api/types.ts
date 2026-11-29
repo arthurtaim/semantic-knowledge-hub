@@ -2855,6 +2855,10 @@ export interface OnboardingItem {
   warnings: number;
   links: number;
   relations?: number;
+  /** DEF-14: the whole staged text carries neutralised risky markup (diagnostic `risky_markup`); absent on older backends. */
+  risky_markup?: boolean;
+  /** DEF-15: a failed file whose bytes staging kept: `POST …/reparse` may parse it again; absent on older backends. */
+  retryable?: boolean;
   needs_review: boolean;
   excluded: boolean;
   ai_state: OnboardingAiState;

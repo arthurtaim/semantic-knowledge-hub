@@ -25,7 +25,8 @@ import { newRequestId } from "../lib/requestId";
  * (`?batch=`), so a reload resumes it; a repeated confirm returns the same drafts, and the links to created drafts come
  * from the outcomes the server stores per file (DEF-12), not only from the last confirm of this tab.
  * Bulk template / exclude (DEF-15) are the ordinary per-file PATCH with each file's revision, one file after another —
- * they never create a draft; focus follows the inspector and every action (DEF-13).
+ * they never create a draft; «Повторить разбор» sends failed `retryable` files to POST …/reparse with their revisions
+ * (a failed file can be selected only for that, never for drafts); focus follows the inspector and every action (DEF-13).
  */
 
 const STATUS_LABEL: Record<string, string> = {
@@ -82,9 +83,28 @@ function lifecycle(batch: OnboardingBatch): string {
   return `${STATE_SENTENCE[batch.state] ?? batch.state}. Пакет хранится до ${fmtDate(batch.expires_at)}.`;
 }
 
+/** A confirm interrupted half-way (500 confirm_interrupted / 503 storage_busy): exactly what exists and what to do. */
+function interruptedText(err: ApiError): string {
+  const { created, pending } = err.details;
+  if (typeof created === "number" && typeof pending === "number") {
+    return (
+      `Подтверждение прервано: создано черновиков ${created} из ${created + pending}, остальные ${pending} не созданы. ` +
+      "Повторите «Создать черновики» — уже созданные черновики не продублируются."
+    );
+  }
+  return `${err.message} Повторите «Создать черновики» — повтор не создаст дублей.`;
+}
+
 function draftLabel(outcome: OnboardingOutcome): string {
   return `черновик ${outcome.document_id ?? ""}`.trim();
 }
+
+/** A failed file the server can parse again from the bytes it kept (DEF-15). */
+function retryable(item: OnboardingItem): boolean {
+  return item.retryable === true && (item.parse_status === "invalid" || item.parse_status === "unsupported");
+}
+
+const isFailed = (item: OnboardingItem) => item.parse_status === "invalid" || item.parse_status === "unsupported";
 
 function eligible(item: OnboardingItem): boolean {
   return (
@@ -111,6 +131,14 @@ function Stepper({ step }: { step: number }) {
   );
 }
 
+/** Stage-2 staging errors get their own title; the server's message already says what is used and what to do. */
+const UPLOAD_ERROR_TITLE: Record<string, string> = {
+  staging_quota_exceeded: "Лимит ваших пакетов во временном хранилище исчерпан",
+  staging_full: "Временное хранилище импорта заполнено",
+  onboarding_busy: "Сервер занят разбором других пакетов",
+  storage_busy: "Хранилище занято",
+};
+
 function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) {
   const [caps, setCaps] = useState<OnboardingCapabilities | null>(null);
   const [recent, setRecent] = useState<OnboardingBatchListItem[]>([]);
@@ -118,6 +146,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
   const [error, setError] = useState<ApiError | null>(null);
   const [dragging, setDragging] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
+  const lastUpload = useRef<{ files: File[]; kind: "zip" | "files" | "folder" } | null>(null);
 
   useEffect(() => {
     api.onboardingCapabilities().then(setCaps).catch(() => setCaps(null));
@@ -129,6 +158,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
 
   async function send(files: File[], kind: "zip" | "files" | "folder") {
     if (files.length === 0 || pending) return;
+    lastUpload.current = { files, kind };
     setPending(true);
     setError(null);
     const sourceKind = kind === "files" && files.length === 1 && files[0]?.name.toLowerCase().endsWith(".zip") ? "zip" : kind;
@@ -200,7 +230,15 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
         <p className="muted">Ничего не попадёт в базу знаний на этом шаге: файлы только разбираются и ждут вашей проверки.</p>
       </div>
       {pending ? <Loading label="Загружаю и разбираю файлы…" /> : null}
-      {error ? <ErrorState error={error} title="Пакет не загружен" /> : null}
+      {error ? (
+        <ErrorState
+          error={error}
+          title={UPLOAD_ERROR_TITLE[error.code] ?? "Пакет не загружен"}
+          // a busy or full staging passes: the same files can be sent again (a quota needs space freed first)
+          onRetry={error.details.retryable === true && lastUpload.current ? () => void send(lastUpload.current?.files ?? [], lastUpload.current?.kind ?? "files") : undefined}
+          retryLabel="Повторить загрузку"
+        />
+      ) : null}
       {recent.length > 0 ? (
         <div className="onb-recent">
           <h3 className="onb-section-title">Недавние пакеты</h3>
@@ -233,6 +271,7 @@ export function KnowledgeOnboardingPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
   const [bulkTemplate, setBulkTemplate] = useState("");
   const [inspectorVersion, setInspectorVersion] = useState(0);
   const bulkTemplateId = useId();
@@ -248,6 +287,9 @@ export function KnowledgeOnboardingPage() {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const next = focusNext.current;
     if (!next) return;
@@ -282,16 +324,20 @@ export function KnowledgeOnboardingPage() {
       .then((list) => setTemplates(list.map((t) => ({ id: t.id, title: t.title }))))
       .catch(() => setTemplates([]));
   }, []);
-  // A file that stopped being eligible (excluded, draft created) leaves the selection.
+  // A file that stopped being eligible (excluded, draft created) or retryable leaves the selection.
   useEffect(() => {
     if (!batch) return;
-    const ok = new Set(batch.items.filter(eligible).map((i) => i.item_id));
+    const ok = new Set(batch.items.filter((i) => eligible(i) || retryable(i)).map((i) => i.item_id));
     setSelected((prev) => ([...prev].every((id) => ok.has(id)) ? prev : new Set([...prev].filter((id) => ok.has(id)))));
   }, [batch]);
 
   const closed = batch ? batch.state === "rejected" || batch.state === "expired" : false;
   const items = batch?.items ?? [];
   const ready = items.filter(eligible);
+  const failedRetryable = items.filter(retryable);
+  // the selection may hold failed files ticked for «Повторить разбор»; drafts, hints and bulk edits use only ready ones
+  const selectedReady = ready.filter((i) => selected.has(i.item_id));
+  const selectedRetry = failedRetryable.filter((i) => selected.has(i.item_id));
   const step = !batchId ? 0 : !batch ? 1 : result || batch.state === "confirmed" || batch.state === "partially_confirmed" ? 3 : 2;
 
   function toggle(itemId: string, on: boolean) {
@@ -315,8 +361,8 @@ export function KnowledgeOnboardingPage() {
   }
 
   async function suggest() {
-    if (!batch || closed || selected.size === 0 || busy !== null || !batch.ai_available) return;
-    const ids = [...selected];
+    if (!batch || closed || selectedReady.length === 0 || busy !== null || !batch.ai_available) return;
+    const ids = selectedReady.map((i) => i.item_id);
     setBusy("suggest");
     setStatus(null);
     try {
@@ -341,14 +387,14 @@ export function KnowledgeOnboardingPage() {
    * reviewed and no draft is created; an UPDATE keeps its fields (the server locks them), so a template skips it.
    */
   async function applyToSelected(kind: "template" | "exclude") {
-    if (!batch || closed || selected.size === 0 || busy !== null) return;
+    if (!batch || closed || selectedReady.length === 0 || busy !== null) return;
     if (kind === "template" && !bulkTemplate) {
       setStatus("Выберите шаблон для выбранных файлов.");
       return;
     }
     const templateId = bulkTemplate === NO_TEMPLATE ? null : bulkTemplate;
     const templateTitle = templates.find((t) => t.id === templateId)?.title ?? templateId;
-    const chosen = items.filter((i) => selected.has(i.item_id));
+    const chosen = selectedReady;
     const targets = kind === "template" ? chosen.filter((i) => i.proposed_operation !== "update") : chosen;
     const skipped = chosen.length - targets.length;
     const verb = kind === "template" ? "Шаблон" : "Исключение";
@@ -388,13 +434,84 @@ export function KnowledgeOnboardingPage() {
     setBusy(null);
   }
 
+  /*
+   * DEF-15: «Повторить разбор» — the failed files go to POST …/reparse (≤ 200 per request) with the revision each was
+   * shown at. The server refuses the whole request for a stale or not-retryable file (named here); a file failing the
+   * same way again is left as it was. A re-parsed file leaves the selection: nothing is preselected for drafts.
+   */
+  function reparseError(err: unknown, name: (id: string) => string): string {
+    if (!(err instanceof ApiError)) return "Разбор не повторён: нет связи с сервером.";
+    const details = err.details;
+    const ids = typeof details.item_id === "string" ? [details.item_id] : Array.isArray(details.item_ids) ? details.item_ids.map(String) : [];
+    const who = ids.map(name).join(", ");
+    switch (err.code) {
+      case "stale_revision":
+        return `Разбор не повторён: ${who || "файл"} уже изменили (в другой вкладке или другим действием). Список обновлён — повторите.`;
+      case "item_not_retryable":
+        return `Повторить разбор ${who || "файла"} нельзя: ошибка не исправится повтором или копия файла не сохранена. Исправьте файл и загрузите его заново.`;
+      case "batch_closed":
+        return "Разбор не повторён: пакет отменён или срок его хранения истёк.";
+      case "onboarding_busy":
+        return "Сервер сейчас разбирает другие пакеты: повторите разбор через минуту. Ничего не изменено.";
+      case "storage_busy":
+        return "Хранилище занято другой операцией: повторите разбор через несколько секунд.";
+      default:
+        return `Разбор не повторён: ${err.message}`;
+    }
+  }
+
+  async function reparse(targets: Pick<OnboardingItem, "item_id" | "revision">[]): Promise<string> {
+    if (!batch || closed || busy !== null || targets.length === 0) return "";
+    setBusy("reparse");
+    setPlan(null);
+    const ids = new Set(targets.map((t) => t.item_id));
+    const name = (id: string) => `«${items.find((i) => i.item_id === id)?.display_name ?? id}»`;
+    let latest: OnboardingBatch | null = null;
+    let failure: string | null = null;
+    try {
+      for (let i = 0; i < targets.length; i += 200) {
+        const chunk = targets.slice(i, i + 200);
+        latest = await api.onboardingReparse(batch.batch_id, {
+          item_ids: chunk.map((t) => t.item_id),
+          expected_revisions: Object.fromEntries(chunk.map((t) => [t.item_id, t.revision])),
+        });
+      }
+    } catch (err) {
+      failure = reparseError(err, name);
+      latest = await api.onboardingBatch(batch.batch_id).catch(() => null); // show what is there now
+    }
+    if (latest) setBatch(latest);
+    setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))));
+    if (open && ids.has(open)) setInspectorVersion((v) => v + 1);
+    setBusy(null);
+    const after = (latest?.items ?? []).filter((i) => ids.has(i.item_id));
+    const parsed = after.filter((i) => !isFailed(i));
+    if (failure) return parsed.length ? `${failure} Разобрано заново: ${parsed.length} из ${targets.length}.` : failure;
+    const still = after.filter(isFailed);
+    const list = still.slice(0, 5).map((i) => `«${i.display_name}»`).join(", ") + (still.length > 5 ? " …" : "");
+    return (
+      `Разбор повторён: разобрано ${parsed.length} из ${targets.length}` +
+      (still.length ? `; снова с ошибкой: ${list} — см. диагностику файла` : "") +
+      ". Черновики не созданы: отметьте разобранные файлы и проверьте выбор."
+    );
+  }
+
+  async function retrySelected() {
+    if (!batch || closed || busy !== null || selectedRetry.length === 0) return;
+    setStatus(`Повтор разбора: ${files(selectedRetry.length)}…`);
+    const text = await reparse(selectedRetry);
+    setStatus(text);
+    focusAfter(() => (retryRef.current?.isConnected ? retryRef.current : statusRef.current));
+  }
+
   async function review() {
     if (!batch) return;
     setBusy("preview");
     setStatus(null);
     try {
-      setPlan(await api.onboardingPreview(batch.batch_id, [...selected]));
+      setPlan(await api.onboardingPreview(batch.batch_id, selectedReady.map((i) => i.item_id)));
       setPlanKey(newRequestId());
+      setInterrupted(false);
       focusAfter(() => planRef.current);
     } catch (err) {
       setStatus(err instanceof ApiError ? err.message : "Проверка выбора не удалась.");
@@ -418,9 +535,18 @@ export function KnowledgeOnboardingPage() {
       setResult(res);
       setSelected(new Set());
       setPlan(null);
+      setInterrupted(false);
       focusAfter(() => resultRef.current);
       await load();
     } catch (err) {
+      if (err instanceof ApiError && (err.code === "confirm_interrupted" || err.code === "storage_busy")) {
+        // DEF-39: drafts created so far stay; the SAME request (key, fingerprint, files) resumes without doubles
+        setStatus(interruptedText(err));
+        setInterrupted(true);
+        focusAfter(() => createRef.current);
+        await load(); // the drafts that exist get their links (stored per file)
+        return;
+      }
       setStatus(
         err instanceof ApiError && err.status === 409 ? "План устарел: проверьте выбор заново." : err instanceof ApiError ? err.message : "Черновики не созданы.",
       );
@@ -451,7 +577,7 @@ export function KnowledgeOnboardingPage() {
   for (const [itemId, outcome] of Object.entries(result?.outcomes ?? {})) if (!outcomes.some(([id]) => id === itemId)) outcomes.push([itemId, outcome]);
   const createdCount = outcomes.filter(([, o]) => o.state === "draft_created").length;
   const failedCount = outcomes.length - createdCount;
-  const bulkOff = closed || selected.size === 0 || busy !== null;
+  const bulkOff = closed || selectedReady.length === 0 || busy !== null;
   return (
     <div className="onboarding">
       <PageToolbar
@@ -487,7 +613,12 @@ export function KnowledgeOnboardingPage() {
             </div>
           ) : null}
           <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
-            <Button ref={selectReadyRef} size="sm" disabled={closed || ready.length === 0} onClick={() => setSelected(new Set(ready.map((i) => i.item_id)))}>
+            <Button
+              ref={selectReadyRef}
+              size="sm"
+              disabled={closed || ready.length === 0}
+              onClick={() => setSelected(new Set([...selected, ...ready.map((i) => i.item_id)]))}
+            >
               Выбрать готовые ({ready.length})
             </Button>
             <Button
@@ -521,16 +652,33 @@ export function KnowledgeOnboardingPage() {
                 <option value={NO_TEMPLATE}>Без шаблона</option>
               </select>
               <Button size="sm" aria-disabled={bulkOff || !bulkTemplate || undefined} onClick={() => void applyToSelected("template")}>
-                Назначить шаблон ({selected.size})
+                Назначить шаблон ({selectedReady.length})
               </Button>
             </span>
             <Button size="sm" aria-disabled={bulkOff || undefined} onClick={() => void applyToSelected("exclude")}>
-              Исключить выбранные ({selected.size})
+              Исключить выбранные ({selectedReady.length})
             </Button>
-            <span className="muted">Выбрано: {selected.size}</span>
+            {failedRetryable.length > 0 ? (
+              <span className="onb-bulk__retry">
+                <Button
+                  size="sm"
+                  disabled={closed}
+                  onClick={() => setSelected(new Set([...selected, ...failedRetryable.map((i) => i.item_id)]))}
+                >
+                  Выбрать для повтора разбора ({failedRetryable.length})
+                </Button>
+                <Button ref={retryRef} size="sm" aria-disabled={closed || selectedRetry.length === 0 || busy !== null || undefined} onClick={() => void retrySelected()}>
+                  Повторить разбор ({selectedRetry.length})
+                </Button>
+              </span>
+            ) : null}
+            <span className="muted">
+              Выбрано: {selected.size}
+              {selectedRetry.length ? ` (к повтору разбора: ${selectedRetry.length})` : ""}
+            </span>
           </div>
           {status ? (
-            <p className="onb-message" role="status">
+            <p ref={statusRef} tabIndex={-1} className="onb-message" role="status">
               {status}
             </p>
           ) : null}
@@ -566,7 +714,7 @@ export function KnowledgeOnboardingPage() {
                           type="checkbox"
                           aria-label={`Выбрать «${item.display_name}»`}
                           checked={selected.has(item.item_id)}
-                          disabled={closed || !eligible(item)}
+                          disabled={closed || !(eligible(item) || retryable(item))}
                           onChange={(e) => toggle(item.item_id, e.target.checked)}
                         />
                       </td>
@@ -591,8 +739,9 @@ export function KnowledgeOnboardingPage() {
                       <td>{item.links}</td>
                       <td>
                         {remarks(item)}
+                        {item.risky_markup ? <span className="onb-risky">опасная разметка</span> : null}
                         {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
-                        {!item.errors && !item.warnings && !item.duplicates.length ? "—" : ""}
+                        {!item.errors && !item.warnings && !item.duplicates.length && !item.risky_markup ? "—" : ""}
                       </td>
                     </tr>
                   ))}
@@ -605,6 +754,7 @@ export function KnowledgeOnboardingPage() {
                 itemId={open}
                 path={items.find((i) => i.item_id === open)?.path}
                 version={inspectorVersion}
+                onRetry={(target) => reparse([target])}
                 templates={templates}
                 locked={closed}
                 onChanged={() => void load()}
@@ -618,8 +768,8 @@ export function KnowledgeOnboardingPage() {
               Создание черновиков
             </h2>
             {!plan ? (
-              <Button ref={checkRef} variant="secondary" disabled={closed || selected.size === 0 || busy !== null} onClick={() => void review()}>
-                Проверить выбор ({selected.size})
+              <Button ref={checkRef} variant="secondary" disabled={closed || selectedReady.length === 0 || busy !== null} onClick={() => void review()}>
+                Проверить выбор ({selectedReady.length})
               </Button>
             ) : (
               <div ref={planRef} tabIndex={-1} className="onb-plan" role="region" aria-label="План создания черновиков">
@@ -641,8 +791,13 @@ export function KnowledgeOnboardingPage() {
                 ) : null}
                 <p className="muted">Черновики не утверждаются и не попадают в поиск: дальше — обычное ревью, merge request в GitLab и синхронизация.</p>
                 <div className="onb-plan__actions">
-                  <Button variant="primary" disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null} onClick={() => void confirm()}>
-                    Создать черновики ({plan.planned.length})
+                  <Button
+                    ref={createRef}
+                    variant="primary"
+                    disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null}
+                    onClick={() => void confirm()}
+                  >
+                    {interrupted ? "Повторить создание черновиков" : "Создать черновики"} ({plan.planned.length})
                   </Button>
                   <Button
                     onClick={() => {

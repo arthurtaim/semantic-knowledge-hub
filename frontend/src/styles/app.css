@@ -15710,6 +15710,14 @@ input.plan-task__title {
   max-width: 16rem;
 }
 
+/* DEF-15: «Повторить разбор» for failed files the server can parse again */
+.onb-bulk__retry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .onb-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -15760,6 +15768,13 @@ input.plan-task__title {
 .onb-dup {
   display: block;
   color: var(--text-secondary);
+}
+
+/* DEF-14: the server found risky markup in the file (neutralised in the preview, kept in the draft's text) */
+.onb-risky {
+  display: block;
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .onb-inspector {

@@ -163,7 +163,7 @@ describe("DEF-13 — focus follows the inspector and every action", () => {
 describe("DEF-14 — risky markup is named to the reviewer", () => {
   const RISKY = "# Риск\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(2)>\n\n[x](javascript:alert(3))\n\n<iframe src=\"x\"></iframe>\n";
 
-  it("the inspector says which markup was neutralised in the preview and that the draft keeps the text as is", async () => {
+  it("(older backend without `risky_markup`) the inspector scans the text: neutralised in the preview, kept in the draft", async () => {
     mockApi([...base, batchRoute(batch([item({ path: "risk.md", display_name: "risk.md" })])), { path: /\/items\/aaaaaaaaaaaaaaaa$/, body: detail({ path: "risk.md", display_name: "risk.md", body_preview: RISKY, preview_html: "<h1>Риск</h1><p>x</p>" }) }]);
     renderRoutes(URL_BATCH, ROUTES);
     await userEvent.click(await screen.findByRole("button", { name: "risk.md" }));
@@ -194,5 +194,39 @@ describe("DEF-14 — risky markup is named to the reviewer", () => {
     const risky = await screen.findByRole("region", { name: "Файл risk.md" });
     expect(await within(risky).findByText(/В файле есть скрипт/)).toBeInTheDocument();
     expect(within(risky).queryByRole("note", { name: "Опасная разметка" })).not.toBeInTheDocument();
+  });
+
+  const SERVER_MESSAGE = "В файле опасная разметка: <script>. В предпросмотре она обезврежена (показана как текст или удалена), но останется в тексте черновика — проверьте файл перед импортом.";
+
+  it("the row marks a file the server flags `risky_markup`; the inspector shows the server diagnostic, not a second notice", async () => {
+    mockApi([
+      ...base,
+      batchRoute(batch([item({ path: "risk.md", display_name: "risk.md", warnings: 1, risky_markup: true }), item({ item_id: "bbbbbbbbbbbbbbbb", path: "clean.md", display_name: "clean.md", risky_markup: false })])),
+      { path: /\/items\/aaaaaaaaaaaaaaaa$/, body: detail({ path: "risk.md", display_name: "risk.md", risky_markup: true, body_preview: RISKY, diagnostics: [{ severity: "warning", code: "risky_markup", message: SERVER_MESSAGE, field: null }] }) },
+    ]);
+    renderRoutes(URL_BATCH, ROUTES);
+    const row = (await screen.findByRole("button", { name: "risk.md" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("опасная разметка")).toHaveClass("onb-risky");
+    expect(within(row).getByText(/1 предупреждение/)).toBeInTheDocument();
+    const clean = screen.getByRole("button", { name: "clean.md" }).closest("tr") as HTMLElement;
+    expect(within(clean).queryByText("опасная разметка")).not.toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "risk.md" }));
+    const panel = await screen.findByRole("region", { name: "Файл risk.md" });
+    expect(await within(panel).findByText(/останется в тексте черновика/)).toBeInTheDocument();
+    expect(within(panel).queryByRole("note", { name: "Опасная разметка" })).not.toBeInTheDocument();
+  });
+
+  it("`risky_markup: false` from the server (whole text checked) wins over the client scan of the preview", async () => {
+    mockApi([
+      ...base,
+      batchRoute(batch([item({ path: "risk.md", display_name: "risk.md", risky_markup: false })])),
+      { path: /\/items\/aaaaaaaaaaaaaaaa$/, body: detail({ path: "risk.md", display_name: "risk.md", risky_markup: false, body_preview: "Пример кода: `<b>жирный</b>`." }) },
+    ]);
+    renderRoutes(URL_BATCH, ROUTES);
+    await userEvent.click(await screen.findByRole("button", { name: "risk.md" }));
+    const panel = await screen.findByRole("region", { name: "Файл risk.md" });
+    await within(panel).findByRole("button", { name: "Сохранить решения" });
+    expect(within(panel).queryByRole("note", { name: "Опасная разметка" })).not.toBeInTheDocument();
+    expect(screen.queryByText("опасная разметка")).not.toBeInTheDocument();
   });
 });
