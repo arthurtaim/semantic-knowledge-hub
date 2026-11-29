@@ -175,6 +175,16 @@ def test_mask_sensitive_hides_every_new_kind_and_keeps_the_line_count(case: str)
         assert masked.endswith("После секрета обычный текст.")
 
 
+def test_several_key_tails_mask_only_their_own_material() -> None:
+    """Two ENDs without BEGIN (passages cut inside keys): the text between them is not key material and stays."""
+    end = f"{DASHES}END {PEM_LABEL}{DASHES}"
+    source = f"{KEY_LINES[0]}\n{end}\nОбычный текст {CTRL} между ключами.\n{KEY_LINES[1]}\n{KEY_LINES[2]}\n{end}\nКонец."
+    masked, kinds = mask_sensitive(source)
+    assert KEY_MARK not in masked and kinds == ["private_key"]
+    assert f"Обычный текст {CTRL} между ключами." in masked and masked.endswith("Конец.")
+    assert masked.count(SENSITIVE_PLACEHOLDER) == 2 and masked.count("\n") == source.count("\n")
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_find_secrets_detects_every_new_kind(case: str) -> None:
     assert find_secrets(CASES[case][0])

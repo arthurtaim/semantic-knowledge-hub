@@ -142,10 +142,11 @@ def _placeholder(span: str) -> str:
     return SENSITIVE_PLACEHOLDER + "\n" * span.count("\n")
 
 
-def _key_material_start(text: str, end: int) -> int:
+def _key_material_start(text: str, end: int, floor: int) -> int:
     """Start of the private-key material right before an END armour line at `end` (a passage cut inside a key): the
-    run of whitespace-separated base64-looking tokens. Linear: one anchored match on the reversed window."""
-    window_start = max(0, end - _KEY_MATERIAL_WINDOW)
+    run of whitespace-separated base64-looking tokens, never before `floor`. One anchored match on the reversed window,
+    so the whole scan stays linear."""
+    window_start = max(floor, end - _KEY_MATERIAL_WINDOW)
     match = _KEY_MATERIAL_RE.match(text[window_start:end][::-1])
     start = end - (match.end() if match else 0)
     while start < end and text[start].isspace():
@@ -159,12 +160,15 @@ def _mask_private_keys(text: str, kinds: set[str]) -> str:
         return _placeholder(match.group(0))
 
     text = _KEY_BLOCK_RE.sub(block, text)
-    # An END left after the blocks has no BEGIN; right to left keeps the offsets of the earlier ones valid.
-    for match in reversed(list(_KEY_END_RE.finditer(text))):
+    # An END left after the blocks has no BEGIN: mask the key material before it (one pass, no re-slicing).
+    pieces: list[str] = []
+    last = 0
+    for match in _KEY_END_RE.finditer(text):
         kinds.add("private_key")
-        start = _key_material_start(text, match.start())
-        text = text[:start] + _placeholder(text[start : match.end()]) + text[match.end() :]
-    return text
+        start = _key_material_start(text, match.start(), last)
+        pieces += [text[last:start], _placeholder(text[start : match.end()])]
+        last = match.end()
+    return "".join(pieces) + text[last:] if pieces else text
 
 
 def mask_sensitive(text: str) -> tuple[str, list[str]]:
