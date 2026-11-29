@@ -313,7 +313,13 @@ export function ItemInspector({ batchId, itemId, path, version = 0, templates, l
                       {f.evidence[0]?.snippet ? ` · опора: «${f.evidence[0].snippet}»` : ""}
                     </span>
                     {editable && !update && (EDITABLE as readonly string[]).includes(f.field) ? (
-                      <Button size="sm" onClick={() => setDraft({ ...draft, [f.field]: asText(f.value) })}>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setDraft({ ...draft, [f.field]: asText(f.value) });
+                          setMessage(`Значение подставлено в поле «${FIELD_LABEL[f.field as Editable]}»: нажмите «Сохранить решения», чтобы записать его.`);
+                        }}
+                      >
                         Принять
                       </Button>
                     ) : null}

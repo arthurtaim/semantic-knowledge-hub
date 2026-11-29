@@ -41,6 +41,7 @@ const STATUS_LABEL: Record<string, string> = {
   draft_failed: "Черновик не создан",
 };
 const OPERATION_LABEL: Record<string, string> = { create: "Новый документ", update: "Изменение существующего", skip: "—" };
+/** The state as a short label of the «Недавние пакеты» list. */
 const STATE_LABEL: Record<string, string> = {
   uploaded: "загружен",
   parsed: "разобран",
@@ -50,10 +51,36 @@ const STATE_LABEL: Record<string, string> = {
   rejected: "отменён",
   expired: "срок хранения истёк",
 };
+/** The state as a sentence of the batch summary (DEF-51: never «Пакет черновики созданы»). */
+const STATE_SENTENCE: Record<string, string> = {
+  uploaded: "Пакет загружен",
+  parsed: "Пакет разобран",
+  review: "Пакет на проверке",
+  confirmed: "Черновики по пакету созданы",
+  partially_confirmed: "Черновики по пакету созданы частично",
+};
+/** Why a closed batch cannot change. */
+const CLOSED_SENTENCE: Record<string, string> = { rejected: "Пакет отменён", expired: "Пакет закрыт — срок хранения истёк" };
 const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков"];
 const NO_TEMPLATE = "__none__";
 
 const files = (n: number) => `${n} ${pluralRu(n, "файл", "файла", "файлов")}`;
+/** «до 21 файла», «до 200 файлов» (genitive after «до»). */
+const upToFiles = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "файла" : "файлов"}`;
+
+function remarks(item: OnboardingItem): string {
+  const parts = [
+    item.errors ? `${item.errors} ${pluralRu(item.errors, "ошибка", "ошибки", "ошибок")}` : "",
+    item.warnings ? `${item.warnings} ${pluralRu(item.warnings, "предупреждение", "предупреждения", "предупреждений")}` : "",
+  ];
+  return parts.filter(Boolean).join(", ");
+}
+
+function lifecycle(batch: OnboardingBatch): string {
+  if (batch.state === "expired") return `Срок хранения пакета истёк ${fmtDate(batch.expires_at)}.`;
+  if (batch.state === "rejected") return "Пакет отменён.";
+  return `${STATE_SENTENCE[batch.state] ?? batch.state}. Пакет хранится до ${fmtDate(batch.expires_at)}.`;
+}
 
 function draftLabel(outcome: OnboardingOutcome): string {
   return `черновик ${outcome.document_id ?? ""}`.trim();
@@ -166,7 +193,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
         </div>
         {caps ? (
           <p className="muted onb-drop__limits">
-            Форматы: {caps.formats.join(", ")}. До {caps.max_files} файлов и {caps.upload_mb} МБ за загрузку, файл до {caps.file_mb} МБ. Пакет
+            Форматы: {caps.formats.join(", ")}. До {upToFiles(caps.max_files)} и {caps.upload_mb} МБ за загрузку, файл до {caps.file_mb} МБ. Пакет
             хранится {caps.ttl_hours} ч. {caps.ai_available ? "Подсказки ИИ доступны." : "Языковая модель не подключена: подсказки только по правилам."}
           </p>
         ) : null}
@@ -181,7 +208,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
             {recent.map((b) => (
               <li key={b.batch_id}>
                 <Link to={`?batch=${b.batch_id}`}>
-                  {fmtDate(b.created_at)} — {b.file_count} файлов, {STATE_LABEL[b.state] ?? b.state}
+                  {fmtDate(b.created_at)} — {files(b.file_count)}, {STATE_LABEL[b.state] ?? b.state}
                 </Link>
               </li>
             ))}
@@ -451,13 +478,12 @@ export function KnowledgeOnboardingPage() {
               {batch.counts.updates} · черновиков создано {batch.counts.draft_created}
             </p>
             <p className="muted">
-              Пакет {STATE_LABEL[batch.state] ?? batch.state}; хранится до {fmtDate(batch.expires_at)}. База знаний, поиск и граф не меняются: черновики
-              пройдут обычное ревью и merge в GitLab.
+              {lifecycle(batch)} База знаний, поиск и граф не меняются: черновики пройдут обычное ревью и merge в GitLab.
             </p>
           </section>
           {closed ? (
             <div ref={closedRef} tabIndex={-1} className="onb-closed">
-              <Notice tone="warning">Пакет {STATE_LABEL[batch.state]}: изменить его нельзя.</Notice>
+              <Notice tone="warning">{CLOSED_SENTENCE[batch.state] ?? batch.state}: изменить его нельзя.</Notice>
             </div>
           ) : null}
           <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
@@ -564,9 +590,7 @@ export function KnowledgeOnboardingPage() {
                       <td className="onb-col-id">{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
                       <td>{item.links}</td>
                       <td>
-                        {item.errors ? `ошибок ${item.errors}` : ""}
-                        {item.errors && item.warnings ? ", " : ""}
-                        {item.warnings ? `предупреждений ${item.warnings}` : ""}
+                        {remarks(item)}
                         {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
                         {!item.errors && !item.warnings && !item.duplicates.length ? "—" : ""}
                       </td>
