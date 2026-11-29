@@ -1,9 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EntityGraphPage } from "../pages/EntityGraphPage";
 import css from "../styles/app.css?raw";
-import { ARIS, DRAFTED, FLOW, OLD, detail, edge, hypothesis, near, page } from "./entityReviewFixtures";
+import { ARIS, DRAFTED, FAR, FLOW, OLD, detail, edge, hypothesis, near, page } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
 
 /* M8–M10 audit remediation of the entity map (DEF-20, DEF-21, DEF-22, DEF-24, DEF-51, DEF-52): a hypothesis is never
@@ -89,5 +89,53 @@ describe("DEF-21 a hypothesis is drawn, described and voiced unlike a declared o
     expect(within(legend).getByText(/Подтверждённая связь/)).toBeInTheDocument();
     expect(within(legend).queryByText(/Гипотеза/)).toBeNull();
     expect(within(legend).queryByText(/неутверждённом/)).toBeNull();
+  });
+});
+
+describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is drawn", () => {
+  it("adds the other end as a node (read with the reader's rights); a hidden one is counted, never drawn", async () => {
+    const TO_FAR = hypothesis({
+      id: "e".repeat(32),
+      object: { label: "Дальний справочник", kind: "dataset", resolution: "resolved", entity_id: FAR.id, candidates: [], proposed_key: null },
+    });
+    const FROM_HIDDEN = hypothesis({
+      id: "f".repeat(32),
+      subject: { label: "INT-SECRET", kind: "integration", resolution: "resolved", entity_id: "ent:integration:INT-SECRET", candidates: [], proposed_key: null },
+      predicate: "reads_from",
+      predicate_label: "читает из",
+      object: { label: "ARIS", kind: "system", resolution: "resolved", entity_id: ARIS.id, candidates: [], proposed_key: null },
+    });
+    const NOT_TOUCHING = hypothesis({
+      id: "a".repeat(32),
+      subject: { label: "X", kind: "integration", resolution: "resolved", entity_id: "ent:integration:INT-X", candidates: [], proposed_key: null },
+      object: { label: "Дальний справочник", kind: "dataset", resolution: "resolved", entity_id: FAR.id, candidates: [], proposed_key: null },
+    });
+    const calls = mockApi([
+      { path: /\/api\/relationship-discovery\/candidates/, body: { items: [TO_FAR, FROM_HIDDEN, NOT_TOUCHING], total: 3, counts: {} } },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS], [edge("r-ok", FLOW, ARIS, "reads_from", "verified", "читает из")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FAR.id)}(\\?|$)`), body: detail(FAR) },
+      {
+        path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-SECRET/,
+        status: 404,
+        body: { code: "entity_not_found", message: "Сущность не найдена.", request_id: "t" },
+      },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    expect(await screen.findByRole("group", { name: /Схема графа: 2 узла, 1 связь/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
+    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    const far = document.querySelector(`[data-node-id="${FAR.id}"]`);
+    expect(far?.getAttribute("aria-label")).toMatch(/^Дальний справочник\. Датасет/);
+    expect(document.querySelector(`[data-edge-id="hyp:${"e".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
+    // a hypothesis between two entities outside the neighbourhood is not this map's business
+    expect(document.querySelector(`[data-edge-id="hyp:${"a".repeat(32)}"]`)).toBeNull();
+    expect(calls.some((c) => c.url.includes("INT-X"))).toBe(false);
+    // the entity the reader may not see is neither drawn nor named
+    expect(document.querySelector('[data-node-id="ent:integration:INT-SECRET"]')).toBeNull();
+    expect(document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`)).toBeNull();
+    await waitFor(() => expect(screen.getByText(/Не показано гипотез: 1/)).toBeInTheDocument());
+    expect(screen.queryByText(/INT-SECRET/)).toBeNull();
   });
 });

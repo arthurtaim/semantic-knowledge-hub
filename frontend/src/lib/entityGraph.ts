@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
 import type {
+  EntityDetail,
   EntityEdge,
   EntityKind,
   EntityStatus,
@@ -146,4 +149,39 @@ export function describeEntityNode(node: GraphNode): { modifier: string | null; 
 export function shortRevision(revision: string): string {
   const value = revision.includes(":") ? (revision.split(":", 2)[1] ?? revision) : revision;
   return value.length > 10 ? `${value.slice(0, 10)}…` : value;
+}
+
+/** The summary part of an entity card. */
+export function summaryOf(detail: EntityDetail): EntitySummary {
+  const { id, kind, kind_label, key, name, aliases, status, degree, sources, synthetic, scope } = detail;
+  return { id, kind, kind_label, key, name, aliases, status, degree, sources, synthetic, scope };
+}
+
+/**
+ * Entities named only by id (the other end of a hypothesis, the options of an ambiguous name), read one by one with
+ * the reader's rights: `null` — unknown, hidden from this reader or outside the status filter (the API answers all
+ * three alike); missing — not read yet. The API has no batch lookup by id, so keep `ids` small.
+ */
+export function useEntitySummaries(ids: readonly string[], status?: string): ReadonlyMap<string, EntitySummary | null> {
+  const key = [...new Set(ids)].sort().join("\n");
+  const [found, setFound] = useState<ReadonlyMap<string, EntitySummary | null>>(() => new Map());
+  useEffect(() => {
+    if (!key) return undefined;
+    let active = true;
+    void Promise.all(
+      key.split("\n").map(async (id): Promise<[string, EntitySummary | null]> => {
+        try {
+          return [id, summaryOf(await api.entity(id, status))];
+        } catch {
+          return [id, null];
+        }
+      }),
+    ).then((entries) => {
+      if (active) setFound(new Map(entries));
+    });
+    return () => {
+      active = false;
+    };
+  }, [key, status]);
+  return found;
 }

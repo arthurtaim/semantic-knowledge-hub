@@ -29,6 +29,7 @@ import {
   entityEdge,
   entityNode,
   shortRevision,
+  useEntitySummaries,
   type EntityEdgeState,
 } from "../lib/entityGraph";
 import { layoutGraph } from "../lib/graph";
@@ -150,7 +151,13 @@ export function EntityGraphPage() {
   }, [overlay]);
   const verifiedNodes = useMemo(() => (near ? near.nodes.map(entityNode) : []), [near]);
   const verifiedEdges = useMemo(() => (near ? near.edges.map(entityEdge) : []), [near]);
-  const { nodes, edges } = useMemo(() => overlayHypotheses(verifiedNodes, verifiedEdges, hypotheses), [verifiedNodes, verifiedEdges, hypotheses]);
+  // DEF-20: the other end of a hypothesis may be an entity outside the neighbourhood — read it with the reader's rights
+  const outsideIds = useMemo(() => endsOutside(verifiedNodes, hypotheses), [verifiedNodes, hypotheses]);
+  const outside = useEntitySummaries(outsideIds, status);
+  const { nodes, edges, hidden } = useMemo(
+    () => overlayHypotheses(verifiedNodes, verifiedEdges, hypotheses, outside),
+    [verifiedNodes, verifiedEdges, hypotheses, outside],
+  );
   // verified / declared / deprecated / hypothesis: each drawn, described and voiced in its own way (DEF-21)
   const edgeStates = useMemo(() => new Map((near?.edges ?? []).map((e) => [e.id, e.status])), [near]);
   const describeEdge = useCallback((edge: GraphEdge) => describeEntityEdge(edge, edgeStates), [edgeStates]);
@@ -282,6 +289,9 @@ export function EntityGraphPage() {
                   <span className="muted">
                     Показано {near.nodes.length} из {near.total_nodes}
                   </span>
+                ) : null}
+                {overlay && hidden > 0 ? (
+                  <span className="muted">Не показано гипотез: {hidden} — вторая сущность недоступна вам или скрыта фильтром.</span>
                 ) : null}
               </div>
               <GraphCanvas
@@ -458,36 +468,68 @@ function EntityInspector({ detail, candidates, status }: { detail: EntityDetail;
   );
 }
 
+/** Resolved ends of hypotheses that touch the neighbourhood but lie outside it (sorted, unique). */
+function endsOutside(nodes: GraphNode[], hypotheses: RelationCandidate[]): string[] {
+  const shown = new Set(nodes.map((n) => n.id));
+  const ids = new Set<string>();
+  for (const h of hypotheses) {
+    const ends = [h.subject.entity_id, h.object.entity_id];
+    if (!ends.some((id) => id && shown.has(id))) continue;
+    for (const id of ends) if (id && !shown.has(id)) ids.add(id);
+  }
+  return [...ids].sort();
+}
+
 /**
  * Hypotheses that touch the shown neighbourhood: edges of origin `ai_suggestion` with ids `hyp:<candidate>` — drawn,
  * described and voiced as hypotheses (`describeEntityEdge` / `describeEntityNode`), never like a declared relation.
+ * The other end is a node of the neighbourhood, a permitted entity outside it (`outside`, DEF-20) or a name the graph
+ * does not know yet (`hyp:<key>`). An end the reader may not see is never drawn: it is only counted (`hidden`).
  */
-function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: RelationCandidate[]): { nodes: GraphNode[]; edges: GraphEdge[] } {
-  if (!hypotheses.length) return { nodes, edges };
-  const ids = new Set(nodes.map((n) => n.id));
+function overlayHypotheses(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  hypotheses: RelationCandidate[],
+  outside: ReadonlyMap<string, EntitySummary | null>,
+): { nodes: GraphNode[]; edges: GraphEdge[]; hidden: number } {
+  if (!hypotheses.length) return { nodes, edges, hidden: 0 };
+  const shown = new Set(nodes.map((n) => n.id));
+  const ids = new Set(shown);
   const extraNodes: GraphNode[] = [];
   const extraEdges: GraphEdge[] = [];
-  const nodeFor = (ep: RelationCandidate["subject"]): string => {
-    if (ep.entity_id) return ep.entity_id;
-    const id = `${HYPOTHESIS_PREFIX}${ep.proposed_key ?? ep.label}`;
-    if (!ids.has(id)) {
-      ids.add(id);
-      extraNodes.push({
-        ...entityNode({ id, kind: ep.kind ?? "dataset", kind_label: "", key: ep.proposed_key ?? ep.label, name: ep.label, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null }),
-      });
+  let hidden = 0;
+  /** The node of an end: an id with the node to add (if new), `hidden` (not permitted) or null (not read yet). */
+  const endOf = (ep: RelationCandidate["subject"]): { id: string; node: GraphNode | null } | "hidden" | null => {
+    if (ep.entity_id) {
+      if (shown.has(ep.entity_id)) return { id: ep.entity_id, node: null };
+      const other = outside.get(ep.entity_id);
+      if (other === undefined) return null;
+      return other ? { id: other.id, node: entityNode(other) } : "hidden";
     }
-    return id;
+    const id = `${HYPOTHESIS_PREFIX}${ep.proposed_key ?? ep.label}`;
+    const node = entityNode({ id, kind: ep.kind ?? "dataset", kind_label: "", key: ep.proposed_key ?? ep.label, name: ep.label, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null });
+    return { id, node };
   };
   for (const h of hypotheses) {
-    const touches = (h.subject.entity_id && ids.has(h.subject.entity_id)) || (h.object.entity_id && ids.has(h.object.entity_id));
+    const touches = (h.subject.entity_id && shown.has(h.subject.entity_id)) || (h.object.entity_id && shown.has(h.object.entity_id));
     if (!touches) continue;
-    const source = nodeFor(h.subject);
-    const target = nodeFor(h.object);
-    if (!ids.has(source) || !ids.has(target)) continue;
+    const source = endOf(h.subject);
+    const target = endOf(h.object);
+    if (source === "hidden" || target === "hidden") {
+      hidden += 1;
+      continue;
+    }
+    if (!source || !target) continue;
+    for (const end of [source, target]) {
+      if (end.node && !ids.has(end.id)) {
+        ids.add(end.id);
+        extraNodes.push(end.node);
+      }
+    }
     extraEdges.push({
       id: `${HYPOTHESIS_PREFIX}${h.id}`,
-      source,
-      target,
+      source: source.id,
+      target: target.id,
       type: h.predicate,
       origin: "ai_suggestion",
       verified: false,
@@ -501,5 +543,5 @@ function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: R
       provenance: [`гипотеза: ${h.source_doc_id}`],
     });
   }
-  return { nodes: [...nodes, ...extraNodes], edges: [...edges, ...extraEdges] };
+  return { nodes: [...nodes, ...extraNodes], edges: [...edges, ...extraEdges], hidden };
 }
