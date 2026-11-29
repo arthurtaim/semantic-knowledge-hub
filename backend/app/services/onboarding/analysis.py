@@ -323,14 +323,17 @@ def _analyze_sync(
                 "или удалена), но останется в тексте черновика — проверьте файл перед импортом.",
             )
         )
-    sensitive = sensitive_kinds(text)
-    if sensitive:  # DEF-06: never sent to a model, never a draft (a draft goes to GitLab)
+    # DEF-06: the file NAME is checked too — it would reach a model prompt and become a draft title
+    sensitive = sorted({*sensitive_kinds(text), *sensitive_kinds(incoming.path)})
+    if sensitive:  # never sent to a model, never a draft (a draft goes to GitLab)
         diagnostics.append(
             _diag(
                 "error",
-                "secret_detected" if find_secrets(text) else "personal_data_detected",
-                f"В файле вероятные секреты или персональные данные ({', '.join(sensitive)}): он не отправляется "
-                "модели и не импортируется. Удалите их из файла и загрузите его заново.",
+                "secret_detected"
+                if find_secrets(text) or find_secrets(incoming.path)
+                else "personal_data_detected",
+                f"В имени или тексте файла вероятные секреты или персональные данные ({', '.join(sensitive)}): он не "
+                "отправляется модели и не импортируется. Удалите их и загрузите файл заново.",
             )
         )
     yaml_errors = [
