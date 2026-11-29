@@ -128,6 +128,37 @@ def _opaque(triple_key: str) -> str:
     return hashlib.sha256(triple_key.encode("utf-8")).hexdigest()[:20]
 
 
+# Data flows with a direction: «X reads from Y» is Y → X, «X writes to Y» is X → Y (DEF-30).
+_OPPOSITE = {"reads_from": "writes_to", "writes_to": "reads_from"}
+_CONFLICT_ORDER = {"negation": 0, "opposite_direction": 1, "competing_constraint": 2}
+
+
+def _firm_ref(ep: dict[str, Any]) -> str | None:
+    """The entity a reader-scoped end certainly names — a visible entity, or a new one with a key and a kind — or None
+    (ambiguous / unknown ends are never compared: a shared label is not a shared entity)."""
+    if ep.get("resolution") == "resolved" and ep.get("entity_id"):
+        return str(ep["entity_id"])
+    if ep.get("resolution") == "new" and ep.get("kind") and ep.get("proposed_key"):
+        return entity_id(str(ep["kind"]), str(ep["proposed_key"]))
+    return None
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """A relation one document states, as the reader sees it: a live candidate of its current text or the evidence of
+    a verified relation of their graph."""
+
+    subject: str
+    predicate: str
+    object: str
+    subject_label: str
+    object_label: str
+    document_id: str
+    excerpt: str
+    start_offset: int | None
+    end_offset: int | None
+
+
 @dataclass
 class _ReaderScope:
     """Everything one request computes candidate views from — ONLY what this reader may see: their snapshot and
@@ -140,6 +171,8 @@ class _ReaderScope:
     negatives: list[dict[str, Any]]
     _ends: dict[str, tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=dict)
     _support: dict[str, set[str]] | None = None
+    _claims: dict[tuple[str, str, str], list[_Claim]] | None = None
+    _constraints: dict[str, list[_Claim]] | None = None
 
     def endpoints(self, row: dict[str, Any], key: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         key = key or str(row["id"])
@@ -156,6 +189,64 @@ class _ReaderScope:
 
     def negative_triple(self, negative: dict[str, Any]) -> str:
         return self.triple(negative, f"negative:{negative['id']}")
+
+    def label(self, ep: dict[str, Any]) -> str:
+        ent = self.graph.entities.get(str(ep.get("entity_id"))) if ep.get("entity_id") else None
+        return ent.key if ent else str(ep.get("proposed_key") or ep.get("label") or "")
+
+    def claims(self) -> dict[tuple[str, str, str], list[_Claim]]:
+        """Every relation stated by a document of this reader, by (subject, predicate, object): live candidates of the
+        current text (a rejected hypothesis states nothing) and the evidence of verified relations."""
+        if self._claims is None:
+            self._claims = {}
+            for r in self.rows:
+                doc = self.snapshot.get(r["source_doc_id"])
+                if r["review_state"] == "rejected" or doc is None or doc.revision != r["source_revision"]:
+                    continue
+                subject, obj = self.endpoints(r)
+                s, o = _firm_ref(subject), _firm_ref(obj)
+                if s and o:
+                    self._claims.setdefault((s, r["predicate"], o), []).append(
+                        _Claim(
+                            s,
+                            r["predicate"],
+                            o,
+                            self.label(subject),
+                            self.label(obj),
+                            str(r["source_doc_id"]),
+                            str(r["excerpt"]),
+                            r["start_offset"],
+                            r["end_offset"],
+                        )
+                    )
+            for rel in self.graph.relations:
+                if rel.status != "verified":
+                    continue  # a draft declaration contradicts nothing (status is eligibility)
+                s_key, o_key = self.graph.entities[rel.subject_id].key, self.graph.entities[rel.object_id].key
+                for ev in rel.evidence:
+                    self._claims.setdefault((rel.subject_id, rel.predicate, rel.object_id), []).append(
+                        _Claim(
+                            rel.subject_id,
+                            rel.predicate,
+                            rel.object_id,
+                            s_key,
+                            o_key,
+                            ev.document_id,
+                            ev.excerpt or f"{s_key} {rel.predicate} {o_key} (объявление {ev.field})",
+                            ev.start_offset,
+                            ev.end_offset,
+                        )
+                    )
+            self._constraints = {}
+            for (_, predicate, target), items in self._claims.items():
+                if predicate == "applies_to":
+                    self._constraints.setdefault(target, []).extend(items)
+        return self._claims
+
+    def constraints_on(self, target: str) -> list[_Claim]:
+        self.claims()
+        assert self._constraints is not None
+        return self._constraints.get(target, [])
 
     def supporting(self, row: dict[str, Any]) -> int:
         """Documents of this reader proposing the same relation as they see it (rejected ones do not support)."""
@@ -533,22 +624,75 @@ class RelationshipDiscoveryService:
             )
 
     def _conflicts(self, row: dict[str, Any], scope: _ReaderScope) -> list[dict[str, Any]]:
-        """What contradicts the relation, as THIS reader sees it: the current text of another document they can open
-        denies it (`negation`). Every conflict names its source; nothing is resolved automatically."""
+        """What may contradict the relation, as THIS reader sees it — every conflict names its source document and
+        nothing is resolved automatically:
+        * `negation` — the current text of another document denies the same relation (accept needs a reason);
+        * `opposite_direction` — another document states the flow the other way round on the same pair («X reads from
+          Y» against «X writes to Y», DEF-30; accept needs a reason);
+        * `competing_constraint` — another document applies a different constraint to the same target (DEF-30). The
+          system cannot know whether the two exclude each other, so it is a warning: accept needs no reason.
+        Statements of the candidate's own document are not conflicts: a text naming both directions means both."""
+        out: list[dict[str, Any]] = []
         triple = scope.triple(row)
-        return [
-            {
-                "kind": "negation",
-                "source_doc_id": n["source_doc_id"],
-                "excerpt": n["excerpt"],
-                "start_offset": n["start_offset"],
-                "end_offset": n["end_offset"],
-                "requires_reason": True,
-                "message": f"Документ {n['source_doc_id']} отрицает эту связь.",
-            }
-            for n in scope.negatives
-            if scope.negative_triple(n) == triple
-        ]
+        for n in scope.negatives:
+            if scope.negative_triple(n) == triple:
+                out.append(
+                    {
+                        "kind": "negation",
+                        "source_doc_id": n["source_doc_id"],
+                        "excerpt": n["excerpt"],
+                        "start_offset": n["start_offset"],
+                        "end_offset": n["end_offset"],
+                        "requires_reason": True,
+                        "message": f"Документ {n['source_doc_id']} отрицает эту связь.",
+                    }
+                )
+        subject, obj = scope.endpoints(row)
+        s, o = _firm_ref(subject), _firm_ref(obj)
+        own = str(row["source_doc_id"])
+        seen: set[tuple[str, ...]] = set()
+
+        def add(kind: str, claim: _Claim, requires_reason: bool, message: str) -> None:
+            key = (kind, claim.document_id, claim.subject, claim.predicate, claim.object)
+            if claim.document_id == own or key in seen:
+                return
+            seen.add(key)
+            out.append(
+                {
+                    "kind": kind,
+                    "source_doc_id": claim.document_id,
+                    "excerpt": claim.excerpt,
+                    "start_offset": claim.start_offset,
+                    "end_offset": claim.end_offset,
+                    "requires_reason": requires_reason,
+                    "message": message,
+                }
+            )
+
+        if s and o:
+            opposite = _OPPOSITE.get(str(row["predicate"]))
+            if opposite:
+                for claim in scope.claims().get((s, opposite, o), []):
+                    add(
+                        "opposite_direction",
+                        claim,
+                        True,
+                        f"Документ {claim.document_id} описывает поток в обратном направлении: "
+                        f"{claim.subject_label} {PREDICATE_LABELS.get(opposite, opposite)} {claim.object_label}.",
+                    )
+            if row["predicate"] == "applies_to":
+                for claim in scope.constraints_on(o):
+                    if claim.subject != s:
+                        add(
+                            "competing_constraint",
+                            claim,
+                            False,
+                            f"Документ {claim.document_id} применяет к {claim.object_label} другое ограничение — "
+                            f"{claim.subject_label}: проверьте, что они не исключают друг друга.",
+                        )
+        return sorted(
+            out, key=lambda c: (_CONFLICT_ORDER[c["kind"]], c["source_doc_id"], c["start_offset"] or 0)
+        )
 
     def _view(self, row: dict[str, Any], scope: _ReaderScope) -> dict[str, Any]:
         snapshot, graph = scope.snapshot, scope.graph

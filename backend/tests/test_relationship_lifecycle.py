@@ -654,3 +654,142 @@ def test_endpoints_carry_entity_names_and_scopes_for_the_page(
     guest = _one(client, "DEMO-RD-STAGE")
     assert guest["object"]["candidate_entities"] == [] and guest["object"]["candidates"] == []
     assert guest["subject"]["entity_name"] is None and guest["subject"]["kind"] is None
+
+
+# --- DEF-30: opposite directions and competing constraints are flagged, never resolved automatically ---------------------
+FLOW_REGISTRY = doc(
+    "DEMO-RD-FREG",
+    "# Реестр потоков\n\nСинтетический реестр.\n",
+    extra=(
+        "entities:\n"
+        "  - key: INT-GL-EXPORT\n    kind: integration\n    name: Выгрузка ГК\n"
+        "  - key: DATASET-LEDGER\n    kind: dataset\n    name: Ledger\n"
+        "  - key: SYS-DWH\n    kind: system\n    name: DWH\n"
+        "  - key: DATASET-PARTS\n    kind: dataset\n    name: Детали\n"
+        "  - key: RULE-DAILY-DEMO\n    kind: constraint\n    name: Ежедневное обновление\n"
+        "  - key: RULE-WEEKLY-DEMO\n    kind: constraint\n    name: Еженедельное обновление\n"
+    ),
+)
+DIR_A = doc("DEMO-RD-DIRA", "# A\n\nINT-GL-EXPORT читает из DATASET-LEDGER и записывает в SYS-DWH.\n")
+DIR_B = doc("DEMO-RD-DIRB", "# B\n\nINT-GL-EXPORT читает из SYS-DWH и записывает в DATASET-LEDGER.\n")
+
+
+def _conflict_kinds(c: dict[str, Any]) -> list[tuple[str, str, bool]]:
+    return sorted((x["kind"], x["source_doc_id"], x["requires_reason"]) for x in c["conflicts"])
+
+
+@pytest.mark.usefixtures("kb")
+def test_def30_opposite_directions_of_two_documents_are_conflicts_that_need_a_reason(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-FREG.md", FLOW_REGISTRY)
+    write_doc(workspace, "DEMO-RD-DIRA.md", DIR_A)
+    write_doc(workspace, "DEMO-RD-DIRB.md", DIR_B)
+    client = client_factory()
+    run(client, mode="rules")
+    rows = {
+        (c["source_doc_id"], c["predicate"], c["object"]["entity_id"]): c
+        for c in candidates(client, state="all")
+        if c["source_doc_id"] in ("DEMO-RD-DIRA", "DEMO-RD-DIRB")
+    }
+    assert len(rows) == 4
+    for (doc_id, _, _), cand in rows.items():
+        other = "DEMO-RD-DIRB" if doc_id == "DEMO-RD-DIRA" else "DEMO-RD-DIRA"
+        assert _conflict_kinds(cand) == [("opposite_direction", other, True)], cand["conflicts"]
+        assert "обратном направлении" in cand["conflicts"][0]["message"]
+    reads = rows[("DEMO-RD-DIRA", "reads_from", "ent:dataset:DATASET-LEDGER")]
+    assert "записывает в DATASET-LEDGER" in reads["conflicts"][0]["excerpt"]
+    refused = review(client, reads, "accept")
+    assert refused.status_code == 422 and refused.json()["code"] == "conflict_reason_required"
+    assert (
+        review(client, reads, "accept", reason="Поток двунаправленный: сверено с владельцем").status_code
+        == 200
+    )
+    # a rejected hypothesis no longer contradicts anything
+    writes_b = rows[("DEMO-RD-DIRB", "writes_to", "ent:dataset:DATASET-LEDGER")]
+    assert review(client, writes_b, "reject", reason="Опечатка в документе B").status_code == 200
+    assert _detail(client, reads["id"])["conflicts"] == []
+
+
+@pytest.mark.usefixtures("kb")
+def test_def30_both_directions_in_one_document_are_not_a_conflict(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-FREG.md", FLOW_REGISTRY)
+    write_doc(
+        workspace,
+        "DEMO-RD-BOTH.md",
+        doc(
+            "DEMO-RD-BOTH", "# Оба\n\nINT-GL-EXPORT читает из DATASET-LEDGER и записывает в DATASET-LEDGER.\n"
+        ),
+    )
+    client = client_factory()
+    run(client, mode="rules")
+    rows = [c for c in candidates(client, state="all") if c["source_doc_id"] == "DEMO-RD-BOTH"]
+    assert len(rows) == 2 and all(c["conflicts"] == [] for c in rows)
+
+
+@pytest.mark.usefixtures("kb")
+def test_def30_competing_constraints_on_one_target_are_flagged_without_blocking(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-FREG.md", FLOW_REGISTRY)
+    write_doc(
+        workspace,
+        "DEMO-RD-DAY.md",
+        doc(
+            "DEMO-RD-DAY",
+            "# День\n\nПравило RULE-DAILY-DEMO применяется к DATASET-PARTS: обновление раз в 24 часа.\n",
+        ),
+    )
+    write_doc(
+        workspace,
+        "DEMO-RD-WEEK.md",
+        doc(
+            "DEMO-RD-WEEK",
+            "# Неделя\n\nПравило RULE-WEEKLY-DEMO применяется к DATASET-PARTS: обновление раз в неделю, "
+            "ежедневное обновление запрещено.\n",
+        ),
+    )
+    client = client_factory()
+    run(client, mode="rules")
+    day = _one(client, "DEMO-RD-DAY")
+    week = _one(client, "DEMO-RD-WEEK")
+    assert _conflict_kinds(day) == [("competing_constraint", "DEMO-RD-WEEK", False)]
+    assert _conflict_kinds(week) == [("competing_constraint", "DEMO-RD-DAY", False)]
+    assert "RULE-WEEKLY-DEMO" in day["conflicts"][0]["message"]
+    # the system cannot know whether the two exclude each other: a warning, the person decides
+    assert review(client, day, "accept").status_code == 200
+
+
+@pytest.mark.usefixtures("kb")
+def test_def30_a_candidate_against_a_verified_relation_of_another_document(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(
+        workspace,
+        "DEMO-RD-FREG.md",
+        FLOW_REGISTRY.replace(
+            "---\n\n# Реестр потоков",
+            "entity_relations:\n  - subject: INT-GL-EXPORT\n    predicate: writes_to\n    object: DATASET-LEDGER\n"
+            "---\n\n# Реестр потоков",
+        ),
+    )
+    write_doc(
+        workspace,
+        "DEMO-RD-READ.md",
+        doc("DEMO-RD-READ", "# Чтение\n\nINT-GL-EXPORT читает из DATASET-LEDGER.\n"),
+    )
+    client = client_factory()
+    rel = client.get("/api/entity-graph/entities/ent:integration:INT-GL-EXPORT").json()["relations"]
+    assert [(r["predicate"], r["status"]) for r in rel] == [("writes_to", "verified")]
+    run(client, mode="rules")
+    (conflict,) = _one(client, "DEMO-RD-READ")["conflicts"]
+    assert (conflict["kind"], conflict["source_doc_id"], conflict["requires_reason"]) == (
+        "opposite_direction",
+        "DEMO-RD-FREG",
+        True,
+    )
+    assert (
+        conflict["start_offset"] is None and "INT-GL-EXPORT writes_to DATASET-LEDGER" in conflict["excerpt"]
+    )
