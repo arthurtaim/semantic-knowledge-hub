@@ -911,11 +911,11 @@ missing one).
 | `GET /candidates?state=open\|all\|<state>&document_id=` | `{items[Candidate], total, counts}` | — |
 | `GET /candidates/{id}` | `Candidate` + `events[{action, actor, reason, request_id, source_revision, created_at, before, after}]` | `404` |
 | `POST /candidates/{id}/review` `{action: accept\|reject\|edit\|needs_more_evidence, expected_source_revision, expected_revision, reason? (required for reject), edit?{predicate?, subject?{entity_id?\|key,kind,name}, object?{…}}}` | `200 Candidate` (a replayed decision adds no event). Leaving `rejected` lifts the rejection's suppression (DEF-46); an edit supersedes the original triple for that source revision (DEF-47) | `409 candidate_stale\|stale_revision\|candidate_closed`, `422 rejection_reason_required\|endpoint_unresolved\|conflict_reason_required\|endpoint_not_in_quote\|domain_range_violation\|invalid_entity\|entity_unknown` (stale answers come before `rejection_reason_required`) |
-| `POST /candidates/preview-promotion` `{candidate_ids}` | `{documents[{document_id, document_title, base_revision, valid, issues[], diff[], impact, candidate_ids}], fingerprint, note}` — no writes; `fingerprint` = the previewed candidates, their triples, quotes and source revisions | `404`, `409 candidate_stale\|candidate_not_accepted` |
-| `POST /candidates/submit` `{candidate_ids, client_request_id, preview_fingerprint?}` | `{proposals[ProposalDetail], candidates[], note}` — one UPDATE draft per source document, idempotent also under concurrency (submits are serialized; the proposal store keeps one draft per `(author, client_request_id)`). With `preview_fingerprint` (the UI always sends it) the selection must equal the previewed one | preview errors + `409 preview_mismatch`, `422 declaration_invalid` |
+| `POST /candidates/preview-promotion` `{candidate_ids}` | `{documents[{document_id, document_title, base_revision, valid, issues[], diff[], impact, candidate_ids}], fingerprint, note}` — no writes; declarations follow the text order (the order of `candidate_ids` does not matter); `valid: false` = the document's own validation fails or the change would ADD an error to the reader's entity graph. `fingerprint` (64 hex) binds, from what THIS reader may see only: per target document its id, base revision and resulting content (so its `diff`), the reader's entity graph (`issues`, `impact`), and every candidate as the reader sees it (ends, predicate, quote, source revision) | `404`, `409 candidate_stale\|candidate_not_accepted`, `422 endpoint_unresolved` |
+| `POST /candidates/submit` `{candidate_ids, client_request_id, preview_fingerprint}` — **`preview_fingerprint` is required** (post-audit DEF-33) | `{proposals[ProposalDetail], candidates[], note}` — one UPDATE draft per source document, exactly the previewed `diff`; idempotent also under concurrency (submits are serialized; the proposal store keeps one draft per `(author, request key)`, the key derived from the document, the candidate ids and their earlier drafts — the body's `client_request_id` is validated, not used for idempotency). An exact replay (same selection, nothing changed) returns the same drafts | `422 invalid_request` (`details.fields[{loc: ["body","preview_fingerprint"], type: "missing"\|"string_pattern_mismatch"}]`) — fingerprint missing or malformed; preview errors (`404`, `409 candidate_stale\|candidate_not_accepted`); `409 preview_mismatch` — the fingerprint differs from the preview recomputed now: another selection, an edited candidate, a changed target document or reader's entity graph, or part of one document's selection already went into another draft; `422 declaration_invalid` (`details.document_id`, `details.issues`) — the preview showed `valid: false`. None of these errors creates a draft |
 
 `Candidate`: `{id, extraction_run_id, source_doc_id, source_title, source_revision, current_source_revision,
-source_status, triple_key, supporting_documents, subject{label, kind, resolution: resolved|ambiguous|new|unknown,
+source_status, triple_key, supporting_documents, subject{label, kind, resolution: resolved|ambiguous|new (`unknown` is no longer returned; kept in the schema),
 entity_id, candidates[], proposed_key, entity_name, entity_scope, candidate_entities[{id, name, scope, kind}]},
 predicate, predicate_label, object{…}, section, start_offset, end_offset, excerpt, excerpt_hash, confidence, method:
 rule|model, certainty: explicit|uncertain, explanation, model_provider, model_version, prompt_version, review_state:
@@ -924,11 +924,20 @@ materialized_verified, reviewer, reviewed_at, rejection_reason, supersedes_candi
 created_at, conflicts[{kind: negation|opposite_direction|competing_constraint, source_doc_id, excerpt, start_offset?,
 end_offset?, requires_reason, message}]}`.
 
-- **Reader-scoped (DEF-48).** Endpoints, `triple_key`, `supporting_documents` and `conflicts` are computed from the
-  endpoints as THIS reader may see them: an entity of a document they cannot read becomes an unknown name (no
-  `entity_id`, `kind`, `proposed_key` or ambiguity candidate); a partly hidden ambiguity keeps only visible
-  `candidates`. `entity_name` / `entity_scope` (resolved end) and `candidate_entities` (ambiguous end) come from the
-  reader's graph (additive; `candidates: list[str]` is kept).
+- **Reader-scoped (DEF-48, post-audit R-6).** Endpoints, `triple_key`, `supporting_documents`, `conflicts`,
+  `review_state`, review (`accept` / `edit`), preview, `fingerprint` and submit use the endpoints as THIS reader may
+  see them. An end stored with an entity of a document they cannot read (resolved to it, or ambiguous between it and
+  others) is named the way the reader's own extraction names that label: a key → `resolution: new` with that
+  `proposed_key` and the kind of its prefix / cue word / typed mention; a name no entity of theirs carries →
+  `new` without key or kind; a name only one of their entities carries → `resolved` to it. A hidden entity and one that
+  exists nowhere give the same answers (apart from the key text itself); nothing of the hidden declaration (id, kind,
+  name, ambiguity candidate) is returned or hashed. Submitting such a key declares it as a new entity in the source
+  document's draft — the same as for a nonexistent key; a collision with the hidden declaration shows up only for
+  those who see both documents, after merge and sync (same kind → one entity, `entity_name_conflict` if the names
+  differ; another kind → `entity_key_kind_conflict` and an `ambiguous_reference` error on the new relation) and in
+  the MR review.
+  `entity_name` / `entity_scope` (resolved end) and `candidate_entities` (ambiguous end) come from the reader's graph
+  (additive; `candidates: list[str]` is kept).
 - **Conflicts (DEF-30).** From OTHER documents only: `negation` (the same relation denied), `opposite_direction`
   (`reads_from` ↔ `writes_to` on the same pair, from a live candidate or a verified relation), `competing_constraint`
   (another constraint `applies_to` the same target — a warning). `requires_reason: true` → accept needs a `reason`
