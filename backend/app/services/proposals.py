@@ -589,7 +589,7 @@ class ProposalService:
         self._prefix = knowledge_prefix
         self._app_url = app_public_url.rstrip("/")
         # on_merged: re-sync the knowledge base + index; after_sync(user, document_id, revision,
-        # proposal_id): next lifecycle (publication job), called only with a confirmed revision.
+        # proposal_id): next lifecycle (publication job), called after the post-merge sync with the document's current revision (also when it is not attributed to the proposal: the job concerns the current approved document).
         self._on_merged = on_merged
         self._authoring = authoring
         self._after_sync = after_sync
@@ -1591,15 +1591,20 @@ class ProposalService:
         if revision is None:
             logger.warning("merged document of %s is not visible on the knowledge branch yet", proposal_id)
             return
+        if record is None or record.revision != revision:
+            # The snapshot has not caught up with the file's fresh revision (a sync read failed or is behind): the
+            # text cannot be compared yet. Not a verdict — the next status check retries, as after an unavailable
+            # GitLab (independent verification of 0193ffc, F1).
+            logger.warning(
+                "knowledge snapshot of %s is behind the merged revision; next status check retries",
+                proposal_id,
+            )
+            return
         # The revision the document has NOW is this draft's merged revision only when its text is the draft's text.
         # A status refresh that runs after another commit changed the file would otherwise record THAT commit as
         # this draft's merge (G-3b on real GitLab, d905d42). Then nothing is attributed: the sync is done, the merged
         # revision stays unknown and is never guessed later.
-        attributable = (
-            record is not None
-            and record.revision == revision
-            and _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
-        )
+        attributable = _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
         if attributable:
             self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
             self._store.audit(
