@@ -1,0 +1,58 @@
+id,severity,milestone,summary_ru,owner,status,fix_commits,tests,audit_probe_evidence,notes
+DEF-01,P1,M9,Черновик или устаревший документ перехватывает подтверждённую связь своим ключом,A-M9,FIXED_UNVERIFIED,b4c3748,,,phase 1 fix — re-verify on the integrated SHA
+DEF-02,P2,M8,Имя файла 201–255 символов роняет всю загрузку (500),B-M8,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-03,P2,M8,"Отмена и правка во время подтверждения не блокируются: пустые черновики, 500, отменённый пакет становится подтверждённым",B-M8,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-04,P2,M8,"Владелец длиннее 100 символов проходит проверку, затем подтверждение падает с 500 и не завершается повтором",B-M8,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-05,P2,M8×M10,После отмены и истечения срока в базе остаются дословные фразы из файлов,B-M8,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-06,P2,M8,Секреты из загруженного файла уходят модели без предупреждения,E-security,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-07,P2,M8,"Проверка степени сжатия пропускает записи до 1 МиБ, DOCX раздувается без лимита M8, анализ блокирует сервер",B-M8,OPEN,,,,
+DEF-08,P2,M8,"Staging раздувает базу в 5 раз, без квоты и без возврата места",B-M8,OPEN,,,,
+DEF-09,P2,M8,Повторный импорт того же архива создаёт второй одинаковый черновик для файлов без YAML,B-M8,OPEN,,,,
+DEF-10,P2,M8,Одно длинное имя без пробелов прячет колонки таблицы анализа,G-M8-UI,OPEN,,,,
+DEF-11,P2,M8,Шаг загрузки: фокус клавиатуры невидим,G-M8-UI,OPEN,,,,
+DEF-12,P2,M8,После перезагрузки страницы пропадают ссылки на созданные черновики,G-M8-UI,OPEN,,,,
+DEF-13,P2,M8,Фокус не переходит в инспектор файла и теряется после действий,G-M8-UI,OPEN,,,,
+DEF-14,P2,M8,"Опасная разметка обезврежена, но рецензенту об этом не сообщается",G-M8-UI,OPEN,,,,
+DEF-15,P2,M8,"Нет массовых операций: шаблон для группы, исключение, повтор разбора",G-M8-UI,OPEN,,,,
+DEF-16,P2,M8×M10,"Массовый импорт позволяет выбрать связь, которую другой файл явно отрицает, — после merge она verified без следа противоречия",D-M10-lifecycle,OPEN,823bdef (partial),,,phase 1 fix — re-verify on the integrated SHA
+DEF-17,P2,M9,Постраничный /neighbors теряет рёбра между узлами разных страниц,A-M9,OPEN,,,,
+DEF-18,P2,M9,Курсор с переполнением числа даёт 500 вместо 422,A-M9,OPEN,,,,
+DEF-19,P2,M9,"В происхождении узлов и связей нет владельца, времени и ссылки на ревью",A-M9,OPEN,,,,
+DEF-20,P2,M9×M10,Гипотеза к сущности вне окружения не рисуется,H-M9M10-UI,OPEN,,,,
+DEF-21,P2,M9×M10,"Гипотеза выглядит как объявленная или устаревшая связь, а подсказка неверна",H-M9M10-UI,OPEN,,,,
+DEF-22,P2,M9,Список целей для пути содержит только загруженную страницу сущностей,H-M9M10-UI,OPEN,,,,
+DEF-23,P2,M9,"Ссылка на доказательство ведёт в начало документа, а не к цитате",H-M9M10-UI,OPEN,,,,
+DEF-24,P2,M9,На странице сущностей нет фильтра по типу связи,H-M9M10-UI,OPEN,,,,
+DEF-25,P2,M10,Параллельная отправка одного принятого кандидата создаёт несколько черновиков UPDATE,D-M10-lifecycle,FIXED_UNVERIFIED,d8be80f,,,phase 1 fix — re-verify on the integrated SHA
+DEF-26,P2,M10,Путь модели пропускает отрицание: апостроф и цитата без отрицающей части,C-M10-quality,FIXED_UNVERIFIED,e70a61b,,,phase 1 fix — re-verify on the integrated SHA
+DEF-27,P2,M10,Цитата модели может перешагнуть границу предложения,C-M10-quality,FIXED_UNVERIFIED,e70a61b (M10 only),,,phase 1 fix — re-verify on the integrated SHA
+DEF-28,P2,M10,"«NOT» внутри ключа читается как отрицание: связь теряется, у других документов ложный конфликт",C-M10-quality,OPEN,,,,
+DEF-29,P2,M10,"Правила не распознают «neither…nor», «…, ошибочно», «It is wrong to say that…»",C-M10-quality,OPEN,,,,
+DEF-30,P2,M10,Противоположные направления и взаимоисключающие ограничения не помечаются,D-M10-lifecycle,OPEN,,,,
+DEF-31,P2,M10,Исчерпание бюджета вызовов модели не отражается в статусе прогона,D-M10-lifecycle,OPEN,,,,
+DEF-32,P2,M10,Один большой документ блокирует event loop на 12–15 секунд — встаёт весь API,C-M10-quality,OPEN,,,,
+DEF-33,P2,M10,"Черновики создаются для кандидатов, diff которых не показывали",H-M9M10-UI,FIXED_UNVERIFIED,d8be80f,,,phase 1 fix — re-verify on the integrated SHA
+DEF-34,P2,M10,"Карточка кандидата не показывает, к какой сущности разрешено имя",H-M9M10-UI,OPEN,,,,
+DEF-35,P2,M10,Устаревший кандидат показан под текущей ревизией документа,H-M9M10-UI,OPEN,,,,
+DEF-36,P2,M8×M10 (общий),Черновики не ограничены читателем: черновик скрытого документа виден другому (скрытая уязвимость),E-security,OPEN,,,,
+DEF-37,P3,M8,"ID, отличающиеся только регистром, не выявляются до подтверждения",B-M8,OPEN,,,,
+DEF-38,P3,M8,NUL-байты после первых 8 КиБ попадают в staging и черновик,B-M8,OPEN,,,,
+DEF-39,P3,M8,"Блокировка базы посреди подтверждения сообщает «изменения не сохранены», хотя часть черновиков создана",B-M8,OPEN,,,,
+DEF-40,P3,M8,"Точный дубликат, возвращённый вручную с operation=create, создаёт второй черновик",B-M8,OPEN,,,,
+DEF-41,P3,M8,Параллельные запросы подсказок обходят бюджет модели на пакет,E-security,FIXED_UNVERIFIED,823bdef,,,phase 1 fix — re-verify on the integrated SHA
+DEF-42,P3,M8,Пример инъекции из требований не вырезается из промпта,E-security,OPEN,,,,
+DEF-43,P3,M9,Место упоминания сущности ищется как подстрока без учёта границ слов,A-M9,OPEN,,,,
+DEF-44,P3,M10,API принимает отклонение кандидата без причины,D-M10-lifecycle,OPEN,,,,
+DEF-45,P3,M10,Отклонённый черновик продвижения молча возвращает кандидата в «принят»,D-M10-lifecycle,OPEN,,,,
+DEF-46,P3,M10,Переоткрытый кандидат сохраняет подавление: после правки источника связь не возвращается,D-M10-lifecycle,OPEN,,,,
+DEF-47,P3,M10,После правки кандидата повторный прогон воссоздаёт исходную гипотезу,D-M10-lifecycle,OPEN,,,,
+DEF-48,P3,M10,Существование скрытой сущности выдаёт хеш triple_key и вид конца связи (скрытая уязвимость),D-M10-lifecycle,OPEN,,,,
+DEF-49,P3,M10,Разрез фрагмента по фиксированному смещению обрезает ключ — появляется фантомная сущность,C-M10-quality,OPEN,,,,
+DEF-50,P3,M10,Расхождения в документации M10,C-M10-quality,OPEN,,,,
+DEF-51,P3,"M8, M9",Ошибки в русских формулировках,H-M9M10-UI (+G for M8 copy),OPEN,,,,
+DEF-52,P3,M9,"Карта сущностей зажата: легенда обрезана, кнопка перекрывает подпись",H-M9M10-UI,OPEN,,,,
+DEF-53,P3,"M9, M10","Нет флагов включения M8, M9 и M10",MASTER,FIXED_UNVERIFIED,40c1e11 (part 1),,,
+D2,GitLab-staging,GitLab,Integrations page 503 on fail-closed repository,I-GitLab (done before this task),FIXED_VERIFIED,8a63517,test_gitlab.py / test_integration_config.py / test_nginx_limits.py / vitest integrations,Mac real GitLab 17/17 on 8a63517 (historical baseline),post-integration remote E2E: BLOCKED_EXTERNAL_DEPENDENCY until infra handoff
+D3,GitLab-staging,GitLab,Preflight hard-coded :443,I-GitLab (done before this task),FIXED_VERIFIED,a8282eb,test_gitlab.py / test_integration_config.py / test_nginx_limits.py / vitest integrations,Mac real GitLab 17/17 on 8a63517 (historical baseline),post-integration remote E2E: BLOCKED_EXTERNAL_DEPENDENCY until infra handoff
+D4,GitLab-staging,GitLab,Frontend nginx dies when backend not resolvable,I-GitLab (done before this task),FIXED_VERIFIED,d53cd8f,test_gitlab.py / test_integration_config.py / test_nginx_limits.py / vitest integrations,Mac real GitLab 17/17 on 8a63517 (historical baseline),post-integration remote E2E: BLOCKED_EXTERNAL_DEPENDENCY until infra handoff
+D5,GitLab-staging,GitLab,M10 MR title cut mid-phrase,I-GitLab (done before this task),FIXED_VERIFIED,d1d4ac9,test_gitlab.py / test_integration_config.py / test_nginx_limits.py / vitest integrations,Mac real GitLab 17/17 on 8a63517 (historical baseline),post-integration remote E2E: BLOCKED_EXTERNAL_DEPENDENCY until infra handoff
