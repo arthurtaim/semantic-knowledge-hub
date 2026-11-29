@@ -94,7 +94,7 @@ describe("DEF-21 a hypothesis is drawn, described and voiced unlike a declared o
 });
 
 describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is drawn", () => {
-  it("adds the other end as a node (read with the reader's rights); a hidden one is counted, never drawn", async () => {
+  it("adds the other end as a node (one batch read with the reader's rights); a hidden one is drawn unnamed", async () => {
     const TO_FAR = hypothesis({
       id: "e".repeat(32),
       object: { label: "Дальний справочник", kind: "dataset", resolution: "resolved", entity_id: FAR.id, candidates: [], proposed_key: null },
@@ -115,29 +115,33 @@ describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is
       { path: /\/api\/relationship-discovery\/candidates/, body: { items: [TO_FAR, FROM_HIDDEN, NOT_TOUCHING], total: 3, counts: {} } },
       { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS], [edge("r-ok", FLOW, ARIS, "reads_from", "verified", "читает из")]) },
       { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
-      { path: new RegExp(`/api/entity-graph/entities/${enc(FAR.id)}(\\?|$)`), body: detail(FAR) },
-      {
-        path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-SECRET/,
-        status: 404,
-        body: { code: "entity_not_found", message: "Сущность не найдена.", request_id: "t" },
-      },
+      // one batch for every end outside the neighbourhood; the entity the reader may not see is simply absent
+      { path: /\/api\/entity-graph\/entities\?.*ids=/, body: page([FAR]) },
       { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS]) },
     ]);
     renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
     expect(await screen.findByRole("group", { name: /Схема графа: 2 узла, 1 связь/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
-    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(`[data-node-id="${FAR.id}"]`)).not.toBeNull());
     const far = document.querySelector(`[data-node-id="${FAR.id}"]`);
     expect(far?.getAttribute("aria-label")).toMatch(/^Дальний справочник\. Датасет/);
     expect(document.querySelector(`[data-edge-id="hyp:${"e".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
     // a hypothesis between two entities outside the neighbourhood is not this map's business
     expect(document.querySelector(`[data-edge-id="hyp:${"a".repeat(32)}"]`)).toBeNull();
     expect(calls.some((c) => c.url.includes("INT-X"))).toBe(false);
-    // the entity the reader may not see is neither drawn nor named
-    expect(document.querySelector('[data-node-id="ent:integration:INT-SECRET"]')).toBeNull();
-    expect(document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`)).toBeNull();
-    await waitFor(() => expect(screen.getByText(/Не показано гипотез: 1/)).toBeInTheDocument());
-    expect(screen.queryByText(/INT-SECRET/)).toBeNull();
+    // the entity the reader may not see is drawn without a name: «скрытая сущность», its id nowhere in the page
+    expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
+    const hiddenEdge = document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`);
+    expect(hiddenEdge).toHaveClass("graph-edge--hypothesis");
+    const hiddenNode = document.querySelector(`[data-node-id="hyp:hidden:${"f".repeat(32)}:subject"]`);
+    expect(hiddenNode?.getAttribute("aria-label")).toMatch(/^скрытая сущность\. .*недоступна вам или вне фильтра статуса/);
+    expect(document.body.innerHTML).not.toContain("INT-SECRET");
+    expect(screen.getByText(/Гипотез к скрытым сущностям: 1/)).toBeInTheDocument();
+    // one batch request, no request per entity
+    const batch = calls.filter((c) => c.url.includes("ids="));
+    expect(batch).toHaveLength(1);
+    expect(decodeURIComponent(batch[0]!.url)).toContain(`ids=${FAR.id},ent:integration:INT-SECRET`);
+    expect(calls.some((c) => /\/entities\/ent%3A/.test(c.url) && !c.url.includes(enc(FLOW.id)))).toBe(false);
   });
 });
 

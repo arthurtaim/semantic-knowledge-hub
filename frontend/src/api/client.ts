@@ -663,7 +663,7 @@ export const api = {
 
   // --- M9 entity graph (read-only; computed from the reader's snapshot) ---
   entityOntology: () => request<EntityOntology>("/entity-graph/ontology"),
-  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number } = {}) =>
+  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number; ids?: string; predicate?: string } = {}) =>
     request<EntityPage>(`/entity-graph/entities${query({ ...params })}`),
   entity: (id: string, status?: string) =>
     request<EntityDetail>(`/entity-graph/entities/${encodeURIComponent(id)}${query({ status })}`),

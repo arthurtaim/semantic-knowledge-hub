@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidatePage, PromotionPreview, RelationCandidate } from "../api/types";
 import { RelationshipDiscoveryPage } from "../pages/RelationshipDiscoveryPage";
-import { detail, hypothesis, summary } from "./entityReviewFixtures";
+import { hypothesis, summary } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
 
 /* M8–M10 audit remediation of «Связи на проверке» (DEF-33, DEF-34, DEF-35, DEF-51): the preview is exactly what is
@@ -149,40 +149,59 @@ describe("DEF-34 a card shows the entity each name resolved to", () => {
     subject: { label: "INT-AUD-D3", kind: "integration", resolution: "new", entity_id: null, candidates: [], proposed_key: "INT-AUD-D3" },
     predicate: "reads_from",
     predicate_label: "читает из",
-    object: { label: "STAGE", kind: "system", resolution: "resolved", entity_id: ARIS_STAGE.id, candidates: [], proposed_key: null },
+    object: { label: "STAGE", kind: "system", resolution: "resolved", entity_id: ARIS_STAGE.id, candidates: [], proposed_key: null, entity_name: "STAGE", entity_scope: "SYS-ARIS" },
   });
   const AMBIGUOUS = hypothesis({
     id: "8".repeat(32),
     source_doc_id: "DEMO-RD-B",
-    object: { label: "STAGE", kind: "system", resolution: "ambiguous", entity_id: null, candidates: [ARIS_STAGE.id, CATIA_STAGE.id], proposed_key: null },
+    object: {
+      label: "STAGE",
+      kind: "system",
+      resolution: "ambiguous",
+      entity_id: null,
+      candidates: [ARIS_STAGE.id, CATIA_STAGE.id],
+      proposed_key: null,
+      candidate_entities: [
+        { id: ARIS_STAGE.id, name: "STAGE", scope: "SYS-ARIS", kind: "system" },
+        { id: CATIA_STAGE.id, name: "STAGE", scope: "SYS-CATIA", kind: "system" },
+      ],
+    },
   });
 
-  it("names the resolved entity (link, name, key, kind, scope) and the options of an ambiguous name", async () => {
-    mockApi([
-      ...BASE,
-      { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) },
-      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-ARIS/, body: detail(ARIS_STAGE) },
-      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-CATIA/, body: detail(CATIA_STAGE) },
-    ]);
+  it("names the resolved entity and the options of an ambiguous name from the candidate itself — no extra requests", async () => {
+    const calls = mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) }]);
     renderRoutes("/graph/discovery", ROUTES);
     const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
-    const link = await within(card).findByRole("link", { name: "STAGE" });
+    const link = within(card).getByRole("link", { name: "STAGE" });
     expect(link).toHaveAttribute("href", `/graph/entities?entity=${encodeURIComponent(ARIS_STAGE.id)}`);
     expect(card).toHaveTextContent("«STAGE» → STAGE · SYS-STAGE-ARIS · Система · область SYS-ARIS");
 
     const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
     const select = within(ambiguous).getByLabelText("Какая сущность «STAGE»");
-    expect(await within(select).findByRole("option", { name: "STAGE · SYS-STAGE-CATIA · область SYS-CATIA" })).toHaveValue(CATIA_STAGE.id);
+    expect(within(select).getByRole("option", { name: "STAGE · SYS-STAGE-CATIA · область SYS-CATIA" })).toHaveValue(CATIA_STAGE.id);
     expect(within(select).getByRole("option", { name: "STAGE · SYS-STAGE-ARIS · область SYS-ARIS" })).toHaveValue(ARIS_STAGE.id);
+    expect(calls.some((c) => c.url.includes("/api/entity-graph/"))).toBe(false);
   });
 
-  it("without the entity card (hidden, unknown) the key and kind from the id are still shown", async () => {
-    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) }]);
+  it("an end the reader's graph does not name is «скрытая сущность» — never its key or name", async () => {
+    const UNNAMED = hypothesis({
+      id: "9".repeat(32),
+      source_doc_id: "DEMO-RD-C",
+      object: { label: "Шина", kind: "system", resolution: "resolved", entity_id: "ent:system:SYS-SECRET-BUS", candidates: [], proposed_key: null },
+    });
+    const PARTLY = hypothesis({
+      id: "a".repeat(32),
+      source_doc_id: "DEMO-RD-D",
+      object: { ...AMBIGUOUS.object, candidate_entities: [{ id: ARIS_STAGE.id, name: "STAGE", scope: "SYS-ARIS", kind: "system" }] },
+    });
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([UNNAMED, PARTLY]) }]);
     renderRoutes("/graph/discovery", ROUTES);
-    const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
-    expect(card).toHaveTextContent("«STAGE» → SYS-STAGE-ARIS · Система");
-    const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
-    expect(within(within(ambiguous).getByLabelText("Какая сущность «STAGE»")).getByRole("option", { name: "SYS-STAGE-CATIA · Система" })).toBeInTheDocument();
+    const card = await screen.findByRole("article", { name: /INT-ARIS-CAT записывает в Шина/ });
+    expect(card).toHaveTextContent("«Шина» → скрытая сущность");
+    expect(card).not.toHaveTextContent("SYS-SECRET-BUS");
+    const select = within(screen.getByRole("region", { name: /DEMO-RD-D/ })).getByLabelText("Какая сущность «STAGE»");
+    expect(within(select).getByRole("option", { name: "скрытая сущность" })).toBeInTheDocument();
+    expect(select).not.toHaveTextContent("SYS-STAGE-CATIA");
   });
 });
 

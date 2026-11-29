@@ -24,6 +24,8 @@ import {
   ENTITY_KIND_ORDER,
   ENTITY_LABELS,
   ENTITY_STATUS_LABEL,
+  HIDDEN_END_PREFIX,
+  HIDDEN_ENTITY_LABEL,
   HYPOTHESIS_PREFIX,
   INCOMING_PHRASE,
   PREDICATE_LABEL,
@@ -309,7 +311,9 @@ export function EntityGraphPage() {
                   </span>
                 ) : null}
                 {overlay && hidden > 0 ? (
-                  <span className="muted">Не показано гипотез: {hidden} — вторая сущность недоступна вам или скрыта фильтром.</span>
+                  <span className="muted">
+                    Гипотез к скрытым сущностям: {hidden} — они недоступны вам или вне фильтра статуса и показаны без названия.
+                  </span>
                 ) : null}
               </div>
               <GraphCanvas
@@ -568,7 +572,8 @@ function endsOutside(nodes: GraphNode[], hypotheses: RelationCandidate[]): strin
  * Hypotheses that touch the shown neighbourhood: edges of origin `ai_suggestion` with ids `hyp:<candidate>` — drawn,
  * described and voiced as hypotheses (`describeEntityEdge` / `describeEntityNode`), never like a declared relation.
  * The other end is a node of the neighbourhood, a permitted entity outside it (`outside`, DEF-20) or a name the graph
- * does not know yet (`hyp:<key>`). An end the reader may not see is never drawn: it is only counted (`hidden`).
+ * does not know yet (`hyp:<key>`). An end the reader may not see (left out of the batch answer) is drawn as an unnamed
+ * «скрытая сущность» whose node id is not the entity's; such hypotheses are counted (`hidden`).
  */
 function overlayHypotheses(
   nodes: GraphNode[],
@@ -582,28 +587,33 @@ function overlayHypotheses(
   const extraNodes: GraphNode[] = [];
   const extraEdges: GraphEdge[] = [];
   let hidden = 0;
-  /** The node of an end: an id with the node to add (if new), `hidden` (not permitted) or null (not read yet). */
-  const endOf = (ep: RelationCandidate["subject"]): { id: string; node: GraphNode | null } | "hidden" | null => {
+  /** The node of an end: an id with the node to add (if new), or null while it is being read. */
+  const endOf = (h: RelationCandidate, side: "subject" | "object"): { id: string; node: GraphNode | null; hidden: boolean } | null => {
+    const ep = h[side];
     if (ep.entity_id) {
-      if (shown.has(ep.entity_id)) return { id: ep.entity_id, node: null };
+      if (shown.has(ep.entity_id)) return { id: ep.entity_id, node: null, hidden: false };
       const other = outside.get(ep.entity_id);
       if (other === undefined) return null;
-      return other ? { id: other.id, node: entityNode(other) } : "hidden";
+      if (other) return { id: other.id, node: entityNode(other), hidden: false };
+      const id = `${HIDDEN_END_PREFIX}${h.id}:${side}`;
+      const kind = ep.kind ?? "dataset";
+      return {
+        id,
+        node: entityNode({ id, kind, kind_label: "", key: "", name: HIDDEN_ENTITY_LABEL, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null }),
+        hidden: true,
+      };
     }
     const id = `${HYPOTHESIS_PREFIX}${ep.proposed_key ?? ep.label}`;
     const node = entityNode({ id, kind: ep.kind ?? "dataset", kind_label: "", key: ep.proposed_key ?? ep.label, name: ep.label, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null });
-    return { id, node };
+    return { id, node, hidden: false };
   };
   for (const h of hypotheses) {
     const touches = (h.subject.entity_id && shown.has(h.subject.entity_id)) || (h.object.entity_id && shown.has(h.object.entity_id));
     if (!touches) continue;
-    const source = endOf(h.subject);
-    const target = endOf(h.object);
-    if (source === "hidden" || target === "hidden") {
-      hidden += 1;
-      continue;
-    }
+    const source = endOf(h, "subject");
+    const target = endOf(h, "object");
     if (!source || !target) continue;
+    if (source.hidden || target.hidden) hidden += 1;
     for (const end of [source, target]) {
       if (end.node && !ids.has(end.id)) {
         ids.add(end.id);
