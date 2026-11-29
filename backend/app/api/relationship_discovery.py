@@ -61,20 +61,36 @@ class RunOut(BaseModel):
     note: str | None
 
 
+class EntityChoiceOut(BaseModel):
+    id: str
+    name: str
+    scope: str | None
+    kind: str
+
+
 class EndpointOut(BaseModel):
+    """An end of a candidate as THIS reader may see it: an entity they cannot read is not named and leaves no kind,
+    id or ambiguity candidate behind (DEF-48)."""
+
     label: str
     kind: str | None
     resolution: str
     entity_id: str | None
     candidates: list[str]
     proposed_key: str | None
+    entity_name: str | None = None  # the resolved entity's canonical name (reader's graph)
+    entity_scope: str | None = None
+    candidate_entities: list[EntityChoiceOut] = []  # an ambiguous end: the entities to choose from, named
 
 
 class ConflictOut(BaseModel):
+    kind: str = "negation"  # negation | opposite_direction | competing_constraint
     source_doc_id: str
     excerpt: str
-    start_offset: int
-    end_offset: int
+    start_offset: int | None  # None: a declaration without a quote
+    end_offset: int | None
+    requires_reason: bool = True  # accept needs a reason (`conflict_reason_required`)
+    message: str | None = None
 
 
 class EventOut(BaseModel):

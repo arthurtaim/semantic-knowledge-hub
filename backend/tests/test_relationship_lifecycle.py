@@ -1,11 +1,13 @@
 """M10 candidate lifecycle remediation (independent audit M8–M10 at b86da94, agent D): DEF-44 (a rejection needs a
 reason), DEF-46 (a reopen lifts the suppression), DEF-47 (an edit supersedes the original hypothesis), DEF-31 and
-audit O5 (an honest run status), DEF-45 (a draft closed without merge is visible on the candidate), the additive store
-schema v2. Synthetic documents only."""
+audit O5 (an honest run status), DEF-45 (a draft closed without merge is visible on the candidate), DEF-48 (a hidden entity
+leaves no trace in a visible candidate) with the endpoint names the page needs, the additive store schema v2. Synthetic documents only."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -15,7 +17,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.knowledge.records import assemble_snapshot
+from app.domain.models import UserContext
 from tests.conftest import CLIENT_HEADERS, write_doc
+from tests.support.work_identity import ServerSideTestIdentity
 from tests.test_relationship_discovery import (  # noqa: F401 — `kb` is a fixture
     ALPHA,
     API,
@@ -535,3 +540,117 @@ def test_def45_a_source_changed_after_the_rejected_draft_is_stale(
     assert client.post("/api/index/sync").status_code in (200, 202)
     detail = _detail(client, cand["id"])
     assert detail["review_state"] == "stale" and detail["events"][-1]["action"] == "draft_rejected"
+
+
+# --- DEF-48 + endpoint names for the page (agent H): reader-scoped endpoints, hash and kind ------------------------------
+def _as_guest(client: TestClient, hidden: set[str]) -> None:
+    """From now on the client is `guest`, who cannot read the `hidden` documents (the actor keeps the full view)."""
+    container = client.app.state.container  # type: ignore[attr-defined]
+    knowledge = container.knowledge
+    original = knowledge.snapshot
+    full = client.portal.call(original, UserContext(user_id="local-demo-user", display_name="d"))  # type: ignore[union-attr]
+    guest = assemble_snapshot(
+        [d for d in full.documents.values() if d.id not in hidden], full.version + "-g", []
+    )
+
+    async def scoped(user: UserContext) -> Any:
+        return guest if user.user_id == "guest" else await original(user)
+
+    knowledge.snapshot = scoped
+    identity = ServerSideTestIdentity()
+    identity.current = UserContext(user_id="guest", display_name="Guest", roles=[], is_demo=True)
+    container.identity = identity
+
+
+ENTITY_REGISTRY = doc(
+    "DEMO-RD-REG",
+    "# Реестр\n\nСинтетический реестр сущностей.\n",
+    extra=(
+        "entities:\n"
+        "  - key: INT-HR-FEED\n    kind: integration\n    name: HR feed\n"
+        "  - key: SYS-STAGE-ARIS\n    kind: system\n    name: STAGE\n    scope: ARIS\n"
+        "  - key: SYS-STAGE-CATIA\n    kind: system\n    name: STAGE\n    scope: CATIA\n"
+        "  - key: INT-STAGE-LOAD\n    kind: integration\n    name: Загрузка STAGE\n"
+    ),
+)
+SECRET_REGISTRY = doc(
+    "DEMO-RD-SECRET",
+    "# Секрет\n\nСинтетика.\n",
+    extra="entities:\n  - key: DATASET-SECRET-X\n    kind: dataset\n    name: Тайный датасет\n",
+)
+HIDDEN_LINK = "ent:integration:INT-HR-FEED|writes_to|ent:dataset:DATASET-SECRET-X"
+
+
+def _opaque(triple: str) -> str:
+    return hashlib.sha256(triple.encode()).hexdigest()[:20]
+
+
+@pytest.mark.usefixtures("kb")
+def test_def48_a_hidden_entity_leaves_no_trace_in_a_visible_candidate(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-REG.md", ENTITY_REGISTRY)
+    write_doc(workspace, "DEMO-RD-SECRET.md", SECRET_REGISTRY)
+    write_doc(
+        workspace,
+        "DEMO-RD-VIS.md",
+        doc("DEMO-RD-VIS", "# Видимый\n\nИнтеграция INT-HR-FEED записывает в Тайный датасет.\n"),
+    )
+    # a visible denial that names the hidden entity by KEY: equal to the alias only for someone who knows the alias
+    write_doc(
+        workspace,
+        "DEMO-RD-NEG.md",
+        doc("DEMO-RD-NEG", "# Опровержение\n\nINT-HR-FEED не записывает в DATASET-SECRET-X.\n"),
+    )
+    client = client_factory()
+    run(client, mode="rules")
+    actor = _one(client, "DEMO-RD-VIS")
+    assert actor["object"]["entity_id"] == "ent:dataset:DATASET-SECRET-X"
+    assert actor["object"]["entity_name"] == "Тайный датасет" and actor["triple_key"] == _opaque(HIDDEN_LINK)
+    assert [c["source_doc_id"] for c in actor["conflicts"]] == ["DEMO-RD-NEG"]
+    _as_guest(client, {"DEMO-RD-SECRET"})
+    listed = _one(client, "DEMO-RD-VIS")
+    detail = _detail(client, actor["id"])
+    for view in (listed, detail):
+        assert view["object"] == {
+            "label": "Тайный датасет",
+            "kind": None,
+            "resolution": "unknown",
+            "entity_id": None,
+            "candidates": [],
+            "proposed_key": None,
+            "entity_name": None,
+            "entity_scope": None,
+            "candidate_entities": [],
+        }
+        assert view["triple_key"] == _opaque("ent:integration:INT-HR-FEED|writes_to|label:тайный датасет")
+        assert view["conflicts"] == []  # «Тайный датасет» = DATASET-SECRET-X is the hidden alias itself
+        assert "SECRET-X" not in json.dumps(
+            {k: v for k, v in view.items() if k != "events"}, ensure_ascii=False
+        )
+    assert "SECRET-X" not in json.dumps(detail["events"], ensure_ascii=False)
+    accept = review(
+        client, listed, "accept"
+    )  # an unknown end must be named first — the same as for a nonexistent one
+    assert accept.status_code == 422 and accept.json()["code"] == "endpoint_unresolved"
+
+
+def test_endpoints_carry_entity_names_and_scopes_for_the_page(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-REG.md", ENTITY_REGISTRY)
+    write_doc(workspace, "DEMO-RD-STAGE.md", STAGE_FLOW)
+    client = client_factory()
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-STAGE")
+    assert cand["subject"]["entity_name"] == "Загрузка STAGE" and cand["subject"]["candidate_entities"] == []
+    assert cand["object"]["resolution"] == "ambiguous" and cand["object"]["entity_name"] is None
+    assert cand["object"]["candidates"] == ["ent:system:SYS-STAGE-ARIS", "ent:system:SYS-STAGE-CATIA"]
+    assert cand["object"]["candidate_entities"] == [
+        {"id": "ent:system:SYS-STAGE-ARIS", "name": "STAGE", "scope": "ARIS", "kind": "system"},
+        {"id": "ent:system:SYS-STAGE-CATIA", "name": "STAGE", "scope": "CATIA", "kind": "system"},
+    ]
+    _as_guest(client, {"DEMO-RD-REG"})  # the registry hidden: the guest sees none of these entities
+    guest = _one(client, "DEMO-RD-STAGE")
+    assert guest["object"]["candidate_entities"] == [] and guest["object"]["candidates"] == []
+    assert guest["subject"]["entity_name"] is None and guest["subject"]["kind"] is None

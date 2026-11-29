@@ -17,7 +17,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -28,6 +28,7 @@ from app.domain.entities import (
     EntityKind,
     EntityPredicate,
     entity_id,
+    normalize_label,
     predicate_allows,
 )
 from app.domain.models import DocStatus, UserContext
@@ -82,20 +83,88 @@ def _endpoint_json(ep: Endpoint) -> str:
 
 
 def _reader_endpoint(raw: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
-    """The endpoint as THIS reader may see it: an entity id (or ambiguity candidates) outside the reader's graph is
-    dropped, so a candidate never reveals an entity of a document the reader cannot open."""
+    """The endpoint as THIS reader may see it (DEF-48): an entity outside the reader's graph is not named, and nothing
+    derived from it stays — no id, no kind (it came from the hidden declaration), no ambiguity candidate — so the end
+    looks exactly like a name the reader's own graph does not know (unreadable and nonexistent are the same)."""
     ep = dict(raw)
-    shown = [c for c in ep.get("candidates") or [] if c in graph.entities]
+    listed = list(ep.get("candidates") or [])
+    shown = [c for c in listed if c in graph.entities]
     if ep.get("entity_id") and ep["entity_id"] not in graph.entities:
-        ep["entity_id"], ep["resolution"] = None, "unknown"
-    if ep.get("resolution") == "ambiguous" and len(shown) < 2:
-        ep["resolution"], shown = "unknown", []
+        ep.update(entity_id=None, resolution="unknown", kind=None, proposed_key=None)
+        shown = []
+    elif ep.get("resolution") == "ambiguous" and len(shown) < len(listed):
+        if len(shown) < 2:
+            ep.update(resolution="unknown", kind=None)
+            shown = []
+        else:  # the kind of the ambiguity as the reader's own entities give it
+            kinds = {graph.entities[c].kind for c in shown}
+            ep["kind"] = next(iter(kinds)) if len(kinds) == 1 else None
     ep["candidates"] = shown
     return ep
 
 
+def _reader_ref(ep: dict[str, Any]) -> str:
+    """`Endpoint.ref` of a reader-scoped end: the visible entity id, else the normalized label."""
+    return str(ep.get("entity_id") or f"label:{normalize_label(str(ep.get('label') or ''))}")
+
+
+def _shown_endpoint(ep: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
+    """A reader-scoped end plus what the page shows about it without N extra requests: the name and scope of a
+    resolved entity and, for an ambiguous end, its candidate entities — all from the reader's graph."""
+    ent = graph.entities.get(str(ep.get("entity_id"))) if ep.get("entity_id") else None
+    choices = [graph.entities[c] for c in ep.get("candidates") or [] if c in graph.entities]
+    return {
+        **ep,
+        "entity_name": ent.canonical_name if ent else None,
+        "entity_scope": ent.scope if ent else None,
+        "candidate_entities": [
+            {"id": e.id, "name": e.canonical_name, "scope": e.scope, "kind": e.kind}
+            for e in (choices if ep.get("resolution") == "ambiguous" else [])
+        ],
+    }
+
+
 def _opaque(triple_key: str) -> str:
     return hashlib.sha256(triple_key.encode("utf-8")).hexdigest()[:20]
+
+
+@dataclass
+class _ReaderScope:
+    """Everything one request computes candidate views from — ONLY what this reader may see: their snapshot and
+    entity graph, candidates and current denials of their documents, and every endpoint / triple as filtered for them
+    (DEF-48: a comparison or hash of stored, unfiltered endpoints would reveal a hidden entity)."""
+
+    snapshot: KnowledgeSnapshot
+    graph: EntityGraph
+    rows: list[dict[str, Any]]
+    negatives: list[dict[str, Any]]
+    _ends: dict[str, tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=dict)
+    _support: dict[str, set[str]] | None = None
+
+    def endpoints(self, row: dict[str, Any], key: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        key = key or str(row["id"])
+        if key not in self._ends:
+            self._ends[key] = (
+                _reader_endpoint(json.loads(row["subject_json"]), self.graph),
+                _reader_endpoint(json.loads(row["object_json"]), self.graph),
+            )
+        return self._ends[key]
+
+    def triple(self, row: dict[str, Any], key: str | None = None) -> str:
+        subject, obj = self.endpoints(row, key)
+        return f"{_reader_ref(subject)}|{row['predicate']}|{_reader_ref(obj)}"
+
+    def negative_triple(self, negative: dict[str, Any]) -> str:
+        return self.triple(negative, f"negative:{negative['id']}")
+
+    def supporting(self, row: dict[str, Any]) -> int:
+        """Documents of this reader proposing the same relation as they see it (rejected ones do not support)."""
+        if self._support is None:
+            self._support = {}
+            for r in self.rows:
+                if r["review_state"] != "rejected":
+                    self._support.setdefault(self.triple(r), set()).add(str(r["source_doc_id"]))
+        return len(self._support.get(self.triple(row), ()))
 
 
 _HIDDEN_EVENT_KEYS = {"subject_json", "object_json", "triple_key"}
@@ -463,20 +532,28 @@ class RelationshipDiscoveryService:
                 proposal_id=pid,
             )
 
-    def _view(
-        self,
-        row: dict[str, Any],
-        snapshot: KnowledgeSnapshot,
-        graph: EntityGraph,
-        rows: list[dict[str, Any]],
-        negatives: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+    def _conflicts(self, row: dict[str, Any], scope: _ReaderScope) -> list[dict[str, Any]]:
+        """What contradicts the relation, as THIS reader sees it: the current text of another document they can open
+        denies it (`negation`). Every conflict names its source; nothing is resolved automatically."""
+        triple = scope.triple(row)
+        return [
+            {
+                "kind": "negation",
+                "source_doc_id": n["source_doc_id"],
+                "excerpt": n["excerpt"],
+                "start_offset": n["start_offset"],
+                "end_offset": n["end_offset"],
+                "requires_reason": True,
+                "message": f"Документ {n['source_doc_id']} отрицает эту связь.",
+            }
+            for n in scope.negatives
+            if scope.negative_triple(n) == triple
+        ]
+
+    def _view(self, row: dict[str, Any], scope: _ReaderScope) -> dict[str, Any]:
+        snapshot, graph = scope.snapshot, scope.graph
         doc = snapshot.get(row["source_doc_id"])
-        same = {
-            r["source_doc_id"]
-            for r in rows
-            if r["triple_key"] == row["triple_key"] and r["review_state"] != "rejected"
-        }
+        subject, obj = scope.endpoints(row)
         return {
             "id": row["id"],
             "extraction_run_id": row["run_id"],
@@ -485,12 +562,13 @@ class RelationshipDiscoveryService:
             "source_revision": row["source_revision"],
             "current_source_revision": doc.revision if doc else None,
             "source_status": row["source_status"],
-            "triple_key": _opaque(row["triple_key"]),
-            "supporting_documents": len(same),
-            "subject": _reader_endpoint(json.loads(row["subject_json"]), graph),
+            # a hash of the relation AS THIS READER SEES IT: never of an entity id they cannot read (DEF-48)
+            "triple_key": _opaque(scope.triple(row)),
+            "supporting_documents": scope.supporting(row),
+            "subject": _shown_endpoint(subject, graph),
             "predicate": row["predicate"],
             "predicate_label": PREDICATE_LABELS.get(row["predicate"], row["predicate"]),
-            "object": _reader_endpoint(json.loads(row["object_json"]), graph),
+            "object": _shown_endpoint(obj, graph),
             "section": row["section"],
             "start_offset": row["start_offset"],
             "end_offset": row["end_offset"],
@@ -511,29 +589,23 @@ class RelationshipDiscoveryService:
             "proposal_id": row["proposal_id"],
             "revision": row["revision"],
             "created_at": row["created_at"],
-            "conflicts": [
-                {
-                    "source_doc_id": n["source_doc_id"],
-                    "excerpt": n["excerpt"],
-                    "start_offset": n["start_offset"],
-                    "end_offset": n["end_offset"],
-                }
-                for n in negatives
-                if n["triple_key"] == row["triple_key"]
-            ],
+            "conflicts": self._conflicts(row, scope),
         }
+
+    def _reader_scope(self, snapshot: KnowledgeSnapshot, graph: EntityGraph) -> _ReaderScope:
+        visible = {d.id for d in snapshot.documents.values()}
+        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
+        return _ReaderScope(snapshot, graph, rows, self._current_negatives(snapshot))
 
     async def list_candidates(
         self, user: UserContext, state: str | None = None, document_id: str | None = None
     ) -> list[dict[str, Any]]:
         snapshot, graph = await self._scope(user)
-        visible = {d.id for d in snapshot.documents.values()}
-        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        self._reconcile_drafts(rows)
-        negatives = self._current_negatives(snapshot)
+        scope = self._reader_scope(snapshot, graph)
+        self._reconcile_drafts(scope.rows)
         views = [
-            self._view(r, snapshot, graph, rows, negatives)
-            for r in rows
+            self._view(r, scope)
+            for r in scope.rows
             if document_id is None or r["source_doc_id"] == document_id
         ]
         if state in (None, "", "open"):
@@ -556,9 +628,7 @@ class RelationshipDiscoveryService:
     async def get_candidate(self, user: UserContext, candidate_id: str) -> dict[str, Any]:
         row, snapshot, graph = await self._visible(user, candidate_id)
         self._reconcile_drafts([row])
-        visible = {d.id for d in snapshot.documents.values()}
-        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        view = self._view(row, snapshot, graph, rows, self._current_negatives(snapshot))
+        view = self._view(row, self._reader_scope(snapshot, graph))
 
         def shown(raw: str) -> dict[str, Any]:  # endpoint JSON may name entities the reader cannot see
             data = json.loads(raw)
@@ -642,8 +712,9 @@ class RelationshipDiscoveryService:
                         "endpoint_unresolved",
                         f"Уточните сущность «{ep.label}»: выберите существующую или задайте ключ.",
                     )
-            negatives = [n for n in self._current_negatives(snapshot) if n["triple_key"] == row["triple_key"]]
-            if negatives and not (reason and reason.strip()):
+            # the conflicts this reader is shown — never one they cannot see (DEF-48)
+            conflicts = self._conflicts(row, self._reader_scope(snapshot, graph))
+            if any(c["requires_reason"] for c in conflicts) and not (reason and reason.strip()):
                 raise ApiError(
                     422,
                     "conflict_reason_required",
