@@ -89,6 +89,23 @@ class IdentityProvider(Protocol):
     def resolve(self, request: Request) -> UserContext: ...
 
 
+def may_read_draft(
+    user: UserContext, *, author: str, concerns_existing_document: bool, document_readable: bool
+) -> bool:
+    """Per-reader visibility of a change proposal ("draft", DEF-36) — decided on the server, on every read.
+
+    A draft carries document text (`base_content`, `proposed_content`, the diff), so the action right alone
+    (`read_knowledge`) is not enough:
+    - its author always reads it (the base text is what they saw when they created it);
+    - anyone else reads it only when it concerns an existing document that is in THEIR snapshot (an UPDATE — also the
+      ones M8 import and M10 promotion create — or a merged CREATE). Someone else's unmerged new-document draft
+      stays private: a reviewer role for colleagues' new documents is a policy decision of the SSO rollout.
+    The caller answers an unreadable draft exactly like a missing one (404 `proposal_not_found`)."""
+    if author == user.user_id:
+        return True
+    return concerns_existing_document and document_readable
+
+
 def ensure_allowed(policy: AuthorizationPolicy, user: UserContext, action: Action) -> None:
     """Secondary check inside a route (e.g. a search that also reaches Confluence)."""
     if not policy.allows(user, action):

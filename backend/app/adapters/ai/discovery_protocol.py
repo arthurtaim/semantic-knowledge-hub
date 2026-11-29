@@ -1,7 +1,8 @@
 """Model-agnostic protocol of M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md «Модель»).
 
 ONE system prompt + ONE user message per document text → the raw reply; THIS module builds both and parses the reply
-strictly. The text is DATA (delimited, `<<<`/`>>>` escaped, prompt-injection redacted, capped). The reply carries only
+strictly. The text is untrusted DATA (`app/adapters/ai/untrusted.py`: capped, likely secrets masked, delimiters
+escaped, heuristic instruction phrases redacted, and the block is followed by a reminder). The reply carries only
 HYPOTHESES — entities and typed relations, each with a verbatim quote; `app/services/relationship_discovery/extract.py`
 verifies every one and drops what it cannot ground. A reply never carries an action: unknown keys (`status`,
 `publish`, …) are ignored, and nothing in it is ever treated as verified.
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.adapters.ai.base import AIProviderError, RelationDiscoveryRequest
-from app.domain.safety import redact_prompt_injection
+from app.adapters.ai.untrusted import DATA_REMINDER, escape_delimiters, untrusted
 
 PROMPT_VERSION = "skh-relations/1"
 MARKER = "Режим извлечения связей SKH."
@@ -38,7 +39,6 @@ PROMPT = f"""{MARKER}
 MAX_TEXT = 6000
 MAX_REPLY = 16384
 MAX_ITEMS = 40
-_DELIMITER_RE = re.compile(r"<<<|>>>")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -67,8 +67,7 @@ class DiscoveryReply:
     relations: list[ReplyRelation] = field(default_factory=list)
 
 
-def _escape(text: str) -> str:
-    return _DELIMITER_RE.sub(lambda m: "‹‹‹" if m.group(0) == "<<<" else "›››", text)
+_escape = escape_delimiters
 
 
 def system_prompt() -> str:
@@ -76,7 +75,7 @@ def system_prompt() -> str:
 
 
 def build_message(request: RelationDiscoveryRequest) -> str:
-    text, _redacted = redact_prompt_injection(request.text[:MAX_TEXT])
+    text = untrusted(request.text, MAX_TEXT).text
     return "\n\n".join(
         [
             f"Документ: {_escape(request.document_id[:128])}",
@@ -89,7 +88,8 @@ def build_message(request: RelationDiscoveryRequest) -> str:
                 _escape(f"{key} ({kind}) — {name}") for key, kind, name in request.known_entities[:120]
             )
             + "\n<<<END KNOWN>>>",
-            f"<<<TEXT>>>\n{_escape(text)}\n<<<END TEXT>>>",
+            f"<<<TEXT>>>\n{text}\n<<<END TEXT>>>",
+            DATA_REMINDER,
         ]
     )
 

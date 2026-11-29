@@ -116,7 +116,8 @@ class OnboardingSuggester:
             ):
                 states[row["id"]] = "skipped"
                 continue
-            if sensitive_kinds(row["content"]):  # DEF-06: a likely secret never reaches a model prompt
+            # DEF-06: a likely secret — in the text OR in the file name, both go into the prompt — never reaches a model
+            if sensitive_kinds(row["content"]) or sensitive_kinds(row["path"]):
                 states[row["id"]] = "skipped"
                 notes.append("Файлы с вероятными секретами или персональными данными модели не отправляются.")
                 continue
