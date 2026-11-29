@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.knowledge.records import assemble_snapshot
 from app.api.entity_graph import _View
+from app.domain.entities import locate_quote, whole_quote_span
 from app.domain.models import DocumentRecord, UserContext
 from app.services.entity_graph import EntityGraph, build_entity_graph
 from tests.conftest import write_doc
@@ -672,3 +673,52 @@ def test_gate_a_round_trip_with_a_one_sentence_quote_and_the_audit_quote_refused
     assert (
         evidence["revision"] == after["revision"] != doc["revision"] and evidence["owner"] == after["owner"]
     )
+
+
+# --- DEF-51 (M9 part): a quote span keeps its closing (and opening) quotation marks -----------------------------------
+@pytest.mark.parametrize(
+    ("quote", "body", "shown"),
+    [
+        (
+            "INT-Q-FLOW записывает итоги в «Реестр Q»",
+            "Поток INT-Q-FLOW записывает итоги в «Реестр Q» каждую ночь.",
+            "INT-Q-FLOW записывает итоги в «Реестр Q»",
+        ),
+        (
+            "«Поток Q» записывает итоги в DS-Q-LEDGER",
+            "Сначала: «Поток Q» записывает итоги в DS-Q-LEDGER каждую ночь.",
+            "«Поток Q» записывает итоги в DS-Q-LEDGER",
+        ),
+        (
+            "INT-Q-FLOW записывает model_code в DS-Q-LEDGER",
+            "INT-Q-FLOW записывает `model_code` в DS-Q-LEDGER каждую ночь.",
+            "INT-Q-FLOW записывает `model_code` в DS-Q-LEDGER",
+        ),
+        (
+            "INT-Q-FLOW записывает итоги в “DS-Q-LEDGER”",
+            "INT-Q-FLOW записывает итоги в “DS-Q-LEDGER”, затем сверяет.",
+            "INT-Q-FLOW записывает итоги в “DS-Q-LEDGER”",
+        ),
+        (  # balanced already: nothing is added
+            "INT-Q-FLOW записывает итоги в DS-Q-LEDGER",
+            "«INT-Q-FLOW записывает итоги в DS-Q-LEDGER»",
+            "INT-Q-FLOW записывает итоги в DS-Q-LEDGER",
+        ),
+    ],
+)
+def test_def51_an_evidence_excerpt_keeps_its_quotation_marks(quote: str, body: str, shown: str) -> None:
+    graph = _projection(_q(quote.replace('"', '\\"'), body))
+    edge = graph.relation(*Q_EDGE)
+    assert edge is not None, _codes(graph)
+    ev = edge.evidence[0]
+    assert ev.excerpt == shown
+    assert ev.start_offset is not None and ev.end_offset is not None
+    assert body.find(shown) >= 0 and ev.excerpt == ("# Q\n\n" + body + "\n")[ev.start_offset : ev.end_offset]
+    assert ev.snippet_hash == hashlib.sha256(shown.encode()).hexdigest()
+
+
+def test_def51_locate_quote_itself_is_unchanged_for_m10() -> None:
+    body = "Поток INT-Q-FLOW записывает итоги в «Реестр Q» каждую ночь."
+    start, end = locate_quote("INT-Q-FLOW записывает итоги в «Реестр Q»", body)  # type: ignore[misc]
+    assert body[start:end] == "INT-Q-FLOW записывает итоги в «Реестр Q"  # M10 stores hashes of these spans
+    assert body[slice(*whole_quote_span(body, (start, end)))] == "INT-Q-FLOW записывает итоги в «Реестр Q»"

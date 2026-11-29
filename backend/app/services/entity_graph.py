@@ -30,6 +30,7 @@ from app.domain.entities import (
     locate_quote,
     normalize_label,
     predicate_allows,
+    whole_quote_span,
 )
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.errors import ApiError
@@ -524,7 +525,8 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     )
                 )
                 continue
-            span = locate_quote(rel.quote, doc.body) if rel.quote else None
+            located = locate_quote(rel.quote, doc.body) if rel.quote else None
+            span = whole_quote_span(doc.body, located) if located else None
             problem = None
             if span is not None:
                 if doc.id not in sentences:
