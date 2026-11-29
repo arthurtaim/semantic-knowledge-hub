@@ -188,6 +188,13 @@ SKH_LIVE_TESTS=1 SKH_CLAUDE_LIVE_URL=http://127.0.0.1:5180 \
   backend при старте и на каждом запросе не меняются.
 - Выключить: `SKH_PUBLIC_ACCESS=false` и `deploy/claude-test/stack.sh up -d --remove-orphans`.
 
+**Серверные overlay, которые переживают выкладку.** `deploy.sh` и `stack.sh` собирают фиксированный набор compose-файлов.
+Overlay вне git (например, чтение GitLab демо: `/opt/skh-gitlab-link/gitlab-link.override.yml`) перечисляется в
+серверном `claude-test.env` переменной `SKH_EXTRA_COMPOSE_FILES` — абсолютные пути через двоеточие; там же
+`SKH_GITLAB_PROJECT_ID` (числовой ID проекта). Если перечисленного файла нет или путь относительный, `stack.sh`
+завершается с кодом 2 и ничего не запускает — интеграция не пропадает молча. Без переменной набор файлов прежний.
+Откат: убрать две строки из env и выполнить `deploy.sh` (демо снова читает локальную папку).
+
 **Авторизация.** Токен создаётся только официальной командой `claude setup-token` (вход в claude.ai в браузере)
 и хранится в одном файле `/opt/semantic-kb-claude-test/secrets/claude_code_oauth_token` (владелец — uid воркера,
 права 600). Авторизационные файлы других проектов и пользователей не копируются и не монтируются. Отзыв —
