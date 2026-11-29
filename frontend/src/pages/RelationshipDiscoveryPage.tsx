@@ -6,6 +6,7 @@ import type {
   CandidateReview,
   DiscoveryRun,
   DiscoveryStatus,
+  EntitySummary,
   PromotionPreview,
   PromotionResult,
   RelationCandidate,
@@ -13,7 +14,17 @@ import type {
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { GraphViewsNav } from "../components/GraphViewsNav";
 import { Button } from "../components/ui/Button";
-import { ENTITY_KIND_LABEL, ENTITY_KIND_ORDER, PREDICATE_LABEL, shortRevision } from "../lib/entityGraph";
+import {
+  ENTITY_KIND_LABEL,
+  ENTITY_KIND_ORDER,
+  PREDICATE_LABEL,
+  entityOptionLabel,
+  parseEntityId,
+  shortRevision,
+  useEntitySummaries,
+} from "../lib/entityGraph";
+import { pluralRu } from "../lib/labels";
+import { quoteHref } from "../lib/quoteLink";
 import { newRequestId } from "../lib/requestId";
 
 /**
@@ -57,9 +68,39 @@ function err(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, "client_error", String(e), null);
 }
 
+/** What a preview depends on for one candidate: a reload that changes it makes the preview stale (DEF-33). */
+function previewKey(c: RelationCandidate): string {
+  return `${c.revision}|${c.source_revision}|${c.review_state}`;
+}
+
+/** At most this many entity cards are read to name resolved ends and ambiguous options (the API has no batch). */
+const NAME_LOOKUP_LIMIT = 60;
+
+type EntityNames = ReadonlyMap<string, EntitySummary | null>;
+
+/** DEF-34: «STAGE» → the entity it resolved to — name (a link to its card), key, kind and scope. */
+function ResolvedEndpoint({ ep, names }: { ep: CandidateEndpoint; names: EntityNames }) {
+  if (ep.resolution !== "resolved" || !ep.entity_id) return null;
+  const found = names.get(ep.entity_id);
+  const { kind, key } = parseEntityId(ep.entity_id);
+  const href = `/graph/entities?entity=${encodeURIComponent(ep.entity_id)}`;
+  const kindLabel = found?.kind_label ?? (kind ? ENTITY_KIND_LABEL[kind] : null);
+  return (
+    <p className="candidate__endpoint candidate__endpoint--resolved">
+      «{ep.label}» → {found ? <Link to={href}>{found.name}</Link> : <Link to={href}>{key}</Link>}
+      {found ? ` · ${found.key}` : ""}
+      {kindLabel ? ` · ${kindLabel}` : ""}
+      {found?.scope ? ` · область ${found.scope}` : ""}
+    </p>
+  );
+}
+
 function endpointNote(ep: CandidateEndpoint): string | null {
   if (ep.resolution === "resolved") return null;
-  if (ep.resolution === "ambiguous") return `«${ep.label}» неоднозначно: ${ep.candidates.length} сущности`;
+  if (ep.resolution === "ambiguous") {
+    const n = ep.candidates.length;
+    return `«${ep.label}» неоднозначно: ${pluralRu(n, "подходит", "подходят", "подходят")} ${n} ${pluralRu(n, "сущность", "сущности", "сущностей")} — выберите одну`;
+  }
   if (ep.proposed_key) return `новая сущность ${ep.proposed_key}`;
   return `«${ep.label}»: задайте ключ новой сущности`;
 }
@@ -75,8 +116,10 @@ export function RelationshipDiscoveryPage() {
   const [mode, setMode] = useState<"auto" | "rules" | "model">("auto");
   const [running, setRunning] = useState<DiscoveryRun | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // the preview and the exact selection it was made for: a changed selection drops it (DEF-33)
-  const [preview, setPreview] = useState<{ ids: string[]; plan: PromotionPreview } | null>(null);
+  // the preview and the exact selection it was made for (with each candidate as it was then): a changed selection, a
+  // review, or a reload that shows one of them changed drops it; an answer to an older selection is ignored (DEF-33)
+  const [preview, setPreview] = useState<{ ids: string[]; plan: PromotionPreview; seen: Record<string, string> } | null>(null);
+  const selectionVersion = useRef(0);
   const [result, setResult] = useState<PromotionResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -127,9 +170,31 @@ export function RelationshipDiscoveryPage() {
     }
   }
 
+  /** Anything that changes what a submit would send: the shown preview no longer applies. */
+  function dropPreview() {
+    selectionVersion.current += 1;
+    setPreview(null);
+  }
+
+  // a reload may show a previewed candidate changed (another reviewer, a new run) or a selected one no longer accepted
+  useEffect(() => {
+    if (!items) return;
+    const byId = new Map(items.map((c) => [c.id, c]));
+    const leaving = [...selected].filter((id) => {
+      const c = byId.get(id);
+      return c !== undefined && c.review_state !== "accepted_for_submission";
+    });
+    const changed = preview?.ids.some((id) => {
+      const c = byId.get(id);
+      return c !== undefined && previewKey(c) !== preview.seen[id];
+    });
+    if (leaving.length) setSelected((prev) => new Set([...prev].filter((id) => !leaving.includes(id))));
+    if (preview && (leaving.length || changed)) dropPreview();
+  }, [items, selected, preview]);
+
   async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
     setActionError(null);
-    setPreview(null); // a reviewed candidate changes what a submit would send: check it again
+    dropPreview(); // a reviewed candidate changes what a submit would send: check it again
     try {
       await api.discoveryReview(candidate.id, {
         expected_source_revision: candidate.source_revision,
@@ -146,9 +211,14 @@ export function RelationshipDiscoveryPage() {
   async function check() {
     setActionError(null);
     setResult(null);
+    const version = selectionVersion.current;
+    const ids = [...selected];
+    const byId = new Map((items ?? []).map((c) => [c.id, c]));
+    const seen = Object.fromEntries(ids.map((id) => [id, byId.has(id) ? previewKey(byId.get(id)!) : ""]));
     try {
-      const ids = [...selected];
-      setPreview({ ids, plan: await api.discoveryPreview(ids) });
+      const plan = await api.discoveryPreview(ids);
+      // the selection changed while the check ran: this preview is for a set nobody has selected any more
+      if (version === selectionVersion.current) setPreview({ ids, plan, seen });
     } catch (e) {
       setActionError(err(e));
     }
@@ -171,6 +241,20 @@ export function RelationshipDiscoveryPage() {
       setBusy(false);
     }
   }
+
+  // DEF-34: the names behind entity ids — resolved ends and the options of ambiguous ones (ambiguous first)
+  const entityIds = useMemo(() => {
+    const ambiguous: string[] = [];
+    const resolved: string[] = [];
+    for (const c of items ?? []) {
+      for (const ep of [c.subject, c.object]) {
+        if (ep.resolution === "ambiguous") ambiguous.push(...ep.candidates);
+        else if (ep.resolution === "resolved" && ep.entity_id) resolved.push(ep.entity_id);
+      }
+    }
+    return [...new Set([...ambiguous, ...resolved])].slice(0, NAME_LOOKUP_LIMIT);
+  }, [items]);
+  const names = useEntitySummaries(entityIds, "all");
 
   const groups = useMemo(() => {
     const map = new Map<string, RelationCandidate[]>();
@@ -243,9 +327,9 @@ export function RelationshipDiscoveryPage() {
       ) : null}
       {groups.map(([docId, list]) => (
         <section key={docId} className="discovery__group" aria-label={`${list[0]!.source_title} (${docId})`}>
+          {/* the document only: each card carries the revision it was found in (DEF-35) */}
           <h2>
             <Link to={`/documents/${docId}`}>{list[0]!.source_title}</Link> <code className="doc-id">{docId}</code>
-            <span className="muted"> · ревизия {shortRevision(list[0]!.source_revision)}</span>
           </h2>
           {list.map((c) => (
             <CandidateCard
@@ -253,7 +337,7 @@ export function RelationshipDiscoveryPage() {
               candidate={c}
               selected={selected.has(c.id)}
               onSelect={(on) => {
-                setPreview(null); // another selection needs its own «Проверить отправку»
+                dropPreview(); // another selection needs its own «Проверить отправку»
                 setSelected((prev) => {
                   const next = new Set(prev);
                   if (on) next.add(c.id);
@@ -262,6 +346,7 @@ export function RelationshipDiscoveryPage() {
                 });
               }}
               onReview={(payload) => void reviewOne(c, payload)}
+              names={names}
             />
           ))}
         </section>
@@ -326,11 +411,13 @@ function CandidateCard({
   selected,
   onSelect,
   onReview,
+  names,
 }: {
   candidate: RelationCandidate;
   selected: boolean;
   onSelect: (on: boolean) => void;
   onReview: (payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) => void;
+  names: EntityNames;
 }) {
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<Record<"subject" | "object", string>>({ subject: "", object: "" });
@@ -341,7 +428,9 @@ function CandidateCard({
   const unresolved = (["subject", "object"] as const).filter(
     (side) => c[side].resolution === "ambiguous" || (c[side].resolution !== "resolved" && !c[side].proposed_key),
   );
-  const open = ["pending_review", "needs_more_evidence"].includes(c.review_state);
+  // DEF-35: found in an older revision than the document's current one — the server would refuse a decision
+  const stale = c.review_state === "stale" || (c.current_source_revision !== null && c.current_source_revision !== c.source_revision);
+  const open = !stale && ["pending_review", "needs_more_evidence"].includes(c.review_state);
   const reasonId = `reason-${c.id}`;
   const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
   return (
@@ -359,10 +448,23 @@ function CandidateCard({
       </header>
       <blockquote className="entity-evidence__quote">{c.excerpt}</blockquote>
       <p className="entity-evidence__source">
+        Найдено в ревизии {shortRevision(c.source_revision)} ·{" "}
+        <Link to={quoteHref(`/documents/${c.source_doc_id}`, c.excerpt, c.section, c.start_offset)}>Открыть цитату в документе</Link>
+      </p>
+      {stale ? (
+        <p className="candidate__stale" role="note">
+          Устарела: документ изменился после поиска
+          {c.current_source_revision ? ` (сейчас ревизия ${shortRevision(c.current_source_revision)})` : ""}. Решение по этой
+          гипотезе не примется — запустите «Найти связи» заново, чтобы проверить текущий текст.
+        </p>
+      ) : null}
+      <p className="entity-evidence__source">
         {c.section ? `Раздел «${c.section}» · ` : ""}
         {c.method === "model" ? `предложено моделью${c.confidence !== null ? `, уверенность ${Math.round(c.confidence * 100)} %` : ""}` : "найдено по правилам"}
         {c.certainty === "uncertain" ? " · неуверенная формулировка" : ""}
-        {c.supporting_documents > 1 ? ` · подтверждают ${c.supporting_documents} документа` : ""}
+        {c.supporting_documents > 1
+          ? ` · подтверждается в ${c.supporting_documents} ${pluralRu(c.supporting_documents, "документе", "документах", "документах")}`
+          : ""}
       </p>
       <p className="muted">{c.explanation}</p>
       {[c.subject, c.object].map((ep, i) => {
@@ -371,7 +473,9 @@ function CandidateCard({
           <p key={i} className="candidate__endpoint">
             {note}
           </p>
-        ) : null;
+        ) : (
+          <ResolvedEndpoint key={i} ep={ep} names={names} />
+        );
       })}
       {c.conflicts.map((x) => (
         <p key={x.source_doc_id + x.start_offset} className="candidate__conflict">
@@ -394,7 +498,7 @@ function CandidateCard({
                   <option value="">Выберите</option>
                   {c[side].candidates.map((id) => (
                     <option key={id} value={id}>
-                      {id}
+                      {entityOptionLabel(id, names.get(id))}
                     </option>
                   ))}
                 </select>

@@ -669,8 +669,8 @@ export const api = {
     request<EntityDetail>(`/entity-graph/entities/${encodeURIComponent(id)}${query({ status })}`),
   entityNeighbours: (id: string, params: { depth?: number; predicate?: string; status?: string; limit?: number; cursor?: number } = {}) =>
     request<EntitySubgraph>(`/entity-graph/entities/${encodeURIComponent(id)}/neighbors${query({ ...params })}`),
-  entityPath: (source: string, target: string, status?: string) =>
-    request<EntityPath>(`/entity-graph/path${query({ source, target, status })}`),
+  entityPath: (source: string, target: string, status?: string, predicate?: string) =>
+    request<EntityPath>(`/entity-graph/path${query({ source, target, status, predicate })}`),
   entityDiagnostics: () => request<EntityDiagnostics>("/entity-graph/diagnostics"),
 
   // --- M10 relationship discovery: candidates are hypotheses; nothing here changes the graph ---

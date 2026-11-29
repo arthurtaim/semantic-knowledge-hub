@@ -121,14 +121,16 @@ interface EdgeViewProps {
   faded: boolean;
   title: string;
   marker: string;
+  /** A view's own kind of edge (`graph-edge--<modifier>`), e.g. a hypothesis on the entity map. */
+  modifier: string | null;
 }
 
-const EdgeView = memo(function EdgeView({ edge, d, lit, faded, title, marker }: EdgeViewProps) {
+const EdgeView = memo(function EdgeView({ edge, d, lit, faded, title, marker, modifier }: EdgeViewProps) {
   return (
     <path
       data-edge-id={edge.id}
       d={d}
-      className={`graph-edge${isUnconfirmedEdge(edge) ? " graph-edge--unconfirmed" : ""}${lit ? " is-lit" : ""}${faded ? " is-faded" : ""}`}
+      className={`graph-edge${isUnconfirmedEdge(edge) ? " graph-edge--unconfirmed" : ""}${modifier ? ` graph-edge--${modifier}` : ""}${lit ? " is-lit" : ""}${faded ? " is-faded" : ""}`}
       markerEnd={`url(#${marker})`}
       vectorEffect="non-scaling-stroke"
     >
@@ -148,13 +150,16 @@ interface NodeViewProps {
   match: boolean;
   faded: boolean;
   lit: boolean;
+  /** A view's own kind of node (`graph-node--<modifier>`), e.g. an entity only a hypothesis names. */
+  modifier: string | null;
 }
 
-const NodeView = memo(function NodeView({ node, point, r, ext, name, selected, isCenter, match, faded, lit }: NodeViewProps) {
+const NodeView = memo(function NodeView({ node, point, r, ext, name, selected, isCenter, match, faded, lit, modifier }: NodeViewProps) {
   const classes = [
     "graph-node",
     `graph-node--${node.kind}`,
     `graph-node--status-${nodeStatusClass(node)}`,
+    modifier ? `graph-node--${modifier}` : "",
     isCenter ? "is-center" : "",
     selected ? "is-selected" : "",
     match ? "is-match" : "",
@@ -234,12 +239,29 @@ export interface GraphCanvasProps {
   /** The legend, drawn over the canvas in the bottom-left corner. */
   legend?: ReactNode;
   /**
+   * A view's own kinds of edge (the entity map: verified, declared, deprecated, hypothesis): a modifier class and the
+   * words of the tooltip after the relation. Without it the edge's origin is described. Keep it stable (memoised).
+   */
+  describeEdge?: (edge: GraphEdge) => EdgeDescription | null;
+  /** The same for nodes: a modifier class and the status spoken in the node's name. */
+  describeNode?: (node: GraphNode) => NodeDescription | null;
+  /**
    * The whole base («Вся база»): edges stay faint until one of their nodes is hovered or selected, and only the 15
    * most connected nodes, the selected and the hovered node and their neighbours are named. A neighbourhood or an
    * answer graph is small and always has its centre selected: its edges are drawn as before and, up to 40 nodes,
    * every node is named where there is room.
    */
   overview?: boolean;
+}
+
+export interface EdgeDescription {
+  modifier: string | null;
+  text: string;
+}
+
+export interface NodeDescription {
+  modifier: string | null;
+  status: string | null;
 }
 
 type Gesture =
@@ -301,6 +323,8 @@ export function GraphCanvas({
   onSelect,
   focusRequest,
   legend,
+  describeEdge,
+  describeNode,
   overview = false,
 }: GraphCanvasProps) {
   const uid = useId().replace(/:/g, "");
@@ -566,6 +590,7 @@ export function GraphCanvas({
           const lit = active !== null && (edge.source === active || edge.target === active);
           const source = byId.get(edge.source);
           const target = byId.get(edge.target);
+          const described = describeEdge?.(edge) ?? null;
           return (
             <EdgeView
               key={edge.id}
@@ -574,13 +599,14 @@ export function GraphCanvas({
               lit={lit}
               faded={active !== null && !lit}
               marker={lit ? markerLit : marker}
-              title={`${source?.label ?? edge.source} — ${labels.relation(edge.type)} — ${target?.label ?? edge.target}. ${labels.origin(edge.origin)}`}
+              title={`${source?.label ?? edge.source} — ${labels.relation(edge.type)} — ${target?.label ?? edge.target}. ${described?.text ?? labels.origin(edge.origin)}`}
+              modifier={described?.modifier ?? null}
             />
           );
         })}
       </g>
     ),
-    [edges, geometry, active, byId, labels, marker, markerLit, overview],
+    [edges, geometry, active, byId, labels, marker, markerLit, overview, describeEdge],
   );
 
   const edgeLabelLayer = useMemo(
@@ -619,7 +645,8 @@ export function GraphCanvas({
         {ordered.map((node) => {
           const point = positions.get(node.id);
           if (!point) return null;
-          const status = nodeStatusText(node);
+          const described = describeNode?.(node) ?? null;
+          const status = described ? described.status : nodeStatusText(node);
           const degree = localDegree.get(node.id) ?? 0;
           return (
             <NodeView
@@ -634,12 +661,13 @@ export function GraphCanvas({
               match={matches.has(node.id)}
               faded={isFaded(node.id)}
               lit={active !== null && !isFaded(node.id)}
+              modifier={described?.modifier ?? null}
             />
           );
         })}
       </g>
     ),
-    [ordered, positions, localDegree, layout.radius, extentOf, labels, selectedId, center, matches, isFaded, active],
+    [ordered, positions, localDegree, layout.radius, extentOf, labels, selectedId, center, matches, isFaded, active, describeNode],
   );
 
   const labelLayer = useMemo(
