@@ -1,19 +1,23 @@
 """M10 candidate lifecycle remediation (independent audit M8–M10 at b86da94, agent D): DEF-44 (a rejection needs a
 reason), DEF-46 (a reopen lifts the suppression), DEF-47 (an edit supersedes the original hypothesis), DEF-31 and
-audit O5 (an honest run status), the additive store schema v2. Synthetic documents only."""
+audit O5 (an honest run status), DEF-45 (a draft closed without merge is visible on the candidate), the additive store
+schema v2. Synthetic documents only."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import write_doc
+from tests.conftest import CLIENT_HEADERS, write_doc
 from tests.test_relationship_discovery import (  # noqa: F401 — `kb` is a fixture
+    ALPHA,
     API,
     BETA,
     candidates,
@@ -391,3 +395,143 @@ def test_def31_a_document_whose_extraction_fails_is_named_and_the_run_goes_on(
     assert result["documents_rules_only"] == result["documents_total"] - 1
     assert "DEMO-RD-A" in (result["note"] or "") and "ошибк" in (result["note"] or "").lower()
     assert {c["source_doc_id"] for c in candidates(client, state="all")} == {"DEMO-RD-B"}
+
+
+# --- DEF-45: a draft closed without merge is visible on the candidate, with an audit event ------------------------------
+def _submitted(client: TestClient, request_id: str) -> tuple[dict[str, Any], str]:
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-A", "writes_to")
+    assert review(client, cand, "accept").status_code == 200
+    sub = client.post(
+        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": request_id}
+    )
+    assert sub.status_code == 200, sub.text
+    return cand, sub.json()["proposals"][0]["id"]
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_a_rejected_draft_turns_the_candidate_into_draft_rejected_with_an_event(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0001")
+    rejected = client.post(
+        f"/api/drafts/{pid}/reject", json={"comment": "Связь неверна: поток пишет в архив"}
+    )
+    assert rejected.status_code == 200, rejected.text
+    detail = _detail(client, cand["id"])
+    assert detail["review_state"] == "draft_rejected" and detail["proposal_id"] == pid
+    events = detail["events"]
+    assert [e["action"] for e in events] == ["accept", "submit", "draft_rejected"]
+    assert events[-1]["actor"] == "local-demo-user"
+    assert events[-1]["reason"] == "Связь неверна: поток пишет в архив"
+    assert events[-1]["after"] == {
+        "review_state": "draft_rejected",
+        "draft_outcome": "rejected",
+        "proposal_id": pid,
+    }
+    assert any(
+        c["id"] == cand["id"] for c in candidates(client)
+    )  # back in the open queue: it needs a decision
+    _detail(client, cand["id"])  # observing it again records nothing new
+    assert [e["action"] for e in _detail(client, cand["id"])["events"]].count("draft_rejected") == 1
+    # no silent one-click resubmit: the person decides again first
+    again = client.post(
+        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-def45-0002"}
+    )
+    assert again.status_code == 409 and again.json()["code"] == "candidate_not_accepted"
+    reaccepted = review(client, detail, "accept")
+    assert reaccepted.status_code == 200 and reaccepted.json()["review_state"] == "accepted_for_submission"
+    assert reaccepted.json()["events"][-1]["before"]["review_state"] == "draft_rejected"
+    resubmitted = client.post(
+        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-def45-0003"}
+    )
+    assert resubmitted.status_code == 200, resubmitted.text
+    new_pid = resubmitted.json()["proposals"][0]["id"]
+    assert new_pid != pid
+    final = _detail(client, cand["id"])
+    assert final["review_state"] == "submitted" and final["proposal_id"] == new_pid
+    assert [e["action"] for e in final["events"]] == [
+        "accept",
+        "submit",
+        "draft_rejected",
+        "accept",
+        "submit",
+    ]
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_a_rejected_draft_can_also_be_rejected_as_a_hypothesis(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0101")
+    client.post(f"/api/drafts/{pid}/reject", json={"comment": "Неверно"})
+    detail = _detail(client, cand["id"])
+    closed = review(client, detail, "reject", reason="Ревью документа показало, что связи нет")
+    assert closed.status_code == 200 and closed.json()["review_state"] == "rejected"
+    assert run(client, mode="rules")["suppressed"] >= 1
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_a_deleted_draft_is_reported_too(client_factory: Callable[..., TestClient]) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0201")
+    assert client.delete(f"/api/drafts/{pid}").status_code == 204
+    detail = _detail(client, cand["id"])
+    assert detail["review_state"] == "draft_rejected"
+    assert detail["events"][-1]["after"]["draft_outcome"] == "deleted"
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_a_merge_request_closed_in_gitlab_is_named_as_such(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0301")
+    store = client.app.state.container.proposals._store  # type: ignore[attr-defined]
+    # what refresh-status does when GitLab reports the MR closed without merge (the GitLab double is not needed here)
+    assert store.transition(pid, {"draft"}, "rejected", comment="Merge Request закрыт в GitLab без merge.")
+    store.audit("gitlab-reviewer", "merge_request_closed", pid, "DEMO-RD-A", None, "rejected")
+    event = _detail(client, cand["id"])["events"][-1]
+    assert (event["action"], event["actor"], event["after"]["draft_outcome"]) == (
+        "draft_rejected",
+        "gitlab-reviewer",
+        "merge_request_closed",
+    )
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_concurrent_readers_record_the_draft_outcome_once(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0401")
+    client.post(f"/api/drafts/{pid}/reject", json={"comment": "Неверно"})
+    app = client.app
+
+    async def burst() -> list[httpx.Response]:
+        transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost", headers=CLIENT_HEADERS
+        ) as ac:
+            reads = [ac.get(f"{API}/candidates/{cand['id']}") for _ in range(4)]
+            lists = [ac.get(f"{API}/candidates", params={"state": "all"}) for _ in range(4)]
+            return await asyncio.gather(*reads, *lists)
+
+    responses = client.portal.call(burst)  # type: ignore[union-attr]
+    assert {r.status_code for r in responses} == {200}
+    assert [e["action"] for e in _detail(client, cand["id"])["events"]].count("draft_rejected") == 1
+
+
+@pytest.mark.usefixtures("kb")
+def test_def45_a_source_changed_after_the_rejected_draft_is_stale(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def45-0501")
+    client.post(f"/api/drafts/{pid}/reject", json={"comment": "Неверно"})
+    write_doc(workspace, "DEMO-RD-A.md", ALPHA.replace("into dataset", "into the dataset"))
+    assert client.post("/api/index/sync").status_code in (200, 202)
+    detail = _detail(client, cand["id"])
+    assert detail["review_state"] == "stale" and detail["events"][-1]["action"] == "draft_rejected"

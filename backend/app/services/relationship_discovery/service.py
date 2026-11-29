@@ -10,6 +10,7 @@ Every read is computed from the reader's snapshot: a candidate from a hidden doc
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -17,6 +18,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -45,7 +47,14 @@ from app.services.relationship_discovery.extract import (
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 
 logger = logging.getLogger("skh.relationship_discovery")
-OPEN_STATES = ("pending_review", "needs_more_evidence", "accepted_for_submission", "stale")
+OPEN_STATES = ("pending_review", "needs_more_evidence", "accepted_for_submission", "stale", "draft_rejected")
+# How a promotion draft can end without merge (DEF-45) → the proposal audit action that records it.
+_DRAFT_OUTCOME_ACTIONS = {
+    "rejected": "rejected",
+    "merge_request_closed": "merge_request_closed",
+    "conflict": "conflict_detected",
+    "deleted": "draft_deleted",
+}
 REVIEW_ACTIONS = ("accept", "reject", "edit", "needs_more_evidence")
 
 
@@ -379,10 +388,10 @@ class RelationshipDiscoveryService:
             doc is None or doc.revision != row["source_revision"]
         ):
             return "stale"
-        if stored == "submitted" and row["proposal_id"]:
-            proposal = self._proposals._store.get(row["proposal_id"])
-            if proposal is not None and str(proposal["status"]) in ("rejected", "conflict"):
-                return "accepted_for_submission"  # the draft was turned down: decide again or resubmit
+        if stored == "submitted" and row["proposal_id"] and self._draft_outcome(row["proposal_id"]):
+            # the draft ended without merge: said out loud, never a silent «accepted» again (DEF-45) — the person
+            # decides anew (accept → a NEW draft, reject, …); a source changed since then needs a new search first
+            return "stale" if doc is None or doc.revision != row["source_revision"] else "draft_rejected"
         if stored == "submitted":
             s, o = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
             sid = s.entity_id or (entity_id(s.kind, s.proposed_key) if s.kind and s.proposed_key else None)
@@ -395,6 +404,64 @@ class RelationshipDiscoveryService:
             ):
                 return "materialized_verified"
         return stored
+
+    def _draft_outcome(self, proposal_id: str) -> str | None:
+        """How the promotion draft ended without merge — `rejected` (on review), `merge_request_closed` (in GitLab),
+        `conflict` (its document changed) or `deleted` — or None while it is open or merged."""
+        proposal = self._proposals._store.get(proposal_id)
+        if proposal is None:
+            return "deleted"
+        status = str(proposal["status"])
+        if status == "conflict":
+            return "conflict"
+        if status != "rejected":
+            return None
+        history = self._proposals._store.history(proposal_id)
+        return (
+            "merge_request_closed"
+            if any(e["action"] == "merge_request_closed" for e in history)
+            else "rejected"
+        )
+
+    def _reconcile_drafts(self, rows: list[dict[str, Any]]) -> None:
+        """Write into the candidate's journal what happened to its promotion draft (DEF-45): once per (candidate,
+        draft) — a unique index makes concurrent observers converge — with the actor, time and comment of the draft
+        decision itself, whoever observes it first. The draft decision lives in the proposal workflow (local reject,
+        MR closed in GitLab, conflict, deletion); this is its trace on the hypothesis."""
+        pending = [r for r in rows if r["review_state"] == "submitted" and r["proposal_id"]]
+        if not pending:
+            return
+        recorded = self.store.draft_outcomes()
+        for row in pending:
+            pid = str(row["proposal_id"])
+            outcome = None if (row["id"], pid) in recorded else self._draft_outcome(pid)
+            if outcome is None:
+                continue
+            decision = [
+                e
+                for e in self._proposals._store.history(pid)
+                if e["action"] == _DRAFT_OUTCOME_ACTIONS[outcome]
+            ]
+            proposal = self._proposals._store.get(pid)
+            comment = str(proposal["review_comment"] or "") if proposal is not None else ""
+            at = self._clock()
+            if decision:
+                with contextlib.suppress(ValueError):  # an unreadable timestamp: the time of observation
+                    at = datetime.fromisoformat(str(decision[-1]["at"])).timestamp()
+            self.store.add_event(
+                row["id"],
+                actor=str(decision[-1]["actor"]) if decision else "system",
+                action="draft_rejected",
+                before_json=json.dumps({"review_state": "submitted", "proposal_id": pid}),
+                after_json=json.dumps(
+                    {"review_state": "draft_rejected", "draft_outcome": outcome, "proposal_id": pid}
+                ),
+                reason=comment[:500] or None,
+                request_id=None,
+                source_revision=row["source_revision"],
+                created_at=at,
+                proposal_id=pid,
+            )
 
     def _view(
         self,
@@ -462,6 +529,7 @@ class RelationshipDiscoveryService:
         snapshot, graph = await self._scope(user)
         visible = {d.id for d in snapshot.documents.values()}
         rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
+        self._reconcile_drafts(rows)
         negatives = self._current_negatives(snapshot)
         views = [
             self._view(r, snapshot, graph, rows, negatives)
@@ -487,6 +555,7 @@ class RelationshipDiscoveryService:
 
     async def get_candidate(self, user: UserContext, candidate_id: str) -> dict[str, Any]:
         row, snapshot, graph = await self._visible(user, candidate_id)
+        self._reconcile_drafts([row])
         visible = {d.id for d in snapshot.documents.values()}
         rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
         view = self._view(row, snapshot, graph, rows, self._current_negatives(snapshot))
@@ -527,6 +596,7 @@ class RelationshipDiscoveryService:
         request_id: str | None,
     ) -> dict[str, Any]:
         row, snapshot, graph = await self._visible(user, candidate_id)
+        self._reconcile_drafts([row])  # the draft outcome precedes the new decision in the journal
         doc = snapshot.get(row["source_doc_id"])
         assert doc is not None
         state = self._state(row, snapshot, graph)
@@ -613,7 +683,7 @@ class RelationshipDiscoveryService:
             candidate_id,
             expected_revision,
             changes,
-            event=self._event(row, user, action, changes, reason, request_id),
+            event=self._event(row, user, action, changes, reason, request_id, shown_state=state),
             # a rejection is remembered for the source document: the hypothesis never comes back …
             suppress=triple if action == "reject" else None,
             # … unless the person reopens it — then a later revision may propose it again (DEF-46)
@@ -632,8 +702,13 @@ class RelationshipDiscoveryService:
         changes: dict[str, Any],
         reason: str | None,
         request_id: str | None,
+        shown_state: str | None = None,
     ) -> dict[str, Any]:
         before = {k: row.get(k) for k in changes if k in row}
+        if shown_state is not None and "review_state" in before:
+            before["review_state"] = (
+                shown_state  # what the reviewer saw (e.g. draft_rejected), not the stored mark
+            )
         return {
             "actor": user.user_id,
             "action": action,
