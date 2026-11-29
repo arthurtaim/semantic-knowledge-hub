@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
 import type { DocumentDetail, DocumentLinks, DocumentPublicationStatus, ProposalList, ProposalSummary } from "../api/types";
@@ -40,6 +40,7 @@ import {
 } from "../lib/labels";
 import { placeOf, type TreeIndex } from "../lib/docTree";
 import type { Crumb } from "../lib/routes";
+import { blockOf, clearQuoteMark, findQuote, markQuote, occurrenceAt, plainText, readQuoteTarget } from "../lib/quoteLink";
 import { captureSelection, clearSelectionMark, markSelection, type CapturedSelection } from "../lib/selection";
 import { useSession } from "../lib/session";
 import { useDocumentTree } from "../lib/useDocumentTree";
@@ -439,6 +440,32 @@ function DocumentBody({
     return () => target.classList.remove("is-targeted");
   }, [location.hash, view]);
 
+  // DEF-23: a link to a quote (entity evidence, a relation candidate) opens the text at that exact passage and marks
+  // it; if this revision no longer holds the quote, its section is opened and the reader is told.
+  const quoteTarget = useMemo(() => readQuoteTarget(location.search), [location.search]);
+  const [quoteMissing, setQuoteMissing] = useState<{ section: string | null } | null>(null);
+  useEffect(() => {
+    setQuoteMissing(null);
+    if (!quoteTarget || view !== "text") return undefined;
+    const root = frameRef.current?.querySelector(".prose");
+    if (!root) return undefined;
+    const heading = quoteTarget.section ? plainText(quoteTarget.section) : null;
+    const anchor = heading ? doc.sections.find((s) => plainText(s.heading) === heading)?.anchor : undefined;
+    const sectionElement = anchor ? document.getElementById(anchor) : null;
+    const occurrence = occurrenceAt(doc.content_markdown, quoteTarget.quote, quoteTarget.at);
+    const range = findQuote(root, quoteTarget.quote, occurrence, sectionElement && root.contains(sectionElement) ? sectionElement : null);
+    const block = range ? blockOf(range.startContainer, root) : sectionElement;
+    if (!range) setQuoteMissing({ section: sectionElement ? quoteTarget.section : null });
+    if (range) markQuote(range);
+    if (!block) return range ? clearQuoteMark : undefined;
+    block.scrollIntoView({ block: range ? "center" : "start" });
+    block.classList.add("is-targeted");
+    return () => {
+      block.classList.remove("is-targeted");
+      clearQuoteMark();
+    };
+  }, [quoteTarget, view, doc.content_html, doc.content_markdown, doc.sections]);
+
   function showView(next: DocumentView, focusTab = false) {
     setView(next);
     if (focusTab) requestAnimationFrame(() => tabRefs.current[next]?.focus());
@@ -602,6 +629,14 @@ function DocumentBody({
               // The text and its selection bar; focus lands here when the bar closes with Esc. The AI actions on
               // the whole document are in the assistant panel (⌘J), never under the text.
               <div className="doc-text" ref={frameRef} tabIndex={-1}>
+                {quoteTarget && quoteMissing ? (
+                  <Notice tone="info">
+                    <p>
+                      Цитата не найдена в этой ревизии документа — возможно, текст изменился после того, как на него сослались.
+                      {quoteMissing.section ? ` Открыт раздел «${quoteMissing.section}».` : ""}
+                    </p>
+                  </Notice>
+                ) : null}
                 <WikiLinkPreviewArea>
                   <SafeHtml html={doc.content_html} className="prose" />
                 </WikiLinkPreviewArea>

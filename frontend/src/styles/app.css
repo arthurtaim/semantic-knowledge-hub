@@ -16028,6 +16028,11 @@ input.plan-task__title {
   overflow: visible;
 }
 
+/* DEF-23: the quoted passage a link opened (entity evidence, a relation candidate) — lib/quoteLink.ts */
+::highlight(skh-doc-quote) {
+  background-color: var(--mark-bg);
+}
+
 .entity-inspector {
   border: 1px solid var(--line);
   border-radius: var(--radius-block);

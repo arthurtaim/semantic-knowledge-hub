@@ -120,7 +120,12 @@ describe("Предметные сущности", () => {
     expect(within(panel).getByText("Подтверждено")).toBeInTheDocument();
     const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
     expect(within(writes).getByText("Поток только читает ARIS и только пишет в каталог")).toBeInTheDocument();
-    expect(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ })).toHaveAttribute("href", "/documents/DEMO-INT-001");
+    // the evidence opens the document at the quote, not at its top (DEF-23)
+    const href = new URL(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ }).getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/documents/DEMO-INT-001");
+    expect(href.searchParams.get("quote")).toBe("Поток только читает ARIS и только пишет в каталог");
+    expect(href.searchParams.get("section")).toBe("Источник и получатель");
+    expect(href.searchParams.get("at")).toBe("10");
     expect(within(writes).getByText(/ревизия 1a2b3c4d5e…/)).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
   });

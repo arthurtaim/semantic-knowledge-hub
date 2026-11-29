@@ -37,6 +37,7 @@ import {
 import { layoutGraph } from "../lib/graph";
 import { useNodePositions } from "../lib/graphPositions";
 import { pluralRu } from "../lib/labels";
+import { quoteHref } from "../lib/quoteLink";
 
 /**
  * `/graph/entities` — «Предметные сущности» (M9, docs/ENTITY_GRAPH.md): systems, integrations, datasets, business
@@ -366,7 +367,8 @@ function Evidence({ evidence }: { evidence: EntityEvidence }) {
     <div className="entity-evidence">
       {evidence.excerpt ? <blockquote className="entity-evidence__quote">{evidence.excerpt}</blockquote> : <p className="muted">Объявлено в поле {evidence.field} (без цитаты).</p>}
       <p className="entity-evidence__source">
-        <Link to={evidence.url}>{evidence.document_title}</Link> · ревизия {shortRevision(evidence.revision)}
+        <Link to={quoteHref(evidence.url, evidence.excerpt, evidence.section, evidence.start_offset)}>{evidence.document_title}</Link> · ревизия{" "}
+        {shortRevision(evidence.revision)}
         {evidence.section ? ` · раздел «${evidence.section}»` : ""}
         {evidence.status !== "approved" ? ` · документ: ${evidence.status}` : ""}
       </p>
