@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type {
+  CandidateConflict,
   CandidateEndpoint,
   CandidateReview,
   DiscoveryRun,
   DiscoveryStatus,
-  EntitySummary,
   PromotionPreview,
   PromotionResult,
   RelationCandidate,
@@ -14,15 +14,7 @@ import type {
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { GraphViewsNav } from "../components/GraphViewsNav";
 import { Button } from "../components/ui/Button";
-import {
-  ENTITY_KIND_LABEL,
-  ENTITY_KIND_ORDER,
-  PREDICATE_LABEL,
-  entityOptionLabel,
-  parseEntityId,
-  shortRevision,
-  useEntitySummaries,
-} from "../lib/entityGraph";
+import { ENTITY_KIND_LABEL, ENTITY_KIND_ORDER, HIDDEN_ENTITY_LABEL, PREDICATE_LABEL, entityChoiceLabel, parseEntityId, shortRevision } from "../lib/entityGraph";
 import { pluralRu } from "../lib/labels";
 import { quoteHref } from "../lib/quoteLink";
 import { newRequestId } from "../lib/requestId";
@@ -53,7 +45,77 @@ const STATE_LABEL: Record<string, string> = {
   stale: "Документ изменился",
   submitted: "Черновик создан",
   materialized_verified: "Подтверждена в графе",
+  draft_rejected: "Черновик отклонён",
 };
+
+/**
+ * DEF-31: what a run really did — how many documents the model read, how many only the rules, how many failed — and
+ * the run's own note (e.g. «Модель проверила 3 из 12 документов: исчерпан лимит…»). Nothing is implied beyond it.
+ */
+function RunSummary({ run, title, live = false }: { run: DiscoveryRun; title: string; live?: boolean }) {
+  const counted = run.documents_model !== undefined || run.documents_rules_only !== undefined;
+  const failed = run.documents_failed ?? 0;
+  const skipped = [
+    run.unsupported ? `отброшено без опоры ${run.unsupported}` : null,
+    run.suppressed ? `ранее отклонённых не показано ${run.suppressed}` : null,
+    run.superseded ? `уже исправленных человеком не создано ${run.superseded}` : null,
+  ].filter(Boolean);
+  return (
+    <div className="discovery__run" role={live ? "status" : undefined}>
+      <p>
+        {title}: {RUN_STATE[run.state]} — документов {run.documents_done} из {run.documents_total}, новых гипотез {run.candidates}
+        {skipped.length ? `; ${skipped.join(", ")}` : ""}.
+      </p>
+      {counted ? (
+        <p className={failed ? "discovery__run-counts discovery__run-failed" : "discovery__run-counts"}>
+          Проверила модель: {run.documents_model ?? 0} из {run.documents_total} · только правила: {run.documents_rules_only ?? 0}
+          {failed ? ` · с ошибкой: ${failed}` : ""}
+        </p>
+      ) : null}
+      {run.note ? <p className="muted">{run.note}</p> : null}
+    </div>
+  );
+}
+
+/** DEF-30: what kind of statement of another document a candidate runs into. */
+const CONFLICT_LABEL: Record<string, string> = {
+  negation: "Отрицается",
+  opposite_direction: "Обратное направление",
+  competing_constraint: "Другое ограничение (предупреждение)",
+};
+
+/** Accepting needs a reason unless the server says this conflict is a warning only. */
+const requiresReason = (x: CandidateConflict) => x.requires_reason !== false;
+
+/** How a promotion draft ended without merge (journal event `draft_rejected`, `after.draft_outcome`, DEF-45). */
+const DRAFT_OUTCOME: Record<string, string> = {
+  rejected: "черновик отклонён на ревью",
+  merge_request_closed: "MR закрыт в GitLab без merge",
+  conflict: "конфликт при merge",
+  deleted: "черновик удалён",
+};
+
+/** The last `draft_rejected` event of a candidate: how its draft ended and the reviewer's comment. */
+function useDraftOutcome(c: RelationCandidate): { outcome: string | null; reason: string | null } | null {
+  const [found, setFound] = useState<{ outcome: string | null; reason: string | null } | null>(null);
+  const rejected = c.review_state === "draft_rejected";
+  useEffect(() => {
+    if (!rejected) return undefined;
+    let active = true;
+    api
+      .discoveryCandidate(c.id)
+      .then((d) => {
+        const event = [...d.events].reverse().find((e) => e.action === "draft_rejected");
+        const outcome = event?.after?.draft_outcome;
+        if (active) setFound({ outcome: typeof outcome === "string" ? outcome : null, reason: event?.reason ?? null });
+      })
+      .catch(() => active && setFound(null));
+    return () => {
+      active = false;
+    };
+  }, [c.id, c.revision, rejected]);
+  return rejected ? found : null;
+}
 
 const RUN_STATE: Record<DiscoveryRun["state"], string> = {
   queued: "в очереди",
@@ -73,24 +135,26 @@ function previewKey(c: RelationCandidate): string {
   return `${c.revision}|${c.source_revision}|${c.review_state}`;
 }
 
-/** At most this many entity cards are read to name resolved ends and ambiguous options (the API has no batch). */
-const NAME_LOOKUP_LIMIT = 60;
-
-type EntityNames = ReadonlyMap<string, EntitySummary | null>;
-
-/** DEF-34: «STAGE» → the entity it resolved to — name (a link to its card), key, kind and scope. */
-function ResolvedEndpoint({ ep, names }: { ep: CandidateEndpoint; names: EntityNames }) {
+/**
+ * DEF-34: «STAGE» → the entity it resolved to — name (a link to its card), key, kind and scope, all from the candidate
+ * (the reader's graph names it). An end the reader's graph does not name is «скрытая сущность»: no key, no link.
+ */
+function ResolvedEndpoint({ ep }: { ep: CandidateEndpoint }) {
   if (ep.resolution !== "resolved" || !ep.entity_id) return null;
-  const found = names.get(ep.entity_id);
+  if (!ep.entity_name) {
+    return (
+      <p className="candidate__endpoint candidate__endpoint--resolved">
+        «{ep.label}» → {HIDDEN_ENTITY_LABEL}
+      </p>
+    );
+  }
   const { kind, key } = parseEntityId(ep.entity_id);
-  const href = `/graph/entities?entity=${encodeURIComponent(ep.entity_id)}`;
-  const kindLabel = found?.kind_label ?? (kind ? ENTITY_KIND_LABEL[kind] : null);
+  const kindOf = ep.kind ?? kind;
   return (
     <p className="candidate__endpoint candidate__endpoint--resolved">
-      «{ep.label}» → {found ? <Link to={href}>{found.name}</Link> : <Link to={href}>{key}</Link>}
-      {found ? ` · ${found.key}` : ""}
-      {kindLabel ? ` · ${kindLabel}` : ""}
-      {found?.scope ? ` · область ${found.scope}` : ""}
+      «{ep.label}» → <Link to={`/graph/entities?entity=${encodeURIComponent(ep.entity_id)}`}>{ep.entity_name}</Link> · {key}
+      {kindOf ? ` · ${ENTITY_KIND_LABEL[kindOf]}` : ""}
+      {ep.entity_scope ? ` · область ${ep.entity_scope}` : ""}
     </p>
   );
 }
@@ -192,8 +256,12 @@ export function RelationshipDiscoveryPage() {
     if (preview && (leaving.length || changed)) dropPreview();
   }, [items, selected, preview]);
 
+  // a refused decision is shown on its own card (e.g. `422 rejection_reason_required`, DEF-44), not at the page top
+  const [reviewError, setReviewError] = useState<{ id: string; error: ApiError } | null>(null);
+
   async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
     setActionError(null);
+    setReviewError(null);
     dropPreview(); // a reviewed candidate changes what a submit would send: check it again
     try {
       await api.discoveryReview(candidate.id, {
@@ -203,7 +271,7 @@ export function RelationshipDiscoveryPage() {
       });
       await load();
     } catch (e) {
-      setActionError(err(e));
+      setReviewError({ id: candidate.id, error: err(e) });
       await load();
     }
   }
@@ -242,20 +310,6 @@ export function RelationshipDiscoveryPage() {
     }
   }
 
-  // DEF-34: the names behind entity ids — resolved ends and the options of ambiguous ones (ambiguous first)
-  const entityIds = useMemo(() => {
-    const ambiguous: string[] = [];
-    const resolved: string[] = [];
-    for (const c of items ?? []) {
-      for (const ep of [c.subject, c.object]) {
-        if (ep.resolution === "ambiguous") ambiguous.push(...ep.candidates);
-        else if (ep.resolution === "resolved" && ep.entity_id) resolved.push(ep.entity_id);
-      }
-    }
-    return [...new Set([...ambiguous, ...resolved])].slice(0, NAME_LOOKUP_LIMIT);
-  }, [items]);
-  const names = useEntitySummaries(entityIds, "all");
-
   const groups = useMemo(() => {
     const map = new Map<string, RelationCandidate[]>();
     for (const item of items ?? []) map.set(item.source_doc_id, [...(map.get(item.source_doc_id) ?? []), item]);
@@ -289,19 +343,8 @@ export function RelationshipDiscoveryPage() {
             Найти связи
           </Button>
         </div>
-        {running ? (
-          <p role="status">
-            Прогон: {RUN_STATE[running.state]} — документов {running.documents_done} из {running.documents_total}, новых кандидатов{" "}
-            {running.candidates}
-            {running.unsupported ? `, отброшено без опоры ${running.unsupported}` : ""}
-            {running.suppressed ? `, ранее отклонённых ${running.suppressed}` : ""}. {running.note ?? ""}
-          </p>
-        ) : null}
-        {runs.length && !running ? (
-          <p className="muted">
-            Последний прогон: {RUN_STATE[runs[0]!.state]}, документов {runs[0]!.documents_total}, кандидатов {runs[0]!.candidates}.
-          </p>
-        ) : null}
+        {running ? <RunSummary run={running} title="Прогон" live /> : null}
+        {runs.length && !running ? <RunSummary run={runs[0]!} title="Последний прогон" /> : null}
       </section>
       <nav className="discovery__states" aria-label="Состояние кандидатов">
         {STATES.map((s) => (
@@ -346,7 +389,7 @@ export function RelationshipDiscoveryPage() {
                 });
               }}
               onReview={(payload) => void reviewOne(c, payload)}
-              names={names}
+              error={reviewError?.id === c.id ? reviewError.error : null}
             />
           ))}
         </section>
@@ -411,13 +454,13 @@ function CandidateCard({
   selected,
   onSelect,
   onReview,
-  names,
+  error,
 }: {
   candidate: RelationCandidate;
   selected: boolean;
   onSelect: (on: boolean) => void;
   onReview: (payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) => void;
-  names: EntityNames;
+  error: ApiError | null;
 }) {
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<Record<"subject" | "object", string>>({ subject: "", object: "" });
@@ -430,7 +473,12 @@ function CandidateCard({
   );
   // DEF-35: found in an older revision than the document's current one — the server would refuse a decision
   const stale = c.review_state === "stale" || (c.current_source_revision !== null && c.current_source_revision !== c.source_revision);
-  const open = !stale && ["pending_review", "needs_more_evidence"].includes(c.review_state);
+  // DEF-45: a draft that ended without merge puts the decision back in the person's hands — never a silent «принят»
+  const open = !stale && ["pending_review", "needs_more_evidence", "draft_rejected"].includes(c.review_state);
+  const draftRejected = c.review_state === "draft_rejected";
+  const draft = useDraftOutcome(c);
+  // DEF-30: only a conflict that requires it makes the reason mandatory for «Принять»
+  const reasonForAccept = c.conflicts.some(requiresReason);
   const reasonId = `reason-${c.id}`;
   const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
   return (
@@ -474,16 +522,37 @@ function CandidateCard({
             {note}
           </p>
         ) : (
-          <ResolvedEndpoint key={i} ep={ep} names={names} />
+          <ResolvedEndpoint key={i} ep={ep} />
         );
       })}
-      {c.conflicts.map((x) => (
-        <p key={x.source_doc_id + x.start_offset} className="candidate__conflict">
-          Противоречит: {x.source_doc_id} — «{x.excerpt}»
-        </p>
-      ))}
+      {c.conflicts.length ? (
+        <ul className="candidate__conflicts" aria-label="Противоречия">
+          {c.conflicts.map((x, n) => (
+            <li key={`${x.kind ?? "conflict"}-${x.source_doc_id}-${x.start_offset ?? n}`} className={requiresReason(x) ? "candidate__conflict" : "candidate__conflict candidate__conflict--warning"}>
+              {`${CONFLICT_LABEL[x.kind ?? ""] ?? "Противоречит"}: ${x.message ?? x.source_doc_id} `}
+              {x.excerpt ? (
+                <>
+                  (<Link to={quoteHref(`/documents/${x.source_doc_id}`, x.excerpt, null, x.start_offset)}>{`${x.source_doc_id}: «${x.excerpt}»`}</Link>)
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {c.rejection_reason ? <p className="muted">Причина отклонения: {c.rejection_reason}</p> : null}
-      {c.proposal_id ? (
+      {draftRejected ? (
+        <p className="candidate__draft-rejected" role="note">
+          Черновик изменения закрыт без merge{draft?.outcome ? ` — ${DRAFT_OUTCOME[draft.outcome] ?? draft.outcome}` : ""}
+          {draft?.reason ? ` («${draft.reason}»)` : ""}. Связь не в графе и не принята: примите её заново, чтобы отправить
+          новый черновик, или отклоните с причиной.
+          {c.proposal_id ? (
+            <>
+              {" "}
+              <Link to={`/proposals/${c.proposal_id}`}>Закрытый черновик</Link>
+            </>
+          ) : null}
+        </p>
+      ) : c.proposal_id ? (
         <p>
           <Link to={`/proposals/${c.proposal_id}`}>Черновик изменения документа</Link>
         </p>
@@ -498,7 +567,7 @@ function CandidateCard({
                   <option value="">Выберите</option>
                   {c[side].candidates.map((id) => (
                     <option key={id} value={id}>
-                      {entityOptionLabel(id, names.get(id))}
+                      {entityChoiceLabel(id, c[side].candidate_entities)}
                     </option>
                   ))}
                 </select>
@@ -552,17 +621,32 @@ function CandidateCard({
             Комментарий к решению
           </label>
           <input id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Комментарий (обязателен для отклонения и при противоречии)" />
-          <Button size="sm" onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })} disabled={unresolved.length > 0}>
-            Принять
+          <Button
+            size="sm"
+            onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })}
+            disabled={unresolved.length > 0 || (reasonForAccept && !reason.trim())}
+          >
+            {draftRejected ? "Принять заново" : "Принять"}
           </Button>
-          <Button size="sm" variant="quiet" onClick={() => onReview({ action: "reject", reason: reason.trim() })} disabled={!reason.trim()}>
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => onReview({ action: "reject", reason: reason.trim() })}
+            disabled={!reason.trim()}
+            aria-describedby={`${reasonId}-reject`}
+          >
             Отклонить
           </Button>
+          <span id={`${reasonId}-reject`} className="visually-hidden">
+            Отклонить можно только с комментарием: он попадёт в журнал.
+          </span>
           <Button size="sm" variant="quiet" onClick={() => onReview({ action: "needs_more_evidence", ...(reason.trim() ? { reason: reason.trim() } : {}) })}>
             Нужно больше данных
           </Button>
+          {reasonForAccept && !reason.trim() ? <p className="candidate__hint">Чтобы принять, нужен комментарий: связи противоречит другой документ.</p> : null}
         </div>
       ) : null}
+      {error ? <ErrorState error={error} title="Решение не принято" /> : null}
     </article>
   );
 }

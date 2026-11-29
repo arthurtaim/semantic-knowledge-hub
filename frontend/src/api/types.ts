@@ -3122,7 +3122,33 @@ export type CandidateState =
   | "needs_more_evidence"
   | "stale"
   | "submitted"
-  | "materialized_verified";
+  | "materialized_verified"
+  /** The promotion draft ended without merge (rejected, MR closed, conflict, deleted): a new decision is needed (DEF-45). */
+  | "draft_rejected";
+
+/** An entity an ambiguous end may mean, named from the reader's graph. */
+export interface CandidateEntityChoice {
+  id: string;
+  name: string;
+  scope: string | null;
+  kind: EntityKind;
+}
+
+/** negation — another document denies it; opposite_direction — the flow the other way round; competing_constraint —
+ * another constraint on the same target (a warning). */
+export type CandidateConflictKind = "negation" | "opposite_direction" | "competing_constraint";
+
+export interface CandidateConflict {
+  kind?: CandidateConflictKind;
+  source_doc_id: string;
+  excerpt: string;
+  /** null: a declaration without a quote. */
+  start_offset: number | null;
+  end_offset: number | null;
+  /** Accepting the relation needs a reason (`conflict_reason_required`). */
+  requires_reason?: boolean;
+  message?: string | null;
+}
 
 export interface CandidateEndpoint {
   label: string;
@@ -3132,6 +3158,11 @@ export interface CandidateEndpoint {
   entity_id: string | null;
   candidates: string[];
   proposed_key: string | null;
+  /** A resolved end: the entity's name and scope in the reader's graph (DEF-34). */
+  entity_name?: string | null;
+  entity_scope?: string | null;
+  /** An ambiguous end: the entities to choose from, named (only those the reader may see). */
+  candidate_entities?: CandidateEntityChoice[];
 }
 
 export interface RelationCandidate {
@@ -3168,11 +3199,21 @@ export interface RelationCandidate {
   proposal_id: string | null;
   revision: number;
   created_at: number;
-  conflicts: { source_doc_id: string; excerpt: string; start_offset: number; end_offset: number }[];
+  conflicts: CandidateConflict[];
 }
 
 export interface RelationCandidateDetail extends RelationCandidate {
-  events: { action: string; actor: string; reason: string | null; request_id: string | null; source_revision: string; created_at: number }[];
+  events: {
+    action: string;
+    actor: string;
+    reason: string | null;
+    request_id: string | null;
+    source_revision: string;
+    created_at: number;
+    before?: Record<string, unknown>;
+    /** `draft_rejected`: `{review_state, draft_outcome: rejected | merge_request_closed | conflict | deleted, proposal_id}`. */
+    after?: Record<string, unknown>;
+  }[];
 }
 
 export interface CandidatePage {
@@ -3197,6 +3238,12 @@ export interface DiscoveryRun {
   suppressed: number;
   already_verified: number;
   model_calls: number;
+  /** DEF-31: every finished document was read by the model, by the rules only, or failed. */
+  documents_model?: number;
+  documents_rules_only?: number;
+  documents_failed?: number;
+  /** Hypotheses not created again because a person had corrected them in this revision (DEF-47). */
+  superseded?: number;
   model_provider: string | null;
   model_version: string | null;
   prompt_version: string | null;

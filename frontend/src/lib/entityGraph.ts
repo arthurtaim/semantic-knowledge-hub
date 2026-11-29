@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type {
-  EntityDetail,
+  CandidateEntityChoice,
   EntityEdge,
   EntityKind,
   EntityStatus,
@@ -124,6 +124,9 @@ export type EntityEdgeState = EntityStatus | "hypothesis";
 /** A hypothesis overlay edge or node: its id starts with this prefix (never an entity id `ent:…`). */
 export const HYPOTHESIS_PREFIX = "hyp:";
 
+/** The node of a hypothesis end the reader may not see: `hyp:hidden:<candidate>:<side>` — never the entity's id. */
+export const HIDDEN_END_PREFIX = `${HYPOTHESIS_PREFIX}hidden:`;
+
 export const EDGE_STATE_TEXT: Record<EntityEdgeState, string> = {
   verified: "Подтверждённая связь из утверждённого документа",
   declared: "Не подтверждено: объявлено в неутверждённом документе",
@@ -153,6 +156,7 @@ export function describeEntityEdge(edge: GraphEdge, states: ReadonlyMap<string, 
 
 /** How the canvas voices an entity-map node: an entity's own status, or a name only a hypothesis mentions. */
 export function describeEntityNode(node: GraphNode): { modifier: string | null; status: string } {
+  if (node.id.startsWith(HIDDEN_END_PREFIX)) return { modifier: "hypothesis", status: "конец гипотезы: недоступна вам или вне фильтра статуса" };
   if (node.id.startsWith(HYPOTHESIS_PREFIX)) return { modifier: "hypothesis", status: "гипотеза из «Связей на проверке», не в графе" };
   const status = (Object.entries(NODE_STATUS) as [EntityStatus, string][]).find(([, drawn]) => drawn === node.status)?.[0] ?? "verified";
   return { modifier: null, status: NODE_STATUS_TEXT[status] };
@@ -171,23 +175,23 @@ export function parseEntityId(id: string): { kind: EntityKind | null; key: strin
   return { kind: Object.prototype.hasOwnProperty.call(ENTITY_KIND_LABEL, kind) ? (kind as EntityKind) : null, key: rest.join(":") };
 }
 
-/** «STAGE · SYS-STAGE-ARIS · область SYS-ARIS» from the card; «SYS-STAGE-ARIS · Система» from the id alone. */
-export function entityOptionLabel(id: string, found: EntitySummary | null | undefined): string {
-  if (found) return [found.name, found.key, found.scope ? `область ${found.scope}` : null].filter(Boolean).join(" · ");
-  const { kind, key } = parseEntityId(id);
-  return kind ? `${key} · ${ENTITY_KIND_LABEL[kind]}` : key;
+/** An end or an option the reader's graph does not name: never its key or name. */
+export const HIDDEN_ENTITY_LABEL = "скрытая сущность";
+
+/** An option of an ambiguous name: «STAGE · SYS-STAGE-ARIS · область SYS-ARIS» — or «скрытая сущность» if not named. */
+export function entityChoiceLabel(id: string, choices: readonly CandidateEntityChoice[] | undefined): string {
+  const found = choices?.find((c) => c.id === id);
+  if (!found) return HIDDEN_ENTITY_LABEL;
+  return [found.name, parseEntityId(found.id).key, found.scope ? `область ${found.scope}` : null].filter(Boolean).join(" · ");
 }
 
-/** The summary part of an entity card. */
-export function summaryOf(detail: EntityDetail): EntitySummary {
-  const { id, kind, kind_label, key, name, aliases, status, degree, sources, synthetic, scope } = detail;
-  return { id, kind, kind_label, key, name, aliases, status, degree, sources, synthetic, scope };
-}
+/** The API's batch limit for `GET /api/entity-graph/entities?ids=`. */
+const IDS_PER_REQUEST = 100;
 
 /**
- * Entities named only by id (the other end of a hypothesis, the options of an ambiguous name), read one by one with
- * the reader's rights: `null` — unknown, hidden from this reader or outside the status filter (the API answers all
- * three alike); missing — not read yet. The API has no batch lookup by id, so keep `ids` small.
+ * Entities named only by id (the other end of a hypothesis), read in batches of 100 with the reader's rights
+ * (`GET /api/entity-graph/entities?ids=`): `null` — unknown, hidden from this reader or outside the status filter (the
+ * API simply leaves them out, all three alike); missing — not read yet or the request failed.
  */
 export function useEntitySummaries(ids: readonly string[], status?: string): ReadonlyMap<string, EntitySummary | null> {
   const key = [...new Set(ids)].sort().join("\n");
@@ -195,16 +199,19 @@ export function useEntitySummaries(ids: readonly string[], status?: string): Rea
   useEffect(() => {
     if (!key) return undefined;
     let active = true;
+    const wanted = key.split("\n");
+    const batches: string[][] = [];
+    for (let i = 0; i < wanted.length; i += IDS_PER_REQUEST) batches.push(wanted.slice(i, i + IDS_PER_REQUEST));
     void Promise.all(
-      key.split("\n").map(async (id): Promise<[string, EntitySummary | null]> => {
-        try {
-          return [id, summaryOf(await api.entity(id, status))];
-        } catch {
-          return [id, null];
-        }
-      }),
-    ).then((entries) => {
-      if (active) setFound(new Map(entries));
+      batches.map((batch) =>
+        api.entities({ ids: batch.join(","), status, limit: IDS_PER_REQUEST }).then(
+          (page) => batch.map((id): [string, EntitySummary | null] => [id, page.items.find((e) => e.id === id) ?? null]),
+          // a failed batch says nothing about visibility: its ids stay unread (not drawn), never «hidden»
+          () => [] as [string, EntitySummary | null][],
+        ),
+      ),
+    ).then((answers) => {
+      if (active) setFound(new Map(answers.flat()));
     });
     return () => {
       active = false;

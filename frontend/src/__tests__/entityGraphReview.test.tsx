@@ -94,7 +94,7 @@ describe("DEF-21 a hypothesis is drawn, described and voiced unlike a declared o
 });
 
 describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is drawn", () => {
-  it("adds the other end as a node (read with the reader's rights); a hidden one is counted, never drawn", async () => {
+  it("adds the other end as a node (one batch read with the reader's rights); a hidden one is drawn unnamed", async () => {
     const TO_FAR = hypothesis({
       id: "e".repeat(32),
       object: { label: "Дальний справочник", kind: "dataset", resolution: "resolved", entity_id: FAR.id, candidates: [], proposed_key: null },
@@ -115,29 +115,33 @@ describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is
       { path: /\/api\/relationship-discovery\/candidates/, body: { items: [TO_FAR, FROM_HIDDEN, NOT_TOUCHING], total: 3, counts: {} } },
       { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS], [edge("r-ok", FLOW, ARIS, "reads_from", "verified", "читает из")]) },
       { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
-      { path: new RegExp(`/api/entity-graph/entities/${enc(FAR.id)}(\\?|$)`), body: detail(FAR) },
-      {
-        path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-SECRET/,
-        status: 404,
-        body: { code: "entity_not_found", message: "Сущность не найдена.", request_id: "t" },
-      },
+      // one batch for every end outside the neighbourhood; the entity the reader may not see is simply absent
+      { path: /\/api\/entity-graph\/entities\?.*ids=/, body: page([FAR]) },
       { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS]) },
     ]);
     renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
     expect(await screen.findByRole("group", { name: /Схема графа: 2 узла, 1 связь/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
-    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(`[data-node-id="${FAR.id}"]`)).not.toBeNull());
     const far = document.querySelector(`[data-node-id="${FAR.id}"]`);
     expect(far?.getAttribute("aria-label")).toMatch(/^Дальний справочник\. Датасет/);
     expect(document.querySelector(`[data-edge-id="hyp:${"e".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
     // a hypothesis between two entities outside the neighbourhood is not this map's business
     expect(document.querySelector(`[data-edge-id="hyp:${"a".repeat(32)}"]`)).toBeNull();
     expect(calls.some((c) => c.url.includes("INT-X"))).toBe(false);
-    // the entity the reader may not see is neither drawn nor named
-    expect(document.querySelector('[data-node-id="ent:integration:INT-SECRET"]')).toBeNull();
-    expect(document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`)).toBeNull();
-    await waitFor(() => expect(screen.getByText(/Не показано гипотез: 1/)).toBeInTheDocument());
-    expect(screen.queryByText(/INT-SECRET/)).toBeNull();
+    // the entity the reader may not see is drawn without a name: «скрытая сущность», its id nowhere in the page
+    expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
+    const hiddenEdge = document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`);
+    expect(hiddenEdge).toHaveClass("graph-edge--hypothesis");
+    const hiddenNode = document.querySelector(`[data-node-id="hyp:hidden:${"f".repeat(32)}:subject"]`);
+    expect(hiddenNode?.getAttribute("aria-label")).toMatch(/^скрытая сущность\. .*недоступна вам или вне фильтра статуса/);
+    expect(document.body.innerHTML).not.toContain("INT-SECRET");
+    expect(screen.getByText(/Гипотез к скрытым сущностям: 1/)).toBeInTheDocument();
+    // one batch request, no request per entity
+    const batch = calls.filter((c) => c.url.includes("ids="));
+    expect(batch).toHaveLength(1);
+    expect(decodeURIComponent(batch[0]!.url)).toContain(`ids=${FAR.id},ent:integration:INT-SECRET`);
+    expect(calls.some((c) => /\/entities\/ent%3A/.test(c.url) && !c.url.includes(enc(FLOW.id)))).toBe(false);
   });
 });
 
@@ -174,7 +178,7 @@ describe("DEF-24 the entity page filters by relation type", () => {
     const panel = screen.getByRole("region", { name: "Сущность ARIS → Catalog" });
     expect(within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ })).toBeInTheDocument();
     expect(within(panel).queryByRole("listitem", { name: /читает из ARIS/ })).toBeNull();
-    expect(screen.getByText(/Показаны только связи «записывает в»/)).toBeInTheDocument();
+    expect(screen.getByText(/Только сущности со связью «записывает в» и только такие связи/)).toBeInTheDocument();
 
     await userEvent.selectOptions(within(panel).getByLabelText("Сущность назначения"), CAT.id);
     await userEvent.click(within(panel).getByRole("button", { name: "Найти путь" }));
@@ -200,6 +204,31 @@ describe("DEF-24 the entity page filters by relation type", () => {
     renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}&predicate=drop_table`, ROUTES);
     await waitFor(() => expect(again.some((c) => c.url.includes("/neighbors"))).toBe(true));
     expect(again.some((c) => c.url.includes("predicate="))).toBe(false);
+  });
+});
+
+describe("DEF-24 the entity list follows the relation type", () => {
+  it("asks the list, its next pages and the path search for entities with such a relation", async () => {
+    const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+    const calls = mockApi([
+      { path: /\/api\/entity-graph\/entities\?.*cursor=c1/, body: page([ARIS], 3) },
+      { path: /\/api\/entity-graph\/entities\?.*predicate=writes_to/, body: { ...page([FLOW, CAT], 3), next_cursor: "c1" } },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, CAT], [edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    const list = await screen.findByRole("list", { name: "Сущности" });
+    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    await userEvent.selectOptions(screen.getByLabelText("Тип связи"), "writes_to");
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(calls.filter((c) => /\/entities\?/.test(c.url)).at(-1)?.url).toContain("predicate=writes_to");
+    await userEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
+    expect(calls.find((c) => c.url.includes("cursor=c1"))?.url).toContain("predicate=writes_to");
+    const panel = screen.getByRole("region", { name: "Сущность ARIS → Catalog" });
+    await userEvent.type(within(panel).getByLabelText("Найти сущность назначения"), "Data");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("q=Data") && c.url.includes("predicate=writes_to"))).toBe(true));
   });
 });
 
@@ -291,5 +320,40 @@ describe("DEF-51 Russian wording on the entity page", () => {
     expect(panel).toHaveTextContent("документ: устарел");
     expect(panel).not.toHaveTextContent("документ: deprecated");
     expect(screen.getByRole("checkbox", { name: "Показать гипотезы (не подтверждены)" })).toBeInTheDocument();
+  });
+});
+
+describe("DEF-16 a verified relation another approved document denies is flagged on the relation", () => {
+  it("shows the warning under the contradicted relation with both documents, and among the entity's remarks", async () => {
+    const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+    const MESSAGE =
+      "Связь INT-ARIS-CAT «reads_from» SYS-ARIS подтверждена документом DEMO-INT-001, но утверждённый документ DEMO-DENY её отрицает: «Поток не читает ARIS». Граф не выбирает сторону: исправьте один из документов.";
+    const DETAIL: EntityDetail = {
+      ...detail(FLOW, [
+        { id: "r1", predicate: "reads_from", predicate_label: "читает из", direction: "out", other: ARIS, status: "verified", evidence: [evidence()] },
+        { id: "r2", predicate: "writes_to", predicate_label: "записывает в", direction: "out", other: CAT, status: "verified", evidence: [evidence()] },
+      ]),
+      diagnostics: [
+        { code: "entity_relation_contradicted", severity: "warning", message: MESSAGE, document_id: "DEMO-DENY", document_title: "Опровержение потока", field: null, label: "r1", candidates: [FLOW.id, ARIS.id] },
+      ],
+    };
+    mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS, CAT], [edge("r1", FLOW, ARIS, "reads_from", "verified", "читает из"), edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: DETAIL },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    const contradicted = within(panel).getByRole("listitem", { name: /читает из ARIS/ });
+    const note = within(contradicted).getByRole("note");
+    expect(note).toHaveTextContent(`Оспаривается: ${MESSAGE}`);
+    expect(note).toHaveTextContent("DEMO-INT-001");
+    expect(within(note).getByRole("link", { name: "Опровержение потока" })).toHaveAttribute("href", "/documents/DEMO-DENY");
+    expect(within(within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ })).queryByRole("note")).toBeNull();
+    const remarks = within(panel).getByRole("list", { name: "Замечания" });
+    expect(within(remarks).getByRole("listitem")).toHaveTextContent(`Предупреждение: ${MESSAGE}`);
+    // on the map the contradicted edge says so in its tooltip
+    expect(document.querySelector('[data-edge-id="r1"] title')?.textContent).toMatch(/оспаривается документом DEMO-DENY/);
+    expect(document.querySelector('[data-edge-id="r2"] title')?.textContent).not.toMatch(/оспаривается/);
   });
 });

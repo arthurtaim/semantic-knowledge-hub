@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidatePage, PromotionPreview, RelationCandidate } from "../api/types";
 import { RelationshipDiscoveryPage } from "../pages/RelationshipDiscoveryPage";
-import { detail, hypothesis, summary } from "./entityReviewFixtures";
+import { hypothesis, summary } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
 
 /* M8–M10 audit remediation of «Связи на проверке» (DEF-33, DEF-34, DEF-35, DEF-51): the preview is exactly what is
@@ -149,40 +149,59 @@ describe("DEF-34 a card shows the entity each name resolved to", () => {
     subject: { label: "INT-AUD-D3", kind: "integration", resolution: "new", entity_id: null, candidates: [], proposed_key: "INT-AUD-D3" },
     predicate: "reads_from",
     predicate_label: "читает из",
-    object: { label: "STAGE", kind: "system", resolution: "resolved", entity_id: ARIS_STAGE.id, candidates: [], proposed_key: null },
+    object: { label: "STAGE", kind: "system", resolution: "resolved", entity_id: ARIS_STAGE.id, candidates: [], proposed_key: null, entity_name: "STAGE", entity_scope: "SYS-ARIS" },
   });
   const AMBIGUOUS = hypothesis({
     id: "8".repeat(32),
     source_doc_id: "DEMO-RD-B",
-    object: { label: "STAGE", kind: "system", resolution: "ambiguous", entity_id: null, candidates: [ARIS_STAGE.id, CATIA_STAGE.id], proposed_key: null },
+    object: {
+      label: "STAGE",
+      kind: "system",
+      resolution: "ambiguous",
+      entity_id: null,
+      candidates: [ARIS_STAGE.id, CATIA_STAGE.id],
+      proposed_key: null,
+      candidate_entities: [
+        { id: ARIS_STAGE.id, name: "STAGE", scope: "SYS-ARIS", kind: "system" },
+        { id: CATIA_STAGE.id, name: "STAGE", scope: "SYS-CATIA", kind: "system" },
+      ],
+    },
   });
 
-  it("names the resolved entity (link, name, key, kind, scope) and the options of an ambiguous name", async () => {
-    mockApi([
-      ...BASE,
-      { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) },
-      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-ARIS/, body: detail(ARIS_STAGE) },
-      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-CATIA/, body: detail(CATIA_STAGE) },
-    ]);
+  it("names the resolved entity and the options of an ambiguous name from the candidate itself — no extra requests", async () => {
+    const calls = mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) }]);
     renderRoutes("/graph/discovery", ROUTES);
     const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
-    const link = await within(card).findByRole("link", { name: "STAGE" });
+    const link = within(card).getByRole("link", { name: "STAGE" });
     expect(link).toHaveAttribute("href", `/graph/entities?entity=${encodeURIComponent(ARIS_STAGE.id)}`);
     expect(card).toHaveTextContent("«STAGE» → STAGE · SYS-STAGE-ARIS · Система · область SYS-ARIS");
 
     const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
     const select = within(ambiguous).getByLabelText("Какая сущность «STAGE»");
-    expect(await within(select).findByRole("option", { name: "STAGE · SYS-STAGE-CATIA · область SYS-CATIA" })).toHaveValue(CATIA_STAGE.id);
+    expect(within(select).getByRole("option", { name: "STAGE · SYS-STAGE-CATIA · область SYS-CATIA" })).toHaveValue(CATIA_STAGE.id);
     expect(within(select).getByRole("option", { name: "STAGE · SYS-STAGE-ARIS · область SYS-ARIS" })).toHaveValue(ARIS_STAGE.id);
+    expect(calls.some((c) => c.url.includes("/api/entity-graph/"))).toBe(false);
   });
 
-  it("without the entity card (hidden, unknown) the key and kind from the id are still shown", async () => {
-    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) }]);
+  it("an end the reader's graph does not name is «скрытая сущность» — never its key or name", async () => {
+    const UNNAMED = hypothesis({
+      id: "9".repeat(32),
+      source_doc_id: "DEMO-RD-C",
+      object: { label: "Шина", kind: "system", resolution: "resolved", entity_id: "ent:system:SYS-SECRET-BUS", candidates: [], proposed_key: null },
+    });
+    const PARTLY = hypothesis({
+      id: "a".repeat(32),
+      source_doc_id: "DEMO-RD-D",
+      object: { ...AMBIGUOUS.object, candidate_entities: [{ id: ARIS_STAGE.id, name: "STAGE", scope: "SYS-ARIS", kind: "system" }] },
+    });
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([UNNAMED, PARTLY]) }]);
     renderRoutes("/graph/discovery", ROUTES);
-    const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
-    expect(card).toHaveTextContent("«STAGE» → SYS-STAGE-ARIS · Система");
-    const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
-    expect(within(within(ambiguous).getByLabelText("Какая сущность «STAGE»")).getByRole("option", { name: "SYS-STAGE-CATIA · Система" })).toBeInTheDocument();
+    const card = await screen.findByRole("article", { name: /INT-ARIS-CAT записывает в Шина/ });
+    expect(card).toHaveTextContent("«Шина» → скрытая сущность");
+    expect(card).not.toHaveTextContent("SYS-SECRET-BUS");
+    const select = within(screen.getByRole("region", { name: /DEMO-RD-D/ })).getByLabelText("Какая сущность «STAGE»");
+    expect(within(select).getByRole("option", { name: "скрытая сущность" })).toBeInTheDocument();
+    expect(select).not.toHaveTextContent("SYS-STAGE-CATIA");
   });
 });
 
@@ -226,5 +245,170 @@ describe("DEF-35 every card carries its own source revision; a stale one says wh
     const card = await screen.findByRole("article");
     expect(card).toHaveTextContent("Устарела: документ изменился после поиска (сейчас ревизия next4444)");
     expect(within(card).queryByRole("button", { name: "Принять" })).toBeNull();
+  });
+});
+
+describe("DEF-45 a candidate whose draft ended without merge asks for a new decision", () => {
+  const REJECTED_DRAFT = hypothesis({ id: "d".repeat(32), review_state: "draft_rejected", revision: 4, proposal_id: "p-old" });
+
+  it("is labelled «Черновик отклонён», says how the draft ended and offers the decisions again — never a silent «принят»", async () => {
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates\?/, body: list([REJECTED_DRAFT]) },
+      { path: /\/api\/relationship-discovery\/candidates$/, body: list([REJECTED_DRAFT]) },
+      {
+        path: new RegExp(`/api/relationship-discovery/candidates/${"d".repeat(32)}$`),
+        body: {
+          ...REJECTED_DRAFT,
+          events: [
+            { action: "submit", actor: "demo", reason: null, request_id: "r1", source_revision: "sha256:aaa", created_at: 1, before: {}, after: { review_state: "submitted" } },
+            { action: "draft_rejected", actor: "reviewer", reason: "Связь описана неверно", request_id: null, source_revision: "sha256:aaa", created_at: 2, before: {}, after: { review_state: "draft_rejected", draft_outcome: "merge_request_closed", proposal_id: "p-old" } },
+          ],
+        },
+      },
+      { method: "POST", path: /\/review$/, body: { ...REJECTED_DRAFT, review_state: "accepted_for_submission", revision: 5, events: [] } },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article", { name: /INT-ARIS-CAT записывает в DATASET-NEW/ });
+    expect(within(card).getByText("Черновик отклонён")).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/Принята/);
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect(await within(card).findByText(/MR закрыт в GitLab/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("«Связь описана неверно»");
+    expect(within(card).getByRole("link", { name: "Закрытый черновик" })).toHaveAttribute("href", "/proposals/p-old");
+    expect(within(card).getByRole("button", { name: "Нужно больше данных" })).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Отклонить" })).toBeDisabled();
+    await userEvent.click(within(card).getByRole("button", { name: "Принять заново" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action: "accept", expected_source_revision: "sha256:aaa", expected_revision: 4 });
+  });
+});
+
+describe("DEF-30 conflicts are shown by kind; a reason is required only when a conflict requires it", () => {
+  const NEGATION = { kind: "negation" as const, source_doc_id: "DEMO-RD-N", excerpt: "INT-ARIS-CAT does not write into DATASET-NEW.", start_offset: 5, end_offset: 50, requires_reason: true, message: "Документ DEMO-RD-N отрицает эту связь." };
+  const OPPOSITE = { kind: "opposite_direction" as const, source_doc_id: "DEMO-RD-O", excerpt: "INT-ARIS-CAT reads from DATASET-NEW.", start_offset: null, end_offset: null, requires_reason: true, message: "Документ DEMO-RD-O описывает поток в обратном направлении: INT-ARIS-CAT читает из DATASET-NEW." };
+  const COMPETING = { kind: "competing_constraint" as const, source_doc_id: "DEMO-RD-K", excerpt: "RULE-K applies to DATASET-NEW.", start_offset: 3, end_offset: 30, requires_reason: false, message: "Документ DEMO-RD-K применяет к DATASET-NEW другое ограничение — RULE-K: проверьте, что они не исключают друг друга." };
+
+  it("names each kind with its message and asks for a reason before accepting a contradicted relation", async () => {
+    const C = hypothesis({ id: "1".repeat(32), conflicts: [NEGATION, OPPOSITE, COMPETING] });
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) },
+      { method: "POST", path: /\/review$/, body: { ...C, review_state: "accepted_for_submission", revision: 2, events: [] } },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    const conflicts = within(card).getByRole("list", { name: "Противоречия" });
+    const items = within(conflicts).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Отрицается: Документ DEMO-RD-N отрицает эту связь.");
+    expect(items[1]).toHaveTextContent("Обратное направление: Документ DEMO-RD-O описывает поток в обратном направлении");
+    expect(items[2]).toHaveTextContent("Другое ограничение (предупреждение): Документ DEMO-RD-K применяет к DATASET-NEW другое ограничение");
+    expect(items[2]).toHaveClass("candidate__conflict--warning");
+    expect(within(items[0]!).getByRole("link", { name: /DEMO-RD-N/ }).getAttribute("href")).toContain("/documents/DEMO-RD-N?quote=");
+    // the opposite statement has no quote offsets: the link still opens the quote (searched as text)
+    expect(within(items[1]!).getByRole("link", { name: /DEMO-RD-O/ }).getAttribute("href")).toContain("/documents/DEMO-RD-O?quote=");
+    expect(within(card).getByRole("button", { name: "Принять" })).toBeDisabled();
+    expect(card).toHaveTextContent("Чтобы принять, нужен комментарий: связи противоречит другой документ.");
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "Обратный поток описан в устаревшем разделе");
+    await userEvent.click(within(card).getByRole("button", { name: "Принять" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ action: "accept", reason: "Обратный поток описан в устаревшем разделе" });
+  });
+
+  it("a competing constraint is a warning only: accept needs no reason", async () => {
+    const C = hypothesis({ id: "2".repeat(32), conflicts: [COMPETING] });
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) }]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    expect(within(card).getByRole("listitem")).toHaveTextContent("Другое ограничение (предупреждение)");
+    expect(within(card).getByRole("button", { name: "Принять" })).toBeEnabled();
+    expect(card).not.toHaveTextContent("Чтобы принять, нужен комментарий");
+  });
+});
+
+describe("DEF-44 a rejection needs a non-blank reason — in the page and on the server", () => {
+  it("keeps «Отклонить» disabled for a blank comment and shows the server's 422 on the card", async () => {
+    const C = hypothesis({ id: "3".repeat(32) });
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) },
+      {
+        method: "POST",
+        path: /\/review$/,
+        status: 422,
+        body: { code: "rejection_reason_required", message: "Укажите причину отклонения: она попадёт в журнал, а гипотеза больше не появится.", request_id: "t" },
+      },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    const reject = within(card).getByRole("button", { name: "Отклонить" });
+    expect(reject).toBeDisabled();
+    expect(reject).toHaveAccessibleDescription("Отклонить можно только с комментарием: он попадёт в журнал.");
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "   ");
+    expect(reject).toBeDisabled();
+    await userEvent.clear(within(card).getByLabelText("Комментарий к решению"));
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "Дубль связи из DEMO-RD-B");
+    await userEvent.click(reject);
+    expect(await within(card).findByRole("alert")).toHaveTextContent("Укажите причину отклонения: она попадёт в журнал");
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ action: "reject", reason: "Дубль связи из DEMO-RD-B" });
+  });
+});
+
+describe("DEF-31 a run says honestly what read the documents", () => {
+  const RUN = {
+    id: "r".repeat(32),
+    actor: "demo",
+    mode: "model" as const,
+    state: "completed" as const,
+    created_at: 1,
+    started_at: 1,
+    finished_at: 2,
+    documents_total: 12,
+    documents_done: 12,
+    candidates: 4,
+    negatives: 1,
+    unsupported: 2,
+    suppressed: 1,
+    already_verified: 0,
+    superseded: 1,
+    model_calls: 3,
+    documents_model: 3,
+    documents_rules_only: 8,
+    documents_failed: 1,
+    model_provider: "mock",
+    model_version: "m1",
+    prompt_version: "skh-relations/2",
+    note: "Модель проверила 3 из 12 документов: исчерпан лимит 3 вызовов модели за прогон, остальные 9 — только по правилам. Ошибка в DEMO-RD-X.",
+  };
+
+  it("shows the model / rules-only / failed counters and the run's own note for the last run", async () => {
+    mockApi([
+      { path: /\/api\/relationship-discovery\/status$/, body: { model_available: true, schema_version: 2, limits: {}, note: null } },
+      { path: /\/api\/relationship-discovery\/runs$/, body: [RUN] },
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([]) },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const runs = await screen.findByRole("region", { name: "Поиск связей" });
+    const summary = await within(runs).findByText(/Последний прогон/);
+    const block = summary.closest(".discovery__run") as HTMLElement;
+    expect(block).toHaveTextContent("Последний прогон: готово — документов 12 из 12, новых гипотез 4");
+    expect(block).toHaveTextContent("Проверила модель: 3 из 12 · только правила: 8 · с ошибкой: 1");
+    expect(block).toHaveTextContent("отброшено без опоры 2, ранее отклонённых не показано 1, уже исправленных человеком не создано 1");
+    expect(block).toHaveTextContent(RUN.note);
+    expect(block.querySelector(".discovery__run-failed")).not.toBeNull();
+  });
+
+  it("a rules-only run says so instead of implying a model", async () => {
+    const RULES = { ...RUN, mode: "rules" as const, documents_model: 0, documents_rules_only: 12, documents_failed: 0, note: null, model_calls: 0 };
+    mockApi([
+      { path: /\/api\/relationship-discovery\/status$/, body: { model_available: false, schema_version: 2, limits: {}, note: null } },
+      { path: /\/api\/relationship-discovery\/runs$/, body: [RULES] },
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([]) },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const summary = await screen.findByText(/Последний прогон/);
+    const block = summary.closest(".discovery__run") as HTMLElement;
+    expect(block).toHaveTextContent("Проверила модель: 0 из 12 · только правила: 12");
+    expect(block).not.toHaveTextContent("с ошибкой");
   });
 });

@@ -24,6 +24,8 @@ import {
   ENTITY_KIND_ORDER,
   ENTITY_LABELS,
   ENTITY_STATUS_LABEL,
+  HIDDEN_END_PREFIX,
+  HIDDEN_ENTITY_LABEL,
   HYPOTHESIS_PREFIX,
   INCOMING_PHRASE,
   PREDICATE_LABEL,
@@ -83,7 +85,7 @@ export function EntityGraphPage() {
     setListLoading(true);
     setListError(null);
     api
-      .entities({ kind: kind || undefined, q: q || undefined, status, limit: 50 })
+      .entities({ kind: kind || undefined, q: q || undefined, status, predicate: predicate || undefined, limit: 50 })
       .then((page) => {
         if (!active) return;
         setItems(page.items);
@@ -96,12 +98,12 @@ export function EntityGraphPage() {
     return () => {
       active = false;
     };
-  }, [kind, q, status]);
+  }, [kind, q, status, predicate]);
 
   async function loadMore() {
     if (!cursor) return;
     try {
-      const page = await api.entities({ kind: kind || undefined, q: q || undefined, status, limit: 50, cursor });
+      const page = await api.entities({ kind: kind || undefined, q: q || undefined, status, predicate: predicate || undefined, limit: 50, cursor });
       setItems((prev) => [...prev, ...page.items.filter((e) => !prev.some((p) => p.id === e.id))]);
       setCursor(page.next_cursor);
     } catch (err) {
@@ -168,7 +170,19 @@ export function EntityGraphPage() {
   );
   // verified / declared / deprecated / hypothesis: each drawn, described and voiced in its own way (DEF-21)
   const edgeStates = useMemo(() => new Map((near?.edges ?? []).map((e) => [e.id, e.status])), [near]);
-  const describeEdge = useCallback((edge: GraphEdge) => describeEntityEdge(edge, edgeStates), [edgeStates]);
+  // DEF-16: a verified relation another approved document denies says so on the map too (the inspector shows details)
+  const contested = useMemo(
+    () => new Map((detail?.diagnostics ?? []).filter((d) => d.code === CONTRADICTED && d.label).map((d) => [d.label as string, d.document_id ?? ""])),
+    [detail],
+  );
+  const describeEdge = useCallback(
+    (edge: GraphEdge) => {
+      const base = describeEntityEdge(edge, edgeStates);
+      const by = contested.get(edge.id);
+      return by === undefined ? base : { ...base, text: `${base.text} · оспаривается документом ${by}` };
+    },
+    [edgeStates, contested],
+  );
   const shownStates = useMemo(() => {
     const states = new Set<EntityEdgeState>(["verified"]);
     if (all) ["declared", "deprecated"].forEach((state) => states.add(state as EntityEdgeState));
@@ -240,7 +254,7 @@ export function EntityGraphPage() {
             {all
               ? "Показаны все объявленные сущности: неутверждённые и устаревшие отмечены."
               : "Показаны только подтверждённые сущности и связи из утверждённых документов."}
-            {predicate ? ` Показаны только связи «${PREDICATE_LABEL[predicate]}»: на карте, в карточке и в пути.` : ""}
+            {predicate ? ` Только сущности со связью «${PREDICATE_LABEL[predicate]}» и только такие связи — в списке, на карте, в карточке и в пути.` : ""}
           </p>
           {listLoading ? <Loading label="Загрузка сущностей…" /> : null}
           {listError ? <ErrorState error={listError} title="Сущности не загружены" /> : null}
@@ -309,7 +323,9 @@ export function EntityGraphPage() {
                   </span>
                 ) : null}
                 {overlay && hidden > 0 ? (
-                  <span className="muted">Не показано гипотез: {hidden} — вторая сущность недоступна вам или скрыта фильтром.</span>
+                  <span className="muted">
+                    Гипотез к скрытым сущностям: {hidden} — они недоступны вам или вне фильтра статуса и показаны без названия.
+                  </span>
                 ) : null}
               </div>
               <GraphCanvas
@@ -359,6 +375,9 @@ function EntityLegend({ shown }: { shown: ReadonlySet<EntityEdgeState> }) {
   );
 }
 
+/** The graph's warning: a verified relation that another approved document denies (DEF-16, label = relation id). */
+const CONTRADICTED = "entity_relation_contradicted";
+
 /** The path target search: one server page of matches, after a short pause in typing. */
 const PATH_SEARCH_LIMIT = 20;
 const PATH_SEARCH_DELAY_MS = 250;
@@ -397,6 +416,7 @@ function EntityInspector({
   predicate: EntityPredicate | "";
 }) {
   const relations = predicate ? detail.relations.filter((rel) => rel.predicate === predicate) : detail.relations;
+  const contradictions = (id: string) => detail.diagnostics.filter((d) => d.code === CONTRADICTED && d.label === id);
   const [target, setTarget] = useState("");
   // DEF-22: any entity can be the target — searched on the server, not only the page loaded in the list
   const [targetQuery, setTargetQuery] = useState("");
@@ -410,7 +430,7 @@ function EntityInspector({
     let active = true;
     const timer = window.setTimeout(() => {
       api
-        .entities({ q, status, limit: PATH_SEARCH_LIMIT })
+        .entities({ q, status, predicate: predicate || undefined, limit: PATH_SEARCH_LIMIT })
         .then((result) => active && setFound({ items: result.items, total: result.total, failed: false }))
         .catch(() => active && setFound({ items: [], total: 0, failed: true }));
     }, PATH_SEARCH_DELAY_MS);
@@ -418,7 +438,7 @@ function EntityInspector({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [targetQuery, status]);
+  }, [targetQuery, status, predicate]);
   const options = (found ? found.items : candidates).filter((c) => c.id !== detail.id);
   const chosen = options.some((c) => c.id === target) ? target : "";
   const [path, setPath] = useState<EntityPath | null>(null);
@@ -467,6 +487,17 @@ function EntityInspector({
               )}
               {rel.status !== "verified" ? <span className={`entity-status entity-status--${rel.status}`}> {ENTITY_STATUS_LABEL[rel.status]}</span> : null}
             </p>
+            {contradictions(rel.id).map((d, i) => (
+              <p key={i} className="entity-relation__contradicted" role="note">
+                Оспаривается: {d.message}
+                {d.document_id ? (
+                  <>
+                    {" "}
+                    <Link to={`/documents/${encodeURIComponent(d.document_id)}`}>{d.document_title ?? d.document_id}</Link>
+                  </>
+                ) : null}
+              </p>
+            ))}
             {rel.evidence.map((ev) => (
               <Evidence key={`${ev.document_id}-${ev.field}`} evidence={ev} />
             ))}
@@ -484,9 +515,12 @@ function EntityInspector({
       {detail.diagnostics.length ? (
         <>
           <h3>Замечания</h3>
-          <ul>
+          <ul aria-label="Замечания" className="entity-remarks">
             {detail.diagnostics.map((d, i) => (
-              <li key={i}>{d.message}</li>
+              <li key={i} className={`entity-remark entity-remark--${d.severity}`}>
+                {d.severity === "warning" ? "Предупреждение: " : "Ошибка: "}
+                {d.message}
+              </li>
             ))}
           </ul>
         </>
@@ -568,7 +602,8 @@ function endsOutside(nodes: GraphNode[], hypotheses: RelationCandidate[]): strin
  * Hypotheses that touch the shown neighbourhood: edges of origin `ai_suggestion` with ids `hyp:<candidate>` — drawn,
  * described and voiced as hypotheses (`describeEntityEdge` / `describeEntityNode`), never like a declared relation.
  * The other end is a node of the neighbourhood, a permitted entity outside it (`outside`, DEF-20) or a name the graph
- * does not know yet (`hyp:<key>`). An end the reader may not see is never drawn: it is only counted (`hidden`).
+ * does not know yet (`hyp:<key>`). An end the reader may not see (left out of the batch answer) is drawn as an unnamed
+ * «скрытая сущность» whose node id is not the entity's; such hypotheses are counted (`hidden`).
  */
 function overlayHypotheses(
   nodes: GraphNode[],
@@ -582,28 +617,33 @@ function overlayHypotheses(
   const extraNodes: GraphNode[] = [];
   const extraEdges: GraphEdge[] = [];
   let hidden = 0;
-  /** The node of an end: an id with the node to add (if new), `hidden` (not permitted) or null (not read yet). */
-  const endOf = (ep: RelationCandidate["subject"]): { id: string; node: GraphNode | null } | "hidden" | null => {
+  /** The node of an end: an id with the node to add (if new), or null while it is being read. */
+  const endOf = (h: RelationCandidate, side: "subject" | "object"): { id: string; node: GraphNode | null; hidden: boolean } | null => {
+    const ep = h[side];
     if (ep.entity_id) {
-      if (shown.has(ep.entity_id)) return { id: ep.entity_id, node: null };
+      if (shown.has(ep.entity_id)) return { id: ep.entity_id, node: null, hidden: false };
       const other = outside.get(ep.entity_id);
       if (other === undefined) return null;
-      return other ? { id: other.id, node: entityNode(other) } : "hidden";
+      if (other) return { id: other.id, node: entityNode(other), hidden: false };
+      const id = `${HIDDEN_END_PREFIX}${h.id}:${side}`;
+      const kind = ep.kind ?? "dataset";
+      return {
+        id,
+        node: entityNode({ id, kind, kind_label: "", key: "", name: HIDDEN_ENTITY_LABEL, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null }),
+        hidden: true,
+      };
     }
     const id = `${HYPOTHESIS_PREFIX}${ep.proposed_key ?? ep.label}`;
     const node = entityNode({ id, kind: ep.kind ?? "dataset", kind_label: "", key: ep.proposed_key ?? ep.label, name: ep.label, aliases: [], status: "declared", degree: 0, sources: 0, synthetic: true, scope: null });
-    return { id, node };
+    return { id, node, hidden: false };
   };
   for (const h of hypotheses) {
     const touches = (h.subject.entity_id && shown.has(h.subject.entity_id)) || (h.object.entity_id && shown.has(h.object.entity_id));
     if (!touches) continue;
-    const source = endOf(h.subject);
-    const target = endOf(h.object);
-    if (source === "hidden" || target === "hidden") {
-      hidden += 1;
-      continue;
-    }
+    const source = endOf(h, "subject");
+    const target = endOf(h, "object");
     if (!source || !target) continue;
+    if (source.hidden || target.hidden) hidden += 1;
     for (const end of [source, target]) {
       if (end.node && !ids.has(end.id)) {
         ids.add(end.id);
