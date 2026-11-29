@@ -86,15 +86,18 @@ interface Props {
   path?: string;
   /** Bumped when the page changed this file itself (a bulk operation): the panel reloads it, focus stays put. */
   version?: number;
+  /** DEF-15: «Повторить разбор» of this failed file (the page sends it with its revision); resolves to the outcome text. */
+  onRetry?: (item: { item_id: string; revision: number }) => Promise<string>;
   templates: { id: string; title: string }[];
   locked: boolean;
   onChanged: () => void;
   onClose: () => void;
 }
 
-export function ItemInspector({ batchId, itemId, path, version = 0, templates, locked, onChanged, onClose }: Props) {
+export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, templates, locked, onChanged, onClose }: Props) {
   const id = useId();
   const panelRef = useRef<HTMLElement>(null);
+  const refocus = useRef(false);
   const [detail, setDetail] = useState<OnboardingItemDetail | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -116,7 +119,6 @@ export function ItemInspector({ batchId, itemId, path, version = 0, templates, l
     let alive = true;
     setDetail(null);
     setError(null);
-    setMessage(null);
     api
       .onboardingItem(batchId, itemId)
       .then((item) => alive && adopt(item))
@@ -127,8 +129,25 @@ export function ItemInspector({ batchId, itemId, path, version = 0, templates, l
   }, [batchId, itemId, version]);
   // DEF-13: an opened file takes focus (and scrolls into view) — the panel follows the whole table in the DOM.
   useEffect(() => {
+    setMessage(null); // a reload of the same file (version) keeps the outcome message
     panelRef.current?.focus();
   }, [itemId]);
+  // after «Повторить разбор» the button may be gone (the file parsed): focus stays in the panel, never on <body>
+  useEffect(() => {
+    if (!detail || !refocus.current) return;
+    refocus.current = false;
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
+  }, [detail]);
+
+  async function retry() {
+    if (!detail || saving || !onRetry) return;
+    setSaving(true);
+    setMessage(null);
+    const note = await onRetry({ item_id: detail.item_id, revision: detail.revision });
+    refocus.current = true;
+    setMessage(note || null);
+    setSaving(false);
+  }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const target = event.target as HTMLElement;
@@ -219,6 +238,19 @@ export function ItemInspector({ batchId, itemId, path, version = 0, templates, l
             </li>
           ))}
         </ul>
+      ) : null}
+      {detail.retryable && !locked && onRetry ? (
+        <div className="onb-inspector__actions onb-retry">
+          <Button onClick={() => void retry()} aria-disabled={saving || undefined}>
+            Повторить разбор
+          </Button>
+          <span className="muted">Ошибка может пройти при повторе: файл разберётся заново из сохранённой копии. Черновик не создаётся.</span>
+        </div>
+      ) : null}
+      {!importable && message ? (
+        <p className="onb-message" role="status">
+          {message}
+        </p>
       ) : null}
       {risky.length > 0 ? (
         <div className="notice notice--warning" role="note" aria-label="Опасная разметка">
