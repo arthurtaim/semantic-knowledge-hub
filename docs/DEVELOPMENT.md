@@ -30,6 +30,9 @@ docker compose up --build -d      # или: make up
 - Порт публикуется только на `127.0.0.1` (переменная `BIND_ADDRESS`). При нелокальном адресе backend в режиме
   `local_demo` откажется стартовать.
 - Backend наружу не публикуется и работает в сети без выхода в интернет.
+- nginx интерфейса находит backend при каждом запросе через встроенный DNS Docker (`resolver 127.0.0.11`).
+  Интерфейс стартует и работает, пока backend запускается или перезапускается (`/api` в это время отвечает
+  502), и сам переключается на пересозданный backend. Вне Docker укажите в `frontend/nginx.conf` свой DNS.
 
 ```bash
 docker compose ps          # оба сервиса running, backend — healthy
