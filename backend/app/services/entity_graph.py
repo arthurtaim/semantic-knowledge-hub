@@ -134,8 +134,10 @@ class GraphDiagnostic:
 class DocRef:
     """A source document as the reader's snapshot knows it. The provenance fields are document facts only — the
     owner and dates from its metadata, the time of its source revision and the link to that revision on the
-    configured GitLab host — never guessed; what the snapshot does not hold (creation time, the reviewing MR) is
-    not shown (DEF-19). Not part of the projection's fingerprint."""
+    configured GitLab host — never guessed; what the snapshot does not hold (creation time) is not shown (DEF-19).
+    The approving MR is not stored here: the API adds it per request on an exact revision match (R-7,
+    `ProposalService.merged_approvals`), so the cached projection never carries a stale one. Not part of the
+    projection's fingerprint."""
 
     id: str
     title: str

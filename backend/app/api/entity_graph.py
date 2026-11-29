@@ -40,7 +40,7 @@ from app.services.entity_graph import (
     EvidenceRef,
     GraphDiagnostic,
 )
-from app.services.proposals import compute_diff
+from app.services.proposals import MergedApproval, compute_diff
 
 router = APIRouter(prefix="/api/entity-graph", tags=["entity-graph"])
 
@@ -76,7 +76,11 @@ class EntitySummaryOut(BaseModel):
 
 class ProvenanceOut(BaseModel):
     """Who owns the source document and when it was reviewed / changed — document facts of the reader's snapshot
-    only (null when the document does not say); nothing the snapshot does not hold is invented (DEF-19)."""
+    only (null when the document does not say); nothing the snapshot does not hold is invented (DEF-19).
+
+    The approving merge request (R-7): set only on an EXACT match — the revision is the document's revision in the
+    reader's snapshot, exactly one merged draft recorded it as its merged revision, the text at that revision is the
+    draft's proposed text and the reader may read that draft. Otherwise all three are null — never guessed."""
 
     owner: str | None = None
     version: str | None = None
@@ -84,6 +88,10 @@ class ProvenanceOut(BaseModel):
     metadata_updated_at: date | None = None  # front matter `updated_at`
     updated_at: datetime | None = None  # time of the source revision (commit date / file mtime)
     web_url: str | None = None  # this revision in GitLab, if configured
+    merge_request_url: str | None = None  # the MR that approved this revision
+    merge_proposal_id: str | None = None  # the SKH draft that carried it (`/drafts/{id}`)
+    # when SKH recorded this revision as the merge result (GitLab's own merge time is not stored)
+    merge_synced_at: datetime | None = None
 
 
 class EvidenceOut(ProvenanceOut):
@@ -311,13 +319,22 @@ def _predicates(raw: str | None) -> frozenset[str] | None:
     return chosen
 
 
+Approvals = dict[tuple[str, str], MergedApproval]  # (document id, revision) → the MR that approved it (R-7)
+
+
 class _View:
-    """The reader's projection filtered by status (and predicate): what one request may show."""
+    """The reader's projection filtered by status (and predicate): what one request may show. `approvals` decorate
+    the provenance per request (R-7); they are never part of the cached projection."""
 
     def __init__(
-        self, graph: EntityGraph, statuses: frozenset[str], predicates: frozenset[str] | None = None
+        self,
+        graph: EntityGraph,
+        statuses: frozenset[str],
+        predicates: frozenset[str] | None = None,
+        approvals: Approvals | None = None,
     ) -> None:
         self.graph = graph
+        self.approvals: Approvals = approvals or {}
         self.entities = {k: e for k, e in graph.entities.items() if e.status in statuses}
         self.relations = [
             r
@@ -352,7 +369,7 @@ class _View:
     def evidence(self, ev: EvidenceRef) -> EvidenceOut:
         doc = self.graph.documents.get(ev.document_id)
         return EvidenceOut(
-            **_provenance(doc),
+            **_provenance(doc, self.approvals.get((ev.document_id, ev.revision))),
             document_id=ev.document_id,
             document_title=doc.title if doc else ev.document_id,
             revision=ev.revision,
@@ -398,7 +415,7 @@ class _View:
         return ent
 
 
-def _provenance(doc: DocRef | None) -> dict[str, Any]:
+def _provenance(doc: DocRef | None, approval: MergedApproval | None = None) -> dict[str, Any]:
     if doc is None:
         return {}
     return {
@@ -408,6 +425,9 @@ def _provenance(doc: DocRef | None) -> dict[str, Any]:
         "metadata_updated_at": doc.metadata_updated_at,
         "updated_at": doc.updated_at,
         "web_url": doc.web_url,
+        "merge_request_url": approval.merge_request_url if approval else None,
+        "merge_proposal_id": approval.proposal_id if approval else None,
+        "merge_synced_at": approval.synced_at if approval else None,
     }
 
 
@@ -440,6 +460,13 @@ def _decode(cursor: str) -> tuple[int, str, str]:
 
 async def _graph(container: Container, user: UserContext) -> EntityGraph:
     return await container.entity_graph.graph(user)
+
+
+async def _approvals(container: Container, user: UserContext, graph: EntityGraph) -> Approvals:
+    """The approving MRs of the projection's document revisions for THIS reader, looked up per request (R-7)."""
+    return await container.proposals.merged_approvals(
+        user, {(d.id, d.revision) for d in graph.documents.values()}
+    )
 
 
 # --- routes -------------------------------------------------------------------------------------------------------
@@ -530,6 +557,7 @@ async def entity_detail(
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status))
     ent = view.get(entity)
+    view.approvals = await _approvals(container, user, graph)
     relations = [
         RelationOut(
             id=r.id,
@@ -550,7 +578,7 @@ async def entity_detail(
         relations=relations,
         documents=[
             DocumentRefOut(
-                **_provenance(graph.documents[d]),
+                **_provenance(graph.documents[d], view.approvals.get((d, graph.documents[d].revision))),
                 id=d,
                 title=graph.documents[d].title,
                 status=graph.documents[d].status,
@@ -581,6 +609,7 @@ async def neighbours(
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status), _predicates(predicate))
     focus = view.get(entity)
+    view.approvals = await _approvals(container, user, graph)
     depth, limit = min(depth, DEPTH_MAX), min(limit, NEIGHBOURS_MAX)
     seen, order = {focus.id}, []
     frontier = deque([(focus.id, 0)])
@@ -648,6 +677,7 @@ async def path(
                 frontier.append((other, level + 1))
     if goal.id not in previous:
         return PathOut(found=False, nodes=[], edges=[], generation=graph.generation)
+    view.approvals = await _approvals(container, user, graph)
     chain: list[EntityRelation] = []
     nodes = [goal.id]
     node = goal.id

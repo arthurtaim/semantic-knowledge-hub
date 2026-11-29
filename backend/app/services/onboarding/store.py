@@ -9,12 +9,16 @@ the freed pages; the file itself shrinks only by an offline VACUUM (docs/KNOWLED
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from app.domain.safety import mask_sensitive
+from app.domain.schema import DECLARABLE_RELATIONS, OPTIONAL_FIELDS, REQUIRED_FIELDS
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS onboarding_batches (id TEXT PRIMARY KEY, actor TEXT NOT NULL, source_kind TEXT NOT "
@@ -325,35 +329,110 @@ class OnboardingStore:
 
 _KEPT_FIELDS = ("title", "type", "template_id")
 
+# A closed batch keeps WHAT a diagnostic said in server vocabulary only (R-4 / DEF-05): its severity, its code word
+# and a schema field name. The live message may echo values of the file (an invalid relation target, an unknown
+# relation type or entity kind, unknown entity fields) and is replaced; a "field" that is not a schema field name
+# (e.g. an unknown YAML key) and a code that is not a code word are dropped as well — defence in depth.
+_SEVERITIES = frozenset({"error", "warning", "info"})
+_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_FIELD_RE = re.compile(r"(?P<root>[a-z_]{1,40})(?:\[\d{1,4}\])?(?:\.(?P<sub>[a-z_]{1,40}))?")
+_SCHEMA_FIELDS = frozenset({*REQUIRED_FIELDS, *OPTIONAL_FIELDS, "template_id"})
+_SUB_FIELDS = frozenset({*DECLARABLE_RELATIONS, "aliases"})
+
+
+def _kept_field(value: Any) -> str | None:
+    match = _FIELD_RE.fullmatch(value) if isinstance(value, str) else None
+    if match is None or match["root"] not in _SCHEMA_FIELDS:
+        return None
+    return value if match["sub"] is None or match["sub"] in _SUB_FIELDS else None
+
+
+def _closed_diagnostic(diagnostic: dict[str, Any]) -> dict[str, Any]:
+    code = str(diagnostic.get("code") or "")
+    code = code if _CODE_RE.fullmatch(code) else "diagnostic"
+    severity = diagnostic.get("severity")
+    return {
+        "severity": severity if severity in _SEVERITIES else "info",
+        "code": code,
+        "message": f"Замечание «{code}»: подробности удалены вместе с текстом файла (пакет закрыт).",
+        "field": _kept_field(diagnostic.get("field")),
+    }
+
+
+def _masked(value: Any) -> Any:
+    """A kept value (path, title, a duplicate notice) with every likely secret / personal identifier replaced."""
+    return mask_sensitive(value)[0] if isinstance(value, str) else value
+
 
 def _scrub(analysis: dict[str, Any]) -> dict[str, Any]:
     """What a CLOSED batch keeps: paths, titles, ids, statuses, counts and outcomes. The staged text, its preview,
-    the diff against a document, every quote of the file and model suggestions are dropped."""
+    the diff against a document, every quote of the file, the details of every diagnostic and model suggestions are
+    dropped; a likely secret in a kept title or duplicate notice is masked."""
     for key in ("body", "body_preview", "preview_html", "diff", "diff_stats"):
         analysis.pop(key, None)
     analysis["fields"] = [
-        {**f, "evidence": []} for f in analysis.get("fields") or [] if f.get("field") in _KEPT_FIELDS
+        {**f, "value": _masked(f.get("value")), "evidence": []}
+        for f in analysis.get("fields") or []
+        if f.get("field") in _KEPT_FIELDS
     ]
+    if "title" in analysis:
+        analysis["title"] = _masked(analysis["title"])
+    analysis["diagnostics"] = [
+        _closed_diagnostic(d) for d in analysis.get("diagnostics") or [] if isinstance(d, dict)
+    ]
+    for dup in analysis.get("duplicates") or []:
+        dup["message"] = _masked(dup.get("message"))  # «Точная копия «<path>»»
     for link in analysis.get("links") or []:
         if isinstance(link.get("evidence"), dict):
-            link["evidence"] = {**link["evidence"], "snippet": "", "line": None}
+            evidence = link["evidence"]
+            link["evidence"] = {
+                **evidence,
+                "snippet": "",
+                "line": None,
+                "file": _masked(evidence.get("file")),
+            }
     # M10 relation hypotheses quote whole sentences of the file (and of the files that deny them): DEF-05
     for rel in analysis.get("relations") or []:
         rel["excerpt"] = ""
         rel["explanation"] = ""
         rel["section"] = None
-        rel["conflicts"] = [{"path": c.get("path"), "excerpt": ""} for c in rel.get("conflicts") or []]
+        rel["conflicts"] = [
+            {"path": _masked(c.get("path")), "excerpt": ""} for c in rel.get("conflicts") or []
+        ]
     return analysis
 
 
+_KEPT_DECISIONS = ("excluded", "operation", "reviewed", "selected_links", "selected_relations")
+
+
+def _scrub_decisions(decisions: dict[str, Any]) -> dict[str, Any]:
+    """The person's decisions a closed batch keeps: what happened to the file (excluded / reviewed / operation /
+    selections) and its title, type and template. An accepted model suggestion (a summary is a verbatim quote of the
+    file), the other edited fields and the reasons for contradicted relations are dropped (R-4)."""
+    kept = {k: decisions[k] for k in _KEPT_DECISIONS if k in decisions}
+    fields = decisions.get("fields")
+    if isinstance(fields, dict):
+        kept["fields"] = {k: _masked(v) for k, v in fields.items() if k in _KEPT_FIELDS}
+    return kept
+
+
 def _scrub_items(conn: sqlite3.Connection, batch_id: str) -> None:
+    """The file NAME (`path`) is kept until the purge — the closed batch still says which file became which draft —
+    but a likely secret / personal identifier in it is masked (R-4; DEF-06 already kept such a file out of drafts)."""
     rows = conn.execute(
-        "SELECT id, analysis_json FROM onboarding_items WHERE batch_id = ?", (batch_id,)
+        "SELECT id, path, analysis_json, decisions_json FROM onboarding_items WHERE batch_id = ?", (batch_id,)
     ).fetchall()
     for row in rows:
         analysis = _scrub(json.loads(row["analysis_json"] or "{}"))
+        decisions = _scrub_decisions(json.loads(row["decisions_json"] or "{}"))
         conn.execute(
-            "UPDATE onboarding_items SET content = NULL, raw = NULL, analysis_json = ?, ai_json = '{}' "
-            "WHERE batch_id = ? AND id = ?",
-            (json.dumps(analysis, ensure_ascii=False), batch_id, row["id"]),
+            "UPDATE onboarding_items SET content = NULL, raw = NULL, analysis_json = ?, decisions_json = ?, "
+            "ai_json = '{}', path = ? WHERE batch_id = ? AND id = ?",
+            (
+                json.dumps(analysis, ensure_ascii=False),
+                json.dumps(decisions, ensure_ascii=False),
+                _masked(row["path"]),
+                batch_id,
+                row["id"],
+            ),
         )
