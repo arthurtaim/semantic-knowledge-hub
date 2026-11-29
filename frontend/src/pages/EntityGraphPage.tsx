@@ -18,13 +18,18 @@ import { GraphViewsNav } from "../components/GraphViewsNav";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { Button } from "../components/ui/Button";
 import {
+  EDGE_LEGEND,
   ENTITY_KIND_LABEL,
   ENTITY_KIND_ORDER,
   ENTITY_LABELS,
   ENTITY_STATUS_LABEL,
+  HYPOTHESIS_PREFIX,
+  describeEntityEdge,
+  describeEntityNode,
   entityEdge,
   entityNode,
   shortRevision,
+  type EntityEdgeState,
 } from "../lib/entityGraph";
 import { layoutGraph } from "../lib/graph";
 import { useNodePositions } from "../lib/graphPositions";
@@ -146,6 +151,15 @@ export function EntityGraphPage() {
   const verifiedNodes = useMemo(() => (near ? near.nodes.map(entityNode) : []), [near]);
   const verifiedEdges = useMemo(() => (near ? near.edges.map(entityEdge) : []), [near]);
   const { nodes, edges } = useMemo(() => overlayHypotheses(verifiedNodes, verifiedEdges, hypotheses), [verifiedNodes, verifiedEdges, hypotheses]);
+  // verified / declared / deprecated / hypothesis: each drawn, described and voiced in its own way (DEF-21)
+  const edgeStates = useMemo(() => new Map((near?.edges ?? []).map((e) => [e.id, e.status])), [near]);
+  const describeEdge = useCallback((edge: GraphEdge) => describeEntityEdge(edge, edgeStates), [edgeStates]);
+  const shownStates = useMemo(() => {
+    const states = new Set<EntityEdgeState>(["verified"]);
+    if (all) ["declared", "deprecated"].forEach((state) => states.add(state as EntityEdgeState));
+    if (overlay) states.add("hypothesis");
+    return states;
+  }, [all, overlay]);
   const layout = useMemo(() => layoutGraph(nodes, edges, near?.focus ?? null), [nodes, edges, near]);
   const positions = useNodePositions(`entities|${selected ?? ""}|${depth}|${all ? "all" : "verified"}`, `entities|${selected ?? ""}`);
   const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
@@ -264,7 +278,6 @@ export function EntityGraphPage() {
                   <option value={1}>1 шаг</option>
                   <option value={2}>2 шага</option>
                 </select>
-                {overlay ? <span className="muted">Пунктир — гипотеза из «Связей на проверке», не подтверждена.</span> : null}
                 {near.partial ? (
                   <span className="muted">
                     Показано {near.nodes.length} из {near.total_nodes}
@@ -289,13 +302,32 @@ export function EntityGraphPage() {
                   }
                 }}
                 focusRequest={focusRequest}
+                describeEdge={describeEdge}
+                describeNode={describeEntityNode}
               />
+              <EntityLegend shown={shownStates} />
             </>
           ) : null}
         </section>
         {detail ? <EntityInspector detail={detail} candidates={items} status={status} /> : null}
       </div>
     </div>
+  );
+}
+
+/** The map's legend, outside the canvas so it is never clipped: only the kinds of edge this view can draw (DEF-21). */
+function EntityLegend({ shown }: { shown: ReadonlySet<EntityEdgeState> }) {
+  return (
+    <ul className="entity-legend" aria-label="Условные обозначения карты">
+      {EDGE_LEGEND.filter((item) => shown.has(item.state)).map((item) => (
+        <li key={item.state}>
+          <svg className="entity-legend__sample" width="32" height="10" aria-hidden="true" focusable="false">
+            <line x1="1" y1="5" x2="31" y2="5" className={`graph-edge graph-edge--${item.modifier}`} />
+          </svg>
+          {item.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -426,7 +458,10 @@ function EntityInspector({ detail, candidates, status }: { detail: EntityDetail;
   );
 }
 
-/** Hypotheses that touch the shown neighbourhood, as dashed edges (origin `ai_suggestion`) and draft-styled nodes. */
+/**
+ * Hypotheses that touch the shown neighbourhood: edges of origin `ai_suggestion` with ids `hyp:<candidate>` — drawn,
+ * described and voiced as hypotheses (`describeEntityEdge` / `describeEntityNode`), never like a declared relation.
+ */
 function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: RelationCandidate[]): { nodes: GraphNode[]; edges: GraphEdge[] } {
   if (!hypotheses.length) return { nodes, edges };
   const ids = new Set(nodes.map((n) => n.id));
@@ -434,7 +469,7 @@ function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: R
   const extraEdges: GraphEdge[] = [];
   const nodeFor = (ep: RelationCandidate["subject"]): string => {
     if (ep.entity_id) return ep.entity_id;
-    const id = `hyp:${ep.proposed_key ?? ep.label}`;
+    const id = `${HYPOTHESIS_PREFIX}${ep.proposed_key ?? ep.label}`;
     if (!ids.has(id)) {
       ids.add(id);
       extraNodes.push({
@@ -450,7 +485,7 @@ function overlayHypotheses(nodes: GraphNode[], edges: GraphEdge[], hypotheses: R
     const target = nodeFor(h.object);
     if (!ids.has(source) || !ids.has(target)) continue;
     extraEdges.push({
-      id: `hyp:${h.id}`,
+      id: `${HYPOTHESIS_PREFIX}${h.id}`,
       source,
       target,
       type: h.predicate,

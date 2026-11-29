@@ -78,8 +78,10 @@ export function entityEdge(edge: EntityEdge): GraphEdge {
     source: edge.source,
     target: edge.target,
     type: edge.predicate,
-    // declared / deprecated relations are drawn as unconfirmed (dashed) — never as verified knowledge
-    origin: edge.status === "verified" ? "canonical_metadata" : "ai_suggestion",
+    // A relation declared by people in a document's metadata — verified only when that document is approved. Declared
+    // and deprecated ones are never verified knowledge; they are told apart from a hypothesis (`ai_suggestion`, see
+    // `overlayHypotheses`) by `describeEntityEdge` (DEF-21).
+    origin: "canonical_metadata",
     verified: edge.status === "verified",
     declared_in: first?.document_id ?? null,
     field: first?.field ?? null,
@@ -95,8 +97,50 @@ export function entityEdge(edge: EntityEdge): GraphEdge {
 export const ENTITY_LABELS: GraphLabels = {
   kind: (kind) => ENTITY_KIND_LABEL[ENTITY_KIND_OF[kind] ?? (kind as EntityKind)] ?? kind,
   relation: (type) => PREDICATE_LABEL[type] ?? type,
-  origin: (origin) => (origin === "canonical_metadata" ? "Подтверждённая связь из утверждённого документа" : "Не подтверждено: объявлено в неутверждённом или устаревшем документе"),
+  origin: (origin) => (origin === "ai_suggestion" ? EDGE_STATE_TEXT.hypothesis : "Связь, объявленная в документе"),
 };
+
+/* --- the four kinds of edge on the entity map (DEF-21): drawn, described and voiced differently ------------------- */
+
+/** verified — approved document; declared — unapproved document; deprecated — deprecated document; hypothesis — M10. */
+export type EntityEdgeState = EntityStatus | "hypothesis";
+
+/** A hypothesis overlay edge or node: its id starts with this prefix (never an entity id `ent:…`). */
+export const HYPOTHESIS_PREFIX = "hyp:";
+
+export const EDGE_STATE_TEXT: Record<EntityEdgeState, string> = {
+  verified: "Подтверждённая связь из утверждённого документа",
+  declared: "Не подтверждено: объявлено в неутверждённом документе",
+  deprecated: "Не подтверждено: объявлено в устаревшем документе",
+  hypothesis: "Гипотеза из «Связей на проверке»: найдена в тексте, человек её ещё не принял — не факт графа",
+};
+
+/** The legend of the entity map, in drawing order; `modifier` is the edge class `graph-edge--<modifier>`. */
+export const EDGE_LEGEND: { state: EntityEdgeState; modifier: string; label: string }[] = [
+  { state: "verified", modifier: "verified", label: "Подтверждённая связь — из утверждённого документа" },
+  { state: "declared", modifier: "declared", label: "Объявлена в неутверждённом документе — не подтверждена" },
+  { state: "deprecated", modifier: "deprecated", label: "Объявлена в устаревшем документе — не подтверждена" },
+  { state: "hypothesis", modifier: "hypothesis", label: "Гипотеза из «Связей на проверке» — не принята человеком" },
+];
+
+const NODE_STATUS_TEXT: Record<EntityStatus, string> = {
+  verified: "подтверждена",
+  declared: "объявлена в неутверждённом документе",
+  deprecated: "объявлена в устаревшем документе",
+};
+
+/** How the canvas draws and names an entity-map edge: `states` maps a declared edge id to its status. */
+export function describeEntityEdge(edge: GraphEdge, states: ReadonlyMap<string, EntityStatus>): { modifier: string; text: string } {
+  const state: EntityEdgeState = edge.id.startsWith(HYPOTHESIS_PREFIX) ? "hypothesis" : (states.get(edge.id) ?? (edge.verified ? "verified" : "declared"));
+  return { modifier: state, text: EDGE_STATE_TEXT[state] };
+}
+
+/** How the canvas voices an entity-map node: an entity's own status, or a name only a hypothesis mentions. */
+export function describeEntityNode(node: GraphNode): { modifier: string | null; status: string } {
+  if (node.id.startsWith(HYPOTHESIS_PREFIX)) return { modifier: "hypothesis", status: "гипотеза из «Связей на проверке», не в графе" };
+  const status = (Object.entries(NODE_STATUS) as [EntityStatus, string][]).find(([, drawn]) => drawn === node.status)?.[0] ?? "verified";
+  return { modifier: null, status: NODE_STATUS_TEXT[status] };
+}
 
 /** «Документ DEMO-INT-001, ревизия sha256:1a2b3c…» — a short, readable revision for citations. */
 export function shortRevision(revision: string): string {

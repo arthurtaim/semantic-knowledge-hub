@@ -147,7 +147,9 @@ describe("Предметные сущности", () => {
     expect(calls.some((c) => c.url.includes("relationship-discovery"))).toBe(false); // opt-in
     await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
     expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
-    expect(screen.getByText(/Пунктир — гипотеза/)).toBeInTheDocument();
+    // the bar's «Пунктир — гипотеза…» became the map's legend (DEF-21): a hypothesis has its own style there
+    expect(within(screen.getByRole("list", { name: "Условные обозначения карты" })).getByText(/Гипотеза из «Связей на проверке»/)).toBeInTheDocument();
+    expect(document.querySelector(`[data-edge-id="hyp:${"d".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
   });
 
   it("an unknown or hidden entity says so without details", async () => {
