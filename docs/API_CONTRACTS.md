@@ -135,6 +135,7 @@ In actual `internal_api` mode, model synthesis must use only retrieved authorize
 ## 4. Drafts and proposals
 - `POST /api/drafts` -> `{document_id, base_revision, proposed_content, reason}` creates local proposal, never overwrites source.
 - `GET /api/drafts/{draft_id}` -> metadata, validation errors and diff.
+  **Reader-scoped (DEF-36):** `GET /api/drafts` lists, and every `/api/drafts/{id}` route serves, only drafts the reader may read — the author's own, or an UPDATE (or merged CREATE) of a document in the reader's snapshot. An unreadable draft answers exactly like an unknown id: `404 proposal_not_found`, no content.
 - `POST /api/drafts/{draft_id}/reject` -> rejected state.
 - `POST /api/drafts/{draft_id}/mark-ready` -> ready-for-review state; source remains unchanged.
 - `POST /api/drafts/{draft_id}/submit` -> GitLab branch + commit + MR (feature flag `GITLAB_PROPOSALS_ENABLED`); `refresh-status` reads the MR state. See "Implemented contract (v0.2)".
