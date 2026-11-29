@@ -33,6 +33,7 @@ from app.domain.models import DocType, UserContext
 from app.domain.onboarding import (
     EDITABLE_FIELDS,
     MAX_RELATION_REASON,
+    MAX_SELECTED_RELATIONS,
     BatchCounts,
     BatchListItem,
     BatchOut,
@@ -53,7 +54,12 @@ from app.domain.onboarding import (
     RelationSuggestion,
     SuggestResult,
 )
-from app.domain.proposals import DraftCreate, NewDocumentDraftCreate, NewDocumentMetadata
+from app.domain.proposals import (
+    MAX_IMPORT_REASON_CHARS,
+    DraftCreate,
+    NewDocumentDraftCreate,
+    NewDocumentMetadata,
+)
 from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
 from app.errors import ApiError, is_storage_busy
 from app.services.attachments import AttachmentLimits
@@ -75,7 +81,12 @@ from app.services.onboarding.analysis import (
 )
 from app.services.onboarding.ingest import MIB, IncomingFile, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
-from app.services.onboarding.relations import declarations_for, discover_batch_relations
+from app.services.onboarding.relations import (
+    contested,
+    declarations_for,
+    discover_batch_relations,
+    is_declared,
+)
 from app.services.onboarding.store import OnboardingStore, StagingQuotaError
 from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
@@ -111,6 +122,58 @@ def _now() -> datetime:
 
 def _diag(severity: str, code: str, message: str, fld: str | None = None) -> Diagnostic:
     return Diagnostic(severity=severity, code=code, message=message, field=fld)
+
+
+def _reason_required(relation_id: str) -> ApiError:
+    return ApiError(
+        422,
+        "conflict_reason_required",
+        "Есть противоречащий источник: укажите, почему связь всё же верна.",
+        {"relation_id": relation_id},
+    )
+
+
+LABEL_CHARS = 120  # an end or a source as the draft's reason names it
+SOURCES_PER_RELATION = 10  # sources named per contested relation; the rest are counted
+_KIND_LABELS = {"negation": "отрицание", "opposite_direction": "обратное направление"}
+
+
+def _short(text: str, limit: int = LABEL_CHARS) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _triple(rel: dict[str, Any]) -> str:
+    predicate = rel.get("predicate_label") or rel["predicate"]
+    return f"{_short(rel['subject']['label'])} {predicate} {_short(rel['object']['label'])}"
+
+
+def _against(rel: dict[str, Any]) -> str:
+    """«отрицание: файл «a.md», документ X; обратное направление: …» — every source of a conflict that needs a reason
+    (a row stored before kinds were recorded: a denying staged file)."""
+    by_kind: dict[str, list[str]] = {}
+    for c in rel.get("conflicts") or []:
+        if not c.get("requires_reason", True):
+            continue
+        if c.get("source") == "knowledge":
+            source = f"doc:{c.get('document_id') or c.get('path')}"
+        else:
+            source = f"file:{c.get('path')}"
+        sources = by_kind.setdefault(str(c.get("kind") or "negation"), [])
+        if source not in sources:  # distinct by the full name; shortened only when shown
+            sources.append(source)
+    parts, shown, total = [], 0, sum(len(v) for v in by_kind.values())
+    for kind, sources in by_kind.items():
+        room = sources[: max(0, SOURCES_PER_RELATION - shown)]
+        shown += len(room)
+        names = [
+            f"документ {_short(s[4:])}" if s.startswith("doc:") else f"файл «{_short(s[5:])}»" for s in room
+        ]
+        if names:
+            parts.append(f"{_KIND_LABELS.get(kind, kind)}: {', '.join(names)}")
+    if total > shown:
+        parts.append(f"и ещё {total - shown} источн.")
+    return "; ".join(parts)
 
 
 class OnboardingService:
@@ -159,7 +222,7 @@ class OnboardingService:
             for item in items:
                 item.analysis["relations"] = []
             return
-        discover_batch_relations(items, graph, [d.id for d in snapshot.documents.values()])
+        discover_batch_relations(items, graph, snapshot)
 
     @property
     def knowledge(self) -> KnowledgeService:
@@ -525,7 +588,12 @@ class OnboardingService:
             candidate_links=links,
             relation_candidates=[
                 RelationSuggestion.model_validate(
-                    {**rel, "selected_by_user": rel["relation_id"] in set(d.selected_relations or [])}
+                    {
+                        **rel,
+                        # a relation the file declares in its YAML is in the draft anyway (DEF-16 post-audit)
+                        "selected_by_user": rel["relation_id"] in set(d.selected_relations or [])
+                        or is_declared(rel),
+                    }
                 )
                 for rel in a.get("relations") or []
             ],
@@ -599,6 +667,7 @@ class OnboardingService:
             d.selected_links = list(dict.fromkeys(patch.selected_links))
         if patch.selected_relations is not None or patch.relation_reasons is not None:
             relations = {rel["relation_id"]: rel for rel in a.get("relations") or []}
+            declared = {k for k, rel in relations.items() if is_declared(rel)}
             chosen = list(
                 dict.fromkeys(
                     patch.selected_relations
@@ -614,24 +683,32 @@ class OnboardingService:
                 rel = relations.get(relation_id)
                 if rel is None:
                     raise ApiError(422, "relation_unknown", "Такой связи в файле нет.")
+                if relation_id in declared:
+                    continue  # declared in the file's YAML: in the draft anyway, only its reason is decided here
                 if not rel["selectable"]:
                     raise ApiError(
                         422, "relation_unresolved", rel.get("unresolved_reason") or "Сущность не определена."
                     )
                 # DEF-16: the same review rule as the M10 queue — a contradicted relation needs an explicit reason
-                if rel.get("conflicts") and len(reasons.get(relation_id, "")) < MIN_RELATION_REASON:
-                    raise ApiError(
-                        422,
-                        "conflict_reason_required",
-                        "Есть противоречащий файл: укажите, почему связь всё же верна.",
-                        {"relation_id": relation_id},
-                    )
-            d.selected_relations = chosen
-            d.relation_reasons = {
+                if contested(rel) and len(reasons.get(relation_id, "")) < MIN_RELATION_REASON:
+                    raise _reason_required(relation_id)
+            for relation_id in declared & set(patch.relation_reasons or {}):
+                if contested(relations[relation_id]) and len(reasons[relation_id]) < MIN_RELATION_REASON:
+                    raise _reason_required(relation_id)  # a contested declaration's reason is a real one too
+            d.selected_relations = [k for k in chosen if k not in declared]
+            kept = {
                 k: v[:MAX_RELATION_REASON]
                 for k, v in reasons.items()
-                if k in chosen and relations[k].get("conflicts")
+                if k in relations and contested(relations[k]) and (k in declared or k in d.selected_relations)
             }
+            if len(kept) > MAX_SELECTED_RELATIONS:
+                raise ApiError(
+                    422,
+                    "too_many_contested_relations",
+                    f"В файле больше {MAX_SELECTED_RELATIONS} спорных связей: разделите файл или уберите часть "
+                    "объявлений.",
+                )
+            d.relation_reasons = kept
         if patch.reviewed is not None:
             d.reviewed = patch.reviewed
         if not self._store.update_item(
@@ -729,19 +806,20 @@ class OnboardingService:
                         "В файле вероятные секреты или персональные данные: удалите их и загрузите файл заново.",
                     )
                 )
-            relations = {rel["relation_id"]: rel for rel in a.get("relations") or []}
-            for relation_id in d.selected_relations or []:
-                rel = relations.get(relation_id)
-                if (
-                    rel
-                    and rel.get("conflicts")
-                    and len(d.relation_reasons.get(relation_id, "")) < MIN_RELATION_REASON
-                ):
+            chosen = set(d.selected_relations or [])
+            for rel in a.get("relations") or []:
+                declared = is_declared(rel)
+                if not contested(rel) or not (declared or rel["relation_id"] in chosen):
+                    continue
+                if len(d.relation_reasons.get(rel["relation_id"], "")) < MIN_RELATION_REASON:
                     errors.append(
                         _diag(
                             "error",
                             "conflict_reason_required",
-                            "У выбранной связи есть противоречащий файл: укажите причину в карточке файла.",
+                            f"Связь «{_triple(rel)}», объявленная в YAML файла, оспорена другим источником: "
+                            "укажите причину в карточке файла."
+                            if declared
+                            else "У выбранной связи есть противоречащий источник: укажите причину в карточке файла.",
                         )
                     )
             title = str(self._value(a, d, "title") or "").strip()
@@ -1015,19 +1093,38 @@ class OnboardingService:
         return f"---\n{dumped}---\n\n{body}"
 
     @staticmethod
-    def _reason(batch_id: str, path: str, selected: list[dict[str, Any]], d: ItemDecisions) -> str:
-        """The draft's reason (and so the MR text): a contradicted relation carries its conflict and the person's
-        reason — the reviewer of the merge sees what the staged files disagreed about (DEF-16)."""
-        parts = [REASON.format(batch=batch_id[:8], path=path)]
-        for rel in selected:
-            if not rel.get("conflicts"):
-                continue
-            where = ", ".join(sorted({str(c.get("path")) for c in rel["conflicts"]}))
-            triple = f"{rel['subject']['label']} {rel.get('predicate_label') or rel['predicate']} {rel['object']['label']}"
-            parts.append(
-                f"Связь «{triple}» оспорена в «{where}»; принята с причиной: {d.relation_reasons.get(rel['relation_id'], '')}"
+    def _reason(batch_id: str, path: str, disputed: list[dict[str, Any]], d: ItemDecisions) -> str:
+        """The draft's reason (and so the MR description): EVERY contested relation of the file — selected or declared
+        in its YAML — with what contradicts it and the person's reason (DEF-16). The first line is the short summary
+        (the MR title and the commit subject); each relation is a line of its own, ended by a space so a one-line
+        field that drops line breaks still separates them. Each part is bounded (labels, sources per relation, the
+        reason ≤ MAX_RELATION_REASON), the whole by MAX_IMPORT_REASON_CHARS — nothing is cut silently."""
+        head = REASON.format(batch=batch_id[:8], path=path)
+        if not disputed:
+            return head
+        lines = [f"{head}. Спорные связи: {len(disputed)} — каждая принята с причиной."]
+        for n, rel in enumerate(disputed, start=1):
+            reason = d.relation_reasons.get(rel["relation_id"], "")[:MAX_RELATION_REASON]
+            declared = " (объявлена в YAML файла)" if is_declared(rel) else ""
+            lines.append(
+                f"{n}) Связь «{_triple(rel)}»{declared} оспорена ({_against(rel)}); принята с причиной: {reason}"
             )
-        return ". ".join(parts)[:2000]
+        text = " \n".join(lines)
+        if len(text) <= MAX_IMPORT_REASON_CHARS:
+            return text
+        # never expected (≤ 25 bounded lines fit): the rest is counted, not dropped silently
+        kept: list[str] = []
+        for line in lines:
+            if len(" \n".join([*kept, line])) > MAX_IMPORT_REASON_CHARS - 300:
+                break
+            kept.append(line)
+        rest = len(lines) - len(kept)
+        return " \n".join(
+            [
+                *kept,
+                f"… и ещё {rest} спорных связей не поместились в описание: см. entity_relations черновика.",
+            ]
+        )
 
     async def _create_one(
         self, user: UserContext, batch_id: str, item: PlannedItem, row: Any
@@ -1051,8 +1148,10 @@ class OnboardingService:
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
         chosen = set(d.selected_relations or [])
-        selected = [r for r in a.get("relations") or [] if r["relation_id"] in chosen]
-        reason = self._reason(batch_id, row["path"], selected, d)
+        relations = a.get("relations") or []
+        selected = [r for r in relations if r["relation_id"] in chosen and not is_declared(r)]
+        disputed = [r for r in relations if contested(r) and (r in selected or is_declared(r))]
+        reason = self._reason(batch_id, row["path"], disputed, d)
         request_id = (
             f"onb-{batch_id[:16]}-{item.item_id[:16]}"  # per item: a crash/retry finds the same draft
         )
