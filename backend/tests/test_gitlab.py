@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.adapters.gitlab.client import GitLabClient, GitLabError, validate_gitlab_config
-from app.adapters.gitlab.publisher import GitLabMRPublisher, branch_name
+from app.adapters.gitlab.publisher import GitLabMRPublisher, branch_name, summary_line
 from app.adapters.gitlab.repository import GitLabKnowledgeRepository
 from app.adapters.knowledge.base import RepositoryUnavailableError
 from app.adapters.publishers.base import ProposalForPublication, PublicationError, PublisherDisabledError
@@ -143,6 +143,7 @@ class FakeGitLab:
                 "web_url": f"https://gitlab.internal.example/kb/-/merge_requests/{len(self.mrs) + 1}",
                 "source_branch": body["source_branch"],
                 "state": "opened",
+                "title": body["title"],
             }
             self.mrs.append(mr)
             return httpx.Response(201, json=mr)
@@ -638,3 +639,59 @@ def test_project_path_is_encoded_exactly_once(project_id: str) -> None:
 def test_numeric_project_id_is_unchanged() -> None:
     client = GitLabClient(base_url="https://gitlab.internal.example", project_id="42", token=SecretStr(TOKEN))
     assert client.project_path() == PROJECT
+
+
+# --- D5: titles and commit subjects are shortened at a phrase boundary, never mid-phrase -------------------
+M10_REASON = (
+    "Обнаружение связей: 1 связ. из документа «Документ E2E 1128164310» — принято на ревью кандидатов."
+)
+LONG_DOC_TITLE = (
+    "Очень длинное название документа о потоках данных, атрибутах, ограничениях качества витрины, "
+    "правилах обновления, источниках, владельцах и всех согласованиях команды семантического слоя"
+)
+
+
+def _title_and_subject(reason: str) -> tuple[str, str]:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    asyncio.run(GitLabMRPublisher(repo).publish_proposal(proposal_for(repo, reason=reason), USER))
+    return fake.mrs[0]["title"], fake.commits[0]["message"].splitlines()[0]
+
+
+def _assert_cut_at_boundary(shortened: str, full: str) -> None:
+    assert shortened.endswith("…"), shortened
+    kept = shortened[:-1]
+    assert full.startswith(kept) and kept.count("«") == kept.count("»"), kept
+    assert full[len(kept) :].startswith((" — ", ", ", "; ", ": ", ". ", " ")), f"cut mid-word: {kept!r}"
+
+
+def test_m10_merge_request_title_keeps_the_whole_reason() -> None:
+    """Found on a real GitLab (MR !11): `reason[:80]` cut the M10 reason to «… — принято на»."""
+    title, subject = _title_and_subject(M10_REASON)
+    assert title.endswith("— принято на ревью кандидатов."), title
+    assert subject.endswith("— принято на ревью кандидатов."), subject
+
+
+def test_a_long_reason_is_shortened_at_a_phrase_boundary_outside_quotes() -> None:
+    reason = f"Обнаружение связей: 3 связ. из документа «{LONG_DOC_TITLE}» — принято на ревью кандидатов."
+    title, subject = _title_and_subject(reason)
+    assert len(title) <= 255
+    _assert_cut_at_boundary(title.split(" — ", 1)[1], reason)
+    _assert_cut_at_boundary(subject.split(": ", 1)[1], reason)
+
+
+@pytest.mark.parametrize(
+    ("text", "limit", "expected"),
+    [
+        ("Короткая причина", 80, "Короткая причина"),
+        ("Первая строка\nвторая строка", 80, "Первая строка"),
+        ("  лишние   пробелы  ", 80, "лишние пробелы"),
+        ("", 80, ""),
+        ("Уточнение правил, добавлены примеры и ограничения качества", 30, "Уточнение правил…"),
+        ("слово " * 20, 25, "слово слово слово слово…"),
+        ("Сверхдлинноесловобезпробеловкотороенельзяразрезатькрасиво", 20, "Сверхдлинноесловобе…"),
+    ],
+)
+def test_summary_line(text: str, limit: int, expected: str) -> None:
+    assert summary_line(text, limit) == expected
+    assert len(summary_line(text, limit)) <= limit

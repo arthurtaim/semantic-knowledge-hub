@@ -53,6 +53,40 @@ def _trailer(proposal_id: str) -> str:
     return f"{TRAILER}: {proposal_id}"
 
 
+# GitLab rejects MR titles longer than 255 characters; a commit subject stays short by git convention.
+MR_TITLE_MAX = 255
+MR_REASON_MAX = 200
+COMMIT_REASON_MAX = 100
+_PHRASE_BREAKS = (" — ", " – ", "; ", ": ", ", ", ". ")
+_OPEN_QUOTES, _CLOSE_QUOTES = "«“„(", "»”)"
+
+
+def summary_line(text: str, limit: int) -> str:
+    """The first non-empty line of `text`, whitespace collapsed, at most `limit` characters.
+
+    A longer line is shortened at the last phrase boundary outside quotes and brackets (when that keeps at
+    least half of the room), otherwise at the last word boundary outside quotes, and ends with «…». A word is
+    cut only when a single word is longer than the limit. The full text stays in the MR description."""
+    line = " ".join(next((raw for raw in text.splitlines() if raw.strip()), "").split())
+    if len(line) <= limit:
+        return line
+    budget = max(limit - 1, 0)  # room for the ellipsis
+    depth, phrase_cut, word_cut, any_space = 0, 0, 0, 0
+    for i in range(1, budget + 1):  # a cut at i keeps line[:i]
+        char = line[i - 1]
+        depth += (char in _OPEN_QUOTES) - (char in _CLOSE_QUOTES)
+        if line[i] == " ":
+            any_space = i
+        if depth != 0:
+            continue
+        if line[i] == " ":
+            word_cut = i
+        if any(line.startswith(sep, i) for sep in _PHRASE_BREAKS):
+            phrase_cut = i
+    cut = phrase_cut if phrase_cut * 2 >= budget else (word_cut or any_space or budget)
+    return line[:cut].rstrip(" ,;:—–") + "…"
+
+
 class GitLabMRPublisher:
     enabled = True
 
@@ -194,13 +228,20 @@ class GitLabMRPublisher:
             "branch": branch,
             "commit_message": (
                 f"docs({proposal.document_id}): {'create — ' if creating else ''}"
-                f"{proposal.reason.splitlines()[0][:100]}\n\n" + "\n".join(trailers)
+                f"{summary_line(proposal.reason, COMMIT_REASON_MAX)}\n\n" + "\n".join(trailers)
             ),
             # Exactly one action on the document's own file: `create` of a new file or `update` of
             # the existing one. Never delete/move/chmod, never another path.
             "actions": [action],
         }
         await self._client.request("POST", self._client.project_path("/repository/commits"), json=payload)
+
+    @staticmethod
+    def _title(proposal: ProposalForPublication) -> str:
+        prefix = f"Draft: {'[новый] ' if proposal.operation == 'create' else ''}{proposal.document_id}"
+        room = min(MR_REASON_MAX, MR_TITLE_MAX - len(prefix) - len(" — "))
+        reason = summary_line(proposal.reason, room) if room > 0 else ""
+        return f"{prefix} — {reason}" if reason else prefix[:MR_TITLE_MAX]
 
     def _description(self, proposal: ProposalForPublication, user: UserContext) -> str:
         reason = proposal.reason.strip().replace("\r", "")[:1500]
@@ -235,10 +276,7 @@ class GitLabMRPublisher:
                 json={
                     "source_branch": branch,
                     "target_branch": self.target_branch,
-                    "title": (
-                        f"Draft: {'[новый] ' if proposal.operation == 'create' else ''}{proposal.document_id} — "
-                        f"{proposal.reason.splitlines()[0][:80]}"
-                    ),
+                    "title": self._title(proposal),
                     "description": self._description(proposal, user),
                     "remove_source_branch": True,
                 },
