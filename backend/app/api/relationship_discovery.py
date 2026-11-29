@@ -49,6 +49,7 @@ class RunOut(BaseModel):
     unsupported: int
     suppressed: int
     already_verified: int
+    superseded: int = 0  # hypotheses a person had corrected in this source revision (DEF-47)
     model_calls: int
     model_provider: str | None
     model_version: str | None

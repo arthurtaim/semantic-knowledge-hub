@@ -342,6 +342,15 @@ class DiscoveryCandidateStore:
             )
         )
 
+    def superseded_by(self, source_doc_id: str, triple_key: str) -> dict[str, Any] | None:
+        """The candidate a person most recently corrected this hypothesis of the document into (any revision)."""
+        rows = self._read(
+            "SELECT c.* FROM rd_superseded s JOIN rd_candidates c ON c.id = s.candidate_id "
+            "WHERE s.source_doc_id = ? AND s.triple_key = ? ORDER BY s.created_at DESC LIMIT 1",
+            (source_doc_id, triple_key),
+        )
+        return dict(rows[0]) if rows else None
+
     # --- negatives, events, suppressions ---------------------------------------------------------------------
     def insert_negative(self, row: dict[str, Any]) -> bool:
         with self._tx() as conn:

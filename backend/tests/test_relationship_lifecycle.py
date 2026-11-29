@@ -1,5 +1,6 @@
 """M10 candidate lifecycle remediation (independent audit M8–M10 at b86da94, agent D): DEF-44 (a rejection needs a
-reason), the additive store schema v2. Synthetic documents only."""
+reason), DEF-46 (a reopen lifts the suppression), DEF-47 (an edit supersedes the original hypothesis), the additive
+store schema v2. Synthetic documents only."""
 
 from __future__ import annotations
 
@@ -10,7 +11,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.test_relationship_discovery import API, candidates, kb, review, run  # noqa: F401 — `kb` is a fixture
+from tests.conftest import write_doc
+from tests.test_relationship_discovery import (  # noqa: F401 — `kb` is a fixture
+    API,
+    BETA,
+    candidates,
+    doc,
+    kb,
+    review,
+    run,
+)
 
 
 def _one(client: TestClient, doc_id: str, predicate: str | None = None, state: str = "all") -> dict:
@@ -166,3 +176,108 @@ def test_a_draft_outcome_event_is_recorded_once_per_draft(tmp_path: Path) -> Non
     assert store.draft_outcomes() == {("c1", "p" * 32), ("c1", "q" * 32)}
     with pytest.raises(sqlite3.IntegrityError):  # a malformed event is an error, never silently dropped
         store.add_event("c1", **{**event, "actor": None, "proposal_id": "r" * 32})
+
+
+# --- DEF-46: a reopened candidate no longer carries its rejection's suppression ------------------------------------------
+@pytest.mark.usefixtures("kb")
+@pytest.mark.parametrize("reopen", ["accept", "needs_more_evidence"])
+def test_def46_reopening_a_rejected_candidate_lifts_its_suppression(
+    client_factory: Callable[..., TestClient], workspace: Path, reopen: str
+) -> None:
+    client = client_factory()
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-B")
+    rejected = review(client, cand, "reject", reason="Сначала показалось неверным")
+    assert rejected.status_code == 200
+    assert run(client, mode="rules")["suppressed"] == 1  # the rejection holds while it stands
+    reopened = review(client, {**cand, "revision": rejected.json()["revision"]}, reopen)
+    assert reopened.status_code == 200, reopened.text
+    assert [e["action"] for e in reopened.json()["events"]] == ["reject", reopen]
+    write_doc(workspace, "DEMO-RD-B.md", BETA.replace("every hour", "every hour (уточнено автором)"))
+    assert client.post("/api/index/sync").status_code in (200, 202)
+    again = run(client, mode="rules")
+    assert again["suppressed"] == 0 and again["candidates"] == 1
+    fresh = _one(client, "DEMO-RD-B", state="pending_review")
+    assert fresh["id"] != cand["id"] and fresh["supersedes_candidate"] == cand["id"]
+
+
+@pytest.mark.usefixtures("kb")
+def test_def46_a_second_rejection_after_a_reopen_suppresses_again(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-B")
+    first = review(client, cand, "reject", reason="Неверно")
+    reopened = review(client, {**cand, "revision": first.json()["revision"]}, "needs_more_evidence")
+    again = review(
+        client, {**cand, "revision": reopened.json()["revision"]}, "reject", reason="Всё-таки неверно"
+    )
+    assert again.status_code == 200 and again.json()["review_state"] == "rejected"
+    assert run(client, mode="rules")["suppressed"] == 1
+
+
+# --- DEF-47: an edit replaces the original hypothesis for that source revision -------------------------------------------
+STAGE_REGISTRY = doc(
+    "DEMO-RD-REG",
+    "# Реестр\n\nСинтетический реестр сущностей.\n",
+    extra=(
+        "entities:\n"
+        "  - key: SYS-STAGE-ARIS\n    kind: system\n    name: STAGE\n"
+        "  - key: SYS-STAGE-CATIA\n    kind: system\n    name: STAGE\n"
+        "  - key: INT-STAGE-LOAD\n    kind: integration\n    name: Загрузка STAGE\n"
+    ),
+)
+STAGE_FLOW = doc("DEMO-RD-STAGE", "# Загрузка\n\nИнтеграция INT-STAGE-LOAD читает данные из STAGE.\n")
+
+
+@pytest.mark.usefixtures("kb")
+def test_def47_a_rerun_does_not_recreate_the_hypothesis_a_person_corrected(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-RD-REG.md", STAGE_REGISTRY)
+    write_doc(workspace, "DEMO-RD-STAGE.md", STAGE_FLOW)
+    client = client_factory()
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-STAGE")
+    assert cand["object"]["resolution"] == "ambiguous"
+    edited = review(client, cand, "edit", edit={"object": {"entity_id": "ent:system:SYS-STAGE-ARIS"}})
+    assert edited.status_code == 200, edited.text
+    again = run(client, mode="rules")
+    rows = [c for c in candidates(client, state="all") if c["source_doc_id"] == "DEMO-RD-STAGE"]
+    assert [(c["id"], c["object"]["entity_id"]) for c in rows] == [(cand["id"], "ent:system:SYS-STAGE-ARIS")]
+    assert again["candidates"] == 0 and again["superseded"] == 1
+    # a second correction keeps the first one superseded as well
+    second = review(
+        client,
+        {**cand, "revision": edited.json()["revision"]},
+        "edit",
+        edit={"object": {"entity_id": "ent:system:SYS-STAGE-CATIA"}},
+    )
+    assert second.status_code == 200, second.text
+    run(client, mode="rules")
+    rows = [c for c in candidates(client, state="all") if c["source_doc_id"] == "DEMO-RD-STAGE"]
+    assert [c["object"]["entity_id"] for c in rows] == ["ent:system:SYS-STAGE-CATIA"]
+
+
+@pytest.mark.usefixtures("kb")
+def test_def47_a_new_source_revision_is_read_afresh(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    """The supersession is per source revision: a changed text is a new hypothesis, linked to the corrected one."""
+    write_doc(workspace, "DEMO-RD-REG.md", STAGE_REGISTRY)
+    write_doc(workspace, "DEMO-RD-STAGE.md", STAGE_FLOW)
+    client = client_factory()
+    run(client, mode="rules")
+    cand = _one(client, "DEMO-RD-STAGE")
+    assert (
+        review(client, cand, "edit", edit={"object": {"entity_id": "ent:system:SYS-STAGE-ARIS"}}).status_code
+        == 200
+    )
+    write_doc(workspace, "DEMO-RD-STAGE.md", STAGE_FLOW.replace("читает данные", "читает свежие данные"))
+    assert client.post("/api/index/sync").status_code in (200, 202)
+    again = run(client, mode="rules")
+    assert again["candidates"] == 1 and again["superseded"] == 0
+    fresh = _one(client, "DEMO-RD-STAGE", state="pending_review")
+    assert fresh["object"]["resolution"] == "ambiguous" and fresh["supersedes_candidate"] == cand["id"]
+    assert _detail(client, cand["id"])["review_state"] == "stale"

@@ -204,6 +204,7 @@ class RelationshipDiscoveryService:
             "unsupported": 0,
             "suppressed": 0,
             "already_verified": 0,
+            "superseded": 0,
             "model_calls": 0,
         }
         self.store.set_run(run_id, documents_total=len(docs))
@@ -275,11 +276,16 @@ class RelationshipDiscoveryService:
     def _store_candidate(self, run_id: str, cand: Candidate, graph: EntityGraph) -> str:
         if self.store.suppressed(cand.source_doc_id, cand.triple_key):
             return "suppressed"
+        if self.store.superseded(cand.source_doc_id, cand.source_revision, cand.triple_key):
+            return "superseded"  # a person corrected this hypothesis of this very text (DEF-47)
         if cand.subject.entity_id and cand.object.entity_id:
             rel = graph.relation(cand.subject.entity_id, cand.predicate, cand.object.entity_id)
             if rel is not None and any(e.document_id == cand.source_doc_id for e in rel.evidence):
                 return "already_verified"
-        previous = self.store.latest_for(cand.source_doc_id, cand.triple_key)
+        # the predecessor: the same hypothesis of an earlier revision, or the candidate a person corrected it into
+        previous = self.store.latest_for(cand.source_doc_id, cand.triple_key) or self.store.superseded_by(
+            cand.source_doc_id, cand.triple_key
+        )
         inserted = self.store.insert_candidate(
             {
                 "id": uuid.uuid4().hex,
@@ -551,18 +557,42 @@ class RelationshipDiscoveryService:
             changes = self._edited(row, subject, obj, edit or {}, graph)
         else:
             raise ApiError(422, "invalid_action", "Действие: accept, reject, edit или needs_more_evidence.")
-        if not self.store.update_candidate(candidate_id, expected_revision, **changes):
+        triple = str(row["triple_key"])
+        if not self.store.review_candidate(
+            candidate_id,
+            expected_revision,
+            changes,
+            event=self._event(row, user, action, changes, reason, request_id),
+            # a rejection is remembered for the source document: the hypothesis never comes back …
+            suppress=triple if action == "reject" else None,
+            # … unless the person reopens it — then a later revision may propose it again (DEF-46)
+            lift=triple if row["review_state"] == "rejected" and action != "reject" else None,
+            # an edit replaces the uncorrected hypothesis for this source revision (DEF-47)
+            supersede=triple if action == "edit" and changes["triple_key"] != triple else None,
+        ):
             raise ApiError(409, "stale_revision", "Кандидата уже изменили: обновите страницу.")
-        self._record(row, user, action, changes, reason, request_id)
-        if action == "reject":
-            self.store.suppress(
-                row["source_doc_id"],
-                changes.get("triple_key", row["triple_key"]),
-                candidate_id,
-                user.user_id,
-                self._clock(),
-            )
         return await self.get_candidate(user, candidate_id)
+
+    def _event(
+        self,
+        row: dict[str, Any],
+        user: UserContext,
+        action: str,
+        changes: dict[str, Any],
+        reason: str | None,
+        request_id: str | None,
+    ) -> dict[str, Any]:
+        before = {k: row.get(k) for k in changes if k in row}
+        return {
+            "actor": user.user_id,
+            "action": action,
+            "before_json": json.dumps(before, ensure_ascii=False, default=str),
+            "after_json": json.dumps(changes, ensure_ascii=False, default=str),
+            "reason": (reason or None) and reason[:500],
+            "request_id": request_id,
+            "source_revision": row["source_revision"],
+            "created_at": self._clock(),
+        }
 
     def _record(
         self,
@@ -575,18 +605,7 @@ class RelationshipDiscoveryService:
     ) -> None:
         if action == "stale":
             self.store.update_candidate(row["id"], row["revision"], review_state="stale")
-        before = {k: row.get(k) for k in changes if k in row}
-        self.store.add_event(
-            row["id"],
-            actor=user.user_id,
-            action=action,
-            before_json=json.dumps(before, ensure_ascii=False, default=str),
-            after_json=json.dumps(changes, ensure_ascii=False, default=str),
-            reason=(reason or None) and reason[:500],
-            request_id=request_id,
-            source_revision=row["source_revision"],
-            created_at=self._clock(),
-        )
+        self.store.add_event(row["id"], **self._event(row, user, action, changes, reason, request_id))
 
     def _edited(
         self, row: dict[str, Any], subject: Endpoint, obj: Endpoint, edit: dict[str, Any], graph: EntityGraph
