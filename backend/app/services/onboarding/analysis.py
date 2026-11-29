@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
@@ -69,6 +70,43 @@ def _snippet(text: str) -> str:
 
 def _diag(severity: str, code: str, message: str, fld: str | None = None) -> dict[str, Any]:
     return Diagnostic(severity=severity, code=code, message=message, field=fld).model_dump()
+
+
+# Markup the preview neutralises (raw HTML is escaped, unsafe link schemes dropped) but a reviewer must know about:
+# it stays in the text of the draft (DEF-14). Detection only — the stored text is never changed by it.
+_RISKY: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("теги <script>", re.compile(r"<\s*script\b", re.IGNORECASE)),
+    ("теги <style>", re.compile(r"<\s*style\b", re.IGNORECASE)),
+    (
+        "встроенные фреймы и объекты (<iframe>, <object>, <embed>)",
+        re.compile(r"<\s*(?:iframe|frame|frameset|object|embed|applet)\b", re.IGNORECASE),
+    ),
+    ("формы (<form>)", re.compile(r"<\s*form\b", re.IGNORECASE)),
+    (
+        "атрибуты-обработчики событий (onerror=, onclick=…)",
+        re.compile(r"<[a-z][^>]*?[\s/\"']on[a-z]+\s*=", re.IGNORECASE),
+    ),
+    (
+        "ссылки javascript: / vbscript:",
+        re.compile(
+            r"(?:\]\(\s*<?|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?|<)\s*(?:javascript|vbscript)\s*:",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ссылки data:text/html",
+        re.compile(
+            r"(?:\]\(\s*<?|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?|<)\s*data\s*:\s*text/html",
+            re.IGNORECASE,
+        ),
+    ),
+    ("<meta http-equiv> (перенаправление)", re.compile(r"<\s*meta\b[^>]*http-equiv", re.IGNORECASE)),
+)
+
+
+def risky_markup(text: str) -> list[str]:
+    """What risky markup the WHOLE staged text carries (not only the preview window), in reviewer words."""
+    return [label for label, pattern in _RISKY if pattern.search(text)]
 
 
 def sensitive_kinds(text: str) -> list[str]:
@@ -273,6 +311,16 @@ def _analyze_sync(
             else issue.code
         )
         diagnostics.append(_diag(issue.severity, code, issue.message, issue.field))
+    risky = risky_markup(text)
+    if risky:  # DEF-14: neutralised in the preview, named to the reviewer (it stays in the draft's text)
+        diagnostics.append(
+            _diag(
+                "warning",
+                "risky_markup",
+                f"В файле опасная разметка: {', '.join(risky)}. В предпросмотре она обезврежена (показана как текст "
+                "или удалена), но останется в тексте черновика — проверьте файл перед импортом.",
+            )
+        )
     sensitive = sensitive_kinds(text)
     if sensitive:  # DEF-06: never sent to a model, never a draft (a draft goes to GitLab)
         diagnostics.append(
@@ -359,6 +407,7 @@ def _analyze_sync(
         "diff_stats": None,
         "ai": {"state": "none"},
         "sensitive": sensitive,
+        "risky_markup": risky,
     }
     item.decisions = {"excluded": True} if sensitive else {}
     return item

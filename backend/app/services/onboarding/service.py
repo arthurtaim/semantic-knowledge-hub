@@ -426,6 +426,7 @@ class OnboardingService:
             ai_state=ai.get("state", "none"),
             revision=row["revision"],
             outcome=outcome,
+            risky_markup=bool(a.get("risky_markup")),
         )
 
     @staticmethod

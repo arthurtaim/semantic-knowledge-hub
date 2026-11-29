@@ -176,6 +176,7 @@ class ItemSummary(BaseModel):
     ai_state: AiState = "none"
     revision: int
     outcome: DraftOutcome | None = None
+    risky_markup: bool = False  # DEF-14: neutralised risky markup in the file (diagnostic `risky_markup`)
 
 
 class ItemDetail(ItemSummary):

@@ -272,3 +272,39 @@ def test_def05_no_staged_quote_survives_in_any_table_or_in_the_file(client: Test
     for marker in markers:
         assert marker not in dump, (close, marker)
         assert marker.encode() not in raw, (close, marker)  # secure_delete: not even in freed pages
+
+
+# --- DEF-14 (backend): risky markup is neutralised AND named to the reviewer ------------------------------------
+RISKY_TAIL = (
+    "\n\n<script>alert('x')</script>\n\n<img src=x onerror=alert(1)>\n\n[нажми](javascript:alert(1))\n\n"
+    "<iframe src='https://example.invalid'></iframe>\n"
+)
+
+
+def test_def14_risky_markup_beyond_the_preview_window_is_a_warning(client: TestClient) -> None:
+    text = "# Опасная разметка\n\n" + "Обычный текст абзаца. " * 1200 + RISKY_TAIL  # past 20 000 characters
+    assert text.index("<script>") > 20_000
+    batch = batch_of(client, {"risky.md": text, "plain.md": NO_YAML})
+    items = by_path(batch)
+    risky, plain = items["risky.md"], items["plain.md"]
+    assert risky["risky_markup"] is True and plain["risky_markup"] is False
+    detail = client.get(f"{API}/batches/{batch['batch_id']}/items/{risky['item_id']}").json()
+    (diag,) = [d for d in detail["diagnostics"] if d["code"] == "risky_markup"]
+    assert diag["severity"] == "warning" and risky["warnings"] >= 1
+    for named in ("<script>", "javascript:", "обработчик", "<iframe>"):
+        assert named in diag["message"], named
+    assert "<script>" not in detail["preview_html"]  # the sanitiser is unchanged
+    plan = preview(client, batch, [risky["item_id"]])
+    outcome = confirm(client, batch["batch_id"], plan, [risky["item_id"]]).json()["outcomes"][
+        risky["item_id"]
+    ]
+    draft = client.get(f"/api/drafts/{outcome['proposal_id']}").json()
+    assert (
+        "<script>alert('x')</script>" in draft["proposed_content"]
+    )  # detection only: the draft text is the file
+
+
+def test_def14_the_word_javascript_in_prose_is_not_risky(client: TestClient) -> None:
+    text = "# Языки\n\nСинтетический текст: язык javascript: пример синтаксиса, а также onclick как слово.\n"
+    (item,) = batch_of(client, {"prose.md": text})["items"]
+    assert item["risky_markup"] is False
