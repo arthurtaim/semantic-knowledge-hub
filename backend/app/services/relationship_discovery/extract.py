@@ -15,6 +15,8 @@
 * Bounded (DEF-32): `ExtractionBounds` caps the input, the names paired per sentence and the time per document, and
   says which bound was hit; `extract_rules_async` and the verification of a model reply run on the discovery worker
   (offload.py), never on the event loop.
+* Chunks (DEF-49): the rules read whole sections; a long section is cut for a model call only on paragraph, line (table
+  row) or sentence boundaries, otherwise at whitespace with a bounded overlap — never inside a name.
 Nothing here writes anything; candidates are hypotheses for human review.
 """
 
@@ -45,6 +47,8 @@ from app.services.relationship_discovery.offload import run_off_loop
 
 Resolution = Literal["resolved", "ambiguous", "new", "unknown"]
 CHUNK_CHARS = 6000
+# Only a sentence longer than a chunk is cut at whitespace; the next chunk then repeats ≤ CHUNK_OVERLAP chars (DEF-49).
+CHUNK_OVERLAP = 400
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _KEY_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+(?![\w-])")
 _ATTRIBUTE_RE = re.compile(
@@ -299,27 +303,15 @@ class Chunk:
     text: str
 
 
-def sections(body: str) -> list[Chunk]:
-    """Section-level chunks with stable offsets into the body (a heading starts a chunk; very long sections are cut at
-    blank lines so a model call stays bounded)."""
+def _heading_sections(body: str) -> list[Chunk]:
+    """Whole sections with stable offsets into the body (a heading starts one), never cut: the rules read them."""
     starts = [(m.start(), m.group(2).strip()) for m in _HEADING_RE.finditer(body)]
     bounds: list[tuple[int, int, str | None]] = []
     if not starts or starts[0][0] > 0:
         bounds.append((0, starts[0][0] if starts else len(body), None))
     for i, (start, heading) in enumerate(starts):
         bounds.append((start, starts[i + 1][0] if i + 1 < len(starts) else len(body), heading))
-    chunks: list[Chunk] = []
-    for start, end, heading in bounds:
-        if not body[start:end].strip():
-            continue
-        cursor = start
-        while end - cursor > CHUNK_CHARS:
-            cut = body.rfind("\n\n", cursor, cursor + CHUNK_CHARS)
-            cut = cut if cut > cursor else cursor + CHUNK_CHARS
-            chunks.append(Chunk(heading, cursor, cut, body[cursor:cut]))
-            cursor = cut
-        chunks.append(Chunk(heading, cursor, end, body[cursor:end]))
-    return chunks
+    return [Chunk(h, a, b, body[a:b]) for a, b, h in bounds if body[a:b].strip()]
 
 
 _SENTENCE_END_RE = re.compile(r"[.!?;:](?=\s)")
@@ -344,6 +336,24 @@ def _cut(body: str, lo: int, hi: int) -> tuple[int, bool]:
     if at >= floor:
         return at, False
     return hi, False
+
+
+def sections(body: str) -> list[Chunk]:
+    """Pieces of at most CHUNK_CHARS for a model call, with stable offsets into the body: a heading starts a piece; a
+    longer section is cut on paragraph, line (table row) or sentence boundaries, and only a sentence longer than a piece
+    is cut at whitespace — then the next piece repeats up to CHUNK_OVERLAP characters before the cut. A cut never falls
+    inside a word, so a key is never truncated into a phantom entity (DEF-49)."""
+    chunks: list[Chunk] = []
+    for section in _heading_sections(body):
+        cursor, end = section.start, section.end
+        while end - cursor > CHUNK_CHARS:
+            cut, clean = _cut(body, cursor, cursor + CHUNK_CHARS)
+            chunks.append(Chunk(section.heading, cursor, cut, body[cursor:cut]))
+            back = cut - CHUNK_OVERLAP
+            space = body.find(" ", back, cut) if not clean and back > cursor else -1
+            cursor = space + 1 if space >= 0 else cut
+        chunks.append(Chunk(section.heading, cursor, end, body[cursor:end]))
+    return chunks
 
 
 @dataclass
@@ -656,7 +666,7 @@ def extract_rules(
     body = _readable_input(source.body, bounds.max_input_chars)
     if len(body) < len(source.body):
         out.hit("input_size")
-    chunks = sections(body)
+    chunks = _heading_sections(body)  # whole sections: a sentence is never cut by a chunk boundary (DEF-49)
     doc_kinds = _typed_keys(body, registry)
     seen: set[str] = set()
     new_seen: set[str] = set()

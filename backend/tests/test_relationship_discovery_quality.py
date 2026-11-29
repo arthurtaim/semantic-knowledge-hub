@@ -1,12 +1,14 @@
 """M10 extraction quality after the independent M8–M10 audit (docs/RELATIONSHIP_DISCOVERY.md): a name is never
 grammar (DEF-28), every explicit negation or refutation form is negative evidence on both paths (DEF-29), a hypothetical
-statement is never an ordinary candidate, a cue does not reach past its clause and one document can neither stall the
-API nor run unbounded (DEF-32). Synthetic text only (DEMO ONLY)."""
+statement is never an ordinary candidate, a cue does not reach past its clause, a chunk is never cut inside a name
+(DEF-49) and one document can neither stall the API nor run unbounded (DEF-32). Synthetic text only (DEMO ONLY)."""
 
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -20,11 +22,14 @@ from app.domain.entities import normalize_label
 from app.services.entity_graph import build_entity_graph
 from app.services.relationship_discovery import extract as extract_mod
 from app.services.relationship_discovery.extract import (
+    CHUNK_CHARS,
+    CHUNK_OVERLAP,
     ExtractionBounds,
     Registry,
     SourceText,
     extract_model,
     extract_rules,
+    sections,
 )
 from tests.conftest import write_doc
 from tests.test_entity_graph import record, snapshot
@@ -305,6 +310,59 @@ def test_the_normalized_form_maps_back_into_the_source() -> None:
                 ch,
                 at,
             )
+
+
+# --- DEF-49: chunks end on paragraph / line / sentence boundaries, never inside a name -----------------------------
+def _table(rows: int) -> str:
+    return "# Таблица потоков\n" + "".join(
+        f"| INT-FILL-{i:04d} | сопровождается | командой |\n" for i in range(rows)
+    )
+
+
+def test_def49_a_long_table_is_cut_between_rows() -> None:
+    body = _table(400)
+    chunks = sections(body)
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert body[chunk.start : chunk.end] == chunk.text and len(chunk.text) <= CHUNK_CHARS
+        assert chunk.start == 0 or body[chunk.start - 1] == "\n", chunk.start  # starts at a row
+    covered = sorted((c.start, c.end) for c in chunks)
+    assert covered[0][0] == 0 and covered[-1][1] == len(body)
+    assert all(b[0] <= a[1] for a, b in itertools.pairwise(covered))  # no gap
+
+
+def test_def49_one_huge_line_is_cut_at_whitespace_with_a_bounded_overlap() -> None:
+    words = [f"WORD{i:05d}" for i in range(1500)]
+    body = "# Длинная строка\n\n" + " ".join(words) + "\n"
+    chunks = sections(body)
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert len(chunk.text) <= CHUNK_CHARS
+        for at in (chunk.start, chunk.end):  # a boundary never falls inside a word
+            assert at in (0, len(body)) or not (body[at - 1].isalnum() and body[at].isalnum()), at
+    for a, b in itertools.pairwise(chunks):
+        assert 0 <= a.end - b.start <= CHUNK_OVERLAP  # overlap only where a sentence had to be cut
+    seen = {w for c in chunks for w in re.findall(r"WORD\d{5}", c.text)}
+    assert seen == set(words)  # every word whole in some chunk
+
+
+def test_def49_a_row_on_the_old_fixed_cut_yields_no_phantom_entity() -> None:
+    row = "| INT-ARIS-DEMO | записывает в | DATASET-ARIS-DEMO |\n"
+    filler = "| INT-FILL-{i:04d} | сопровождается | командой |\n"
+    target = CHUNK_CHARS - row.index("DATASET-ARIS-DEMO") - len("DATASET-AR")
+    text, i = "# Таблица потоков\n", 0
+    while len(text) + len(filler.format(i=i)) <= target - 2:
+        text += filler.format(i=i)
+        i += 1
+    text += " " * (target - len(text) - 1) + "\n"
+    text += row + "".join(filler.format(i=j) for j in range(5000, 5010))
+    assert text[CHUNK_CHARS - 10 : CHUNK_CHARS] == "DATASET-AR"  # the audit's cut point (DEF-49)
+    result = extract_rules(SourceText("DEMO-CUT", "r", "approved", "t", text), Registry())
+    assert ("INT-ARIS-DEMO", "writes_to", "DATASET-ARIS-DEMO") in found(result)
+    assert all(c.object.label != "DATASET-AR" for c in result.candidates)
+    assert "DATASET-AR" not in {e.label for e in result.new_entities}
+    for chunk in sections(text):  # the model path never sees the key cut either
+        assert "DATASET-ARIS-DEMO" in chunk.text or "DATASET-AR" not in chunk.text
 
 
 # --- DEF-32: bounded work, off the event loop -----------------------------------------------------------------------
