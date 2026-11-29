@@ -4,11 +4,16 @@ batches and case variants (DEF-09, DEF-37, DEF-40), control characters (DEF-38),
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.config import Settings
+from app.main import create_app
+from tests.conftest import CLIENT_HEADERS, TEST_TODAY
 from tests.test_onboarding import batch_of, by_path, confirm, preview
 
 API = "/api/onboarding"
@@ -176,3 +181,68 @@ def test_def09_a_body_equal_to_a_document_of_the_base_is_existing_content(client
     assert [(d["kind"], d["document_id"]) for d in item["duplicates"]] == [
         ("existing_content", "SEM-ARCH-001")
     ]
+
+
+# --- DEF-39: an interrupted confirm says exactly what was created ------------------------------------------------
+@pytest.fixture
+def lenient(settings_factory: Callable[..., Settings]) -> Any:
+    app = create_app(settings_factory())
+    app.state.container.knowledge.today = lambda: TEST_TODAY
+    with TestClient(
+        app, base_url="http://localhost", headers=CLIENT_HEADERS, raise_server_exceptions=False
+    ) as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        (sqlite3.OperationalError("database is locked"), 503, "storage_busy"),
+        (RuntimeError("synthetic crash in draft creation"), 500, "confirm_interrupted"),
+    ],
+)
+def test_def39_an_interrupted_confirm_reports_the_drafts_already_created(
+    lenient: TestClient, monkeypatch: pytest.MonkeyPatch, failure: Exception, status: int, code: str
+) -> None:
+    batch = batch_of(lenient, five("PART"))
+    ids = [i["item_id"] for i in batch["items"]]
+    plan = preview(lenient, batch, ids)
+    proposals = lenient.app.state.container.proposals  # type: ignore[attr-defined]
+    real = proposals.create_imported
+    calls = {"n": 0}
+
+    async def third_fails(*args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise failure
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(proposals, "create_imported", third_fails)
+    interrupted = confirm(lenient, batch["batch_id"], plan, ids, "part-key-1")
+    body = interrupted.json()
+    assert interrupted.status_code == status and body["code"] == code
+    assert "не сохранены" not in body["message"] and "2 из 5" in body["message"]
+    assert body["details"]["created"] == 2 and body["details"]["pending"] == 3
+    assert body["details"]["retryable"] is True
+    assert len([d for d in _drafts(lenient) if d["document_id"].startswith("DEMO-PART-")]) == 2
+    monkeypatch.setattr(proposals, "create_imported", real)
+    healed = confirm(lenient, batch["batch_id"], plan, ids, "part-key-1")
+    assert healed.status_code == 200 and healed.json()["failed"] == 0
+    assert len([d for d in _drafts(lenient) if d["document_id"].startswith("DEMO-PART-")]) == 5
+
+
+def test_def39_a_failure_before_any_draft_says_nothing_was_created(
+    lenient: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = batch_of(lenient, five("NONE"))
+    ids = [i["item_id"] for i in batch["items"]]
+    plan = preview(lenient, batch, ids)
+    proposals = lenient.app.state.container.proposals  # type: ignore[attr-defined]
+
+    async def always_fails(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("synthetic crash")
+
+    monkeypatch.setattr(proposals, "create_imported", always_fails)
+    body = confirm(lenient, batch["batch_id"], plan, ids, "none-key-1").json()
+    assert body["code"] == "confirm_interrupted" and body["details"]["created"] == 0
+    assert "0 из 5" in body["message"]

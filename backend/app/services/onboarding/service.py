@@ -54,7 +54,7 @@ from app.domain.onboarding import (
 )
 from app.domain.proposals import DraftCreate, NewDocumentDraftCreate, NewDocumentMetadata
 from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
-from app.errors import ApiError
+from app.errors import ApiError, is_storage_busy
 from app.services.attachments import AttachmentLimits
 from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
@@ -784,52 +784,102 @@ class OnboardingService:
                     {"blocked": [b.model_dump() for b in plan.blocked]},
                 )
             outcomes: dict[str, DraftOutcome] = {}
-            closed: str | None = None
-            for item in plan.planned:
-                # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
-                # finishes from the plan's snapshot, nothing after it is created (DEF-03)
-                current = self._store.batch(batch_id)
-                closed = closed or (
-                    "rejected"
-                    if current is None
-                    else current["state"]
-                    if current["state"] in CLOSED
-                    else None
-                )
-                if closed is not None:
-                    outcomes[item.item_id] = DraftOutcome(
-                        state="draft_failed",
-                        operation=item.operation,
-                        code="batch_closed",
-                        message="Пакет отменён или истёк во время подтверждения: черновик по файлу не создан.",
-                        document_id=item.document_id,
-                    )
-                else:
-                    outcomes[item.item_id] = await self._create_one(user, batch_id, item, used[item.item_id])
-                self._store.set_outcome(batch_id, item.item_id, outcomes[item.item_id].model_dump())
-            failed = sum(1 for o in outcomes.values() if o.state == "draft_failed")
+            try:
+                return await self._apply(user, batch_id, req, request_hash, plan, used, outcomes)
+            except ApiError:
+                raise
+            except Exception as exc:  # infrastructure: no stored result — the retry with the same key resumes
+                raise self._interrupted(batch_id, plan, outcomes, exc) from exc
+
+    @staticmethod
+    def _interrupted(
+        batch_id: str, plan: BatchPreview, outcomes: dict[str, DraftOutcome], exc: Exception
+    ) -> ApiError:
+        """An infrastructure failure mid-confirm (a database lock, a crash) says exactly what exists (DEF-39): the
+        drafts created so far stay (each is idempotent per file), the rest are not created, and the SAME request
+        resumes. Nothing is stored as the confirm's result, so the retry is not a replay of this failure."""
+        total = len(plan.planned)
+        done = [i for i, o in outcomes.items() if o.state == "draft_created"]
+        busy = is_storage_busy(exc)
+        logger.warning(
+            "onboarding confirm interrupted batch=%s created=%d of=%d error=%s",
+            batch_id,
+            len(done),
+            total,
+            type(exc).__name__,
+        )
+        cause = "хранилище занято другой операцией" if busy else "внутренняя ошибка сервера"
+        created = (
+            f"черновики уже созданы для {len(done)} из {total} файлов, остальные не созданы"
+            if done
+            else f"черновики не созданы (0 из {total})"
+        )
+        return ApiError(
+            503 if busy else 500,
+            "storage_busy" if busy else "confirm_interrupted",
+            f"Подтверждение прервано ({cause}): {created}. Повторите «Создать черновики» — уже созданные черновики "
+            "не продублируются.",
+            {
+                "retryable": True,
+                "created": len(done),
+                "pending": total - len(done),
+                "created_item_ids": done,
+            },
+        )
+
+    async def _apply(
+        self,
+        user: UserContext,
+        batch_id: str,
+        req: ConfirmRequest,
+        request_hash: str,
+        plan: BatchPreview,
+        used: dict[str, Any],
+        outcomes: dict[str, DraftOutcome],
+    ) -> ConfirmResult:
+        """Creates the planned drafts (filling `outcomes` as it goes) and stores the confirm's result."""
+        closed: str | None = None
+        for item in plan.planned:
+            # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
+            # finishes from the plan's snapshot, nothing after it is created (DEF-03)
             current = self._store.batch(batch_id)
-            if closed is None and current is not None and current["state"] in CLOSED:
-                closed = current["state"]
-            state = closed or ("partially_confirmed" if failed else "confirmed")
-            if closed is None:  # a closed batch stays closed: a confirm never reopens a cancelled batch
-                self._store.set_batch(batch_id, state=state)
-            result = ConfirmResult(
-                batch_id=batch_id,
-                state=state,
-                outcomes=outcomes,
-                created=len(outcomes) - failed,
-                failed=failed,
+            closed = closed or (
+                "rejected" if current is None else current["state"] if current["state"] in CLOSED else None
             )
-            self._store.put_confirmation(
-                batch_id,
-                req.idempotency_key,
-                request_hash,
-                result.model_dump(mode="json"),
-                self._clock().isoformat(),
-            )
-            logger.info("onboarding confirm batch=%s created=%d failed=%d", batch_id, result.created, failed)
-            return result
+            if closed is not None:
+                outcomes[item.item_id] = DraftOutcome(
+                    state="draft_failed",
+                    operation=item.operation,
+                    code="batch_closed",
+                    message="Пакет отменён или истёк во время подтверждения: черновик по файлу не создан.",
+                    document_id=item.document_id,
+                )
+            else:
+                outcomes[item.item_id] = await self._create_one(user, batch_id, item, used[item.item_id])
+            self._store.set_outcome(batch_id, item.item_id, outcomes[item.item_id].model_dump())
+        failed = sum(1 for o in outcomes.values() if o.state == "draft_failed")
+        current = self._store.batch(batch_id)
+        if closed is None and current is not None and current["state"] in CLOSED:
+            closed = current["state"]
+        state = closed or ("partially_confirmed" if failed else "confirmed")
+        if closed is None:  # a closed batch stays closed: a confirm never reopens a cancelled batch
+            self._store.set_batch(batch_id, state=state)
+        result = ConfirmResult(
+            batch_id=batch_id,
+            state=state,
+            outcomes=outcomes,
+            created=len(outcomes) - failed,
+            failed=failed,
+        )
+        self._store.put_confirmation(
+            batch_id,
+            req.idempotency_key,
+            request_hash,
+            result.model_dump(mode="json"),
+            self._clock().isoformat(),
+        )
+        logger.info("onboarding confirm batch=%s created=%d failed=%d", batch_id, result.created, failed)
+        return result
 
     @staticmethod
     def _merged_yaml(content: str, d: ItemDecisions, item: PlannedItem) -> str:
