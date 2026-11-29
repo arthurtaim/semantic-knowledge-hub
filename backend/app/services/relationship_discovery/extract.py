@@ -114,7 +114,13 @@ _CUES: tuple[tuple[EntityPredicate, re.Pattern[str]], ...] = (
 _B, _E = r"(?<![\w-])", r"(?![\w-])"
 NEGATION_RE = re.compile(
     r"(?i)("
-    rf"{_B}not{_E}|n['’]t(?!\w)|{_B}cannot{_E}|{_B}never{_E}|{_B}no\s+longer{_E}|"
+    # «not only / just / merely», «не только» add, they do not deny
+    rf"{_B}not{_E}(?!\s+(?:only|just|merely){_E})|n['’]t(?!\w)|{_B}cannot{_E}|{_B}never{_E}|{_B}no\s+longer{_E}|"
+    # a cessation before a verb: «stopped writing», «ceased to write», «has stopped loading» (post-audit R-5)
+    rf"{_B}(?:stop(?:s|ped)?|ceas(?:e|es|ed)|quit(?:s)?|discontinu(?:e|es|ed))(?=\s+(?:\w+ing{_E}|to\s+\w))|"
+    # «перестал писать», «перестала загружать», «прекратил выгрузку», «прекращает загрузку» (post-audit R-5)
+    rf"{_B}(?:перест(?:ал|ала|ало|али|аёт|ает|ают|анет|анут|ать)|прекрат(?:ил|ила|ило|или|ит|ят|ить)|"
+    rf"прекраща(?:ет|ют|л|ла|ло|ли|ть)){_E}|"
     # a contraction without its apostrophe: what normalize_label leaves of «doesn't» (DEF-26)
     rf"{_B}(?:do|does|did|is|are|was|were|has|have|had|should|could|would|must|need)nt{_E}|"
     # «neither … nor …» (DEF-29)
@@ -122,7 +128,7 @@ NEGATION_RE = re.compile(
     # a refuting frame before the claim: «It is false / wrong / a myth that …», «It is wrong to say that …» (DEF-29)
     rf"{_B}(?:false|wrong|incorrect|untrue|mistaken|inaccurate|a\s+myth|a\s+misconception)\s*,?\s+that{_E}|"
     rf"{_B}(?:false|wrong|incorrect|untrue|mistaken|inaccurate)\s+to\s+(?:say|claim|state|assume|think|believe|suggest){_E}|"
-    rf"{_B}не{_E}|{_B}нет{_E}|{_B}никогда{_E}|{_B}неверно{_E}|{_B}неправда{_E}|"
+    rf"{_B}не{_E}(?!\s+только{_E})|{_B}нет{_E}|{_B}никогда{_E}|{_B}неверно{_E}|{_B}неправда{_E}|"
     # «Ошибочно считать, что …», «Неправильно, что …», «Это миф, что …» (DEF-29)
     rf"{_B}(?:ошибочно|неправильно|ложно)\s*,?\s*(?:считать|полагать|утверждать|думать|говорить|писать|что){_E}|"
     rf"{_B}миф\w*\s*,?\s*(?:что|будто){_E}"
@@ -171,6 +177,45 @@ HEDGE_RE = re.compile(
     r"(?i)(?<![\w-])(may|might|could|should|would|planned|proposed?|proposes|if|unless|whether|"
     r"может|могут|планиру\w*|предлага\w*|предполага\w*|проект\w*|если|ли|бы|будто)(?![\w-])"
 )
+# Loose stems of each predicate: also the forms the cues leave out — gerund, participle, passive, infinitive, noun («is
+# not writing», «is not written by», «is not applied to», «перестал писать», «прекратил выгрузку», «не применяется»).
+# They never make a candidate: they only tell WHICH predicate a negation governs (`_Clauses.denies`, post-audit R-5).
+_PREDICATE_STEMS: tuple[tuple[EntityPredicate, re.Pattern[str]], ...] = tuple(
+    (predicate, re.compile(rf"(?i){_B}(?:{stems}){_E}"))
+    for predicate, stems in (
+        (
+            EntityPredicate.writes_to,
+            r"writ\w*|wrote|load\w*|push\w*|send\w*|sent|deliver\w*|stor(?:e|es|ed|ing)|"
+            r"запис\w*|загру[жз]\w*|пи(?:ш|са)\w*|переда\w*|отправ\w*|выгру[жз]\w*|сохран\w*",
+        ),
+        (
+            EntityPredicate.reads_from,
+            r"read(?:s|ing)?|consum\w*|pull\w*|extract\w*|ingest\w*|fetch\w*|"
+            r"чита\w*|прочит\w*|получа(?:ет|ют|ть|л|ла|ли|ло)|получ(?:ит|ил|ен)\w*|забира\w*|забра\w*|извлек\w*|извлеч\w*",
+        ),
+        (
+            EntityPredicate.exposes,
+            r"expos\w*|export\w*|provid\w*|publish\w*|предостав\w*|публику\w*|опубликов\w*|экспорт\w*",
+        ),
+        (
+            EntityPredicate.applies_to,
+            r"appl(?:y|ies|ied|ying)|constrain(?:s|ed|ing)?|примен\w*|действу\w*|действова\w*|распростран\w*|"
+            r"ограничива\w*|ограничен\w*",
+        ),
+        (
+            EntityPredicate.has_attribute,
+            r"(?:has|have|had|having|contain\w*|includ\w*)(?:\s+(?:the|an?))?\s+(?:attributes?|fields?|columns?)|"
+            r"содерж\w*|име\w*\s+(?:атрибут\w*|пол[еяю])",
+        ),
+        (EntityPredicate.represents, r"represent\w*|представля\w*|представлен\w*"),
+    )
+)
+# What may stand between a negation and the name it negates: at most two short words («not into the DATASET-B», «а не
+# в DATASET-B», «not INT-OLD-FEED»).
+_SHORT_GAP_RE = re.compile(r"(?:\W*\w{1,5}){0,2}\W*")
+# Punctuation that opens a subordinate part after a name: a negation behind it is not about the pair («DATASET-B,
+# which is not public»).
+_SUBCLAUSE_RE = re.compile(r"[,;(—–]")
 MAX_GAP = 160
 MAX_QUOTE = 500  # a declaration quote (domain/entities.py MAX_QUOTE_CHARS)
 
@@ -201,6 +246,16 @@ class _Spans:
         i = bisect_left(self.starts, at)
         return self.starts[i] if i < len(self.starts) else default
 
+    def inside(self, lo: int, hi: int) -> list[tuple[int, int]]:
+        """Every match entirely inside [lo, hi), in order."""
+        found = []
+        i = bisect_left(self.starts, lo)
+        while i < len(self.starts) and self.starts[i] < hi:
+            if self.ends[i] <= hi:
+                found.append((self.starts[i], self.ends[i]))
+            i += 1
+        return found
+
 
 class _Clauses:
     """The clause structure of ONE sentence whose names are masked (`_masked`): what negates or refutes a cue, where a
@@ -215,6 +270,8 @@ class _Clauses:
         self._refutations = _Spans(FRAME_REFUTED_RE, masked)
         self._breaks = _Spans(REACH_BREAK_RE, masked)
         self.hedged = HEDGE_RE.search(masked) is not None or masked.rstrip().endswith("?")
+        self._words: list[tuple[int, int, str, bool]] | None = None  # predicate words, built on first use
+        self._word_starts: list[int] = []
 
     def negated(self, cue_start: int, cue_end: int) -> bool:
         """The cue's clause (from the last contrast before it to the next one after it) negates or refutes it: a
@@ -235,6 +292,98 @@ class _Clauses:
     def last_break(self, lo: int, hi: int) -> int | None:
         return self._breaks.last_within(lo, hi)
 
+    def _predicate_words(self) -> list[tuple[int, int, str, bool]]:
+        """(start, end, predicate, is a cue) of every predicate word of the sentence: the cues and the loose stems."""
+        if self._words is None:
+            words = {
+                (m.start(), m.end(), p.value, True) for p, cue in _CUES for m in cue.finditer(self.text)
+            } | {
+                (m.start(), m.end(), p.value, False)
+                for p, stem in _PREDICATE_STEMS
+                for m in stem.finditer(self.text)
+            }
+            self._words = sorted(words)
+            self._word_starts = [w[0] for w in self._words]
+        return self._words
+
+    def _governed(self, at: int, hi: int) -> str | None:
+        """The predicate of the first predicate word in [at, hi): what a negation ending at `at` denies."""
+        words = self._predicate_words()
+        i = bisect_left(self._word_starts, at)
+        return words[i][2] if i < len(words) and words[i][0] < hi else None
+
+    def _refuted_after(self, lo: int, hi: int, end: int) -> bool:
+        """The clause closes with a refutation after `hi` («…, ошибочно.», «— this is not true»), or a framed claim
+        opened before `lo` is refuted after `hi` («The claim that … is false»)."""
+        if self._tails.within(hi, end):
+            return True
+        return self._frames.last_within(0, lo) is not None and self._refutations.within(
+            hi, self._frames.first_start(hi, len(self.text))
+        )
+
+    def denies_span(self, lo: int, hi: int, predicate: str) -> bool:
+        """The general check for a span that does not name both ends (a declaration quote whose sentence names one end
+        only): a negation in its clause up to `hi` governs a word of `predicate` («Y is not written by it»), or the
+        clause is refuted after the span."""
+        start = self._contrast.last_end(lo)
+        end = self._contrast.first_start(hi, len(self.text))
+        if self._refuted_after(lo, hi, end):
+            return True
+        return any(self._governed(b, end) == predicate for _, b in self._negations.inside(start, hi))
+
+    def denies(
+        self, first: tuple[int, int], later: tuple[int, int], predicate: str, names: Sequence[tuple[int, int]]
+    ) -> bool:
+        """The general negation-in-clause check of a statement «first … later» of `predicate` (spans of the two names,
+        sentence offsets; `names` — every name of the sentence, sorted). Not tied to a cue, so the verb forms the cues
+        leave out count too (post-audit R-5): «X is not writing into Y», «Y is not written by X», «X stopped writing
+        into Y», «X перестал писать в Y», «X is not applied to Y», «К Y правило X не применяется», a table row «| X | Y |
+        не применяется |». A negation denies the statement when
+        * it stands right before one of the two names («…, not into Y», «а не в Y», «Не X пишет в Y»);
+        * it stands in the clause before the later name and governs a word of `predicate` (the first predicate word
+          after it); a negation right before ANOTHER name negates that name («X, not Z, writes into Y»), one that
+          governs another predicate («X is not reading from Y») is not about `predicate`, and one that governs no
+          predicate word is a bound or a property, not a denial («не ниже 98 %», «is not null»);
+        * the predicate stands after both names («К Y правило X не применяется») and the negation right after the later
+          name (no comma, no other name) governs a word of `predicate`;
+        * or the clause is refuted after the later name («…, ошибочно», «The claim that … is false»)."""
+        text, size = self.text, len(self.text)
+        starts = [a for a, _ in names]
+        ends = {first[0], later[0]}
+
+        def next_name(at: int) -> int | None:
+            i = bisect_left(starts, at)
+            return starts[i] if i < len(starts) and _SHORT_GAP_RE.fullmatch(text, at, starts[i]) else None
+
+        for _, b in self._negations.inside(first[1], later[0]):
+            if next_name(b) == later[0]:
+                return True  # «…, not into DATASET-B», «а не в DATASET-B»: also across a contrast
+        if self.broken(first[1], later[0]):
+            return False  # the names stand in different clauses
+        start = self._contrast.last_end(first[0])
+        end = self._contrast.first_start(later[1], size)
+        if self._refuted_after(first[0], later[1], end):
+            return True
+        for _, b in self._negations.inside(start, later[0]):
+            target = next_name(b)
+            if target is not None:
+                if target in ends:
+                    return True
+                continue  # «INT-X, not INT-Z, writes …» negates INT-Z
+            if self._governed(b, end) == predicate:
+                return True
+        words = self._predicate_words()
+        if any(w[3] and w[2] == predicate and start <= w[0] < later[0] for w in words):
+            return False  # the predicate stands between the names; what follows the later name is another statement
+        if bisect_left(starts, later[1]) < bisect_left(starts, end):
+            return False  # another name follows in the clause: a negation there is about it
+        for a, b in self._negations.inside(later[1], end):
+            if _SUBCLAUSE_RE.search(text, later[1], a):
+                break
+            if self._governed(b, end) == predicate:
+                return True
+        return False
+
 
 def _masked(text: str, spans: Iterable[tuple[int, int]]) -> str:
     """`text` with every word character inside the given name spans replaced by «x» (same length): «RULE-NOT-NULL-ID»
@@ -249,28 +398,73 @@ def _masked(text: str, spans: Iterable[tuple[int, int]]) -> str:
 
 def _clause_reason(
     clauses: _Clauses,
-    name_starts: Sequence[int],
+    names: Sequence[tuple[int, int]],
     first: tuple[int, int],
     later: tuple[int, int],
     cue: tuple[int, int],
+    predicate: str,
 ) -> str | None:
-    """Why the cue does NOT state a relation between two names of one sentence (spans in sentence offsets, the cue
-    between them), or None when it does. `out_of_clause`: a contrast between the cue and the later name («A записывает
-    в B, а C обслуживает …»), or a contrast between the first name and the cue followed by another name — the cue has
-    a subject of its own («A reads from S, but C writes to D»); `negated`: the cue's clause negates or refutes it."""
+    """Why the cue of `predicate` does NOT state a relation between two names of one sentence (spans in sentence
+    offsets, the cue between them; `names` — every name of the sentence, sorted), or None when it does.
+    `out_of_clause`: a contrast between the cue and the later name («A записывает в B, а C обслуживает …»), or a
+    contrast between the first name and the cue followed by another name — the cue has a subject of its own («A reads
+    from S, but C writes to D»); `negated`: the cue's clause negates or refutes it, or the general clause check denies
+    the statement («A writes reports and is not writing into B», «A writes into C, not into B»; post-audit R-5)."""
     if clauses.broken(cue[1], later[0]):
         return "out_of_clause"
     turn = clauses.last_break(first[1], cue[0])
     if turn is not None:
+        name_starts = [a for a, _ in names]
         i = bisect_left(name_starts, turn)
         if i < len(name_starts) and name_starts[i] < cue[0]:
             return "out_of_clause"
-    return "negated" if clauses.negated(*cue) else None
+    if clauses.negated(*cue) or clauses.denies(first, later, predicate, names):
+        return "negated"
+    return None
 
 
 def negated(text: str, cue_start: int, cue_end: int) -> bool:
     """A negation or refutation of the cue's clause in `text` (names should already be masked)."""
     return _Clauses(text).negated(cue_start, cue_end)
+
+
+def _gap(pair: tuple[tuple[int, int], tuple[int, int]]) -> int:
+    (a, b), (c, d) = pair
+    return max(a, c) - min(b, d)
+
+
+def statement_denied(
+    sentence: str,
+    predicate: str,
+    subjects: Sequence[tuple[int, int]],
+    objects: Sequence[tuple[int, int]],
+    others: Iterable[tuple[int, int]] = (),
+    quote: tuple[int, int] | None = None,
+) -> bool:
+    """Does ONE sentence deny «subject `predicate` object»? `subjects` / `objects` — the spans of every mention of each
+    end in the sentence, `others` — other names (masked too, so «NOT» in RULE-NOT-NULL-ID is a name). The same clause
+    rules as the M10 candidates (post-audit R-5), for M9:
+    * with `quote` (a declaration quote, sentence offsets): every cue of `predicate` inside the quote is negated, or the
+      general clause check (`_Clauses.denies`) denies the pair of mentions nearest the quote; a quote without a cue
+      whose sentence does not name both ends is judged by the negations of its own clause (`_Clauses.denies_span`);
+    * without `quote` (a contradiction): the general clause check denies a pair at most MAX_GAP apart."""
+    names = sorted({*subjects, *objects, *others})
+    clauses = _Clauses(_masked(sentence, names))
+    cue_hits: list[tuple[int, int]] = []
+    if quote is not None:
+        cue = next(pattern for p, pattern in _CUES if p.value == predicate)
+        cue_hits = [m.span() for m in cue.finditer(clauses.text, *quote)]
+        if cue_hits and all(clauses.negated(a, b) for a, b in cue_hits):
+            return True
+    pairs = [(s, o) for s in subjects[:16] for o in objects[:16] if s[1] <= o[0] or o[1] <= s[0]]
+    if quote is not None:
+        if not pairs:
+            return not cue_hits and clauses.denies_span(*quote, predicate)
+        lo, hi = quote
+        pairs = [min(pairs, key=lambda p: (-sum(lo <= a and b <= hi for a, b in p), _gap(p)))]
+    else:
+        pairs = [p for p in pairs if _gap(p) <= MAX_GAP]
+    return any(clauses.denies(min(s, o), max(s, o), predicate, names) for s, o in pairs)
 
 
 def _named(text: str, label: str) -> tuple[int, int] | None:
@@ -314,7 +508,12 @@ def _heading_sections(body: str) -> list[Chunk]:
     return [Chunk(h, a, b, body[a:b]) for a, b, h in bounds if body[a:b].strip()]
 
 
-_SENTENCE_END_RE = re.compile(r"[.!?;:](?=\s)")
+# ONE sentence end for the rules, the model-quote check, M9 declaration quotes and chunk cuts (DEF-27, O-12): terminal
+# punctuation or an ellipsis («…»; «...» ends with «.»), then any closing brackets, quotation marks or emphasis marks
+# that belong to that sentence («.)», «."», «.»», «?)», «!»», «.**»), then whitespace. A backtick is not a closer, so a
+# pattern such as `ACC_.*` does not end a sentence.
+_SENTENCE_END = r"[.!?;:…][)\]}»\"'”’“*_]*"
+_SENTENCE_END_RE = re.compile(_SENTENCE_END + r"(?=\s)")
 
 
 def _cut(body: str, lo: int, hi: int) -> tuple[int, bool]:
@@ -519,11 +718,16 @@ class _Mention:
     ids: tuple[str, ...]
 
 
+_SENTENCE_BREAK_RE = re.compile(_SENTENCE_END + r"\s+(?=\S)|\n\s*\n|\n(?=\s*(?:[-*+|#>]|\d+[.)]\s))")
+
+
 def _sentences(text: str) -> list[tuple[int, int]]:
-    """Sentence spans: a sentence ends at . ! ? ; followed by whitespace, at a blank line, or before a list / table /
-    heading line. A wrapped line inside a paragraph does not end a sentence."""
+    """Sentence spans: a sentence ends at . ! ? ; : or an ellipsis — with the closing brackets / quotation marks right
+    after it («.)», «."», «.»», «?)», «!»») — followed by whitespace, at a blank line, or before a list / table /
+    heading line. A wrapped line inside a paragraph does not end a sentence. The one splitter of M10 (rules and model
+    quotes) and of M9 declaration quotes and contradictions (DEF-27, O-12)."""
     breaks = [0]
-    for m in re.finditer(r"(?<=[.!?;:])\s+(?=\S)|\n\s*\n|\n(?=\s*(?:[-*+|#>]|\d+[.)]\s))", text):
+    for m in _SENTENCE_BREAK_RE.finditer(text):
         breaks.append(m.end())
     breaks.append(len(text))
     spans = []
@@ -690,7 +894,7 @@ def extract_rules(
             if len(paired) < len(mentions):
                 out.hit("mentions_per_sentence")
             clauses: _Clauses | None = None  # built for the first pair that needs it
-            starts: list[int] = []
+            names: list[tuple[int, int]] = []
             for i, subject in enumerate(paired):
                 for obj in paired[i + 1 :]:
                     if obj.start - subject.end > MAX_GAP:
@@ -700,7 +904,6 @@ def extract_rules(
                     if clauses is None:
                         names = [(m.start - base, m.end - base) for m in mentions]
                         clauses = _Clauses(_masked(sentence, names + _key_spans(sentence)))
-                        starts = [a for a, _ in names]
                     gap = clauses.text[subject.end - base : obj.start - base]  # names in the gap are masked
                     # one predicate per pair: the cue nearest to the object («reads from X and writes into Y»)
                     hits = [
@@ -715,10 +918,11 @@ def extract_rules(
                     cue_at = subject.end - base + hit.start()  # the cue, relative to the sentence
                     reason = _clause_reason(
                         clauses,
-                        starts,
+                        names,
                         (subject.start - base, subject.end - base),
                         (obj.start - base, obj.end - base),
                         (cue_at, cue_at + len(hit.group(0))),
+                        predicate.value,
                     )
                     if reason == "out_of_clause":
                         continue
@@ -948,10 +1152,10 @@ class _ModelVerifier:
             def local(sp: tuple[int, int], s0: int = s0) -> tuple[int, int]:
                 return sp[0] - s0, sp[1] - s0
 
-            names = [*_name_spans(text, self.registry), local(found.subject), local(found.object)]
+            names = sorted({*_name_spans(text, self.registry), local(found.subject), local(found.object)})
             clauses = _Clauses(_masked(text, names))
             first, later = sorted((local(found.subject), local(found.object)))
-            reason = _clause_reason(clauses, sorted(a for a, _ in names), first, later, local(found.cue))
+            reason = _clause_reason(clauses, names, first, later, local(found.cue), rel.predicate)
             if reason is not None:
                 drop(reason)
                 continue

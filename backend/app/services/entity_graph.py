@@ -242,26 +242,50 @@ QuoteProblem = Literal["entity_quote_crosses_sentence", "entity_quote_negated"]
 _KEY_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z0-9]+(?:[-_.][A-Z0-9]+)+(?![\w-])")
 
 
+def _occurrences(text: str, labels: tuple[str, ...]) -> list[tuple[int, int]]:
+    """Every whole-word mention of any of `labels` in `text` (offsets of `text`)."""
+    spans: set[tuple[int, int]] = set()
+    for label in dict.fromkeys(labels):
+        pattern = _label_pattern(label) if label else None
+        if pattern is not None:
+            spans.update(m.span() for m in pattern.finditer(text))
+    return sorted(spans)
+
+
 def _quote_problem(
-    body: str, sentences: list[tuple[int, int]], span: tuple[int, int], predicate: str
+    body: str,
+    sentences: list[tuple[int, int]],
+    span: tuple[int, int],
+    predicate: str,
+    subject_labels: tuple[str, ...] = (),
+    object_labels: tuple[str, ...] = (),
 ) -> QuoteProblem | None:
-    """The M10 rule for an evidence quote (DEF-27, audit O-12), applied to a declaration's quote:
-    * one sentence — a quote glued across a sentence end («X writes reports. Y …») is not evidence of anything;
-    * no negation — when the quote states the declared predicate only in negated clauses («X не записывает в Y»,
-      «Неверно, что X записывает в Y», «X doesn't write into Y»), the document contradicts its own declaration.
-    A quote without a cue of the declared predicate is not judged for negation (a person may quote the fact without
-    the verb). Sentences and the clause rule are M10's own (relationship_discovery.extract)."""
+    """The M10 rule for an evidence quote (DEF-27, audit O-12, post-audit R-5), applied to a declaration's quote:
+    * one sentence — a quote glued across a sentence end («X writes reports. Y …», also «.)», «."», «.»», «…») is not
+      evidence of anything;
+    * no negation — when the quote's sentence denies the declared relation («X не записывает в Y», «Неверно, что X
+      записывает в Y», «X doesn't write into Y», «X is not writing into Y», «Y is not written by X», «X stopped writing
+      into Y», «X перестал писать в Y»), the document contradicts its own declaration. The general clause check needs
+      no cue: the negation between / before the two declared names (`subject_labels`, `object_labels`) and the
+      predicate it governs decide; when the sentence names only one end, a negation of the quote's own clause that
+      governs the declared predicate («Y is not written by it»). A negation that governs no predicate word is a bound
+      or a property («не ниже 98 %», «is not null»), not a denial. Sentences and the clause rule are M10's own
+      (relationship_discovery.extract)."""
     # imported here: the extraction module imports this one (EntityGraph)
-    from app.services.relationship_discovery.extract import _CUES, negated
+    from app.services.relationship_discovery.extract import statement_denied
 
     sentence = next(((a, b) for a, b in sentences if a <= span[0] and span[1] <= b), None)
     if sentence is None:
         return "entity_quote_crosses_sentence"
-    text = _KEY_TOKEN_RE.sub(lambda m: "X" * len(m.group()), body[sentence[0] : sentence[1]])
-    lo, hi = span[0] - sentence[0], span[1] - sentence[0]
-    cue = next(pattern for p, pattern in _CUES if p.value == predicate)
-    hits = list(cue.finditer(text, lo, hi))
-    if hits and all(negated(text, m.start(), m.end()) for m in hits):
+    raw = body[sentence[0] : sentence[1]]
+    if statement_denied(
+        raw,
+        predicate,
+        _occurrences(raw, subject_labels),
+        _occurrences(raw, object_labels),
+        [m.span() for m in _KEY_TOKEN_RE.finditer(raw)],
+        quote=(span[0] - sentence[0], span[1] - sentence[0]),
+    ):
         return "entity_quote_negated"
     return None
 
@@ -541,7 +565,14 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             if span is not None:
                 if doc.id not in sentences:
                     sentences[doc.id] = _sentences_of(doc.body)
-                problem = _quote_problem(doc.body, sentences[doc.id], span, rel.predicate.value)
+                problem = _quote_problem(
+                    doc.body,
+                    sentences[doc.id],
+                    span,
+                    rel.predicate.value,
+                    (rel.subject, subject.key, subject.canonical_name, *subject.aliases),
+                    (rel.object, obj.key, obj.canonical_name, *obj.aliases),
+                )
             if problem == "entity_quote_negated":
                 diagnostics.append(
                     GraphDiagnostic(
@@ -638,8 +669,10 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
         ExtractionBounds,
         Registry,
         SourceText,
+        _name_spans,
         _sentences,
         extract_rules,
+        statement_denied,
     )
 
     # the longest word of every normalized name / alias / key → the ends it may name (any word of a name is a
@@ -706,17 +739,14 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
             continue
         if registry is None:
             registry = Registry.from_graph(graph, document_ids=[d.id for d in docs])
-        # the picked sentences as paragraphs of their own: each is read exactly as in the document
-        source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, "\n\n".join(picked.values()))
-        for neg in extract_rules(source, registry, bounds).negatives:
-            key = (str(neg.subject.entity_id), neg.predicate, str(neg.object.entity_id))
-            rel = verified.get(key)
-            if rel is None or (rel.id, doc.id) in seen:
-                continue
+
+        def flag(rel: EntityRelation, denial: str, doc: DocumentRecord = doc) -> None:
+            if (rel.id, doc.id) in seen:
+                return
             seen.add((rel.id, doc.id))
             subject, obj = graph.entities[rel.subject_id], graph.entities[rel.object_id]
             backers = sorted({e.document_id for e in rel.evidence if e.status == DocStatus.approved.value})
-            excerpt = " ".join(neg.excerpt.split())
+            excerpt = " ".join(denial.split())
             excerpt = excerpt if len(excerpt) <= 300 else excerpt[:299] + "…"
             found.append(
                 GraphDiagnostic(
@@ -731,7 +761,30 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
                     sources=tuple(sorted({*backers, doc.id})),
                 )
             )
+
+        # the picked sentences as paragraphs of their own: each is read exactly as in the document
+        source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, "\n\n".join(picked.values()))
+        for neg in extract_rules(source, registry, bounds).negatives:
+            rel = verified.get((str(neg.subject.entity_id), neg.predicate, str(neg.object.entity_id)))
+            if rel is not None:
+                flag(rel, neg.excerpt)
+        # the general clause check over pairs the rules cannot pair — no cue between the names (post-audit R-2):
+        # «X is not applied to Y», «К Y правило X не применяется», a table row «| X | Y | не применяется |»
+        for text in picked.values():
+            names = _name_spans(text, registry)
+            ends_here = named(text.casefold().replace("ё", "е"))
+            for (s, _, o), rel in verified.items():
+                if s not in ends_here or o not in ends_here or (rel.id, doc.id) in seen:
+                    continue
+                subjects = _occurrences(text, _labels(graph.entities[s]))
+                objects = _occurrences(text, _labels(graph.entities[o])) if subjects else []
+                if objects and statement_denied(text, rel.predicate, subjects, objects, names):
+                    flag(rel, text)
     return found
+
+
+def _labels(ent: Entity) -> tuple[str, ...]:
+    return (ent.key, ent.canonical_name, *ent.aliases)
 
 
 def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
