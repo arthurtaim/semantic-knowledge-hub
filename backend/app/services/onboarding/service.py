@@ -146,9 +146,20 @@ class OnboardingService:
         self.total_quota = total_quota_mb * MIB
         self._retention = timedelta(days=retention_days)  # closed batches are deleted after their TTL + this
         self.suggester: Any = None  # set by the container: OnboardingSuggester (model suggestions), optional
+        self.relation_hypotheses = (
+            True  # DEF-53: follows RELATIONSHIP_DISCOVERY_ENABLED (set by the container)
+        )
         self.entity_graph: Any = (
             None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
         )
+
+    def _relation_hypotheses(self, items: list[ItemAnalysis], graph: Any, snapshot: Any) -> None:
+        """M10 rule hypotheses over the batch (in place) — only while relationship discovery is enabled (DEF-53)."""
+        if not self.relation_hypotheses:
+            for item in items:
+                item.analysis["relations"] = []
+            return
+        discover_batch_relations(items, graph, [d.id for d in snapshot.documents.values()])
 
     @property
     def knowledge(self) -> KnowledgeService:
@@ -250,7 +261,7 @@ class OnboardingService:
             resolve_batch(
                 analysed, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
             )
-            discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
+            self._relation_hypotheses(analysed, graph, snapshot)
             upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
             rows = [
                 {
@@ -1228,7 +1239,7 @@ class OnboardingService:
             resolve_batch(
                 items, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
             )
-            discover_batch_relations(items, graph, [d.id for d in snapshot.documents.values()])
+            self._relation_hypotheses(items, graph, snapshot)
             refused: list[str] = []
             for row, item, data in fresh:
                 old = json.loads(row["analysis_json"])

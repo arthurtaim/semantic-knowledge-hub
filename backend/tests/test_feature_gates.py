@@ -80,3 +80,18 @@ def test_discovery_without_the_entity_graph_is_refused_at_start(
     assert any("RELATIONSHIP_DISCOVERY_ENABLED" in p and "ENTITY_GRAPH_ENABLED" in p for p in problems)
     both_off = settings_factory(entity_graph_enabled=False, relationship_discovery_enabled=False)
     assert not any("ENTITY_GRAPH_ENABLED" in p for p in security_violations(both_off))
+
+
+def test_the_bulk_import_offers_no_relation_hypotheses_when_discovery_is_off(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    """DEF-53 part 2: the M8 import's relation hypotheses are M10 rule extraction; they follow its flag."""
+    from tests.test_onboarding import batch_of, by_path
+    from tests.test_onboarding_relations import DATASET_FILE, FLOW_FILE
+
+    files = {"dataset.md": DATASET_FILE, "flow.md": FLOW_FILE}
+    on = by_path(batch_of(client_factory(), files))
+    assert on["flow.md"]["relations"] == 1  # the same files offer a hypothesis while discovery is on
+    off = by_path(batch_of(client_factory(relationship_discovery_enabled=False), files))
+    assert off["flow.md"]["relations"] == 0
+    assert off["dataset.md"]["parse_status"] == "parsed"  # the import itself keeps working
