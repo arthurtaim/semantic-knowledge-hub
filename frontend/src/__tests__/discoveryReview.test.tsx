@@ -1,6 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CandidatePage, RelationCandidate } from "../api/types";
+import type { CandidatePage, PromotionPreview, RelationCandidate } from "../api/types";
 import { RelationshipDiscoveryPage } from "../pages/RelationshipDiscoveryPage";
 import { hypothesis } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
@@ -40,5 +41,102 @@ describe("DEF-51 Russian wording on «Связи на проверке»", () =>
     expect(five).not.toHaveTextContent(/5 сущности|5 документа\b/);
     const twentyOne = screen.getByRole("region", { name: /DEMO-RD-B/ });
     expect(within(twentyOne).getByRole("article")).toHaveTextContent("подтверждается в 21 документе");
+  });
+});
+
+describe("DEF-33 drafts are created only for the selection a fresh preview showed", () => {
+  const A = hypothesis({ id: "a".repeat(32), source_doc_id: "DEMO-RD-A", review_state: "accepted_for_submission", revision: 2 });
+  const B = hypothesis({
+    id: "b".repeat(32),
+    source_doc_id: "DEMO-RD-A",
+    review_state: "accepted_for_submission",
+    revision: 2,
+    subject: { label: "RULE-B", kind: "constraint", resolution: "new", entity_id: null, candidates: [], proposed_key: "RULE-B" },
+    predicate: "applies_to",
+    predicate_label: "применяется к",
+  });
+  const plan = (ids: string[], fingerprint: string): PromotionPreview => ({
+    documents: [
+      {
+        document_id: "DEMO-RD-A",
+        document_title: "Поток A",
+        base_revision: "sha256:aaa",
+        valid: true,
+        issues: [],
+        diff: ids.map((id, n) => ({ kind: "add" as const, old_no: null, new_no: 9 + n, text: `  - relation ${id.slice(0, 4)}` })),
+        impact: { new_entities: [], new_relations: [] },
+        candidate_ids: ids,
+      },
+    ],
+    fingerprint,
+    note: `Проверено: ${ids.length}`,
+  });
+
+  it("preview A, select B: no draft button until B is previewed; the submit carries exactly the fresh preview", async () => {
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates\?/, body: list([A, B]) },
+      {
+        method: "POST",
+        path: /preview-promotion$/,
+        body: () => (calls.filter((c) => c.url.endsWith("preview-promotion")).length === 1 ? plan([A.id], "1".repeat(64)) : plan([A.id, B.id], "2".repeat(64))),
+      },
+      { method: "POST", path: /\/submit$/, body: { proposals: [{ id: "p1", document_id: "DEMO-RD-A", status: "draft" }], candidates: [], note: "ok" } },
+    ]);
+    renderRoutes("/graph/discovery?state=accepted_for_submission", ROUTES);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Отправить: INT-ARIS-CAT/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Проверить отправку (1)" }));
+    expect(await screen.findByRole("button", { name: "Создать черновики (1)" })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Отправить: RULE-B/ }));
+    expect(screen.queryByRole("button", { name: /Создать черновики/ })).toBeNull();
+    expect(screen.queryByText("Проверено: 1")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Проверить отправку (2)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Создать черновики (2)" }));
+    await screen.findByRole("link", { name: /черновик DEMO-RD-A/ });
+    const submits = calls.filter((c) => c.method === "POST" && c.url.endsWith("/submit"));
+    expect(submits).toHaveLength(1);
+    expect(submits[0]?.body).toMatchObject({ candidate_ids: [A.id, B.id], preview_fingerprint: "2".repeat(64) });
+  });
+
+  it("a preview that answers after the selection changed is thrown away", async () => {
+    let answer!: (r: Response) => void;
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates\?/, body: list([A, B]) },
+      { method: "POST", path: /preview-promotion$/, respond: () => new Promise<Response>((resolve) => (answer = resolve)) },
+    ]);
+    renderRoutes("/graph/discovery?state=accepted_for_submission", ROUTES);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Отправить: INT-ARIS-CAT/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Проверить отправку (1)" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("preview-promotion"))).toBe(true));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Отправить: RULE-B/ }));
+    await act(async () => {
+      answer(new Response(JSON.stringify(plan([A.id], "1".repeat(64))), { status: 200, headers: { "Content-Type": "application/json" } }));
+    });
+    expect(screen.queryByText("Проверено: 1")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Создать черновики/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Проверить отправку (2)" })).toBeEnabled();
+  });
+
+  it("a reload that shows a previewed candidate changed drops the preview; one no longer accepted leaves the selection", async () => {
+    let round = 0;
+    mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates\?state=accepted_for_submission/, body: list([A, B]) },
+      // «Все»: someone else edited A meanwhile (revision 3) and B went stale
+      { path: /\/api\/relationship-discovery\/candidates\?state=all/, body: () => (round += 1) && list([{ ...A, revision: 3 }, { ...B, review_state: "stale" }]) },
+      { method: "POST", path: /preview-promotion$/, body: plan([A.id], "1".repeat(64)) },
+    ]);
+    renderRoutes("/graph/discovery?state=accepted_for_submission", ROUTES);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Отправить: INT-ARIS-CAT/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Отправить: RULE-B/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Проверить отправку (2)" }));
+    expect(await screen.findByRole("button", { name: /Создать черновики/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Все" }));
+    await waitFor(() => expect(round).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Создать черновики/ })).toBeNull());
+    expect(screen.getByRole("button", { name: "Проверить отправку (1)" })).toBeEnabled();
   });
 });

@@ -58,6 +58,11 @@ function err(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, "client_error", String(e), null);
 }
 
+/** What a preview depends on for one candidate: a reload that changes it makes the preview stale (DEF-33). */
+function previewKey(c: RelationCandidate): string {
+  return `${c.revision}|${c.source_revision}|${c.review_state}`;
+}
+
 function endpointNote(ep: CandidateEndpoint): string | null {
   if (ep.resolution === "resolved") return null;
   if (ep.resolution === "ambiguous") {
@@ -79,8 +84,10 @@ export function RelationshipDiscoveryPage() {
   const [mode, setMode] = useState<"auto" | "rules" | "model">("auto");
   const [running, setRunning] = useState<DiscoveryRun | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // the preview and the exact selection it was made for: a changed selection drops it (DEF-33)
-  const [preview, setPreview] = useState<{ ids: string[]; plan: PromotionPreview } | null>(null);
+  // the preview and the exact selection it was made for (with each candidate as it was then): a changed selection, a
+  // review, or a reload that shows one of them changed drops it; an answer to an older selection is ignored (DEF-33)
+  const [preview, setPreview] = useState<{ ids: string[]; plan: PromotionPreview; seen: Record<string, string> } | null>(null);
+  const selectionVersion = useRef(0);
   const [result, setResult] = useState<PromotionResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -131,9 +138,31 @@ export function RelationshipDiscoveryPage() {
     }
   }
 
+  /** Anything that changes what a submit would send: the shown preview no longer applies. */
+  function dropPreview() {
+    selectionVersion.current += 1;
+    setPreview(null);
+  }
+
+  // a reload may show a previewed candidate changed (another reviewer, a new run) or a selected one no longer accepted
+  useEffect(() => {
+    if (!items) return;
+    const byId = new Map(items.map((c) => [c.id, c]));
+    const leaving = [...selected].filter((id) => {
+      const c = byId.get(id);
+      return c !== undefined && c.review_state !== "accepted_for_submission";
+    });
+    const changed = preview?.ids.some((id) => {
+      const c = byId.get(id);
+      return c !== undefined && previewKey(c) !== preview.seen[id];
+    });
+    if (leaving.length) setSelected((prev) => new Set([...prev].filter((id) => !leaving.includes(id))));
+    if (preview && (leaving.length || changed)) dropPreview();
+  }, [items, selected, preview]);
+
   async function reviewOne(candidate: RelationCandidate, payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) {
     setActionError(null);
-    setPreview(null); // a reviewed candidate changes what a submit would send: check it again
+    dropPreview(); // a reviewed candidate changes what a submit would send: check it again
     try {
       await api.discoveryReview(candidate.id, {
         expected_source_revision: candidate.source_revision,
@@ -150,9 +179,14 @@ export function RelationshipDiscoveryPage() {
   async function check() {
     setActionError(null);
     setResult(null);
+    const version = selectionVersion.current;
+    const ids = [...selected];
+    const byId = new Map((items ?? []).map((c) => [c.id, c]));
+    const seen = Object.fromEntries(ids.map((id) => [id, byId.has(id) ? previewKey(byId.get(id)!) : ""]));
     try {
-      const ids = [...selected];
-      setPreview({ ids, plan: await api.discoveryPreview(ids) });
+      const plan = await api.discoveryPreview(ids);
+      // the selection changed while the check ran: this preview is for a set nobody has selected any more
+      if (version === selectionVersion.current) setPreview({ ids, plan, seen });
     } catch (e) {
       setActionError(err(e));
     }
@@ -257,7 +291,7 @@ export function RelationshipDiscoveryPage() {
               candidate={c}
               selected={selected.has(c.id)}
               onSelect={(on) => {
-                setPreview(null); // another selection needs its own «Проверить отправку»
+                dropPreview(); // another selection needs its own «Проверить отправку»
                 setSelected((prev) => {
                   const next = new Set(prev);
                   if (on) next.add(c.id);
