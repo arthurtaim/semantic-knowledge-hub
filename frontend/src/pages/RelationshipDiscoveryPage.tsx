@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type {
+  CandidateConflict,
   CandidateEndpoint,
   CandidateReview,
   DiscoveryRun,
@@ -46,6 +47,16 @@ const STATE_LABEL: Record<string, string> = {
   materialized_verified: "Подтверждена в графе",
   draft_rejected: "Черновик отклонён",
 };
+
+/** DEF-30: what kind of statement of another document a candidate runs into. */
+const CONFLICT_LABEL: Record<string, string> = {
+  negation: "Отрицается",
+  opposite_direction: "Обратное направление",
+  competing_constraint: "Другое ограничение (предупреждение)",
+};
+
+/** Accepting needs a reason unless the server says this conflict is a warning only. */
+const requiresReason = (x: CandidateConflict) => x.requires_reason !== false;
 
 /** How a promotion draft ended without merge (journal event `draft_rejected`, `after.draft_outcome`, DEF-45). */
 const DRAFT_OUTCOME: Record<string, string> = {
@@ -441,6 +452,8 @@ function CandidateCard({
   const open = !stale && ["pending_review", "needs_more_evidence", "draft_rejected"].includes(c.review_state);
   const draftRejected = c.review_state === "draft_rejected";
   const draft = useDraftOutcome(c);
+  // DEF-30: only a conflict that requires it makes the reason mandatory for «Принять»
+  const reasonForAccept = c.conflicts.some(requiresReason);
   const reasonId = `reason-${c.id}`;
   const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
   return (
@@ -487,11 +500,20 @@ function CandidateCard({
           <ResolvedEndpoint key={i} ep={ep} />
         );
       })}
-      {c.conflicts.map((x) => (
-        <p key={x.source_doc_id + x.start_offset} className="candidate__conflict">
-          Противоречит: {x.source_doc_id} — «{x.excerpt}»
-        </p>
-      ))}
+      {c.conflicts.length ? (
+        <ul className="candidate__conflicts" aria-label="Противоречия">
+          {c.conflicts.map((x, n) => (
+            <li key={`${x.kind ?? "conflict"}-${x.source_doc_id}-${x.start_offset ?? n}`} className={requiresReason(x) ? "candidate__conflict" : "candidate__conflict candidate__conflict--warning"}>
+              {`${CONFLICT_LABEL[x.kind ?? ""] ?? "Противоречит"}: ${x.message ?? x.source_doc_id} `}
+              {x.excerpt ? (
+                <>
+                  (<Link to={quoteHref(`/documents/${x.source_doc_id}`, x.excerpt, null, x.start_offset)}>{`${x.source_doc_id}: «${x.excerpt}»`}</Link>)
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {c.rejection_reason ? <p className="muted">Причина отклонения: {c.rejection_reason}</p> : null}
       {draftRejected ? (
         <p className="candidate__draft-rejected" role="note">
@@ -574,7 +596,11 @@ function CandidateCard({
             Комментарий к решению
           </label>
           <input id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Комментарий (обязателен для отклонения и при противоречии)" />
-          <Button size="sm" onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })} disabled={unresolved.length > 0}>
+          <Button
+            size="sm"
+            onClick={() => onReview({ action: "accept", ...(reason.trim() ? { reason: reason.trim() } : {}) })}
+            disabled={unresolved.length > 0 || (reasonForAccept && !reason.trim())}
+          >
             {draftRejected ? "Принять заново" : "Принять"}
           </Button>
           <Button size="sm" variant="quiet" onClick={() => onReview({ action: "reject", reason: reason.trim() })} disabled={!reason.trim()}>
@@ -583,6 +609,7 @@ function CandidateCard({
           <Button size="sm" variant="quiet" onClick={() => onReview({ action: "needs_more_evidence", ...(reason.trim() ? { reason: reason.trim() } : {}) })}>
             Нужно больше данных
           </Button>
+          {reasonForAccept && !reason.trim() ? <p className="candidate__hint">Чтобы принять, нужен комментарий: связи противоречит другой документ.</p> : null}
         </div>
       ) : null}
     </article>

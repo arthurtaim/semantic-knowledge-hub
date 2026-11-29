@@ -283,3 +283,45 @@ describe("DEF-45 a candidate whose draft ended without merge asks for a new deci
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ action: "accept", expected_source_revision: "sha256:aaa", expected_revision: 4 });
   });
 });
+
+describe("DEF-30 conflicts are shown by kind; a reason is required only when a conflict requires it", () => {
+  const NEGATION = { kind: "negation" as const, source_doc_id: "DEMO-RD-N", excerpt: "INT-ARIS-CAT does not write into DATASET-NEW.", start_offset: 5, end_offset: 50, requires_reason: true, message: "Документ DEMO-RD-N отрицает эту связь." };
+  const OPPOSITE = { kind: "opposite_direction" as const, source_doc_id: "DEMO-RD-O", excerpt: "INT-ARIS-CAT reads from DATASET-NEW.", start_offset: null, end_offset: null, requires_reason: true, message: "Документ DEMO-RD-O описывает поток в обратном направлении: INT-ARIS-CAT читает из DATASET-NEW." };
+  const COMPETING = { kind: "competing_constraint" as const, source_doc_id: "DEMO-RD-K", excerpt: "RULE-K applies to DATASET-NEW.", start_offset: 3, end_offset: 30, requires_reason: false, message: "Документ DEMO-RD-K применяет к DATASET-NEW другое ограничение — RULE-K: проверьте, что они не исключают друг друга." };
+
+  it("names each kind with its message and asks for a reason before accepting a contradicted relation", async () => {
+    const C = hypothesis({ id: "1".repeat(32), conflicts: [NEGATION, OPPOSITE, COMPETING] });
+    const calls = mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) },
+      { method: "POST", path: /\/review$/, body: { ...C, review_state: "accepted_for_submission", revision: 2, events: [] } },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    const conflicts = within(card).getByRole("list", { name: "Противоречия" });
+    const items = within(conflicts).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Отрицается: Документ DEMO-RD-N отрицает эту связь.");
+    expect(items[1]).toHaveTextContent("Обратное направление: Документ DEMO-RD-O описывает поток в обратном направлении");
+    expect(items[2]).toHaveTextContent("Другое ограничение (предупреждение): Документ DEMO-RD-K применяет к DATASET-NEW другое ограничение");
+    expect(items[2]).toHaveClass("candidate__conflict--warning");
+    expect(within(items[0]!).getByRole("link", { name: /DEMO-RD-N/ }).getAttribute("href")).toContain("/documents/DEMO-RD-N?quote=");
+    // the opposite statement has no quote offsets: the link still opens the quote (searched as text)
+    expect(within(items[1]!).getByRole("link", { name: /DEMO-RD-O/ }).getAttribute("href")).toContain("/documents/DEMO-RD-O?quote=");
+    expect(within(card).getByRole("button", { name: "Принять" })).toBeDisabled();
+    expect(card).toHaveTextContent("Чтобы принять, нужен комментарий: связи противоречит другой документ.");
+    await userEvent.type(within(card).getByLabelText("Комментарий к решению"), "Обратный поток описан в устаревшем разделе");
+    await userEvent.click(within(card).getByRole("button", { name: "Принять" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ action: "accept", reason: "Обратный поток описан в устаревшем разделе" });
+  });
+
+  it("a competing constraint is a warning only: accept needs no reason", async () => {
+    const C = hypothesis({ id: "2".repeat(32), conflicts: [COMPETING] });
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([C]) }]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    expect(within(card).getByRole("listitem")).toHaveTextContent("Другое ограничение (предупреждение)");
+    expect(within(card).getByRole("button", { name: "Принять" })).toBeEnabled();
+    expect(card).not.toHaveTextContent("Чтобы принять, нужен комментарий");
+  });
+});
