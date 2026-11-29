@@ -891,7 +891,7 @@ hidden entity are both `404 entity_not_found`. `status` = comma list of `verifie
 | `GET /entities/{ent:kind:KEY}?status=` | `EntityDetail` = summary + `{description, provenance[Evidence], relations[{id, predicate, predicate_label, direction: out\|in, other: EntitySummary, status, evidence[Evidence]}], documents[], diagnostics[], generation, stale, ontology_version}` | `404` |
 | `GET /entities/{id}/neighbors?depth≤2&predicate=&status=&limit≤200&cursor=` | `{nodes[EntitySummary], edges[{id, source, target, predicate, predicate_label, status, evidence[]}], focus, total_nodes, partial, next_cursor, generation, stale}` | `404`, `422 invalid_predicate` |
 | `GET /path?source=&target=&predicate=&max_depth≤6&directed=&status=` | `{found, nodes[], edges[], generation}` | `404` (either end unknown or hidden) |
-| `GET /diagnostics` | `{items[{code, severity, message, document_id, document_title, field, label, candidates[]}], counts, generation, stale}` — codes `unresolved_reference`, `ambiguous_reference`, `domain_range_violation`, `self_entity_relation`, `entity_name_conflict`, `entity_key_kind_conflict`, `entity_key_alias_conflict`, `projection_failed` | — |
+| `GET /diagnostics` | `{items[{code, severity, message, document_id, document_title, field, label, candidates[]}], counts, generation, stale}` — codes `unresolved_reference`, `ambiguous_reference`, `domain_range_violation`, `self_entity_relation`, `entity_name_conflict`, `entity_key_kind_conflict`, `entity_key_alias_conflict`, `projection_failed`, `entity_relation_contradicted` (warning, DEF-16: a verified relation denied by another approved document — `document_id` = the denying one, `label` = the relation id, `candidates` = both ends; never auto-resolved) | — |
 | `POST /preview` `{document_id, base_revision, expected_generation?, add_entities[], add_relations[], remove_relations[]}` | `{document_id, base_revision, generation, valid, issues[], diff[], additions, deletions, impact{new_entities[], new_relations[], removed_relations[]}, note}` — no writes | `404 document_not_found`, `409 revision_conflict\|generation_changed` |
 | `POST /proposals` (preview body + `reason`, `client_request_id?`) | `201 ProposalDetail` (operation `update`, status `draft`) | preview errors + `422 declaration_invalid` (`details.issues`), `409 declaration_no_change` |
 
@@ -907,20 +907,36 @@ missing one).
 |---|---|---|
 | `GET /status` | `{model_available, schema_version, limits{max_documents, model_calls, model_calls_per_document}, note}` | — |
 | `POST /runs` `{mode: auto\|rules\|model, document_ids?}` | `202 Run` — a bounded background job | `422 too_many_documents` |
-| `GET /runs`, `GET /runs/{id}` | `Run {id, actor, mode, state: queued\|running\|completed\|completed_rules_only\|failed\|interrupted, documents_total, documents_done, candidates, negatives, unsupported, suppressed, already_verified, model_calls, model_provider, model_version, prompt_version, note, …}` | `404 run_not_found` (another actor's run) |
+| `GET /runs`, `GET /runs/{id}` | `Run {id, actor, mode, state: queued\|running\|completed\|completed_rules_only\|failed\|interrupted, documents_total, documents_done, documents_model, documents_rules_only, documents_failed, candidates, negatives, unsupported, suppressed, superseded, already_verified, model_calls, model_provider, model_version, prompt_version, note, …}` — every finished document is read by the model or by rules only (`documents_model` + `documents_rules_only`), a failed one by neither; the note names an exhausted model budget, a model failure and failed documents (DEF-31); `completed_rules_only` = a `model` run in which the model read no document; `failed` = every document failed; `prompt_version` `skh-relations/2` | `404 run_not_found` (another actor's run) |
 | `GET /candidates?state=open\|all\|<state>&document_id=` | `{items[Candidate], total, counts}` | — |
 | `GET /candidates/{id}` | `Candidate` + `events[{action, actor, reason, request_id, source_revision, created_at, before, after}]` | `404` |
-| `POST /candidates/{id}/review` `{action: accept\|reject\|edit\|needs_more_evidence, expected_source_revision, expected_revision, reason?, edit?{predicate?, subject?{entity_id?\|key,kind,name}, object?{…}}}` | `200 Candidate` (a replayed decision adds no event) | `409 candidate_stale\|stale_revision\|candidate_closed`, `422 endpoint_unresolved\|conflict_reason_required\|endpoint_not_in_quote\|domain_range_violation\|invalid_entity\|entity_unknown` |
+| `POST /candidates/{id}/review` `{action: accept\|reject\|edit\|needs_more_evidence, expected_source_revision, expected_revision, reason? (required for reject), edit?{predicate?, subject?{entity_id?\|key,kind,name}, object?{…}}}` | `200 Candidate` (a replayed decision adds no event). Leaving `rejected` lifts the rejection's suppression (DEF-46); an edit supersedes the original triple for that source revision (DEF-47) | `409 candidate_stale\|stale_revision\|candidate_closed`, `422 rejection_reason_required\|endpoint_unresolved\|conflict_reason_required\|endpoint_not_in_quote\|domain_range_violation\|invalid_entity\|entity_unknown` (stale answers come before `rejection_reason_required`) |
 | `POST /candidates/preview-promotion` `{candidate_ids}` | `{documents[{document_id, document_title, base_revision, valid, issues[], diff[], impact, candidate_ids}], fingerprint, note}` — no writes; `fingerprint` = the previewed candidates, their triples, quotes and source revisions | `404`, `409 candidate_stale\|candidate_not_accepted` |
 | `POST /candidates/submit` `{candidate_ids, client_request_id, preview_fingerprint?}` | `{proposals[ProposalDetail], candidates[], note}` — one UPDATE draft per source document, idempotent also under concurrency (submits are serialized; the proposal store keeps one draft per `(author, client_request_id)`). With `preview_fingerprint` (the UI always sends it) the selection must equal the previewed one | preview errors + `409 preview_mismatch`, `422 declaration_invalid` |
 
 `Candidate`: `{id, extraction_run_id, source_doc_id, source_title, source_revision, current_source_revision,
 source_status, triple_key, supporting_documents, subject{label, kind, resolution: resolved|ambiguous|new|unknown,
-entity_id, candidates[], proposed_key}, predicate, predicate_label, object{…}, section, start_offset, end_offset,
-excerpt, excerpt_hash, confidence, method: rule|model, certainty: explicit|uncertain, explanation, model_provider,
-model_version, prompt_version, review_state: pending_review|accepted_for_submission|rejected|needs_more_evidence|stale|
-submitted|materialized_verified, reviewer, reviewed_at, rejection_reason, supersedes_candidate, proposal_id, revision,
-created_at, conflicts[{source_doc_id, excerpt, start_offset, end_offset}]}`.
+entity_id, candidates[], proposed_key, entity_name, entity_scope, candidate_entities[{id, name, scope, kind}]},
+predicate, predicate_label, object{…}, section, start_offset, end_offset, excerpt, excerpt_hash, confidence, method:
+rule|model, certainty: explicit|uncertain, explanation, model_provider, model_version, prompt_version, review_state:
+pending_review|accepted_for_submission|rejected|needs_more_evidence|stale|submitted|draft_rejected|
+materialized_verified, reviewer, reviewed_at, rejection_reason, supersedes_candidate, proposal_id, revision,
+created_at, conflicts[{kind: negation|opposite_direction|competing_constraint, source_doc_id, excerpt, start_offset?,
+end_offset?, requires_reason, message}]}`.
+
+- **Reader-scoped (DEF-48).** Endpoints, `triple_key`, `supporting_documents` and `conflicts` are computed from the
+  endpoints as THIS reader may see them: an entity of a document they cannot read becomes an unknown name (no
+  `entity_id`, `kind`, `proposed_key` or ambiguity candidate); a partly hidden ambiguity keeps only visible
+  `candidates`. `entity_name` / `entity_scope` (resolved end) and `candidate_entities` (ambiguous end) come from the
+  reader's graph (additive; `candidates: list[str]` is kept).
+- **Conflicts (DEF-30).** From OTHER documents only: `negation` (the same relation denied), `opposite_direction`
+  (`reads_from` ↔ `writes_to` on the same pair, from a live candidate or a verified relation), `competing_constraint`
+  (another constraint `applies_to` the same target — a warning). `requires_reason: true` → accept needs a `reason`
+  (`422 conflict_reason_required`). Offsets are `null` for a declaration without a quote.
+- **`draft_rejected` (DEF-45, computed, in the open queue).** The promotion draft ended without merge (rejected,
+  MR closed in GitLab, conflict, deleted); the journal gets one `draft_rejected` event per (candidate, draft) with the
+  draft decision's actor, time, comment and `after.draft_outcome: rejected|merge_request_closed|conflict|deleted`. A
+  new decision is required (`accept` → a NEW draft on submit; submit before that is `409 candidate_not_accepted`).
 
 **M8 (additive).** `ItemSummary.relations`, `ItemDetail.relation_candidates[{relation_id, subject, predicate,
 predicate_label, object, excerpt, section, start_offset, end_offset, method, certainty, explanation, selectable,
