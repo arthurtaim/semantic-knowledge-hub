@@ -50,6 +50,7 @@ from app.authz import may_read_draft
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
+    MAX_REASON_CHARS,
     OPEN_STATUSES,
     DiffLine,
     DiffResult,
@@ -1128,6 +1129,19 @@ class ProposalService:
                 "Черновик изменён в другом окне или другим пользователем. Ваш текст не потерян: "
                 "скопируйте его и обновите страницу.",
                 {"current_version": str(row["edit_version"] or 1)},
+            )
+        # The STORED origin decides the reason bound: only a draft the bulk import created carries its long reason
+        # (every contested relation, DEF-16 post-audit); a request cannot lift the bound by saying `origin: import`.
+        if (
+            payload.reason is not None
+            and len(payload.reason) > MAX_REASON_CHARS
+            and row["origin"] != "import"
+        ):
+            raise ApiError(
+                422,
+                "validation_failed",
+                f"Причина черновика длиннее {MAX_REASON_CHARS} символов.",
+                {"field": "reason"},
             )
         fields: dict[str, Any] = {}
         origin = payload.origin or row["origin"]
