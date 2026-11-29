@@ -1,4 +1,9 @@
-"""Reviewable change proposals ("drafts"). None of these routes modify the source document."""
+"""Reviewable change proposals ("drafts"). None of these routes modify the source document.
+
+Reader isolation (DEF-36): a draft carries document text, so every route that takes a draft id first asks
+`ProposalService.readable_row` — someone else's draft of a document the reader cannot see answers exactly like an
+unknown id (404 `proposal_not_found`), before anything is read, changed or sent to GitLab. The list is filtered the
+same way (`ProposalService.list_proposals`)."""
 
 from __future__ import annotations
 
@@ -82,6 +87,7 @@ async def save_draft(
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> ProposalDetail:
     """Save an editable draft (status `draft` only; optimistic `expected_version`)."""
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.save_draft(user, draft_id, payload)
 
 
@@ -92,6 +98,7 @@ async def delete_draft(
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> Response:
     """Delete a draft that never reached GitLab. The content-free audit trail is kept."""
+    await container.proposals.readable_row(user, draft_id)
     await container.proposals.delete_draft(user, draft_id)
     return Response(status_code=204)
 
@@ -103,6 +110,7 @@ async def reject_draft(
     user: Annotated[UserContext, Depends(require(Action.review_proposal))],
     payload: RejectRequest | None = None,
 ) -> ProposalDetail:
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.reject(user, draft_id, payload.comment if payload else None)
 
 
@@ -112,6 +120,7 @@ async def mark_ready(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.review_proposal))],
 ) -> ProposalDetail:
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.mark_ready(user, draft_id)
 
 
@@ -122,6 +131,7 @@ async def submit_draft(
     user: Annotated[UserContext, Depends(require(Action.submit_proposal))],
 ) -> ProposalDetail:
     """Create (or reuse) the GitLab branch, commit and Merge Request. Idempotent and retry-safe."""
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.submit(user, draft_id)
 
 
@@ -132,6 +142,7 @@ async def open_merge_request(
     user: Annotated[UserContext, Depends(require(Action.submit_proposal))],
 ) -> ProposalDetail:
     """Alias of /submit kept for earlier clients."""
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.submit(user, draft_id)
 
 
@@ -142,4 +153,5 @@ async def refresh_draft_status(
     user: Annotated[UserContext, Depends(require(Action.submit_proposal))],
 ) -> ProposalDetail:
     """Read the MR state from GitLab; `merged` is recorded only when GitLab reports it."""
+    await container.proposals.readable_row(user, draft_id)
     return await container.proposals.refresh_status(user, draft_id)

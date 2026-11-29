@@ -20,6 +20,29 @@ These are non-negotiable for a prototype intended eventually for a bank. The **l
 - `AUTH_MODE=local_demo` MUST be rejected for non-local or publicly exposed deployment. Inside Docker the service may listen on its container interface, but host port publishing MUST be loopback-only (`127.0.0.1:HOST_PORT:CONTAINER_PORT`), with no reverse proxy exposing demo mode. Production must require SSO/RBAC.
 - Do not infer that MCP client-side tool filtering enforces server-side access. Validate principal/context at the backend/MCP server.
 
+### Drafts are reader-scoped (DEF-36)
+A draft (change proposal) carries document text — `base_content`, `proposed_content`, the diff — so the action right
+(`read_knowledge`) alone does not open it. `app/authz.py::may_read_draft` decides on the server, on every request,
+against the reader's OWN snapshot:
+- the author always reads their own draft (the base text is what they saw when they created it);
+- anyone else reads it only when it concerns an existing document in their snapshot: an UPDATE — including the UPDATE
+  drafts M8 import and M10 promotion create — or a merged CREATE. Someone else's unmerged new-document draft is
+  private.
+
+`GET /api/drafts` lists only readable drafts (`total` counts what is listed; filters such as `document_id` cannot
+reveal a hidden one). Every route that takes a draft id (`GET`, `PUT`, `DELETE`, reject, mark-ready, submit / open-mr,
+refresh-status, apply-template) asks `ProposalService.readable_row` first: an unreadable draft answers exactly like an
+unknown id — `404 proposal_not_found`, same message — before anything is read, changed or sent to GitLab. Internal
+readers (template apply, AI proposals on a draft, M10 replays) go through the same `ProposalService.get`. The source
+being unreachable fails closed: only the reader's own drafts are shown.
+
+Single-user `local_demo` is unchanged: the one operator is the author of every draft. Tested with two synthetic
+readers on the server-side identity seam (`tests/test_draft_reader_isolation.py`). **Not decided yet (SSO/RBAC
+rollout):** an author keeps reading their draft after losing access to its document; write rights by role
+(author-only edit/delete, a reviewer role that may see colleagues' new-document drafts); claiming a new document id
+that a hidden document already uses is checked against the reader's snapshot only (accepted today — a refusal would
+reveal the hidden id; GitLab path checks at submit remain the backstop).
+
 ## Code and runtime
 - Validate document IDs and resolved paths, reject `..` traversal, malicious symlinks and excessive file sizes.
 - Render Markdown safely; sanitize raw HTML; prevent XSS in excerpts and document titles. Assistant answers are
