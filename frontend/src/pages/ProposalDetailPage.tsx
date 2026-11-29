@@ -75,6 +75,11 @@ function SourceStatement({ proposal: p }: { proposal: ProposalDetail }) {
     detail = `Базовая ревизия предложения — ${p.base_revision}, текущая ревизия документа — ${
       p.current_revision ?? "неизвестна"
     }. Ничего не перезаписано: ни документ, ни предложение не изменены автоматически.`;
+  } else if (state === "changed_after_merge") {
+    text = "Изменение принято в GitLab; после merge документ изменился ещё раз.";
+    detail = `SKH не приписывает этому предложению текущую ревизию документа${
+      p.current_revision ? ` (${p.current_revision})` : ""
+    }: её текст отличается от текста предложения — документ изменили после merge или дополнили MR в GitLab. Актуальная версия — в карточке документа.`;
   } else if (state === "updated_by_this_proposal") {
     tone = "success";
     text = "Изменение принято в GitLab и попало в базу знаний.";

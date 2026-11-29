@@ -417,6 +417,28 @@ describe("Publication job page", () => {
 describe("Proposal after merge", () => {
   const ID = "a".repeat(32);
 
+  it("says the document changed after the merge and attributes no revision (G-3b)", async () => {
+    mockApi([
+      {
+        path: `/api/drafts/${ID}`,
+        body: submittedProposal({
+          status: "merged",
+          merge_request_state: "merged",
+          source_document_state: "changed_after_merge",
+          can_refresh_status: false,
+          merged_revision: null,
+          synced_at: "2026-11-29T21:18:00Z",
+        }),
+      },
+      { path: "/api/publications/jobs?document_id=SEM-INT-ARIS-001", body: { items: [], total: 0 } },
+    ]);
+    renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> });
+    expect(await screen.findByText("Изменение принято в GitLab; после merge документ изменился ещё раз.")).toBeInTheDocument();
+    expect(screen.getByText(/не приписывает этому предложению текущую ревизию/)).toBeInTheDocument();
+    expect(screen.queryByText(/больше не найден в базе знаний/)).toBeNull();
+    expect(screen.queryByText(/база знаний ещё не синхронизирована/)).toBeNull();
+  });
+
   it("asks to retry the knowledge-base sync and links the publication job", async () => {
     const calls = mockApi([
       {

@@ -494,14 +494,45 @@ def test_r7_on_the_gitlab_double_the_merged_revision_is_the_snapshot_revision_an
 
 
 def test_r7_on_the_gitlab_double_a_late_refresh_after_another_commit_is_not_attributed(gitlab: Env) -> None:
-    """The MR merges, another author commits to the same file BEFORE SKH refreshes the status: the recorded merged
-    revision is that later commit — its text is not the draft's, so no MR is attributed to it."""
+    """G-3b (real GitLab, d905d42): the MR merges, another author commits to the same file BEFORE SKH refreshes the
+    status. The document's revision is now that later commit and its text is not the draft's: SKH must not record
+    it as the draft's merged revision (it did, until the post-audit consolidation), and no MR is attributed to it.
+    The sync is done (not retried), and a later refresh does not attribute a revision either."""
     client = gitlab.client
     draft = _declare_on_gitlab(gitlab)
     mock = TestClient(gitlab.mock, base_url=BASE_URL)
     assert mock.post("/__mock__/merge-requests/1/merge").status_code == 200
     path = gitlab.doc(GL_DOC)["path"]
     assert mock.post("/__mock__/commit", json={"path": path}).status_code == 200
+    external = gitlab.doc(GL_DOC)["revision"]
     detail = client.post(f"/api/drafts/{draft['id']}/refresh-status").json()
-    assert detail["status"] == "merged" and detail["merged_revision"] == gitlab.doc(GL_DOC)["revision"]
+    assert detail["status"] == "merged"
+    assert detail["merged_revision"] is None, "the external commit's revision was recorded as the draft's"
+    assert detail["synced_at"] is not None
+    assert detail["source_document_state"] == "changed_after_merge"
+    assert detail["can_refresh_status"] is False  # nothing to retry: the knowledge base is synced
+    again = client.post(f"/api/drafts/{draft['id']}/refresh-status")
+    assert again.status_code == 200 and again.json()["merged_revision"] is None
+    assert gitlab.doc(GL_DOC)["revision"] == external  # the knowledge base shows the current file
+    assert _none(client, GL_ENTITY, GL_DOC)
+
+
+def test_r7_an_mr_amended_in_gitlab_before_merge_is_not_attributed_either(gitlab: Env) -> None:
+    """The accepted limitation of the G-3b fix: a reviewer adds a commit to the MR branch in GitLab and merges. The
+    merged text is not the draft's text, so SKH records no merged revision for the draft (`changed_after_merge`) and
+    shows no MR link — a missing link does not mean the change was not approved. The knowledge base still shows the
+    merged file."""
+    client = gitlab.client
+    draft = _declare_on_gitlab(gitlab)
+    branch = gitlab.detail(draft["id"])["merge_request"]["source_branch"]
+    mock = TestClient(gitlab.mock, base_url=BASE_URL)
+    path = gitlab.doc(GL_DOC)["path"]
+    assert mock.post("/__mock__/commit", json={"path": path, "branch": branch}).status_code == 200
+    assert mock.post("/__mock__/merge-requests/1/merge").status_code == 200
+    detail = client.post(f"/api/drafts/{draft['id']}/refresh-status").json()
+    assert detail["status"] == "merged" and detail["merged_revision"] is None
+    assert detail["source_document_state"] == "changed_after_merge"
+    assert (
+        gitlab.doc(GL_DOC)["revision"] != draft["base_revision"]
+    )  # the merged file is in the knowledge base
     assert _none(client, GL_ENTITY, GL_DOC)

@@ -789,7 +789,12 @@ class ProposalService:
             )
         source_state: SourceDocumentState
         if status == S.merged:
-            source_state = "updated_by_this_proposal" if row["merged_revision"] else "merged_pending_sync"
+            if row["merged_revision"]:
+                source_state = "updated_by_this_proposal"
+            elif row["synced_at"]:
+                source_state = "changed_after_merge"
+            else:
+                source_state = "merged_pending_sync"
         elif creating:
             source_state = "id_taken" if current is not None else "new_document"
         elif current is None:
@@ -828,7 +833,9 @@ class ProposalService:
             and (
                 status == S.submitted_to_gitlab
                 or (status == S.submission_failed and uncertain)
-                or (status == S.merged and not row["merged_revision"])  # retry the post-merge sync
+                or (
+                    status == S.merged and not row["merged_revision"] and not row["synced_at"]
+                )  # retry the sync
             ),
             publication=publication,
             source_document_state=source_state,
@@ -1538,7 +1545,7 @@ class ProposalService:
                     S.merged.value,
                 )
                 await self._sync_after_merge(user, proposal_id)
-        elif status == S.merged and not row["merged_revision"]:
+        elif status == S.merged and not row["merged_revision"] and not row["synced_at"]:
             await self._sync_after_merge(user, proposal_id)  # an earlier sync failed: try again
         elif status == S.submitted_to_gitlab and mr.state == "closed":
             if self._store.transition(
@@ -1575,16 +1582,43 @@ class ProposalService:
             if self._on_merged is not None:
                 await self._on_merged()
             revision = await self._repository.current_revision(row["document_id"], user)
+            record = await self._repository.get_document(row["document_id"], user) if revision else None
+        except (DocumentNotFoundError, DuplicateDocumentIdError):
+            revision, record = None, None
         except RepositoryUnavailableError:
             logger.warning("knowledge sync after merge failed for %s; next status check retries", proposal_id)
             return
         if revision is None:
             logger.warning("merged document of %s is not visible on the knowledge branch yet", proposal_id)
             return
-        self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
-        self._store.audit(
-            user.user_id, "knowledge_synced", proposal_id, row["document_id"], revision, S.merged.value
+        # The revision the document has NOW is this draft's merged revision only when its text is the draft's text.
+        # A status refresh that runs after another commit changed the file would otherwise record THAT commit as
+        # this draft's merge (G-3b on real GitLab, d905d42). Then nothing is attributed: the sync is done, the merged
+        # revision stays unknown and is never guessed later.
+        attributable = (
+            record is not None
+            and record.revision == revision
+            and _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
         )
+        if attributable:
+            self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
+            self._store.audit(
+                user.user_id, "knowledge_synced", proposal_id, row["document_id"], revision, S.merged.value
+            )
+        else:
+            self._store.update(proposal_id, synced_at=_now().isoformat())
+            self._store.audit(
+                user.user_id,
+                "knowledge_synced_revision_not_attributed",
+                proposal_id,
+                row["document_id"],
+                revision,
+                S.merged.value,
+            )
+            logger.info(
+                "merged document of %s changed after the merge; its current revision is not attributed",
+                proposal_id,
+            )
         if self._after_sync is not None:
             try:
                 await self._after_sync(user, row["document_id"], revision, proposal_id)

@@ -49,6 +49,9 @@ SourceDocumentState = Literal[
     "changed_since_base",
     "updated_by_this_proposal",
     "merged_pending_sync",
+    # merged, the knowledge base is synced, but the document's current text is not the draft's (changed after the
+    # merge, or the MR was amended in GitLab): no revision is attributed to this draft
+    "changed_after_merge",
     "missing",
     "new_document",
     "id_taken",

@@ -45,7 +45,9 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `new_document`: a `create` proposal whose document is not in the knowledge base yet (expected before merge);
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
- * (`merged_revision` is null; "refresh status" retries the sync).
+ * (`merged_revision` is null; "refresh status" retries the sync);
+ * `changed_after_merge`: merged and synced, but the document's current text is not this proposal's text (changed
+ * after the merge, or the MR was amended in GitLab) — no revision is attributed to the proposal (G-3b).
  */
 export type SourceDocumentState =
   | "unchanged"
@@ -54,7 +56,8 @@ export type SourceDocumentState =
   | "missing"
   | "new_document"
   | "id_taken"
-  | "merged_pending_sync";
+  | "merged_pending_sync"
+  | "changed_after_merge";
 /** `create`: a new file in the knowledge base; `update`: a change of an existing document. */
 export type ProposalOperation = "create" | "update";
 /**
