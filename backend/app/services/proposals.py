@@ -26,7 +26,8 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -529,6 +530,17 @@ class ProposalStore:
                 ).fetchall()
             )
 
+    def merged_rows(self) -> list[sqlite3.Row]:
+        """Merged drafts with a recorded merged revision — the metadata only (no texts), read-only (R-7)."""
+        with self._lock:
+            return list(
+                self._conn.execute(
+                    "SELECT id, document_id, author, operation, status, merged_revision, external_url, synced_at "
+                    "FROM proposals WHERE status = ? AND merged_revision IS NOT NULL AND merged_revision != ''",
+                    (ProposalStatus.merged.value,),
+                ).fetchall()
+            )
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
@@ -540,6 +552,17 @@ def _status(value: str) -> ProposalStatus:
 
 def _dt(value: Any) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+@dataclass(frozen=True)
+class MergedApproval:
+    """The merge request that approved one document revision (R-7 / DEF-19): a merged draft whose recorded
+    `merged_revision` IS that revision of the reader's snapshot. `synced_at` is when SKH recorded the merged revision
+    (GitLab's own merge time is not stored and is not shown)."""
+
+    proposal_id: str
+    merge_request_url: str
+    synced_at: datetime | None
 
 
 class ProposalService:
@@ -644,6 +667,48 @@ class ProposalService:
         if row["author"] != user.user_id and not self._may_read(user, row, await self._reader_snapshot(user)):
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
+
+    async def merged_approvals(
+        self, user: UserContext, wanted: Iterable[tuple[str, str]]
+    ) -> dict[tuple[str, str], MergedApproval]:
+        """Read-only, no GitLab call (R-7 / DEF-19): for each (document id, revision) the merge request that approved
+        exactly that revision, or nothing. A revision gets an approval only when ALL of this holds:
+        - it is the document's revision in the READER's snapshot;
+        - exactly one merged draft of that document recorded it as its `merged_revision` (two drafts recording the
+          same revision — a late status refresh after another merge — cannot be told apart: nothing is guessed);
+        - the document text at that revision is exactly the draft's proposed text (a refresh that ran after another
+          commit landed records that commit; its text is not the draft's);
+        - the draft has an MR url and the reader may read the draft (`may_read_draft`, DEF-36).
+        Computed per request from the store, so a later status refresh is never hidden by a cached projection."""
+        keys = {(doc_id, revision) for doc_id, revision in wanted if doc_id and revision}
+        if not keys:
+            return {}
+        by_revision: dict[tuple[str, str], list[Any]] = {}
+        for row in self._store.merged_rows():
+            key = (str(row["document_id"]).lower(), str(row["merged_revision"]))
+            by_revision.setdefault(key, []).append(row)
+        candidates = {key: by_revision.get((key[0].lower(), key[1]), []) for key in keys}
+        if not any(candidates.values()):
+            return {}
+        snapshot = await self._reader_snapshot(user)
+        if snapshot is None:  # the source is unreachable: fail closed
+            return {}
+        found: dict[tuple[str, str], MergedApproval] = {}
+        for (doc_id, revision), matches in candidates.items():
+            if len(matches) != 1:
+                continue
+            row, doc = matches[0], snapshot.get(doc_id)
+            if doc is None or doc.revision != revision or not row["external_url"]:
+                continue
+            if not self._may_read(user, row, snapshot):
+                continue
+            full = self._store.get(row["id"])
+            if full is None or _normalize_newlines(full["proposed_content"]) != _normalize_newlines(doc.raw):
+                continue
+            found[(doc_id, revision)] = MergedApproval(
+                row["id"], str(row["external_url"]), _dt(row["synced_at"])
+            )
+        return found
 
     @staticmethod
     def _issues(row: Any) -> list[ValidationIssue]:
