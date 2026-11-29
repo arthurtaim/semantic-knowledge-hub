@@ -382,6 +382,27 @@ const CONTRADICTED = "entity_relation_contradicted";
 const PATH_SEARCH_LIMIT = 20;
 const PATH_SEARCH_DELAY_MS = 250;
 
+/** DEF-19: the MR that approved this revision — shown only when the server matched it exactly, and only as a web link. */
+function approvingMr(evidence: EntityEvidence) {
+  const url = evidence.merge_request_url;
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  return (
+    <>
+      {" · "}
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        утверждено в MR
+      </a>
+      {evidence.merge_proposal_id ? (
+        <>
+          {" ("}
+          <Link to={`/drafts/${encodeURIComponent(evidence.merge_proposal_id)}`}>черновик</Link>
+          {")"}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function Evidence({ evidence }: { evidence: EntityEvidence }) {
   return (
     <div className="entity-evidence">
@@ -391,6 +412,7 @@ function Evidence({ evidence }: { evidence: EntityEvidence }) {
         {shortRevision(evidence.revision)}
         {evidence.section ? ` · раздел «${evidence.section}»` : ""}
         {evidence.status !== "approved" ? ` · документ: ${(STATUS_LABEL[evidence.status as keyof typeof STATUS_LABEL] ?? evidence.status).toLocaleLowerCase("ru")}` : ""}
+        {approvingMr(evidence)}
       </p>
     </div>
   );

@@ -245,6 +245,45 @@ describe("Массовый импорт", () => {
     });
   });
 
+  it("names the kind of each conflict and links a knowledge-base document (DEF-16 post-audit)", async () => {
+    const rel = {
+      relation_id: "r1",
+      subject: { label: "INT-ZETA-DEMO", kind: "integration", resolution: "new", entity_id: null, candidates: [], proposed_key: "INT-ZETA-DEMO" },
+      predicate: "writes_to",
+      predicate_label: "записывает в",
+      object: { label: "DATASET-ZETA-DEMO", kind: "dataset", resolution: "in_batch", entity_id: "ent:dataset:DATASET-ZETA-DEMO", candidates: [], proposed_key: null },
+      excerpt: "INT-ZETA-DEMO writes into dataset DATASET-ZETA-DEMO every night.",
+      section: null,
+      start_offset: 0,
+      end_offset: 60,
+      method: "rule",
+      certainty: "explicit",
+      explanation: "e",
+      selectable: true,
+      unresolved_reason: null,
+      conflicts: [
+        { kind: "negation", path: "denial.md", document_id: null, source: "batch", excerpt: "INT-ZETA-DEMO does not write into DATASET-ZETA-DEMO.", start_offset: 0, end_offset: 50, requires_reason: true, message: "m" },
+        { kind: "negation", path: "denial.md", document_id: null, source: "batch", excerpt: "INT-ZETA-DEMO never writes into DATASET-ZETA-DEMO.", start_offset: 60, end_offset: 110, requires_reason: true, message: "m" },
+        { kind: "opposite_direction", path: "DEMO-INT-001", document_id: "DEMO-INT-001", source: "knowledge", excerpt: "DATASET-ZETA-DEMO writes into INT-ZETA-DEMO.", start_offset: 5, end_offset: 40, requires_reason: true, message: "m" },
+      ],
+      selected_by_user: false,
+      status: "candidate",
+      bound_to_entity_graph: false,
+    };
+    mockApi([
+      ...base,
+      { path: new RegExp(`/api/onboarding/batches/${BATCH}$`), body: batch() },
+      { path: /\/items\/aaaaaaaaaaaaaaaa$/, body: { ...DETAIL, relation_candidates: [rel] } },
+    ]);
+    renderRoutes(`/documents/onboarding?batch=${BATCH}`, ROUTES);
+    await userEvent.click(await screen.findByRole("button", { name: "profile.md" }));
+    const panel = await screen.findByRole("region", { name: "Файл profile.md" });
+    const list = within(panel).getByRole("list", { name: "Связи сущностей (гипотезы)" });
+    expect(within(list).getAllByText(/Отрицается: denial.md/)).toHaveLength(2);
+    expect(within(list).getByText(/Обратное направление:/)).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "DEMO-INT-001" })).toHaveAttribute("href", "/documents/DEMO-INT-001");
+  });
+
   it("an expired batch says so and allows nothing", async () => {
     mockApi([...base, { path: new RegExp(`/api/onboarding/batches/${BATCH}$`), body: batch({ state: "expired" }) }]);
     renderRoutes(`/documents/onboarding?batch=${BATCH}`, ROUTES);

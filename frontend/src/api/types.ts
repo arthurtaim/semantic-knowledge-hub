@@ -3027,6 +3027,10 @@ export interface EntityEvidence {
   excerpt: string | null;
   snippet_hash: string | null;
   url: string;
+  /** The MR that approved THIS revision — only on an exact server-side match the reader may see; else null (DEF-19). */
+  merge_request_url?: string | null;
+  /** The SKH draft behind that MR (`/drafts/{id}`), set together with `merge_request_url`. */
+  merge_proposal_id?: string | null;
 }
 
 export interface EntityRelationView {
@@ -3291,6 +3295,21 @@ export interface PromotionResult {
   note: string;
 }
 
+/** A conflict of a bulk-import relation hypothesis (DEF-16): a staged file or an approved knowledge-base document of the
+ * reader's snapshot denies it (`negation`) or asserts the opposite direction (`opposite_direction`). The fields after
+ * `excerpt` are additive (post-audit). */
+export interface OnboardingRelationConflict {
+  path: string;
+  excerpt: string;
+  kind?: "negation" | "opposite_direction";
+  document_id?: string | null;
+  source?: "batch" | "knowledge";
+  start_offset?: number | null;
+  end_offset?: number | null;
+  requires_reason?: boolean;
+  message?: string;
+}
+
 export interface OnboardingRelation {
   relation_id: string;
   subject: CandidateEndpoint | (Omit<CandidateEndpoint, "resolution"> & { resolution: "in_batch" });
@@ -3306,7 +3325,7 @@ export interface OnboardingRelation {
   explanation: string;
   selectable: boolean;
   unresolved_reason: string | null;
-  conflicts: { path: string; excerpt: string }[];
+  conflicts: OnboardingRelationConflict[];
   selected_by_user: boolean;
   status: "candidate";
   bound_to_entity_graph: false;

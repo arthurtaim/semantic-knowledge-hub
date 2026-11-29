@@ -130,6 +130,33 @@ describe("Предметные сущности", () => {
     expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
   });
 
+  it("names the approving merge request in the evidence only when the server matched it exactly (DEF-19)", async () => {
+    const approved = { ...EVIDENCE, merge_request_url: "https://gitlab.example.test/skh/knowledge/-/merge_requests/7", merge_proposal_id: "p-7" };
+    const unsafe = { ...EVIDENCE, document_title: "Другой документ", merge_request_url: "javascript:alert(1)", merge_proposal_id: null };
+    const detail: EntityDetail = {
+      ...DETAIL,
+      relations: [
+        { ...DETAIL.relations[0]!, evidence: [EVIDENCE] },
+        { ...DETAIL.relations[1]!, evidence: [approved, unsafe] },
+      ],
+    };
+    mockApi([
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT\/neighbors/, body: NEAR },
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT(\?|$)/, body: detail },
+      { path: /\/api\/entity-graph\/entities/, body: page([ARIS, CAT, FLOW]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${encodeURIComponent(FLOW.id)}`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
+    const mr = within(writes).getByRole("link", { name: "утверждено в MR" });
+    expect(mr).toHaveAttribute("href", "https://gitlab.example.test/skh/knowledge/-/merge_requests/7");
+    expect(mr).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(within(writes).getByRole("link", { name: "черновик" })).toHaveAttribute("href", "/drafts/p-7");
+    expect(within(writes).getAllByRole("link", { name: "утверждено в MR" })).toHaveLength(1);
+    const reads = within(panel).getByRole("listitem", { name: /читает из ARIS/ });
+    expect(within(reads).queryByText(/утверждено в MR/)).toBeNull();
+  });
+
   it("hypotheses are an opt-in dashed overlay, never part of the verified neighbourhood", async () => {
     const hypothesis = {
       id: "d".repeat(32), source_doc_id: "DEMO-INT-001", source_title: "ARIS → Catalog", source_revision: "r", current_source_revision: "r",

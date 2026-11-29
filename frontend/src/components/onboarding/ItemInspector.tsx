@@ -17,6 +17,13 @@ import { Button } from "../ui/Button";
  * outside a form field closes it, and a busy action is aria-disabled — a disabled button would drop focus to <body>.
  */
 
+/** The kind of a relation conflict, as M10 names it (DEF-16 post-audit); an older response without `kind` says
+ * «Противоречит». */
+const CONFLICT_LABEL: Record<string, string> = {
+  negation: "Отрицается",
+  opposite_direction: "Обратное направление",
+};
+
 export const ORIGIN_LABEL: Record<string, string> = {
   frontmatter: "из YAML файла",
   parser: "из текста",
@@ -416,10 +423,16 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
                     </label>
                     <span className="onb-evidence">«{rel.excerpt}»</span>
                     {rel.unresolved_reason ? <span className="muted"> {rel.unresolved_reason}</span> : null}
-                    {rel.conflicts.map((c) => (
-                      <span key={c.path} className="candidate__conflict">
+                    {rel.conflicts.map((c, i) => (
+                      <span key={`${c.path}:${c.start_offset ?? ""}:${i}`} className="candidate__conflict">
                         {" "}
-                        Противоречит: {c.path} — «{c.excerpt}»
+                        {CONFLICT_LABEL[c.kind ?? ""] ?? "Противоречит"}:{" "}
+                        {c.source === "knowledge" && c.document_id ? (
+                          <Link to={`/documents/${encodeURIComponent(c.document_id)}`}>{c.document_id}</Link>
+                        ) : (
+                          c.path
+                        )}{" "}
+                        — «{c.excerpt}»
                       </span>
                     ))}
                     {rel.conflicts.length > 0 && relations.has(rel.relation_id) ? (
