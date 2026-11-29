@@ -793,3 +793,37 @@ def test_def30_a_candidate_against_a_verified_relation_of_another_document(
     assert (
         conflict["start_offset"] is None and "INT-GL-EXPORT writes_to DATASET-LEDGER" in conflict["excerpt"]
     )
+
+
+# --- agent E: the M10 prompt version follows the untrusted-data wrapper -----------------------------------------------
+def test_the_model_hypotheses_carry_prompt_version_two() -> None:
+    from app.adapters.ai.discovery_protocol import PROMPT_VERSION
+    from app.services.relationship_discovery.extract import Registry, SourceText, extract_model
+
+    class Scripted:
+        supports_relationship_discovery = True
+
+        async def discover_relations(self, request: Any) -> str:
+            return json.dumps(
+                {
+                    "relations": [
+                        {
+                            "subject": "INT-PV-DEMO",
+                            "subject_kind": "integration",
+                            "predicate": "writes_to",
+                            "object": "DATASET-PV-DEMO",
+                            "object_kind": "dataset",
+                            "quote": "INT-PV-DEMO writes into DATASET-PV-DEMO",
+                            "confidence": 0.8,
+                            "explanation": "явная формулировка",
+                        }
+                    ]
+                }
+            )
+
+    source = SourceText(
+        "DEMO-PV", "rev-1", "approved", "PV", "# PV\n\nINT-PV-DEMO writes into DATASET-PV-DEMO.\n"
+    )
+    found = asyncio.run(extract_model(source, Registry(), Scripted(), provider_name="scripted"))
+    assert PROMPT_VERSION == "skh-relations/2"
+    assert [(c.method, c.prompt_version) for c in found.candidates] == [("model", "skh-relations/2")]

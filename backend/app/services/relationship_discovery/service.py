@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
+from app.adapters.ai.discovery_protocol import PROMPT_VERSION
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import (
     ENTITY_KEY_RE,
@@ -488,7 +489,7 @@ class RelationshipDiscoveryService:
             finished_at=self._clock(),
             model_provider=str(provider_name) if use_model else None,
             model_version=str(model_name) if use_model and model_name else None,
-            prompt_version="skh-relations/1" if use_model else None,
+            prompt_version=PROMPT_VERSION if use_model else None,  # one source: the protocol module
             note=" ".join(notes) or None,
             **counts,
         )

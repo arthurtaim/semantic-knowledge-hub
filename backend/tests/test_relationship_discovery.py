@@ -458,7 +458,8 @@ def test_the_model_path_through_the_real_adapter_keeps_only_grounded_hypotheses(
     result = run(client, mode="model", document_ids=["DEMO-RD-M"])
     assert result["state"] == "completed" and result["model_calls"] == 1 and result["unsupported"] == 1
     assert (result["model_provider"], result["model_version"]) == ("internal_api", "scripted")
-    assert result["prompt_version"] == "skh-relations/1"
+    # v2: the user message wraps the document as untrusted data (masking + reminder, DEF-42)
+    assert result["prompt_version"] == "skh-relations/2"
     (cand,) = candidates(client, document_id="DEMO-RD-M")
     assert (cand["subject"]["label"], cand["predicate"], cand["object"]["label"]) == (
         "INT-MU-DEMO",
