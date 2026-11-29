@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 from fastapi.testclient import TestClient
 
 
@@ -23,11 +24,9 @@ def _manual_draft(client: TestClient) -> dict[str, object]:
     return detail
 
 
-def _assert_reason_refused(response: object) -> None:
-    status = getattr(response, "status_code")
-    text = getattr(response, "text")
-    assert status == 422, text
-    assert "reason" in text, text
+def _assert_reason_refused(response: httpx.Response) -> None:
+    assert response.status_code == 422, response.text
+    assert "reason" in response.text, response.text
 
 
 def test_a_typed_draft_keeps_the_typed_reason_bound_on_save(client: TestClient) -> None:
