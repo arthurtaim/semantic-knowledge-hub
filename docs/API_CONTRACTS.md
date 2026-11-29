@@ -897,7 +897,12 @@ hidden entity are both `404 entity_not_found`. `status` = comma list of `verifie
 
 `EntitySummary`: `{id, kind, kind_label, key, name, aliases[], status, degree, sources, synthetic, scope}`.
 `Evidence`: `{document_id, document_title, revision, status, field, path, section, start_offset, end_offset, excerpt,
-snippet_hash, url}`.
+snippet_hash, url}` + provenance `{owner, version, reviewed_at, metadata_updated_at, updated_at, web_url,
+merge_request_url, merge_proposal_id, merge_synced_at}` (also on `documents[]`). The three `merge_*` fields (post-audit,
+DEF-19) name the MR that approved THIS revision and are set together only on an exact match: the revision is the
+document's revision in the reader's snapshot, exactly one merged draft recorded it as `merged_revision`, the text at
+that revision equals the draft's proposed text, and the reader may read that draft; otherwise all three are `null`.
+No GitLab call is made for them; squash merges are untested.
 
 **M10 `/api/relationship-discovery`** (reading `read_knowledge`; runs, review, preview and submit `create_proposal` —
 a reader gets `403` for any candidate id; a candidate from a hidden document is `404 candidate_not_found` like a
@@ -953,3 +958,14 @@ unresolved_reason, conflicts[{path, excerpt}], selected_by_user, status: "candid
 (endpoint `resolution` may be `in_batch`); `ItemPatch.selected_relations` (`422 relation_unknown|relation_unresolved`);
 `PlannedItem.entity_relations`. A selected relation is written into the file's draft as an `entity_relations`
 declaration with its quote.
+
+**M8 conflicts (post-audit, DEF-16, additive).** A conflict is `{kind: negation|opposite_direction, path, document_id,
+source: batch|knowledge, excerpt, start_offset, end_offset, requires_reason, message}`, computed with the same rule set
+as M10 (`relationship_discovery/conflicts.py`) over the staged files, the approved documents of the READER's snapshot
+and the reader's verified graph (`competing_constraint` is not shown in M8). `path` is the staged file or the knowledge
+document id. A contested relation declared in a file's YAML `entity_relations` appears as a candidate with
+`method: "declared"`, `selectable: false`, `selected_by_user: true` and needs `relation_reasons[id]`. New errors:
+`422 too_many_contested_relations` (more than 25 reasons in one file); warning `relation_conflicts_incomplete` (a
+knowledge document could not be checked). The draft reason lists every contested relation on its own line; a draft
+with `origin=import` accepts a reason up to 64 000 characters (any other draft: 2000 — on save the STORED origin
+decides), and the MR description quotes the reason line by line up to 200 000 characters, saying so when it cuts.
