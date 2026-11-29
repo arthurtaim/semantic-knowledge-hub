@@ -591,8 +591,9 @@ export function KnowledgeOnboardingPage() {
                       <td>{item.links}</td>
                       <td>
                         {remarks(item)}
+                        {item.risky_markup ? <span className="onb-risky">опасная разметка</span> : null}
                         {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
-                        {!item.errors && !item.warnings && !item.duplicates.length ? "—" : ""}
+                        {!item.errors && !item.warnings && !item.duplicates.length && !item.risky_markup ? "—" : ""}
                       </td>
                     </tr>
                   ))}

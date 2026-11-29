@@ -15762,6 +15762,13 @@ input.plan-task__title {
   color: var(--text-secondary);
 }
 
+/* DEF-14: the server found risky markup in the file (neutralised in the preview, kept in the draft's text) */
+.onb-risky {
+  display: block;
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .onb-inspector {
   display: flex;
   flex-direction: column;

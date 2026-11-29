@@ -56,8 +56,8 @@ function asText(value: unknown): string {
 
 /*
  * DEF-14: the server renders the preview with raw HTML escaped and unsafe links dropped, so nothing runs — but the
- * draft keeps the file text as is. The reviewer is told which risky markup the file carries (found in the extracted
- * text the server returns), unless the server already reports it as a diagnostic.
+ * draft keeps the file text as is. The server checks the WHOLE text and reports `risky_markup` (field + diagnostic);
+ * only an older backend without that field gets this client-side scan of the preview text as a fallback.
  */
 const RISKY: { label: string; pattern: RegExp }[] = [
   { label: "скрипты (<script>)", pattern: /<\s*script\b/i },
@@ -196,7 +196,8 @@ export function ItemInspector({ batchId, itemId, path, version = 0, templates, l
   const importable = detail.parse_status !== "invalid" && detail.parse_status !== "unsupported";
   const editable = importable && !locked && detail.outcome?.state !== "draft_created"; // a failed draft can be fixed and retried
   const modelFields = detail.fields.filter((f) => f.origin === "model");
-  const risky = detail.diagnostics.some((d) => RISKY_CODES.has(d.code)) ? [] : riskyMarkup(detail.body_preview);
+  const serverChecked = detail.risky_markup !== undefined || detail.diagnostics.some((d) => RISKY_CODES.has(d.code));
+  const risky = serverChecked ? [] : riskyMarkup(detail.body_preview);
   const outcome = detail.outcome;
 
   return (
