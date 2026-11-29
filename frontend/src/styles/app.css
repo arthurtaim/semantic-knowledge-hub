@@ -15640,6 +15640,21 @@ input.plan-task__title {
   background: var(--accent-wash);
 }
 
+/* DEF-11: the file inputs are visually hidden; the visible label after each one shows its keyboard focus. */
+.onb-pick:focus-visible + .button {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.onb-pick:disabled + .button {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.onb-drop:focus-within {
+  border-color: var(--accent);
+}
+
 .onb-drop__actions,
 .onb-bulk,
 .onb-plan__actions,
@@ -15661,6 +15676,38 @@ input.plan-task__title {
 
 .onb-file__path {
   display: block;
+  overflow-wrap: anywhere;
+}
+
+/* DEF-10: a long name (or ID) without spaces wraps inside its column instead of widening the table. */
+.onb-col-file {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
+}
+
+.onb-col-id {
+  overflow-wrap: anywhere;
+}
+
+.onb-file {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.onb-draft-link {
+  display: block;
+}
+
+.onb-bulk__template {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.onb-bulk__template select {
+  max-width: 16rem;
 }
 
 .onb-layout {
