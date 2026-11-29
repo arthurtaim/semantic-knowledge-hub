@@ -182,7 +182,7 @@ make mock-e2e   # сквозной сценарий профиля integration_m
 make preflight  # офлайн-проверка конфигурации, соединений не выполняет
 make readiness  # opt-in read-only проверка настроенных интеграций (обращается к ним, ничего не пишет)
 make work-eval  # M6: детерминированные проверки задач, планирования, связей и AI-плана без AI и сети
-make discovery-eval  # M10: 54 размеченных синтетических примера поиска связей (SCRIPTED_ONLY, отложенная выборка)
+make discovery-eval  # M10: 70 размеченных синтетических примеров поиска связей (SCRIPTED_ONLY, отложенная выборка holdout2)
 ```
 
 Без `make`:
@@ -226,6 +226,7 @@ cd frontend && npx playwright test                             # нужен за
 | `AI_TOOLS_ENABLED` | `true` | Инструменты системы для ассистента (каталог, поиск, граф, шаблоны) у провайдеров с моделью; лимиты — `AI_TOOLS_*` |
 | `ATTACHMENTS_TTL_HOURS` | `24` | Сколько хранятся вложения диалога (только текст, не индексируются) |
 | `RELATIONSHIP_DISCOVERY_*` | 200 / 40 | M10: документов и вызовов модели за прогон поиска связей |
+| `ONBOARDING_ENABLED`, `ENTITY_GRAPH_ENABLED`, `RELATIONSHIP_DISCOVERY_ENABLED` | `true` | Флаги включения M8, M9, M10. `false` — раздел скрыт в интерфейсе, его API отвечает `503 feature_disabled` с именем флага; граф документов работает всегда. Поиск связей без графа сущностей не стартует |
 | `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 подсказок модели на пакет |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |
 | `GITLAB_PROPOSALS_ENABLED` | `false` | `true` — ветка + коммит + Draft MR (нужен `KNOWLEDGE_BACKEND=gitlab`; запрещено в `live_read_only`) |

@@ -13,12 +13,16 @@ catalog, the FTS index and the document graph serve.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import math
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Literal
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -29,9 +33,11 @@ from app.domain.entities import (
     locate_quote,
     normalize_label,
     predicate_allows,
+    whole_quote_span,
 )
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.errors import ApiError
+from app.services.graph import ReaderScopes
 
 if TYPE_CHECKING:
     from app.services.knowledge import KnowledgeService
@@ -116,17 +122,48 @@ class GraphDiagnostic:
     message: str
     document_id: str | None = None
     field: str | None = None
-    label: str | None = None  # the reference as the reader's own document wrote it
+    label: str | None = (
+        None  # the reference as the reader's own document wrote it (a relation id for a contradiction)
+    )
     candidates: tuple[str, ...] = ()
+    # every document the message names (DEF-16): a projection restricted to fewer documents drops the diagnostic
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class DocRef:
+    """A source document as the reader's snapshot knows it. The provenance fields are document facts only — the
+    owner and dates from its metadata, the time of its source revision and the link to that revision on the
+    configured GitLab host — never guessed; what the snapshot does not hold (creation time, the reviewing MR) is
+    not shown (DEF-19). Not part of the projection's fingerprint."""
+
     id: str
     title: str
     status: str
     revision: str
     path: str
+    owner: str | None = None
+    version: str | None = None  # the human MAJOR.MINOR version from the front matter
+    reviewed_at: date | None = None  # front matter `reviewed_at`
+    metadata_updated_at: date | None = None  # front matter `updated_at` (the catalog's «Обновлён»)
+    updated_at: datetime | None = None  # time of the source revision (commit date / file mtime)
+    web_url: str | None = None  # this revision in GitLab (validated host), if any
+
+
+def doc_ref(doc: DocumentRecord) -> DocRef:
+    return DocRef(
+        doc.id,
+        doc.title,
+        doc.status.value,
+        doc.revision,
+        doc.path,
+        owner=doc.owner,
+        version=doc.version,
+        reviewed_at=doc.reviewed_at,
+        metadata_updated_at=doc.metadata_updated_at,
+        updated_at=doc.updated_at,
+        web_url=doc.web_url,
+    )
 
 
 @dataclass
@@ -160,18 +197,33 @@ class EntityGraph:
         return self._triples.get((subject_id, predicate, object_id))
 
     def resolve(self, label: str) -> tuple[Literal["resolved", "ambiguous", "unknown"], list[str]]:
-        """A key (exact, case-insensitive) first, then names and aliases; several matches are `ambiguous`."""
-        ids = self.by_key.get(label.strip().casefold()) or self.by_label.get(normalize_label(label)) or []
-        if not ids:
+        """The projection's own rule over its entities (DEF-01): an exact key (case-insensitive) wins unless a name or
+        alias of an entity of a BETTER status says otherwise; then names, aliases and keys, where only the best status
+        competes. Several matches of that status are `ambiguous` — a draft or deprecated key never resolves a label
+        that an approved name or alias already claims, nor breaks a tie between approved entities."""
+
+        def rank(ent_id: str) -> int:
+            return STATUS_RANK[self.entities[ent_id].status]
+
+        keyed = self.by_key.get(label.strip().casefold(), [])
+        labelled = self.by_label.get(normalize_label(label), [])
+        named = [i for i in labelled if i not in keyed]
+        hits = keyed if keyed and not (named and max(map(rank, named)) > max(map(rank, keyed))) else labelled
+        if not hits:
             return "unknown", []
-        return ("resolved" if len(ids) == 1 else "ambiguous"), sorted(ids)
+        best = max(map(rank, hits))
+        ids = sorted(i for i in hits if rank(i) == best)
+        return ("resolved" if len(ids) == 1 else "ambiguous"), ids
 
     def fingerprint(self) -> str:
         payload = {
             "ontology": self.ontology_version,
             "entities": [asdict(self.entities[k]) for k in sorted(self.entities)],
             "relations": [asdict(r) for r in self.relations],
-            "diagnostics": [asdict(d) for d in self.diagnostics],
+            # `sources` only when set: the fingerprint of a graph without contradictions is unchanged (DEF-16)
+            "diagnostics": [
+                {k: v for k, v in asdict(d).items() if k != "sources" or v} for d in self.diagnostics
+            ],
         }
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -185,8 +237,55 @@ def _section_of(body: str, offset: int) -> str | None:
     return section
 
 
-def _evidence(doc: DocumentRecord, field_name: str, quote: str | None) -> EvidenceRef:
-    span = locate_quote(quote, doc.body) if quote else None
+QuoteProblem = Literal["entity_quote_crosses_sentence", "entity_quote_negated"]
+# Key-shaped tokens (RULE-NOT-NULL-ID) are masked before looking for a negation: «NOT» inside a key is not one.
+_KEY_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z0-9]+(?:[-_.][A-Z0-9]+)+(?![\w-])")
+
+
+def _quote_problem(
+    body: str, sentences: list[tuple[int, int]], span: tuple[int, int], predicate: str
+) -> QuoteProblem | None:
+    """The M10 rule for an evidence quote (DEF-27, audit O-12), applied to a declaration's quote:
+    * one sentence — a quote glued across a sentence end («X writes reports. Y …») is not evidence of anything;
+    * no negation — when the quote states the declared predicate only in negated clauses («X не записывает в Y»,
+      «Неверно, что X записывает в Y», «X doesn't write into Y»), the document contradicts its own declaration.
+    A quote without a cue of the declared predicate is not judged for negation (a person may quote the fact without
+    the verb). Sentences and the clause rule are M10's own (relationship_discovery.extract)."""
+    # imported here: the extraction module imports this one (EntityGraph)
+    from app.services.relationship_discovery.extract import _CUES, negated
+
+    sentence = next(((a, b) for a, b in sentences if a <= span[0] and span[1] <= b), None)
+    if sentence is None:
+        return "entity_quote_crosses_sentence"
+    text = _KEY_TOKEN_RE.sub(lambda m: "X" * len(m.group()), body[sentence[0] : sentence[1]])
+    lo, hi = span[0] - sentence[0], span[1] - sentence[0]
+    cue = next(pattern for p, pattern in _CUES if p.value == predicate)
+    hits = list(cue.finditer(text, lo, hi))
+    if hits and all(negated(text, m.start(), m.end()) for m in hits):
+        return "entity_quote_negated"
+    return None
+
+
+_BLOCKQUOTE_RE = re.compile(r"^([ \t]*)(>+)")
+
+
+def _sentences_of(body: str) -> list[tuple[int, int]]:
+    """M10's sentence spans of the body. The «>» of a wrapped blockquote line continues the paragraph above it (M10
+    alone would read it as a new block), so it is blanked first — same length, offsets unchanged."""
+    from app.services.relationship_discovery.extract import _sentences
+
+    lines = body.split("\n")
+    previous = False
+    for i, line in enumerate(lines):
+        match = _BLOCKQUOTE_RE.match(line)
+        quoted = match is not None and bool(line[match.end() :].strip())
+        if match is not None and quoted and previous:
+            lines[i] = match.group(1) + " " * len(match.group(2)) + line[match.end() :]
+        previous = quoted
+    return _sentences("\n".join(lines))
+
+
+def _evidence(doc: DocumentRecord, field_name: str, span: tuple[int, int] | None) -> EvidenceRef:
     if span is None:
         return EvidenceRef(doc.id, doc.revision, doc.status.value, field_name, doc.path)
     start, end = span
@@ -205,21 +304,39 @@ def _evidence(doc: DocumentRecord, field_name: str, quote: str | None) -> Eviden
     )
 
 
+_MARKUP_QUOTES = re.compile(r"[`«»\"'“”„]")
+_YO = "еёЕЁ"
+
+
+def _label_pattern(label: str) -> re.Pattern[str] | None:
+    """A label as a whole word of the ORIGINAL text: word boundaries that also treat «-» as part of a word (as M10
+    does: «ARI» is not in «PARIS-DEMO» or «ARI-X»), any whitespace between its words, case and «ё»/«е» ignored."""
+    words = _MARKUP_QUOTES.sub("", label).split()
+    if not words:
+        return None
+    parts = ["".join(f"[{_YO}]" if c in _YO else re.escape(c) for c in w) for w in words]
+    return re.compile(r"(?<![\w-])" + r"\s+".join(parts) + r"(?![\w-])", re.IGNORECASE)
+
+
 def _mention(doc: DocumentRecord, field_name: str, labels: tuple[str, ...]) -> EvidenceRef:
-    """Provenance of an entity declaration: the field, plus the first mention of its name / key in the body."""
+    """Provenance of an entity declaration: the field, plus the first whole-word mention of its name / key in the
+    body. Offsets index the original body (never a case-folded copy, whose length may differ: «ß» → «ss»), so the
+    excerpt and its hash are exactly the text at those offsets (DEF-43)."""
     for label in labels:
-        index = doc.body.casefold().find(label.casefold()) if label else -1
-        if index >= 0:
-            excerpt = doc.body[index : index + len(label)]
+        pattern = _label_pattern(label) if label else None
+        match = pattern.search(doc.body) if pattern else None
+        if match is not None:
+            start, end = match.span()
+            excerpt = doc.body[start:end]
             return EvidenceRef(
                 doc.id,
                 doc.revision,
                 doc.status.value,
                 field_name,
                 doc.path,
-                section=_section_of(doc.body, index),
-                start_offset=index,
-                end_offset=index + len(label),
+                section=_section_of(doc.body, start),
+                start_offset=start,
+                end_offset=end,
                 excerpt=excerpt,
                 snippet_hash=hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
             )
@@ -366,6 +483,7 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
 
     # 2. relations: endpoints must resolve to one entity each and fit the predicate's domain / range
     support: dict[tuple[str, str, str], list[tuple[DocumentRecord, EvidenceRef, EntityStatus]]] = {}
+    sentences: dict[str, list[tuple[int, int]]] = {}
     for doc in docs:
         for rel in doc.entity_relations:
             where = f"entity_relations[{rel.index}]"
@@ -417,10 +535,44 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     )
                 )
                 continue
+            located = locate_quote(rel.quote, doc.body) if rel.quote else None
+            span = whole_quote_span(doc.body, located) if located else None
+            problem = None
+            if span is not None:
+                if doc.id not in sentences:
+                    sentences[doc.id] = _sentences_of(doc.body)
+                problem = _quote_problem(doc.body, sentences[doc.id], span, rel.predicate.value)
+            if problem == "entity_quote_negated":
+                diagnostics.append(
+                    GraphDiagnostic(
+                        problem,
+                        "error",
+                        f"Цитата отрицает связь «{rel.predicate.value}»: документ противоречит своему объявлению, "
+                        "связь не добавлена в граф.",
+                        document_id=doc.id,
+                        field=where,
+                        candidates=(subject.id, obj.id),
+                    )
+                )
+                continue
+            if problem == "entity_quote_crosses_sentence":
+                # the reviewed declaration stands (a quote is optional), the glued quote is never shown as evidence
+                span = None
+                diagnostics.append(
+                    GraphDiagnostic(
+                        problem,
+                        "warning",
+                        f"Цитата связи «{rel.predicate.value}» захватывает больше одного предложения и не показана "
+                        "как доказательство: укажите цитату из одного предложения.",
+                        document_id=doc.id,
+                        field=where,
+                        candidates=(subject.id, obj.id),
+                    )
+                )
             # the evidence counts no better than the declarations its endpoints were resolved through
             effective = _RANK_STATUS[min([STATUS_RANK[status_of(doc)], *ranks])]
             support.setdefault((subject.id, rel.predicate.value, obj.id), []).append(
-                (doc, _evidence(doc, where, rel.quote), effective)
+                (doc, _evidence(doc, where, span), effective)
             )
     relations: list[EntityRelation] = []
     for (subject_id, predicate, object_id), items in sorted(support.items()):
@@ -442,8 +594,144 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                 evidence=evidence,
             )
         )
-    documents = {d.id: DocRef(d.id, d.title, d.status.value, d.revision, d.path) for d in docs}
-    return EntityGraph(generation, entities, relations, diagnostics, documents)
+    documents = {d.id: doc_ref(d) for d in docs}
+    graph = EntityGraph(generation, entities, relations, diagnostics, documents)
+    graph.diagnostics.extend(_contradictions(graph, docs))
+    return graph
+
+
+# Deterministic bounds only (input size, names per sentence): no deadline, so the projection stays reproducible.
+_CONTRADICTION_BOUNDS_DEADLINE = math.inf
+
+
+# Two names further apart than this are never paired by the rules: at most MAX_GAP (160) characters between them, plus
+# the first name itself (a declaration name is at most 200 characters).
+_NEAR = 160 + 200
+
+
+def _paragraph(body: str, start: int, end: int) -> tuple[int, int]:
+    """The paragraph (between blank lines) around [start, end): a span that begins at a sentence break, so M10's
+    sentence splitter gives exactly the sentences it gives for the whole body."""
+    lo = body.rfind("\n\n", 0, start)
+    hi = body.find("\n\n", end)
+    return (0 if lo < 0 else lo + 2), (len(body) if hi < 0 else hi)
+
+
+def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[GraphDiagnostic]:
+    """DEF-16: a VERIFIED relation whose denial stands in the text of an APPROVED document of the same snapshot
+    («RULE-X не применяется к DATASET-Y») — found by M10's own negation rules (relationship_discovery.extract). A
+    warning naming both sources, never a resolution: the reviewed relation stays as it is; people correct a document.
+
+    Bounded so the projection stays cheap: a substring pass over the case-folded text finds where both ends of a
+    verified relation are named close together; only those sentences — and only when they carry a negation or
+    refutation word — are read by the rules. Every filter is a superset of what the rules can call a denial."""
+    verified = {
+        (r.subject_id, r.predicate, r.object_id): r for r in graph.relations if r.status == "verified"
+    }
+    if not verified:
+        return []
+    # imported here: the extraction module imports this one (EntityGraph)
+    from app.services.relationship_discovery.extract import (
+        FRAME_REFUTED_RE,
+        NEGATION_RE,
+        REFUTED_TAIL_RE,
+        ExtractionBounds,
+        Registry,
+        SourceText,
+        _sentences,
+        extract_rules,
+    )
+
+    # the longest word of every normalized name / alias / key → the ends it may name (any word of a name is a
+    # superset; the longest is the most selective)
+    needles: dict[str, set[str]] = {}
+    for ent_id in {e for s, _, o in verified for e in (s, o)}:
+        ent = graph.entities[ent_id]
+        for label in {ent.key, ent.canonical_name, *ent.aliases}:
+            words = normalize_label(label).split()
+            if words and len(" ".join(words)) >= 2:
+                needles.setdefault(max(words, key=len), set()).add(ent_id)
+
+    def named(folded_text: str) -> set[str]:
+        return {i for needle, ids in needles.items() if needle in folded_text for i in ids}
+
+    pairs = {(s, o) for s, _, o in verified}
+    denial_words = (NEGATION_RE, REFUTED_TAIL_RE, FRAME_REFUTED_RE)
+    registry: Registry | None = None
+    bounds = ExtractionBounds(deadline_seconds=_CONTRADICTION_BOUNDS_DEADLINE)
+    found: list[GraphDiagnostic] = []
+    seen: set[tuple[str, str]] = set()
+    for doc in docs:
+        if doc.status != DocStatus.approved:
+            continue  # status is eligibility: only an approved text contradicts a verified relation
+        body = doc.body
+        folded = body.casefold().replace("ё", "е")
+        positions: dict[str, list[int]] = {}
+        for needle, ids in needles.items():
+            at = folded.find(needle)
+            while at != -1:
+                for ent_id in ids:
+                    positions.setdefault(ent_id, []).append(at)
+                at = folded.find(needle, at + 1)
+        if len(folded) != len(
+            body
+        ):  # a length-changing case fold («ß» → «ss»): offsets drift, read every paragraph
+            spans = (
+                {_paragraph(body, 0, len(body))}
+                if any(s in positions and o in positions for s, o in pairs)
+                else set()
+            )
+        else:
+            spans = set()
+            for s, o in pairs:
+                if s not in positions or o not in positions:
+                    continue
+                theirs = sorted(positions[o])
+                for at in positions[s]:
+                    near = theirs[bisect_left(theirs, at - _NEAR) : bisect_right(theirs, at + _NEAR)]
+                    if near:
+                        spans.add(_paragraph(body, min(at, near[0]), max(at, near[-1]) + 1))
+        picked: dict[tuple[int, int], str] = {}
+        for lo, hi in sorted(spans):
+            for a, b in _sentences(body[lo:hi]):
+                if (lo + a, lo + b) in picked:
+                    continue
+                text = body[lo + a : lo + b]
+                ends_here = named(folded[lo + a : lo + b] if len(folded) == len(body) else text.casefold())
+                if any(s in ends_here and o in ends_here for s, o in pairs) and any(
+                    p.search(text) for p in denial_words
+                ):
+                    picked[(lo + a, lo + b)] = text
+        if not picked:
+            continue
+        if registry is None:
+            registry = Registry.from_graph(graph, document_ids=[d.id for d in docs])
+        # the picked sentences as paragraphs of their own: each is read exactly as in the document
+        source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, "\n\n".join(picked.values()))
+        for neg in extract_rules(source, registry, bounds).negatives:
+            key = (str(neg.subject.entity_id), neg.predicate, str(neg.object.entity_id))
+            rel = verified.get(key)
+            if rel is None or (rel.id, doc.id) in seen:
+                continue
+            seen.add((rel.id, doc.id))
+            subject, obj = graph.entities[rel.subject_id], graph.entities[rel.object_id]
+            backers = sorted({e.document_id for e in rel.evidence if e.status == DocStatus.approved.value})
+            excerpt = " ".join(neg.excerpt.split())
+            excerpt = excerpt if len(excerpt) <= 300 else excerpt[:299] + "…"
+            found.append(
+                GraphDiagnostic(
+                    "entity_relation_contradicted",
+                    "warning",
+                    f"Связь {subject.key} «{rel.predicate}» {obj.key} подтверждена документом "
+                    f"{', '.join(backers)}, но утверждённый документ {doc.id} её отрицает: «{excerpt}». "
+                    "Граф не выбирает сторону: исправьте один из документов.",
+                    document_id=doc.id,
+                    label=rel.id,
+                    candidates=(rel.subject_id, rel.object_id),
+                    sources=tuple(sorted({*backers, doc.id})),
+                )
+            )
+    return found
 
 
 def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
@@ -459,7 +747,11 @@ def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
         evidence = tuple(e for e in rel.evidence if e.document_id in visible)
         if evidence and rel.subject_id in entities and rel.object_id in entities:
             relations.append(EntityRelation(**{**rel.__dict__, "evidence": evidence}))
-    diagnostics = [d for d in graph.diagnostics if d.document_id is None or d.document_id in visible]
+    diagnostics = [
+        d
+        for d in graph.diagnostics
+        if (d.document_id is None or d.document_id in visible) and all(x in visible for x in d.sources)
+    ]
     documents = {k: v for k, v in graph.documents.items() if k in visible}
     return EntityGraph(
         graph.generation, entities, relations, diagnostics, documents, graph.ontology_version, stale=True
@@ -467,7 +759,7 @@ def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
 
 
 class EntityGraphService:
-    """One projection per (generation, reader snapshot) — like the document graph, a projection built from a larger
+    """One projection per (generation, reader snapshot version, documents the reader sees) — like the document graph, a projection built from a larger
     snapshot is never served to another reader. A failed rebuild keeps serving the last healthy projection,
     restricted to the documents this reader can see now and marked `stale` (EG-09)."""
 
@@ -478,17 +770,21 @@ class EntityGraphService:
     ) -> None:
         self._knowledge = knowledge
         self.builder = builder
-        self._cache: tuple[tuple[str, str], EntityGraph] | None = None
+        self._cache: tuple[tuple[str, str, str], EntityGraph] | None = None
         self._healthy: EntityGraph | None = None
+        self._scopes = ReaderScopes()
 
     async def graph(self, user: UserContext) -> EntityGraph:
         snapshot = await self._knowledge.snapshot(user)
         generation = self._knowledge.generation_label(snapshot)
-        key = (generation, snapshot.version)
+        # keyed by the documents this reader sees, not only by the version: two readers share a projection only when
+        # they see the same documents, and an access change rebuilds it (audit O-01)
+        key = (generation, snapshot.version, self._scopes.of(snapshot))
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
         try:
-            built = self.builder(snapshot, generation)
+            # off the event loop: the projection reads every approved text for contradictions (DEF-16)
+            built = await asyncio.to_thread(self.builder, snapshot, generation)
         except (
             Exception
         ) as exc:  # a broken projection must not take the graph down — nor leak another reader's view

@@ -357,7 +357,7 @@ def test_the_candidate_store_migrates_additively_and_refuses_a_newer_schema(tmp_
         conn.execute("CREATE TABLE onboarding_batches (id TEXT PRIMARY KEY, payload TEXT)")
         conn.execute("INSERT INTO onboarding_batches VALUES ('b1', 'keep me')")
     store = DiscoveryCandidateStore(path)
-    assert store.schema_version() == SCHEMA_VERSION == 1
+    assert store.schema_version() == SCHEMA_VERSION == 2  # v2: additive audit-remediation step (DEF-31/45/47)
     DiscoveryCandidateStore(path)  # idempotent re-open
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT payload FROM onboarding_batches").fetchone() == ("keep me",)
@@ -387,7 +387,7 @@ def test_a_failed_migration_leaves_no_half_schema(tmp_path: Path, monkeypatch: p
     with sqlite3.connect(path) as conn:
         assert not {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name LIKE 'rd_%'")}
     monkeypatch.undo()
-    assert module.DiscoveryCandidateStore(path).schema_version() == 1
+    assert module.DiscoveryCandidateStore(path).schema_version() == module.SCHEMA_VERSION
 
 
 def test_a_run_interrupted_by_a_restart_is_reported_as_interrupted(tmp_path: Path) -> None:
@@ -458,7 +458,8 @@ def test_the_model_path_through_the_real_adapter_keeps_only_grounded_hypotheses(
     result = run(client, mode="model", document_ids=["DEMO-RD-M"])
     assert result["state"] == "completed" and result["model_calls"] == 1 and result["unsupported"] == 1
     assert (result["model_provider"], result["model_version"]) == ("internal_api", "scripted")
-    assert result["prompt_version"] == "skh-relations/1"
+    # v2: the user message wraps the document as untrusted data (masking + reminder, DEF-42)
+    assert result["prompt_version"] == "skh-relations/2"
     (cand,) = candidates(client, document_id="DEMO-RD-M")
     assert (cand["subject"]["label"], cand["predicate"], cand["object"]["label"]) == (
         "INT-MU-DEMO",

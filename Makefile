@@ -68,7 +68,7 @@ knowledge-eval: ## Deterministic evaluation (no LLM, no network): 216 gold cases
 work-eval: ## Deterministic M6 work evaluation (no AI, no network): acceptance oracles → reports/m6/work-eval/
 	cd backend && ../$(PY) -m app.evaluation.work_eval --out ../reports/m6/work-eval
 
-discovery-eval: ## M10 relationship discovery on 54 labelled synthetic examples (SCRIPTED_ONLY, hold-out split) → reports/relationship-eval/
+discovery-eval: ## M10 relationship discovery on 70 labelled synthetic examples (SCRIPTED_ONLY, hold-out split holdout2) → reports/relationship-eval/
 	cd backend && ../$(PY) -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out ../reports/relationship-eval
 
 knowledge-demo: ## Five lifecycle demos (add/update/delete/relation/template) + example answer traces → reports/knowledge-eval/

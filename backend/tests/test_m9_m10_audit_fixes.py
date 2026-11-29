@@ -312,9 +312,12 @@ def test_m5_a_sentence_longer_than_a_quote_is_cut_around_the_endpoints() -> None
 
 
 # --- I7, M6: a rejected draft reopens its candidates; submit is all-or-nothing ----------------------------------------
-def test_i7_a_rejected_draft_returns_its_candidate_to_accepted(
+def test_i7_a_rejected_draft_reopens_its_candidate_for_a_new_decision(
     client_factory: Callable[..., TestClient], two: Path
 ) -> None:
+    """I7 as tightened by the independent M8–M10 audit (DEF-45): the candidate of a rejected draft is reopened — shown
+    as `draft_rejected` with a journal entry, not silently «accepted» again — and after a new accept a resubmission
+    creates a NEW draft."""
     client = client_factory()
     run(client, mode="rules")
     cand = next(c for c in candidates(client) if c["object"]["label"] == "DS-EDIT-ONE")
@@ -324,7 +327,12 @@ def test_i7_a_rejected_draft_returns_its_candidate_to_accepted(
     ).json()
     proposal_id = first["proposals"][0]["id"]
     assert client.post(f"/api/drafts/{proposal_id}/reject", json={"comment": "Не то"}).status_code == 200
-    assert client.get(f"{API}/candidates/{cand['id']}").json()["review_state"] == "accepted_for_submission"
+    reopened = client.get(f"{API}/candidates/{cand['id']}").json()
+    assert reopened["review_state"] == "draft_rejected"
+    assert (
+        reopened["events"][-1]["action"] == "draft_rejected" and reopened["events"][-1]["reason"] == "Не то"
+    )
+    assert review(client, reopened, "accept").status_code == 200
     again = client.post(
         f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "i7-submit-02"}
     ).json()

@@ -31,7 +31,7 @@ entity_relations:
   - subject: DATASET-PROCESS-OVERVIEW
     predicate: represents
     object: BE-BUSINESS-PROCESS
-    quote: "BusinessProcess. В датасет попадают только процессы"
+    quote: "В датасет попадают только процессы"
   - subject: DATASET-PROCESS-OVERVIEW
     predicate: has_attribute
     object: ATTR-PROCESS-ID

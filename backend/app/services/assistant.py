@@ -47,7 +47,7 @@ from app.domain.models import (
     UserContext,
 )
 from app.domain.provenance import apply_provenance
-from app.domain.safety import neutralize_citation_markers, redact_prompt_injection
+from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 from app.domain.skills import DEFAULT_SKILL
 from app.domain.text import QueryTerm, reportable_terms, term_matches_text, tokenize
 from app.services.assistant_tools import ToolContext
@@ -175,8 +175,11 @@ def quote_is_verbatim(quote: str, source_text: str) -> bool:
 
 
 def prepare_passage_text(text: str) -> tuple[str, bool]:
-    """Untrusted source text → text safe to hand to a provider (and to quote back to the user)."""
-    return redact_prompt_injection(neutralize_citation_markers(text))
+    """Untrusted source text → text safe to hand to a provider (and to quote back to the user): likely secrets and
+    personal identifiers are masked first (DEF-06: chat attachments and Confluence pages are not validated like team
+    documents), then citation markers are neutralised and instruction-like sentences redacted."""
+    masked, _kinds = mask_sensitive(text)
+    return redact_prompt_injection(neutralize_citation_markers(masked))
 
 
 def excerpt_display(source: tuple[str, str | None] | None, quote: str) -> list[ExcerptPart] | None:

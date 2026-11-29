@@ -13,6 +13,7 @@ Every API result is bounded: overview ≤ 200 nodes, neighbourhood depth ≤ 2, 
 
 from __future__ import annotations
 
+import hashlib
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -397,23 +398,49 @@ def shortest_path(
     return list(reversed(chain))
 
 
+def reader_scope(snapshot: KnowledgeSnapshot) -> str:
+    """The authorization-visible identity of a reader's snapshot: a digest of exactly which documents (id, revision,
+    path) this reader sees. A cached projection is shared only by readers who see the same documents, and a change
+    of access without a new generation or snapshot version changes it (audit O-01) — nothing in the
+    KnowledgeSnapshot contract makes `version` track the reader's visibility."""
+    digest = hashlib.sha256()
+    for key in sorted(snapshot.documents):
+        doc = snapshot.documents[key]
+        digest.update(f"{doc.id}\x1f{doc.revision}\x1f{doc.path}\x1e".encode())
+    return digest.hexdigest()
+
+
+class ReaderScopes:
+    """`reader_scope` computed once per snapshot object (adapters hand out the same object until it changes)."""
+
+    def __init__(self) -> None:
+        self._last: tuple[KnowledgeSnapshot, str] | None = None
+
+    def of(self, snapshot: KnowledgeSnapshot) -> str:
+        if self._last is None or self._last[0] is not snapshot:
+            self._last = (snapshot, reader_scope(snapshot))
+        return self._last[1]
+
+
 class GraphService:
-    """Caches the canonical graph per knowledge generation (one rebuild per snapshot change)."""
+    """Caches the canonical graph per knowledge generation and reader scope (one rebuild per snapshot change)."""
 
     def __init__(
         self, knowledge: KnowledgeService, templates: Callable[[], dict[str, tuple[str, int]]]
     ) -> None:
         self._knowledge = knowledge
         self._templates = templates
-        self._cache: tuple[tuple[str, str, str], CanonicalGraph] | None = None
+        self._cache: tuple[tuple[str, str, str, str], CanonicalGraph] | None = None
+        self._scopes = ReaderScopes()
 
     async def graph(self, user: UserContext) -> CanonicalGraph:
         snapshot = await self._knowledge.snapshot(user)
         templates = self._templates()
         generation = self._knowledge.generation_label(snapshot)
-        # The reader's snapshot version is part of the key: a graph built from another reader's (larger) snapshot
-        # is never served (M5.7 — no hidden node, edge or path through the cache).
-        key = (generation, snapshot.version, repr(sorted(templates.items())))
+        # The reader's snapshot version AND the set of documents this reader sees are part of the key: a graph built
+        # from another reader's (larger) snapshot is never served (M5.7 — no hidden node, edge or path through the
+        # cache), not even under the same version, and an access change rebuilds it (audit O-01).
+        key = (generation, snapshot.version, self._scopes.of(snapshot), repr(sorted(templates.items())))
         if self._cache is None or self._cache[0] != key:
             self._cache = (key, build_canonical_graph(snapshot, generation, templates))
         return self._cache[1]

@@ -36,6 +36,7 @@ from app.adapters.knowledge.base import (
     DocumentNotFoundError,
     DuplicateDocumentIdError,
     KnowledgeRepository,
+    KnowledgeSnapshot,
     RepositoryUnavailableError,
 )
 from app.adapters.publishers.base import (
@@ -44,6 +45,7 @@ from app.adapters.publishers.base import (
     ProposalPublisher,
     PublicationError,
 )
+from app.authz import may_read_draft
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
@@ -617,6 +619,32 @@ class ProposalService:
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
 
+    # --- reader isolation (DEF-36): every read of a draft is decided for THIS reader ----------------------------
+    async def _reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:
+        """The reader's own snapshot; None while the source is unreachable (fail closed: only their own drafts)."""
+        try:
+            return await self._repository.snapshot(user)
+        except RepositoryUnavailableError:
+            return None
+
+    @staticmethod
+    def _may_read(user: UserContext, row: Any, snapshot: KnowledgeSnapshot | None) -> bool:
+        concerns_existing = (row["operation"] or "update") != "create" or _status(row["status"]) == S.merged
+        return may_read_draft(
+            user,
+            author=row["author"],
+            concerns_existing_document=concerns_existing,
+            document_readable=snapshot is not None and snapshot.get(row["document_id"]) is not None,
+        )
+
+    async def readable_row(self, user: UserContext, proposal_id: str) -> Any:
+        """The proposal row if `user` may read it; otherwise exactly the 404 of an unknown id (`_row`), so a hidden
+        draft is indistinguishable from a missing one. Every route that takes a draft id calls this first."""
+        row = self._row(proposal_id)
+        if row["author"] != user.user_id and not self._may_read(user, row, await self._reader_snapshot(user)):
+            raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
+        return row
+
     @staticmethod
     def _issues(row: Any) -> list[ValidationIssue]:
         return [ValidationIssue(**i) for i in json.loads(row["validation_json"])]
@@ -1138,7 +1166,7 @@ class ProposalService:
         )
 
     async def get(self, user: UserContext, proposal_id: str) -> ProposalDetail:
-        return await self._detail(self._row(proposal_id), user)
+        return await self._detail(await self.readable_row(user, proposal_id), user)
 
     async def list_proposals(
         self,
@@ -1150,14 +1178,17 @@ class ProposalService:
         open_only: bool = False,
     ) -> ProposalList:
         """`exclude_own`: leave out the caller's own proposals (nobody reviews their own change — the «Ревью»
-        list). `open_only`: only `OPEN_STATUSES` (the work still in progress — the «Предложения» count)."""
+        list). `open_only`: only `OPEN_STATUSES` (the work still in progress — the «Предложения» count).
+        Only drafts this reader may read are listed (DEF-36, `may_read_draft`); `total` counts what is listed."""
         rows = self._store.list_rows(
             status.value if status else None,
             document_id,
             exclude_author=user.user_id if exclude_own else None,
             open_only=open_only,
         )
-        items = [self._summary(r) for r in rows]
+        others = any(r["author"] != user.user_id for r in rows)
+        snapshot = await self._reader_snapshot(user) if others else None
+        items = [self._summary(r) for r in rows if self._may_read(user, r, snapshot)]
         return ProposalList(items=items, total=len(items))
 
     async def reject(self, user: UserContext, proposal_id: str, comment: str | None) -> ProposalDetail:

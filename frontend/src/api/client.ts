@@ -787,6 +787,9 @@ export const api = {
     request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`),
   onboardingPatchItem: (batchId: string, itemId: string, payload: OnboardingItemPatch) =>
     request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`, { method: "PATCH", body: json(payload) }),
+  /** DEF-15: parse failed `retryable` files again from the bytes staging kept (≤ 200, each with its revision); never a draft. */
+  onboardingReparse: (batchId: string, payload: { item_ids: string[]; expected_revisions: Record<string, number> }) =>
+    request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/reparse`, { method: "POST", body: json(payload) }),
   onboardingSuggest: (batchId: string, itemIds: string[]) =>
     request<OnboardingSuggestResult>(`/onboarding/batches/${seg(batchId)}/suggest`, {
       method: "POST",
