@@ -308,3 +308,103 @@ def test_def14_the_word_javascript_in_prose_is_not_risky(client: TestClient) -> 
     text = "# Языки\n\nСинтетический текст: язык javascript: пример синтаксиса, а также onclick как слово.\n"
     (item,) = batch_of(client, {"prose.md": text})["items"]
     assert item["risky_markup"] is False
+
+
+# --- DEF-15 (backend): a failed parse can be retried, bounded and without drafts --------------------------------
+def _slow_first(monkeypatch: pytest.MonkeyPatch, name: str) -> dict[str, bool]:
+    from app.services.onboarding import analysis
+
+    real, state = analysis.parse_file, {"slow": True}
+
+    def maybe_slow(path: str, *args: Any, **kwargs: Any) -> Any:
+        if path == name and state["slow"]:
+            time.sleep(0.8)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(analysis, "parse_file", maybe_slow)
+    return state
+
+
+def _reparse(client: TestClient, batch_id: str, revisions: dict[str, int]) -> Any:
+    return client.post(
+        f"{API}/batches/{batch_id}/reparse",
+        json={"item_ids": list(revisions), "expected_revisions": revisions},
+    )
+
+
+def test_def15_a_timed_out_file_is_reparsed_and_nothing_else_happens(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = client_factory(onboarding_file_seconds=0.3)
+    state = _slow_first(monkeypatch, "slow.md")
+    batch = batch_of(client, {"slow.md": "# Медленный\n\nSYNTHETIC текст.\n", "ok.md": NO_YAML})
+    slow = by_path(batch)["slow.md"]
+    assert slow["parse_status"] == "invalid" and slow["retryable"] is True
+    assert by_path(batch)["ok.md"]["retryable"] is False
+    drafts_before = len(_drafts(client))
+    state["slow"] = False
+    stale = _reparse(client, batch["batch_id"], {slow["item_id"]: slow["revision"] + 5})
+    assert stale.status_code == 409 and stale.json()["code"] == "stale_revision"
+    done = _reparse(client, batch["batch_id"], {slow["item_id"]: slow["revision"]})
+    assert done.status_code == 200, done.text
+    again = by_path(done.json())["slow.md"]
+    assert again["item_id"] == slow["item_id"] and again["parse_status"] == "parsed"
+    assert again["retryable"] is False and again["revision"] > slow["revision"]
+    assert done.json()["revision"] > batch["revision"]
+    detail = client.get(f"{API}/batches/{batch['batch_id']}/items/{slow['item_id']}").json()
+    assert "analysis_timeout" not in {d["code"] for d in detail["diagnostics"]}
+    assert detail["title"] == "Медленный"
+    repeat = _reparse(client, batch["batch_id"], {slow["item_id"]: slow["revision"]})  # a retried request
+    assert repeat.status_code == 200 and by_path(repeat.json())["slow.md"]["revision"] == again["revision"]
+    assert len(_drafts(client)) == drafts_before
+    store = client.app.state.container.onboarding.store  # type: ignore[attr-defined]
+    assert store.raw(batch["batch_id"], slow["item_id"]) is None  # the kept bytes are dropped once parsed
+
+
+def test_def15_a_missing_parser_can_be_retried_once_it_is_available(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.onboarding import parsing
+    from tests.test_onboarding_resources import docx_with_prose
+
+    monkeypatch.setattr(parsing, "parser_available", lambda kind: kind != "docx")
+    response = client.post(
+        f"{API}/batches", files=[("files", ("a.docx", docx_with_prose(20, 1), "application/octet-stream"))]
+    )
+    (item,) = response.json()["items"]
+    assert item["parse_status"] == "unsupported" and item["retryable"] is True
+    monkeypatch.undo()
+    done = _reparse(client, response.json()["batch_id"], {item["item_id"]: item["revision"]})
+    assert done.status_code == 200 and done.json()["items"][0]["parse_status"] == "parsed"
+
+
+def test_def15_only_retryable_failures_can_be_reparsed(client: TestClient) -> None:
+    files = {"bin.md": b"\x00\x01binary", "../evil.md": "# Evil\n", "ok.md": NO_YAML}
+    batch = batch_of(client, files)
+    items = {i["path"].rsplit("/", 1)[-1]: i for i in batch["items"]}
+    store = client.app.state.container.onboarding.store  # type: ignore[attr-defined]
+    for name in ("bin.md", "evil.md"):
+        item = items[name]
+        assert item["retryable"] is False and store.raw(batch["batch_id"], item["item_id"]) is None
+        refused = _reparse(client, batch["batch_id"], {item["item_id"]: item["revision"]})
+        assert refused.status_code == 422 and refused.json()["code"] == "item_not_retryable", name
+    ok = items["ok.md"]  # already parsed: a no-op, never an error
+    assert _reparse(client, batch["batch_id"], {ok["item_id"]: ok["revision"]}).status_code == 200
+
+
+def test_def15_kept_bytes_count_toward_the_quota_and_leave_with_the_batch(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = client_factory(onboarding_file_seconds=0.3)
+    _slow_first(monkeypatch, "slow.md")
+    batch = batch_of(client, {"slow.md": "# Медленный\n\nSYNTHETIC маркер-сырых-байтов.\n"})
+    (item,) = batch["items"]
+    store = client.app.state.container.onboarding.store  # type: ignore[attr-defined]
+    assert store.raw(batch["batch_id"], item["item_id"]) is not None
+    assert store.batch(batch["batch_id"])["staged_bytes"] > 0
+    assert client.post(f"{API}/batches/{batch['batch_id']}/cancel").status_code == 200
+    assert store.raw(batch["batch_id"], item["item_id"]) is None
+    refused = _reparse(client, batch["batch_id"], {item["item_id"]: item["revision"] + 1})
+    assert refused.status_code == 409 and refused.json()["code"] == "batch_closed"
+    path = client.app.state.container.settings.app_state_file  # type: ignore[attr-defined]
+    assert "маркер-сырых-байтов".encode() not in path.read_bytes()

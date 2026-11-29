@@ -22,6 +22,7 @@ from app.domain.onboarding import (
     ItemDetail,
     ItemPatch,
     OnboardingCapabilities,
+    ReparseRequest,
     SelectionRequest,
     SuggestRequest,
     SuggestResult,
@@ -101,6 +102,13 @@ async def update_item(
 async def suggest(batch_id: BatchId, payload: SuggestRequest, container: Box, user: Writer) -> SuggestResult:
     """Model suggestions for up to 10 files (bounded); without a model `unavailable`, never invented values."""
     return await container.onboarding.suggest(user, batch_id, payload.item_ids)
+
+
+@router.post("/batches/{batch_id}/reparse", response_model=BatchOut)
+async def reparse(batch_id: BatchId, payload: ReparseRequest, container: Box, user: Writer) -> BatchOut:
+    """Retry the parse of failed files whose bytes staging kept (`retryable`); `expected_revisions` per file (a
+    stale one is 409). Idempotent, under the batch lock, never creates drafts."""
+    return await container.onboarding.reparse(user, batch_id, payload.item_ids, payload.expected_revisions)
 
 
 @router.post("/batches/{batch_id}/preview", response_model=BatchPreview)

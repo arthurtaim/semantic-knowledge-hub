@@ -67,10 +67,13 @@ from app.services.onboarding.analysis import (
     analyze_file,
     body_key,
     body_of,
+    failure_codes,
     resolve_batch,
+    restore_item,
+    retryable,
     stored_analysis,
 )
-from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
+from app.services.onboarding.ingest import MIB, IncomingFile, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
 from app.services.onboarding.relations import declarations_for, discover_batch_relations
 from app.services.onboarding.store import OnboardingStore, StagingQuotaError
@@ -266,8 +269,10 @@ class OnboardingService:
                     "ai_json": json.dumps({"state": "none"}),
                     "revision": 1,
                     "outcome_json": None,
+                    # DEF-15: the bytes of a failure a retry may fix (bounded by the quota, dropped with the batch)
+                    "raw": incoming.data if retryable(i) else None,
                 }
-                for n, i in enumerate(analysed)
+                for n, (i, incoming) in enumerate(zip(analysed, ingested.files, strict=True))
             ]
             check(abandoned)
             self._store.insert_batch(
@@ -427,6 +432,7 @@ class OnboardingService:
             revision=row["revision"],
             outcome=outcome,
             risky_markup=bool(a.get("risky_markup")),
+            retryable=bool(row["has_raw"]) and parse_status in ("invalid", "unsupported"),
         )
 
     @staticmethod
@@ -1156,6 +1162,103 @@ class OnboardingService:
         # a batch cancelled while the model answered stays cancelled (never back to «review»)
         revision = self._store.set_batch(batch_id, state=None if self.is_closed(batch_id) else "review")
         return SuggestResult(batch_id=batch_id, revision=revision, states=states, note=note)
+
+    # --- retry of parsing (DEF-15) ----------------------------------------------------------------------------
+    async def reparse(
+        self, user: UserContext, batch_id: str, item_ids: list[str], expected_revisions: dict[str, int]
+    ) -> BatchOut:
+        """Parses failed files again from the bytes staging kept. Under the batch lock (no edit / confirm / model
+        call in between), idempotent (a file no longer failed is skipped; one failing again the same way is left as
+        it was), never a draft. A stale revision is 409; a file whose bytes were never kept is 422."""
+        async with self._lock(batch_id):
+            self._open_batch(user, batch_id)
+            rows = {r["id"]: r for r in self._store.items(batch_id)}
+            unknown = [i for i in item_ids if i not in rows]
+            if unknown:
+                raise ApiError(
+                    422, "item_unknown", "В выборе есть файлы не из этого пакета.", {"item_ids": unknown}
+                )
+            todo = []
+            for item_id in dict.fromkeys(item_ids):
+                row = rows[item_id]
+                if row["parse_status"] not in ("invalid", "unsupported"):
+                    continue  # parsed already (e.g. by an earlier try of this very request): nothing to do
+                if expected_revisions.get(item_id) != row["revision"]:
+                    raise ApiError(
+                        409,
+                        "stale_revision",
+                        "Файл уже изменили: обновите страницу.",
+                        {"item_id": item_id, "current_revision": row["revision"]},
+                    )
+                if not row["has_raw"]:
+                    raise ApiError(
+                        422,
+                        "item_not_retryable",
+                        "Повторить разбор этого файла нельзя: он отклонён при загрузке или ошибка не исправится "
+                        "повтором (см. диагностику). Исправьте файл и загрузите его заново.",
+                        {"item_id": item_id},
+                    )
+                todo.append(row)
+            if todo:
+                async with self.pool.slot():
+                    await self._reparse(user, batch_id, todo, list(rows.values()))
+            return self.get_batch(user, batch_id)
+
+    async def _reparse(self, user: UserContext, batch_id: str, todo: list[Any], rows: list[Any]) -> None:
+        snapshot = await self._knowledge.snapshot(user)
+        taken = {d.id for d in snapshot.documents.values()} | self._proposals._store.open_create_ids()
+        analyzer = Analyzer.pinned(self._metadata, snapshot, taken, self.pool)
+        fresh: list[tuple[Any, ItemAnalysis, bytes]] = []
+        for row in todo:
+            data = self._store.raw(batch_id, row["id"])
+            if data is None:  # dropped meanwhile (the batch was closed): nothing to parse
+                continue
+            item = await analyze_file(
+                user, IncomingFile(path=row["path"], data=data), row["ord"], analyzer, self._parse_limits
+            )
+            item.item_id = row["id"]
+            fresh.append((row, item, data))
+        graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
+        ids = {row["id"] for row, _, _ in fresh}
+
+        def resolve_and_store(abandoned: threading.Event) -> list[str]:
+            # the rest of the batch as it stood before resolution; the re-parsed files come last, so an identical
+            # or same-id file already in the batch keeps its place and the re-parsed one is the duplicate
+            items = [restore_item(r) for r in rows if r["id"] not in ids] + [i for _, i, _ in fresh]
+            resolve_batch(
+                items, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
+            )
+            discover_batch_relations(items, graph, [d.id for d in snapshot.documents.values()])
+            refused: list[str] = []
+            for row, item, data in fresh:
+                old = json.loads(row["analysis_json"])
+                if item.parsed.status in ("invalid", "unsupported") and failure_codes(
+                    item.analysis
+                ) == failure_codes(old):
+                    continue  # failing the same way again: left as it was (a repeated request changes nothing)
+                check(abandoned)
+                fields = {
+                    "parse_status": item.parsed.status,
+                    "media_type": item.parsed.media_type,
+                    "parser": item.parsed.parser,
+                    "analysis_json": json.dumps(stored_analysis(item), ensure_ascii=False, default=str),
+                    "content": item.content,
+                    "decisions_json": json.dumps(item.decisions, ensure_ascii=False),
+                    "ai_json": json.dumps({"state": "none"}),
+                    "raw": data if retryable(item) else None,
+                }
+                if not self._store.replace_item(batch_id, row["id"], row["revision"], fields):
+                    refused.append(row["id"])
+            return refused
+
+        refused = await self.pool.run(resolve_and_store)
+        if refused:
+            if self.is_closed(batch_id):
+                raise ApiError(409, "batch_closed", "Пакет отменён или истёк: повтор разбора не сохранён.")
+            raise ApiError(
+                409, "stale_revision", "Файл уже изменили: обновите страницу.", {"item_ids": refused}
+            )
+        logger.info("onboarding reparse batch=%s files=%d", batch_id, len(fresh))
 
     # --- cancel ----------------------------------------------------------------------------------------------
     def cancel(self, user: UserContext, batch_id: str) -> BatchOut:

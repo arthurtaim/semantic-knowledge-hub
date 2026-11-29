@@ -5,6 +5,7 @@ and relation candidates. Works without any model; a model only enriches later (`
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import threading
@@ -22,6 +23,7 @@ from app.domain.onboarding import (
     Evidence,
     ExistingDocRef,
     FieldSuggestion,
+    ParseStatus,
 )
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.safety import find_personal_identifiers, find_secrets
@@ -436,6 +438,34 @@ def _empty(path: str, diagnostics: list[dict[str, Any]]) -> dict[str, Any]:
         "diff_stats": None,
         "ai": {"state": "none"},
     }
+
+
+# failures a retry may fix (a busy server, an unexpected error, a parser installed later, an extractor hiccup): only
+# for these the uploaded bytes are kept in staging (bounded by the quota, dropped with the batch) — DEF-15. A file
+# refused at upload (unsafe path, nested archive, …) or deterministically invalid (binary, encoding) never is.
+RETRYABLE_CODES = frozenset({"analysis_timeout", "analysis_failed", "parser_unavailable", "parse_failed"})
+
+
+def failure_codes(analysis: dict[str, Any]) -> list[str]:
+    return [str(d["code"]) for d in analysis.get("diagnostics") or [] if d.get("severity") == "error"]
+
+
+def retryable(item: ItemAnalysis) -> bool:
+    return item.parsed.status in ("invalid", "unsupported") and bool(
+        RETRYABLE_CODES & set(failure_codes(item.analysis))
+    )
+
+
+def restore_item(row: Any) -> ItemAnalysis:
+    """A stored row as it stood BEFORE the batch-level resolution (for re-resolving a re-parsed file against the
+    rest of its batch): duplicates / conflicts / UPDATE are recomputed, the stored row itself is never written."""
+    a = json.loads(row["analysis_json"])
+    a["body"] = body_of(a, row["content"])
+    a.update(duplicates=[], operation="create", existing_doc=None, diff=None, diff_stats=None)
+    stored: ParseStatus = row["parse_status"]
+    status: ParseStatus = "parsed" if stored in ("parsed", "duplicate", "conflict") else stored
+    parsed = Parsed(row["parser"], row["media_type"], status)
+    return ItemAnalysis(row["id"], row["path"], row["size"], row["checksum"], parsed, row["content"], a)
 
 
 def stored_analysis(item: ItemAnalysis) -> dict[str, Any]:

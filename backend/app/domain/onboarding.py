@@ -177,6 +177,7 @@ class ItemSummary(BaseModel):
     revision: int
     outcome: DraftOutcome | None = None
     risky_markup: bool = False  # DEF-14: neutralised risky markup in the file (diagnostic `risky_markup`)
+    retryable: bool = False  # DEF-15: a failed parse whose bytes are kept — `POST …/reparse` can retry it
 
 
 class ItemDetail(ItemSummary):
@@ -281,6 +282,15 @@ class SelectionRequest(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=2000)
 
 
+class ReparseRequest(BaseModel):
+    """DEF-15: retry the parse of failed files whose bytes staging kept (`ItemSummary.retryable`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[str] = Field(min_length=1, max_length=200)
+    expected_revisions: dict[str, int] = Field(default_factory=dict, max_length=200)
+
+
 class PlannedItem(BaseModel):
     item_id: str
     path: str
@@ -360,6 +370,7 @@ __all__ = [
     "ItemSummary",
     "OnboardingCapabilities",
     "PlannedItem",
+    "ReparseRequest",
     "SelectionRequest",
     "SuggestRequest",
     "SuggestResult",

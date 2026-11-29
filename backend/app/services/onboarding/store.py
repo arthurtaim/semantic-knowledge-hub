@@ -25,7 +25,7 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS onboarding_items (id TEXT NOT NULL, batch_id TEXT NOT NULL, ord INTEGER NOT NULL, "
     "path TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, media_type TEXT NOT NULL, parser TEXT NOT "
     "NULL, parse_status TEXT NOT NULL, analysis_json TEXT NOT NULL, content TEXT, decisions_json TEXT NOT NULL, "
-    "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, PRIMARY KEY (batch_id, id))",
+    "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, raw BLOB, PRIMARY KEY (batch_id, id))",
     "CREATE TABLE IF NOT EXISTS onboarding_confirmations (batch_id TEXT NOT NULL, key TEXT NOT NULL, request_hash "
     "TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (batch_id, key))",
 )
@@ -39,10 +39,19 @@ class StagingQuotaError(Exception):
         self.scope, self.used, self.limit, self.size = scope, used, limit, size
 
 
+# every item column but the kept bytes of a failed file (`raw`, up to the file budget): lists never load those
+_ITEM_COLUMNS = (
+    "id, batch_id, ord, path, size, checksum, media_type, parser, parse_status, analysis_json, content, "
+    "decisions_json, ai_json, revision, outcome_json, raw IS NOT NULL AS has_raw"
+)
+
+
 def staged_size(items: list[dict[str, Any]]) -> int:
-    """Bytes a batch keeps in staging: its text and its analysis (the quota counts these)."""
+    """Bytes a batch keeps in staging: its text, its analysis and the kept bytes of failed files (the quota)."""
     return sum(
-        len((i.get("content") or "").encode()) + len(str(i.get("analysis_json") or "").encode())
+        len((i.get("content") or "").encode())
+        + len(str(i.get("analysis_json") or "").encode())
+        + len(i.get("raw") or b"")
         for i in items
     )
 
@@ -60,6 +69,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS onboarding_batches_expiry ON onboarding_batches (state, expires_ts)"
     )
+    if "raw" not in {r["name"] for r in conn.execute("PRAGMA table_info(onboarding_items)")}:
+        conn.execute(
+            "ALTER TABLE onboarding_items ADD COLUMN raw BLOB"
+        )  # DEF-15: bytes of a retryable failure
 
 
 class OnboardingStore:
@@ -108,10 +121,10 @@ class OnboardingStore:
             )
             conn.executemany(
                 "INSERT INTO onboarding_items (id, batch_id, ord, path, size, checksum, media_type, parser, "
-                "parse_status, analysis_json, content, decisions_json, ai_json, revision, outcome_json) VALUES (:id, "
-                ":batch_id, :ord, :path, :size, :checksum, :media_type, :parser, :parse_status, :analysis_json, "
-                ":content, :decisions_json, :ai_json, :revision, :outcome_json)",
-                items,
+                "parse_status, analysis_json, content, decisions_json, ai_json, revision, outcome_json, raw) VALUES "
+                "(:id, :batch_id, :ord, :path, :size, :checksum, :media_type, :parser, :parse_status, :analysis_json, "
+                ":content, :decisions_json, :ai_json, :revision, :outcome_json, :raw)",
+                [{"raw": None, **i} for i in items],
             )
 
     @staticmethod
@@ -210,16 +223,53 @@ class OnboardingStore:
         with self._lock:
             return list(
                 self._conn.execute(
-                    "SELECT * FROM onboarding_items WHERE batch_id = ? ORDER BY ord", (batch_id,)
+                    f"SELECT {_ITEM_COLUMNS} FROM onboarding_items WHERE batch_id = ? ORDER BY ord",  # noqa: S608
+                    (batch_id,),
                 )
             )
 
     def item(self, batch_id: str, item_id: str) -> sqlite3.Row | None:
         with self._lock:
             row: sqlite3.Row | None = self._conn.execute(
-                "SELECT * FROM onboarding_items WHERE batch_id = ? AND id = ?", (batch_id, item_id)
+                f"SELECT {_ITEM_COLUMNS} FROM onboarding_items WHERE batch_id = ? AND id = ?",  # noqa: S608
+                (batch_id, item_id),
             ).fetchone()
             return row
+
+    def raw(self, batch_id: str, item_id: str) -> bytes | None:
+        """The kept bytes of a failed file (retry of parsing, DEF-15); None once parsed, closed or never kept."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT raw FROM onboarding_items WHERE batch_id = ? AND id = ?", (batch_id, item_id)
+            ).fetchone()
+            return bytes(row["raw"]) if row is not None and row["raw"] is not None else None
+
+    def replace_item(
+        self, batch_id: str, item_id: str, expected_revision: int, fields: dict[str, Any]
+    ) -> bool:
+        """A re-parsed file (DEF-15): compare-and-set on the item revision, the item AND batch revisions bump, and
+        the batch's `staged_bytes` follows the new text / analysis / dropped bytes — one transaction."""
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._tx() as conn:
+            old = conn.execute(
+                "SELECT content, analysis_json, raw FROM onboarding_items WHERE batch_id = ? AND id = ?",
+                (batch_id, item_id),
+            ).fetchone()
+            cursor = conn.execute(
+                f"UPDATE onboarding_items SET {sets}, revision = revision + 1 "  # noqa: S608
+                "WHERE batch_id = ? AND id = ? AND revision = ? AND EXISTS (SELECT 1 FROM onboarding_batches b "
+                "WHERE b.id = onboarding_items.batch_id AND b.state NOT IN ('rejected', 'expired'))",
+                (*fields.values(), batch_id, item_id, expected_revision),
+            )
+            if old is None or cursor.rowcount != 1:  # stale, or the batch was closed meanwhile
+                return False
+            delta = staged_size([{**dict(old), **fields}]) - staged_size([dict(old)])
+            conn.execute(
+                "UPDATE onboarding_batches SET revision = revision + 1, staged_bytes = MAX(0, staged_bytes + ?) "
+                "WHERE id = ?",
+                (delta, batch_id),
+            )
+            return True
 
     def update_item(self, batch_id: str, item_id: str, expected_revision: int, **fields: Any) -> bool:
         """Compare-and-set on the item revision; bumps the item AND the batch revision. False: stale."""
@@ -303,6 +353,7 @@ def _scrub_items(conn: sqlite3.Connection, batch_id: str) -> None:
     for row in rows:
         analysis = _scrub(json.loads(row["analysis_json"] or "{}"))
         conn.execute(
-            "UPDATE onboarding_items SET content = NULL, analysis_json = ?, ai_json = '{}' WHERE batch_id = ? AND id = ?",
+            "UPDATE onboarding_items SET content = NULL, raw = NULL, analysis_json = ?, ai_json = '{}' "
+            "WHERE batch_id = ? AND id = ?",
             (json.dumps(analysis, ensure_ascii=False), batch_id, row["id"]),
         )
