@@ -22,6 +22,7 @@ from app.domain.onboarding import (
     ItemDetail,
     ItemPatch,
     OnboardingCapabilities,
+    ReparseRequest,
     SelectionRequest,
     SuggestRequest,
     SuggestResult,
@@ -46,8 +47,8 @@ async def capabilities(container: Box, user: Writer) -> OnboardingCapabilities:
 @router.post("/batches", response_model=BatchOut, status_code=201)
 async def create_batch(request: Request, container: Box, user: Writer) -> BatchOut:
     """multipart/form-data: `files` (one ZIP, or several files — a file name may carry its folder path), optional
-    `source_kind` (`zip` | `files` | `folder`). Analysed at once (deterministic, bounded); nothing is written to the
-    knowledge base."""
+    `source_kind` (`zip` | `files` | `folder`). Analysed at once (deterministic, bounded, in worker threads with a
+    per-file deadline; `503 onboarding_busy` while the workers are full); nothing is written to the knowledge base."""
     service = container.onboarding
     try:
         form = await read_form(
@@ -69,8 +70,7 @@ async def create_batch(request: Request, container: Box, user: Writer) -> BatchO
     kind = form.field("source_kind") or "files"
     if kind not in ("zip", "files", "folder"):
         raise ApiError(422, "validation_failed", "source_kind: zip, files или folder.")
-    ingested = service.ingest_upload(form.parts, kind)
-    return await service.create_batch(user, ingested)
+    return await service.upload(user, form.parts, kind)  # unpacked and analysed off the event loop (DEF-07)
 
 
 @router.get("/batches", response_model=list[BatchListItem])
@@ -102,6 +102,13 @@ async def update_item(
 async def suggest(batch_id: BatchId, payload: SuggestRequest, container: Box, user: Writer) -> SuggestResult:
     """Model suggestions for up to 10 files (bounded); without a model `unavailable`, never invented values."""
     return await container.onboarding.suggest(user, batch_id, payload.item_ids)
+
+
+@router.post("/batches/{batch_id}/reparse", response_model=BatchOut)
+async def reparse(batch_id: BatchId, payload: ReparseRequest, container: Box, user: Writer) -> BatchOut:
+    """Retry the parse of failed files whose bytes staging kept (`retryable`); `expected_revisions` per file (a
+    stale one is 409). Idempotent, under the batch lock, never creates drafts."""
+    return await container.onboarding.reparse(user, batch_id, payload.item_ids, payload.expected_revisions)
 
 
 @router.post("/batches/{batch_id}/preview", response_model=BatchPreview)

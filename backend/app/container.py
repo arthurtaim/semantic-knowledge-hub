@@ -512,8 +512,15 @@ def build_container(settings: Settings) -> Container:
         ),
         ttl_hours=settings.onboarding_ttl_hours,
         ai_items=settings.onboarding_ai_items,
+        workers=settings.onboarding_analysis_workers,
+        file_seconds=settings.onboarding_file_seconds,
+        user_quota_mb=settings.onboarding_user_quota_mb,
+        total_quota_mb=settings.onboarding_total_quota_mb,
+        retention_days=settings.onboarding_retention_days,
     )
     onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
+    # DEF-53: the import's relation hypotheses are M10 rule extraction and follow its feature gate
+    onboarding.relation_hypotheses = settings.relationship_discovery_enabled and settings.entity_graph_enabled
     onboarding.entity_graph = entity_graph  # M10: relation hypotheses across the staged files
     relationship_discovery = RelationshipDiscoveryService(
         DiscoveryCandidateStore(settings.app_state_file),

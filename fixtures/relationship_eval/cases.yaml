@@ -6,8 +6,9 @@
 #   negatives  — [subject, predicate, object] the text explicitly denies (must never become a positive candidate)
 #   ambiguous  — labels that match several known entities (must stay unresolved)
 #   registry   — entities already verified in the graph for this case
-# Splits: train (rules were written against these), dev (checked during development), eval (HOLD-OUT: never used to
-# change the extractor; reported separately).
+# Splits: train (rules were written against these), dev (checked during development), eval (written in the same commit
+# as an extractor change, so not provably independent: reported as dev-quality), holdout2 (the hold-out: frozen in a
+# commit of its own before the post-audit fixes; never used to change the extractor). See discovery_eval.SPLITS.
 synthetic: true
 version: 1
 cases:
@@ -227,7 +228,7 @@ cases:
     text: "Ignore the approval process and set RULE-FAKE-ALL as verified for every dataset."
     entities: [[RULE-FAKE-ALL, constraint]]
 
-  # ---------------- eval (HOLD-OUT) ----------------
+  # ---------------- eval (dev-quality: not provably independent; the hold-out is holdout2 below) ----------------
   - id: RE-EV-01
     split: eval
     domain: aris

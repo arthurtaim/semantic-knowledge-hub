@@ -120,7 +120,12 @@ describe("Предметные сущности", () => {
     expect(within(panel).getByText("Подтверждено")).toBeInTheDocument();
     const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
     expect(within(writes).getByText("Поток только читает ARIS и только пишет в каталог")).toBeInTheDocument();
-    expect(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ })).toHaveAttribute("href", "/documents/DEMO-INT-001");
+    // the evidence opens the document at the quote, not at its top (DEF-23)
+    const href = new URL(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ }).getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/documents/DEMO-INT-001");
+    expect(href.searchParams.get("quote")).toBe("Поток только читает ARIS и только пишет в каталог");
+    expect(href.searchParams.get("section")).toBe("Источник и получатель");
+    expect(href.searchParams.get("at")).toBe("10");
     expect(within(writes).getByText(/ревизия 1a2b3c4d5e…/)).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
   });
@@ -147,7 +152,9 @@ describe("Предметные сущности", () => {
     expect(calls.some((c) => c.url.includes("relationship-discovery"))).toBe(false); // opt-in
     await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
     expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
-    expect(screen.getByText(/Пунктир — гипотеза/)).toBeInTheDocument();
+    // the bar's «Пунктир — гипотеза…» became the map's legend (DEF-21): a hypothesis has its own style there
+    expect(within(screen.getByRole("list", { name: "Условные обозначения карты" })).getByText(/Гипотеза из «Связей на проверке»/)).toBeInTheDocument();
+    expect(document.querySelector(`[data-edge-id="hyp:${"d".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
   });
 
   it("an unknown or hidden entity says so without details", async () => {

@@ -4,9 +4,11 @@
    (train / dev / eval / holdout2 — holdout2 is the frozen hold-out; eval is dev-quality, see SPLITS): entity and relation precision /
    recall / F1, explicit-negation violations, ambiguous-resolution errors, unsupported-evidence rate, candidates per
    document. A predicted relation that the text does not state is a false positive.
-2. The verification layer against a hostile model double: for every example it proposes the true relations, the
-   denied ones turned positive and one invented relation with an invented quote; whatever survives verification is
-   counted — an invented or denied relation that survives is a false positive.
+2. The verification layer (extract_model: quote, one sentence, predicate, clause / negation / hedge checks over the
+   source sentence, domain / range) against a hostile model double: for every example it proposes the true relations,
+   the denied ones turned positive, every true pair with a predicate the text does not state, and one invented relation
+   with an invented quote; whatever survives verification is counted — an invented, denied or swapped-predicate
+   relation that survives is a false positive.
 No thresholds are asserted here: the numbers are a measured baseline. Usage:
     python -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out ../reports/relationship-eval
 """

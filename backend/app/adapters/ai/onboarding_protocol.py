@@ -1,7 +1,8 @@
 """Model-agnostic protocol of M8 onboarding suggestions (docs/KNOWLEDGE_ONBOARDING.md «Подсказки модели»).
 
 ONE system prompt + ONE user message per uploaded file → the raw reply; THIS module builds both and parses the reply
-strictly. The file text is DATA (delimited, `<<<`/`>>>` escaped, prompt-injection redacted, capped). The reply only
+strictly. The file name and text are untrusted DATA (`app/adapters/ai/untrusted.py`: capped, likely secrets masked,
+delimiters escaped, heuristic instruction phrases redacted, and the block is followed by a reminder). The reply only
 SUGGESTS a type, a template, tags and — each with a verbatim QUOTE of the file — a title, a summary and an owner;
 `app/services/onboarding/suggest.py` verifies every value and drops what it cannot verify. A reply never carries an
 action: unknown keys (`status`, `publish`, …) are ignored.
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.adapters.ai.base import AIProviderError, OnboardingSuggestRequest
-from app.domain.safety import redact_prompt_injection
+from app.adapters.ai.untrusted import DATA_REMINDER, escape_delimiters, untrusted
 
 MARKER = "Режим разбора импортируемого документа SKH."
 PROMPT = f"""{MARKER}
@@ -34,7 +35,6 @@ PROMPT = f"""{MARKER}
 
 MAX_TEXT = 6000
 MAX_REPLY = 8192
-_DELIMITER_RE = re.compile(r"<<<|>>>")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -53,8 +53,7 @@ class OnboardingReply:
     assumptions: list[str] = field(default_factory=list)
 
 
-def _escape(text: str) -> str:
-    return _DELIMITER_RE.sub(lambda m: "‹‹‹" if m.group(0) == "<<<" else "›››", text)
+_escape = escape_delimiters
 
 
 def system_prompt() -> str:
@@ -62,16 +61,17 @@ def system_prompt() -> str:
 
 
 def build_message(request: OnboardingSuggestRequest) -> str:
-    text, _redacted = redact_prompt_injection(request.text[:MAX_TEXT])
+    text = untrusted(request.text, MAX_TEXT).text
     return "\n\n".join(
         [
-            f"Файл: {_escape(request.filename[:200])}",
+            f"Файл: {untrusted(request.filename, 200).text}",
             "<<<TYPES>>>\n" + ", ".join(request.doc_types) + "\n<<<END TYPES>>>",
             "<<<TEMPLATES>>>\n"
             + "\n".join(_escape(f"{tid} — {title}") for tid, title in request.templates[:40])
             + "\n<<<END TEMPLATES>>>",
             "<<<TAGS>>>\n" + ", ".join(_escape(t) for t in request.tags[:80]) + "\n<<<END TAGS>>>",
-            f"<<<TEXT>>>\n{_escape(text)}\n<<<END TEXT>>>",
+            f"<<<TEXT>>>\n{text}\n<<<END TEXT>>>",
+            DATA_REMINDER,
         ]
     )
 

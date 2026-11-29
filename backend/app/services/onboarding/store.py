@@ -1,5 +1,10 @@
 """Staged onboarding batches in the app-state SQLite (M8). Extracted TEXT only (no raw files, no file names as paths),
-bound to the server-side actor, with a TTL; every item has a revision (optimistic concurrency) and a durable outcome."""
+bound to the server-side actor, with a TTL; every item has a revision (optimistic concurrency) and a durable outcome.
+
+Bounded (DEF-08): the text is stored once (`content`; the analysis keeps only a preview window), every batch carries
+its `staged_bytes`, an insert is refused atomically past the per-user / global quota, a closed batch keeps no text
+(and `secure_delete` overwrites it in the file), and closed batches are deleted after the retention. SQLite reuses
+the freed pages; the file itself shrinks only by an offline VACUUM (docs/KNOWLEDGE_ONBOARDING.md)."""
 
 from __future__ import annotations
 
@@ -14,15 +19,60 @@ from typing import Any
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS onboarding_batches (id TEXT PRIMARY KEY, actor TEXT NOT NULL, source_kind TEXT NOT "
     "NULL, state TEXT NOT NULL, file_count INTEGER NOT NULL, bytes_total INTEGER NOT NULL, upload_hash TEXT NOT NULL, "
-    "revision INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, expires_ts REAL NOT NULL)",
+    "revision INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, expires_ts REAL NOT NULL, "
+    "staged_bytes INTEGER NOT NULL DEFAULT 0)",
     "CREATE INDEX IF NOT EXISTS onboarding_batches_actor ON onboarding_batches (actor, created_at)",
     "CREATE TABLE IF NOT EXISTS onboarding_items (id TEXT NOT NULL, batch_id TEXT NOT NULL, ord INTEGER NOT NULL, "
     "path TEXT NOT NULL, size INTEGER NOT NULL, checksum TEXT NOT NULL, media_type TEXT NOT NULL, parser TEXT NOT "
     "NULL, parse_status TEXT NOT NULL, analysis_json TEXT NOT NULL, content TEXT, decisions_json TEXT NOT NULL, "
-    "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, PRIMARY KEY (batch_id, id))",
+    "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, raw BLOB, PRIMARY KEY (batch_id, id))",
     "CREATE TABLE IF NOT EXISTS onboarding_confirmations (batch_id TEXT NOT NULL, key TEXT NOT NULL, request_hash "
     "TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (batch_id, key))",
 )
+
+
+class StagingQuotaError(Exception):
+    """An insert past the per-user (`scope="user"`) or global (`scope="total"`) staging quota; nothing was stored."""
+
+    def __init__(self, scope: str, used: int, limit: int, size: int) -> None:
+        super().__init__(scope)
+        self.scope, self.used, self.limit, self.size = scope, used, limit, size
+
+
+# every item column but the kept bytes of a failed file (`raw`, up to the file budget): lists never load those
+_ITEM_COLUMNS = (
+    "id, batch_id, ord, path, size, checksum, media_type, parser, parse_status, analysis_json, content, "
+    "decisions_json, ai_json, revision, outcome_json, raw IS NOT NULL AS has_raw"
+)
+
+
+def staged_size(items: list[dict[str, Any]]) -> int:
+    """Bytes a batch keeps in staging: its text, its analysis and the kept bytes of failed files (the quota)."""
+    return sum(
+        len((i.get("content") or "").encode())
+        + len(str(i.get("analysis_json") or "").encode())
+        + len(i.get("raw") or b"")
+        for i in items
+    )
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive: `staged_bytes` on a database created before DEF-08, backfilled once for the batches still open."""
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(onboarding_batches)")}
+    if "staged_bytes" not in columns:
+        conn.execute("ALTER TABLE onboarding_batches ADD COLUMN staged_bytes INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            "UPDATE onboarding_batches SET staged_bytes = COALESCE((SELECT SUM(COALESCE(LENGTH(CAST(i.content AS "
+            "BLOB)), 0) + LENGTH(CAST(i.analysis_json AS BLOB))) FROM onboarding_items i WHERE i.batch_id = "
+            "onboarding_batches.id), 0) WHERE state NOT IN ('rejected', 'expired')"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS onboarding_batches_expiry ON onboarding_batches (state, expires_ts)"
+    )
+    if "raw" not in {r["name"] for r in conn.execute("PRAGMA table_info(onboarding_items)")}:
+        conn.execute(
+            "ALTER TABLE onboarding_items ADD COLUMN raw BLOB"
+        )  # DEF-15: bytes of a retryable failure
 
 
 class OnboardingStore:
@@ -32,9 +82,12 @@ class OnboardingStore:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # dropped staged text is overwritten, not left in free pages of the file (cancel / TTL / purge, DEF-05)
+        self._conn.execute("PRAGMA secure_delete = ON")
         with self._conn:
             for statement in _SCHEMA:
                 self._conn.execute(statement)
+            _migrate(self._conn)
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -42,22 +95,68 @@ class OnboardingStore:
             yield self._conn
 
     # --- batches ---------------------------------------------------------------------------------------------
-    def insert_batch(self, batch: dict[str, Any], items: list[dict[str, Any]]) -> None:
-        """The batch and all its items in ONE transaction: a crash mid-analysis leaves no half batch."""
+    def insert_batch(
+        self,
+        batch: dict[str, Any],
+        items: list[dict[str, Any]],
+        *,
+        user_quota: int | None = None,
+        total_quota: int | None = None,
+    ) -> None:
+        """The batch and all its items in ONE transaction: a crash mid-analysis leaves no half batch. The quotas are
+        checked inside the same transaction (two uploads at once cannot both slip under them)."""
+        size = staged_size(items)
         with self._tx() as conn:
+            used_user, used_total = self._usage(conn, str(batch["actor"]))
+            if user_quota is not None and used_user + size > user_quota:
+                raise StagingQuotaError("user", used_user, user_quota, size)
+            if total_quota is not None and used_total + size > total_quota:
+                raise StagingQuotaError("total", used_total, total_quota, size)
             conn.execute(
                 "INSERT INTO onboarding_batches (id, actor, source_kind, state, file_count, bytes_total, upload_hash, "
-                "revision, created_at, expires_at, expires_ts) VALUES (:id, :actor, :source_kind, :state, :file_count, "
-                ":bytes_total, :upload_hash, :revision, :created_at, :expires_at, :expires_ts)",
-                batch,
+                "revision, created_at, expires_at, expires_ts, staged_bytes) VALUES (:id, :actor, :source_kind, "
+                ":state, :file_count, :bytes_total, :upload_hash, :revision, :created_at, :expires_at, :expires_ts, "
+                ":staged_bytes)",
+                {**batch, "staged_bytes": size},
             )
             conn.executemany(
                 "INSERT INTO onboarding_items (id, batch_id, ord, path, size, checksum, media_type, parser, "
-                "parse_status, analysis_json, content, decisions_json, ai_json, revision, outcome_json) VALUES (:id, "
-                ":batch_id, :ord, :path, :size, :checksum, :media_type, :parser, :parse_status, :analysis_json, "
-                ":content, :decisions_json, :ai_json, :revision, :outcome_json)",
-                items,
+                "parse_status, analysis_json, content, decisions_json, ai_json, revision, outcome_json, raw) VALUES "
+                "(:id, :batch_id, :ord, :path, :size, :checksum, :media_type, :parser, :parse_status, :analysis_json, "
+                ":content, :decisions_json, :ai_json, :revision, :outcome_json, :raw)",
+                [{"raw": None, **i} for i in items],
             )
+
+    @staticmethod
+    def _usage(conn: sqlite3.Connection, actor: str) -> tuple[int, int]:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN actor = ? THEN staged_bytes END), 0) AS mine, "
+            "COALESCE(SUM(staged_bytes), 0) AS total FROM onboarding_batches WHERE state NOT IN ('rejected', 'expired')",
+            (actor,),
+        ).fetchone()
+        return int(row["mine"]), int(row["total"])
+
+    def staged_usage(self, actor: str) -> tuple[int, int]:
+        """(bytes staged by this actor, bytes staged by everyone) in batches still open."""
+        with self._lock:
+            return self._usage(self._conn, actor)
+
+    def purge(self, before_ts: float) -> int:
+        """Deletes CLOSED batches (cancelled / expired) whose TTL ended before `before_ts` — rows, items and stored
+        confirm results. Open batches (resume, idempotent retry) are never touched."""
+        with self._tx() as conn:
+            ids = [
+                r["id"]
+                for r in conn.execute(
+                    "SELECT id FROM onboarding_batches WHERE state IN ('rejected', 'expired') AND expires_ts < ?",
+                    (before_ts,),
+                )
+            ]
+            for batch_id in ids:
+                conn.execute("DELETE FROM onboarding_items WHERE batch_id = ?", (batch_id,))
+                conn.execute("DELETE FROM onboarding_confirmations WHERE batch_id = ?", (batch_id,))
+                conn.execute("DELETE FROM onboarding_batches WHERE id = ?", (batch_id,))
+            return len(ids)
 
     def batch(self, batch_id: str) -> sqlite3.Row | None:
         with self._lock:
@@ -98,19 +197,23 @@ class OnboardingStore:
                 )
             ]
             for batch_id in ids:
-                conn.execute("UPDATE onboarding_batches SET state = 'expired' WHERE id = ?", (batch_id,))
+                conn.execute(
+                    "UPDATE onboarding_batches SET state = 'expired', staged_bytes = 0 WHERE id = ?",
+                    (batch_id,),
+                )
                 _scrub_items(conn, batch_id)
             return len(ids)
 
     def drop_content(self, batch_id: str) -> None:
         with self._tx() as conn:
+            conn.execute("UPDATE onboarding_batches SET staged_bytes = 0 WHERE id = ?", (batch_id,))
             _scrub_items(conn, batch_id)
 
     def close_batch(self, batch_id: str, state: str) -> None:
         """Cancel: the state and the dropped staged text in ONE transaction (a running confirm sees both or none)."""
         with self._tx() as conn:
             conn.execute(
-                "UPDATE onboarding_batches SET state = ?, revision = revision + 1 WHERE id = ?",
+                "UPDATE onboarding_batches SET state = ?, revision = revision + 1, staged_bytes = 0 WHERE id = ?",
                 (state, batch_id),
             )
             _scrub_items(conn, batch_id)
@@ -120,16 +223,53 @@ class OnboardingStore:
         with self._lock:
             return list(
                 self._conn.execute(
-                    "SELECT * FROM onboarding_items WHERE batch_id = ? ORDER BY ord", (batch_id,)
+                    f"SELECT {_ITEM_COLUMNS} FROM onboarding_items WHERE batch_id = ? ORDER BY ord",  # noqa: S608
+                    (batch_id,),
                 )
             )
 
     def item(self, batch_id: str, item_id: str) -> sqlite3.Row | None:
         with self._lock:
             row: sqlite3.Row | None = self._conn.execute(
-                "SELECT * FROM onboarding_items WHERE batch_id = ? AND id = ?", (batch_id, item_id)
+                f"SELECT {_ITEM_COLUMNS} FROM onboarding_items WHERE batch_id = ? AND id = ?",  # noqa: S608
+                (batch_id, item_id),
             ).fetchone()
             return row
+
+    def raw(self, batch_id: str, item_id: str) -> bytes | None:
+        """The kept bytes of a failed file (retry of parsing, DEF-15); None once parsed, closed or never kept."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT raw FROM onboarding_items WHERE batch_id = ? AND id = ?", (batch_id, item_id)
+            ).fetchone()
+            return bytes(row["raw"]) if row is not None and row["raw"] is not None else None
+
+    def replace_item(
+        self, batch_id: str, item_id: str, expected_revision: int, fields: dict[str, Any]
+    ) -> bool:
+        """A re-parsed file (DEF-15): compare-and-set on the item revision, the item AND batch revisions bump, and
+        the batch's `staged_bytes` follows the new text / analysis / dropped bytes — one transaction."""
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._tx() as conn:
+            old = conn.execute(
+                "SELECT content, analysis_json, raw FROM onboarding_items WHERE batch_id = ? AND id = ?",
+                (batch_id, item_id),
+            ).fetchone()
+            cursor = conn.execute(
+                f"UPDATE onboarding_items SET {sets}, revision = revision + 1 "  # noqa: S608
+                "WHERE batch_id = ? AND id = ? AND revision = ? AND EXISTS (SELECT 1 FROM onboarding_batches b "
+                "WHERE b.id = onboarding_items.batch_id AND b.state NOT IN ('rejected', 'expired'))",
+                (*fields.values(), batch_id, item_id, expected_revision),
+            )
+            if old is None or cursor.rowcount != 1:  # stale, or the batch was closed meanwhile
+                return False
+            delta = staged_size([{**dict(old), **fields}]) - staged_size([dict(old)])
+            conn.execute(
+                "UPDATE onboarding_batches SET revision = revision + 1, staged_bytes = MAX(0, staged_bytes + ?) "
+                "WHERE id = ?",
+                (delta, batch_id),
+            )
+            return True
 
     def update_item(self, batch_id: str, item_id: str, expected_revision: int, **fields: Any) -> bool:
         """Compare-and-set on the item revision; bumps the item AND the batch revision. False: stale."""
@@ -213,6 +353,7 @@ def _scrub_items(conn: sqlite3.Connection, batch_id: str) -> None:
     for row in rows:
         analysis = _scrub(json.loads(row["analysis_json"] or "{}"))
         conn.execute(
-            "UPDATE onboarding_items SET content = NULL, analysis_json = ?, ai_json = '{}' WHERE batch_id = ? AND id = ?",
+            "UPDATE onboarding_items SET content = NULL, raw = NULL, analysis_json = ?, ai_json = '{}' "
+            "WHERE batch_id = ? AND id = ?",
             (json.dumps(analysis, ensure_ascii=False), batch_id, row["id"]),
         )

@@ -35,6 +35,10 @@ class SessionFeatures(BaseModel):
     confluence_publish: bool
     # M6: local_operator | read_only | membership | disabled (details: GET /api/work/capabilities)
     work_management: str = "disabled"
+    # DEF-53 feature gates (the UI hides disabled sections; their routes answer 503 feature_disabled)
+    onboarding: bool = True
+    entity_graph: bool = True
+    relationship_discovery: bool = True
 
 
 class SessionResponse(BaseModel):
@@ -73,6 +77,9 @@ async def session(
             gitlab_proposals=container.proposal_publisher.enabled,
             confluence_publish=container.confluence_publisher.enabled,
             work_management=container.work.gate.mode.value,
+            onboarding=container.settings.onboarding_enabled,
+            entity_graph=container.settings.entity_graph_enabled,
+            relationship_discovery=container.settings.relationship_discovery_enabled,
         ),
     )
 
