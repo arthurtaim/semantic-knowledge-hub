@@ -8,7 +8,8 @@ from __future__ import annotations
 import base64
 import json
 from collections import deque
-from typing import Annotated, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,7 +31,14 @@ from app.domain.models import UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
 from app.errors import ApiError
 from app.services import entity_declarations as decl
-from app.services.entity_graph import Entity, EntityGraph, EntityRelation, EvidenceRef, GraphDiagnostic
+from app.services.entity_graph import (
+    DocRef,
+    Entity,
+    EntityGraph,
+    EntityRelation,
+    EvidenceRef,
+    GraphDiagnostic,
+)
 from app.services.proposals import compute_diff
 
 router = APIRouter(prefix="/api/entity-graph", tags=["entity-graph"])
@@ -60,7 +68,19 @@ class EntitySummaryOut(BaseModel):
     scope: str | None = None
 
 
-class EvidenceOut(BaseModel):
+class ProvenanceOut(BaseModel):
+    """Who owns the source document and when it was reviewed / changed — document facts of the reader's snapshot
+    only (null when the document does not say); nothing the snapshot does not hold is invented (DEF-19)."""
+
+    owner: str | None = None
+    version: str | None = None
+    reviewed_at: date | None = None
+    metadata_updated_at: date | None = None  # front matter `updated_at`
+    updated_at: datetime | None = None  # time of the source revision (commit date / file mtime)
+    web_url: str | None = None  # this revision in GitLab, if configured
+
+
+class EvidenceOut(ProvenanceOut):
     document_id: str
     document_title: str
     revision: str
@@ -96,7 +116,7 @@ class DiagnosticOut(BaseModel):
     candidates: list[str]
 
 
-class DocumentRefOut(BaseModel):
+class DocumentRefOut(ProvenanceOut):
     id: str
     title: str
     status: str
@@ -311,6 +331,7 @@ class _View:
     def evidence(self, ev: EvidenceRef) -> EvidenceOut:
         doc = self.graph.documents.get(ev.document_id)
         return EvidenceOut(
+            **_provenance(doc),
             document_id=ev.document_id,
             document_title=doc.title if doc else ev.document_id,
             revision=ev.revision,
@@ -354,6 +375,19 @@ class _View:
         if ent is None:  # unknown and hidden are indistinguishable
             raise ApiError(404, "entity_not_found", "Сущность не найдена.")
         return ent
+
+
+def _provenance(doc: DocRef | None) -> dict[str, Any]:
+    if doc is None:
+        return {}
+    return {
+        "owner": doc.owner,
+        "version": doc.version,
+        "reviewed_at": doc.reviewed_at,
+        "metadata_updated_at": doc.metadata_updated_at,
+        "updated_at": doc.updated_at,
+        "web_url": doc.web_url,
+    }
 
 
 def _sort_key(ent: Entity) -> tuple[int, str, str]:
@@ -481,6 +515,7 @@ async def entity_detail(
         relations=relations,
         documents=[
             DocumentRefOut(
+                **_provenance(graph.documents[d]),
                 id=d,
                 title=graph.documents[d].title,
                 status=graph.documents[d].status,
@@ -536,7 +571,9 @@ async def neighbours(
         edges=[
             view.edge(r)
             for r in view.relations
-            if r.subject_id in held and r.object_id in held and (r.subject_id in fresh or r.object_id in fresh)
+            if r.subject_id in held
+            and r.object_id in held
+            and (r.subject_id in fresh or r.object_id in fresh)
         ],
         focus=focus.id,
         total_nodes=len(order) + 1,

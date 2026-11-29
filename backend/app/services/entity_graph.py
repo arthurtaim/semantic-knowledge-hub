@@ -19,6 +19,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Literal
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -122,11 +123,38 @@ class GraphDiagnostic:
 
 @dataclass(frozen=True)
 class DocRef:
+    """A source document as the reader's snapshot knows it. The provenance fields are document facts only — the
+    owner and dates from its metadata, the time of its source revision and the link to that revision on the
+    configured GitLab host — never guessed; what the snapshot does not hold (creation time, the reviewing MR) is
+    not shown (DEF-19). Not part of the projection's fingerprint."""
+
     id: str
     title: str
     status: str
     revision: str
     path: str
+    owner: str | None = None
+    version: str | None = None  # the human MAJOR.MINOR version from the front matter
+    reviewed_at: date | None = None  # front matter `reviewed_at`
+    metadata_updated_at: date | None = None  # front matter `updated_at` (the catalog's «Обновлён»)
+    updated_at: datetime | None = None  # time of the source revision (commit date / file mtime)
+    web_url: str | None = None  # this revision in GitLab (validated host), if any
+
+
+def doc_ref(doc: DocumentRecord) -> DocRef:
+    return DocRef(
+        doc.id,
+        doc.title,
+        doc.status.value,
+        doc.revision,
+        doc.path,
+        owner=doc.owner,
+        version=doc.version,
+        reviewed_at=doc.reviewed_at,
+        metadata_updated_at=doc.metadata_updated_at,
+        updated_at=doc.updated_at,
+        web_url=doc.web_url,
+    )
 
 
 @dataclass
@@ -460,7 +488,7 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                 evidence=evidence,
             )
         )
-    documents = {d.id: DocRef(d.id, d.title, d.status.value, d.revision, d.path) for d in docs}
+    documents = {d.id: doc_ref(d) for d in docs}
     return EntityGraph(generation, entities, relations, diagnostics, documents)
 
 

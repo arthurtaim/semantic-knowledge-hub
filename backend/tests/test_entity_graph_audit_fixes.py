@@ -6,12 +6,14 @@ from __future__ import annotations
 import base64
 import hashlib
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.entity_graph import _View
 from app.domain.models import DocumentRecord
 from app.services.entity_graph import EntityGraph, build_entity_graph
 from tests.conftest import write_doc
@@ -192,3 +194,71 @@ def test_def43_yo_and_spacing_do_not_hide_a_mention_and_no_word_means_no_span() 
     assert p.excerpt == "объем\n  заказа"
     none = graph.entities["ent:system:SYS-NOWHERE"].provenance[0]
     assert none.start_offset is None and none.excerpt is None and none.field == "entities[1]"
+
+
+# --- DEF-19: provenance carries the document's owner, dates and revision link — only what the snapshot knows ---------
+PV_EXTRA = (
+    "version: '1.3'\nupdated_at: 2026-11-20\n"
+    "entities:\n"
+    "  - key: SYS-PV\n    kind: system\n    name: Система PV\n"
+    "  - key: INT-PV-FLOW\n    kind: integration\n    name: Поток PV\n"
+    "entity_relations:\n"
+    "  - subject: SYS-PV\n    predicate: exposes\n    object: INT-PV-FLOW\n"
+    '    quote: "Система PV предоставляет поток PV"\n'
+)
+PV_BODY = "# PV\n\nСистема PV предоставляет поток PV для синтетической витрины.\n"
+PROVENANCE_FIELDS = {"owner", "version", "reviewed_at", "metadata_updated_at", "updated_at", "web_url"}
+NOT_IN_SNAPSHOT = {"created_at", "valid_from_revision", "actor_review_ref", "merge_request"}
+
+
+def test_def19_evidence_and_document_refs_carry_owner_dates_and_revision_link(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    write_doc(workspace, "DEMO-PV-1.md", doc_text("DEMO-PV-1", PV_EXTRA, PV_BODY, owner="pv-owner"))
+    client = client_factory()
+    source = get_doc(client, "DEMO-PV-1")
+    detail = get(client, "/entities/ent:integration:INT-PV-FLOW")
+    evidence = detail["relations"][0]["evidence"][0]
+    provenance = detail["provenance"][0]
+    document = detail["documents"][0]
+    for item in (evidence, provenance, document):
+        assert set(item) >= PROVENANCE_FIELDS, item
+        assert not NOT_IN_SNAPSHOT & set(item), "a field the snapshot does not know is never invented"
+        assert item["owner"] == "pv-owner" == source["owner"]
+        assert item["version"] == "1.3" == source["version"]
+        assert item["reviewed_at"] == "2026-11-01" == source["reviewed_at"]
+        assert item["metadata_updated_at"] == "2026-11-20" == source["metadata_updated_at"]
+        assert (
+            item["updated_at"] == source["updated_at"] and item["updated_at"]
+        )  # source revision time (mtime)
+        assert item["web_url"] is None  # the local workspace has no revision link
+    edge = get(client, "/entities/ent:integration:INT-PV-FLOW/neighbors")["edges"][0]["evidence"][0]
+    assert edge["owner"] == "pv-owner"
+
+
+def test_def19_a_missing_optional_date_is_null_and_the_revision_link_comes_from_the_snapshot() -> None:
+    rec = record("DEMO-PV-2", PV_EXTRA.replace("version: '1.3'\nupdated_at: 2026-11-20\n", ""), PV_BODY)
+    rec = rec.model_copy(
+        update={
+            "updated_at": datetime(2026, 11, 21, 9, 30, tzinfo=UTC),
+            "web_url": "https://gitlab.example.test/kb/-/blob/" + "a" * 40 + "/DEMO-PV-2.md",
+        }
+    )
+    graph = build_entity_graph(snapshot(rec), "g7")
+    view = _View(graph, frozenset({"verified", "declared", "deprecated"}))
+    rel = graph.relation("ent:system:SYS-PV", "exposes", "ent:integration:INT-PV-FLOW")
+    assert rel is not None
+    out = view.evidence(rel.evidence[0])
+    assert out.owner == "demo-team" and out.version is None and out.metadata_updated_at is None
+    assert out.updated_at == datetime(2026, 11, 21, 9, 30, tzinfo=UTC)
+    assert out.web_url == "https://gitlab.example.test/kb/-/blob/" + "a" * 40 + "/DEMO-PV-2.md"
+    assert out.revision == rec.revision
+    # document facts of the snapshot, not part of the projection: the fingerprint does not depend on them
+    bare = record("DEMO-PV-2", PV_EXTRA.replace("version: '1.3'\nupdated_at: 2026-11-20\n", ""), PV_BODY)
+    assert build_entity_graph(snapshot(bare), "g7").fingerprint() == graph.fingerprint()
+
+
+def get_doc(client: TestClient, doc_id: str) -> Any:
+    response = client.get(f"/api/documents/{doc_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
