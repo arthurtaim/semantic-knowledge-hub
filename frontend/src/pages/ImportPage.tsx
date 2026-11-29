@@ -14,6 +14,7 @@ import {
   PROPOSAL_ERROR_TITLE,
 } from "../lib/labels";
 import { newRequestId } from "../lib/requestId";
+import { useSession } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
 import { useMediaQuery } from "../lib/useMediaQuery";
 
@@ -345,6 +346,7 @@ function PreviewView({ preview, onCreated }: { preview: ImportPreview; onCreated
  * → a DRAFT. Nothing is uploaded except the text the author pasted or picked.
  */
 export function ImportPage() {
+  const onboardingOn = useSession()?.features.onboarding !== false; // DEF-53 feature gate
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
   const [content, setContent] = useState("");
@@ -412,8 +414,13 @@ export function ImportPage() {
         <h1>Импорт Markdown</h1>
         <p className="lead">
           Вставьте текст или выберите файл .md. Писать YAML не нужно: сервер выделит ID, предложит шаблон, теги и связи —
-          вы примете нужное. Импорт создаёт только черновик; утверждённым документ станет после ревью и merge. Много файлов, папка или
-          ZIP-архив — <Link to="/documents/onboarding">массовый импорт</Link>.
+          вы примете нужное. Импорт создаёт только черновик; утверждённым документ станет после ревью и merge.
+          {onboardingOn ? (
+            <>
+              {" "}
+              Много файлов, папка или ZIP-архив — <Link to="/documents/onboarding">массовый импорт</Link>.
+            </>
+          ) : null}
         </p>
       </div>
 
