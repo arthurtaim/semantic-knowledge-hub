@@ -51,6 +51,9 @@ STATUS_LABELS = {"verified": "Подтверждено", "declared": "Объяв
 PAGE_DEFAULT, PAGE_MAX = 50, 200
 NEIGHBOURS_DEFAULT, NEIGHBOURS_MAX = 100, 200
 DEPTH_MAX, PATH_DEPTH_MAX = 2, 6
+# A NEW declaration proposed through this API meets the M10 bar for its quote (one sentence, audit O-12): an existing
+# document with such a quote keeps its relation (shown without the quote, with a warning), a new one is not accepted.
+PREVIEW_BLOCKING = frozenset({"entity_quote_crosses_sentence"})
 
 
 # --- DTOs ---------------------------------------------------------------------------------------------------------
@@ -686,7 +689,8 @@ async def _prepare(
             issues += [
                 IssueOut(code=d.code, severity=d.severity, message=d.message, field=d.field)
                 for d in result.diagnostics
-                if d.severity == "error" and (d.code, d.field, d.label) not in before
+                if (d.severity == "error" or d.code in PREVIEW_BLOCKING)
+                and (d.code, d.field, d.label) not in before
             ]
             after = _View(result.after, frozenset(STATUS_LABELS))
             new_entities = [after.summary(result.after.entities[i]) for i in result.new_entities]

@@ -214,8 +214,55 @@ def _section_of(body: str, offset: int) -> str | None:
     return section
 
 
-def _evidence(doc: DocumentRecord, field_name: str, quote: str | None) -> EvidenceRef:
-    span = locate_quote(quote, doc.body) if quote else None
+QuoteProblem = Literal["entity_quote_crosses_sentence", "entity_quote_negated"]
+# Key-shaped tokens (RULE-NOT-NULL-ID) are masked before looking for a negation: «NOT» inside a key is not one.
+_KEY_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z0-9]+(?:[-_.][A-Z0-9]+)+(?![\w-])")
+
+
+def _quote_problem(
+    body: str, sentences: list[tuple[int, int]], span: tuple[int, int], predicate: str
+) -> QuoteProblem | None:
+    """The M10 rule for an evidence quote (DEF-27, audit O-12), applied to a declaration's quote:
+    * one sentence — a quote glued across a sentence end («X writes reports. Y …») is not evidence of anything;
+    * no negation — when the quote states the declared predicate only in negated clauses («X не записывает в Y»,
+      «Неверно, что X записывает в Y», «X doesn't write into Y»), the document contradicts its own declaration.
+    A quote without a cue of the declared predicate is not judged for negation (a person may quote the fact without
+    the verb). Sentences and the clause rule are M10's own (relationship_discovery.extract)."""
+    # imported here: the extraction module imports this one (EntityGraph)
+    from app.services.relationship_discovery.extract import _CUES, negated
+
+    sentence = next(((a, b) for a, b in sentences if a <= span[0] and span[1] <= b), None)
+    if sentence is None:
+        return "entity_quote_crosses_sentence"
+    text = _KEY_TOKEN_RE.sub(lambda m: "X" * len(m.group()), body[sentence[0] : sentence[1]])
+    lo, hi = span[0] - sentence[0], span[1] - sentence[0]
+    cue = next(pattern for p, pattern in _CUES if p.value == predicate)
+    hits = list(cue.finditer(text, lo, hi))
+    if hits and all(negated(text, m.start(), m.end()) for m in hits):
+        return "entity_quote_negated"
+    return None
+
+
+_BLOCKQUOTE_RE = re.compile(r"^([ \t]*)(>+)")
+
+
+def _sentences_of(body: str) -> list[tuple[int, int]]:
+    """M10's sentence spans of the body. The «>» of a wrapped blockquote line continues the paragraph above it (M10
+    alone would read it as a new block), so it is blanked first — same length, offsets unchanged."""
+    from app.services.relationship_discovery.extract import _sentences
+
+    lines = body.split("\n")
+    previous = False
+    for i, line in enumerate(lines):
+        match = _BLOCKQUOTE_RE.match(line)
+        quoted = match is not None and bool(line[match.end() :].strip())
+        if match is not None and quoted and previous:
+            lines[i] = match.group(1) + " " * len(match.group(2)) + line[match.end() :]
+        previous = quoted
+    return _sentences("\n".join(lines))
+
+
+def _evidence(doc: DocumentRecord, field_name: str, span: tuple[int, int] | None) -> EvidenceRef:
     if span is None:
         return EvidenceRef(doc.id, doc.revision, doc.status.value, field_name, doc.path)
     start, end = span
@@ -413,6 +460,7 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
 
     # 2. relations: endpoints must resolve to one entity each and fit the predicate's domain / range
     support: dict[tuple[str, str, str], list[tuple[DocumentRecord, EvidenceRef, EntityStatus]]] = {}
+    sentences: dict[str, list[tuple[int, int]]] = {}
     for doc in docs:
         for rel in doc.entity_relations:
             where = f"entity_relations[{rel.index}]"
@@ -464,10 +512,43 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
                     )
                 )
                 continue
+            span = locate_quote(rel.quote, doc.body) if rel.quote else None
+            problem = None
+            if span is not None:
+                if doc.id not in sentences:
+                    sentences[doc.id] = _sentences_of(doc.body)
+                problem = _quote_problem(doc.body, sentences[doc.id], span, rel.predicate.value)
+            if problem == "entity_quote_negated":
+                diagnostics.append(
+                    GraphDiagnostic(
+                        problem,
+                        "error",
+                        f"Цитата отрицает связь «{rel.predicate.value}»: документ противоречит своему объявлению, "
+                        "связь не добавлена в граф.",
+                        document_id=doc.id,
+                        field=where,
+                        candidates=(subject.id, obj.id),
+                    )
+                )
+                continue
+            if problem == "entity_quote_crosses_sentence":
+                # the reviewed declaration stands (a quote is optional), the glued quote is never shown as evidence
+                span = None
+                diagnostics.append(
+                    GraphDiagnostic(
+                        problem,
+                        "warning",
+                        f"Цитата связи «{rel.predicate.value}» захватывает больше одного предложения и не показана "
+                        "как доказательство: укажите цитату из одного предложения.",
+                        document_id=doc.id,
+                        field=where,
+                        candidates=(subject.id, obj.id),
+                    )
+                )
             # the evidence counts no better than the declarations its endpoints were resolved through
             effective = _RANK_STATUS[min([STATUS_RANK[status_of(doc)], *ranks])]
             support.setdefault((subject.id, rel.predicate.value, obj.id), []).append(
-                (doc, _evidence(doc, where, rel.quote), effective)
+                (doc, _evidence(doc, where, span), effective)
             )
     relations: list[EntityRelation] = []
     for (subject_id, predicate, object_id), items in sorted(support.items()):

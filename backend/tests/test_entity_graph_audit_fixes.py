@@ -379,3 +379,128 @@ def test_o01_readers_who_see_the_same_documents_share_one_projection(
         _as(identity, user)
         get(client, "/entities")
     assert len(builds) == 1  # same documents, same generation: one projection, no rebuild per reader
+
+
+# --- O-12: a declaration quote is one sentence and does not negate the relation (the M10 rule, DEF-27) ----------------
+Q_ENTS = (
+    "entities:\n"
+    "  - key: INT-Q-FLOW\n    kind: integration\n    name: Поток Q\n"
+    "  - key: DS-Q-LEDGER\n    kind: dataset\n    name: Реестр Q\n"
+    "  - key: RULE-NOT-NULL-Q\n    kind: constraint\n    name: Правило Q\n"
+)
+Q_EDGE = ("ent:integration:INT-Q-FLOW", "writes_to", "ent:dataset:DS-Q-LEDGER")
+
+
+def _q(quote: str, body: str, *, predicate: str = "writes_to", subject: str = "INT-Q-FLOW") -> DocumentRecord:
+    rel = f'entity_relations:\n  - subject: {subject}\n    predicate: {predicate}\n    object: DS-Q-LEDGER\n    quote: "{quote}"\n'
+    return record("DEMO-Q-1", Q_ENTS + rel, "# Q\n\n" + body + "\n")
+
+
+def _codes(graph: EntityGraph) -> set[str]:
+    return {d.code for d in graph.diagnostics}
+
+
+def test_o12_a_quote_across_a_sentence_boundary_is_not_shown_as_evidence() -> None:
+    graph = _projection(
+        _q(
+            "INT-Q-FLOW записывает отчёты. DS-Q-LEDGER",
+            "INT-Q-FLOW записывает отчёты. DS-Q-LEDGER хранит итоги дня.",
+        )
+    )
+    edge = graph.relation(*Q_EDGE)
+    # the reviewed declaration stands (a quote is optional), but the glued quote is never presented as its evidence
+    assert edge is not None and edge.status == "verified"
+    ev = edge.evidence[0]
+    assert ev.excerpt is None and ev.start_offset is None and ev.snippet_hash is None
+    crossing = [d for d in graph.diagnostics if d.code == "entity_quote_crosses_sentence"]
+    assert len(crossing) == 1 and crossing[0].severity == "warning"
+    assert crossing[0].document_id == "DEMO-Q-1" and crossing[0].field == "entity_relations[0]"
+    assert set(crossing[0].candidates) == {Q_EDGE[0], Q_EDGE[2]}
+
+
+def test_o12_a_quote_inside_one_sentence_keeps_its_span() -> None:
+    body = "Сначала проверка. Поток INT-Q-FLOW записывает итоги в DS-Q-LEDGER каждую ночь; потом отчёт."
+    graph = _projection(_q("INT-Q-FLOW записывает итоги в DS-Q-LEDGER", body))
+    edge = graph.relation(*Q_EDGE)
+    assert edge is not None and edge.evidence[0].excerpt == "INT-Q-FLOW записывает итоги в DS-Q-LEDGER"
+    assert not _codes(graph) & {"entity_quote_crosses_sentence", "entity_quote_negated"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "INT-Q-FLOW не записывает данные в DS-Q-LEDGER.",
+        "Неверно, что INT-Q-FLOW записывает данные в DS-Q-LEDGER.",
+        "INT-Q-FLOW never writes into DS-Q-LEDGER.",
+        "INT-Q-FLOW doesn't write into DS-Q-LEDGER.",
+    ],
+)
+def test_o12_a_quote_that_negates_the_relation_projects_no_edge(body: str) -> None:
+    quote = body.split("INT-Q-FLOW", 1)[1].rstrip(".")
+    graph = _projection(_q("INT-Q-FLOW" + quote, body))
+    assert graph.relation(*Q_EDGE) is None
+    negated = [d for d in graph.diagnostics if d.code == "entity_quote_negated"]
+    assert len(negated) == 1 and negated[0].severity == "error" and negated[0].field == "entity_relations[0]"
+
+
+def test_o12_negation_belongs_to_its_clause_and_a_key_with_not_is_not_a_negation() -> None:
+    body = "INT-Q-FLOW записывает данные в DS-Q-LEDGER, но не записывает их в архив."
+    graph = _projection(_q("INT-Q-FLOW записывает данные в DS-Q-LEDGER", body))
+    assert graph.relation(*Q_EDGE) is not None and "entity_quote_negated" not in _codes(graph)
+    rule = _projection(
+        _q(
+            "RULE-NOT-NULL-Q применяется к DS-Q-LEDGER",
+            "Ограничение RULE-NOT-NULL-Q применяется к DS-Q-LEDGER при загрузке.",
+            predicate="applies_to",
+            subject="RULE-NOT-NULL-Q",
+        )
+    )
+    assert (
+        rule.relation("ent:constraint:RULE-NOT-NULL-Q", "applies_to", "ent:dataset:DS-Q-LEDGER") is not None
+    )
+    assert "entity_quote_negated" not in _codes(rule)
+
+
+def test_o12_a_quote_without_a_cue_of_the_predicate_is_not_judged_for_negation() -> None:
+    # a human quote may name the fact without the verb; only a negated cue of the declared predicate rejects it
+    body = "Источник — не CRM, а поток INT-Q-FLOW; получатель — DS-Q-LEDGER."
+    graph = _projection(_q("получатель — DS-Q-LEDGER", body))
+    assert graph.relation(*Q_EDGE) is not None
+    assert not _codes(graph) & {"entity_quote_crosses_sentence", "entity_quote_negated"}
+
+
+def test_o12_the_preview_rejects_a_new_crossing_or_negated_quote(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    body = "# Q\n\nINT-Q-FLOW записывает отчёты. DS-Q-LEDGER хранит итоги. INT-Q-FLOW не записывает данные в DS-Q-LEDGER.\n"
+    write_doc(workspace, "DEMO-Q-2.md", doc_text("DEMO-Q-2", Q_ENTS, body))
+    client = client_factory()
+    revision = get_doc(client, "DEMO-Q-2")["revision"]
+    for quote, code in (
+        ("INT-Q-FLOW записывает отчёты. DS-Q-LEDGER", "entity_quote_crosses_sentence"),
+        ("INT-Q-FLOW не записывает данные в DS-Q-LEDGER", "entity_quote_negated"),
+    ):
+        change = {
+            "document_id": "DEMO-Q-2",
+            "base_revision": revision,
+            "add_relations": [
+                {"subject": "INT-Q-FLOW", "predicate": "writes_to", "object": "DS-Q-LEDGER", "quote": quote}
+            ],
+        }
+        preview = client.post(f"{API}/preview", json=change)
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["valid"] is False and code in {i["code"] for i in preview.json()["issues"]}
+        proposal = client.post(f"{API}/proposals", json={**change, "reason": "синтетическая проверка цитаты"})
+        assert proposal.status_code == 422 and proposal.json()["code"] == "declaration_invalid"
+
+
+def test_o12_a_wrapped_blockquote_line_continues_its_sentence_but_a_new_block_does_not() -> None:
+    body = "> Статус: черновик. Поток INT-Q-FLOW записывает итоги\n> в DS-Q-LEDGER каждую ночь.\n\nДальше."
+    graph = _projection(_q("INT-Q-FLOW записывает итоги в DS-Q-LEDGER", body))
+    edge = graph.relation(*Q_EDGE)
+    assert edge is not None and edge.evidence[0].excerpt == "INT-Q-FLOW записывает итоги\n> в DS-Q-LEDGER"
+    assert "entity_quote_crosses_sentence" not in _codes(graph)
+    listed = _projection(
+        _q("INT-Q-FLOW записывает итоги в DS-Q-LEDGER", "- INT-Q-FLOW записывает итоги\n- в DS-Q-LEDGER")
+    )
+    assert "entity_quote_crosses_sentence" in _codes(listed)
