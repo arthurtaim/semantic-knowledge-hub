@@ -12,6 +12,9 @@
   under the same clause, negation and hedge checks as the rules (run over the whole source sentence) and kinds within
   domain / range. Everything else is counted as `unsupported` (a hallucination is never a candidate).
 * Resolution never guesses: a name matching several entities is `ambiguous`; an unknown key-shaped name is `new`.
+* Bounded (DEF-32): `ExtractionBounds` caps the input, the names paired per sentence and the time per document, and
+  says which bound was hit; `extract_rules_async` and the verification of a model reply run on the discovery worker
+  (offload.py), never on the event loop.
 Nothing here writes anything; candidates are hypotheses for human review.
 """
 
@@ -19,8 +22,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Literal, Protocol
@@ -37,6 +41,7 @@ from app.domain.entities import (
     predicate_allows,
 )
 from app.services.entity_graph import EntityGraph
+from app.services.relationship_discovery.offload import run_off_loop
 
 Resolution = Literal["resolved", "ambiguous", "new", "unknown"]
 CHUNK_CHARS = 6000
@@ -317,6 +322,30 @@ def sections(body: str) -> list[Chunk]:
     return chunks
 
 
+_SENTENCE_END_RE = re.compile(r"[.!?;:](?=\s)")
+
+
+def _cut(body: str, lo: int, hi: int) -> tuple[int, bool]:
+    """Where a piece of `body` that starts at `lo` and may not pass `hi` ends, preferring the latter half of the
+    window: after a paragraph break, else after a line break (a table row, a list item), else after a sentence end —
+    clean cuts (True). Otherwise at whitespace, never inside a word (False: the sentence continues in the next piece);
+    only a single token longer than half a window is cut hard."""
+    floor = lo + max(1, (hi - lo) // 2)
+    for sep in ("\n\n", "\n"):
+        at = body.rfind(sep, floor, hi)
+        if at >= floor:
+            return at + len(sep), True
+    last = None
+    for m in _SENTENCE_END_RE.finditer(body, floor, hi):
+        last = m.end()
+    if last is not None:
+        return last, True
+    at = max(body.rfind(" ", floor, hi), body.rfind("\t", floor, hi))
+    if at >= floor:
+        return at, False
+    return hi, False
+
+
 @dataclass
 class Registry:
     """Entities the reader may see (verified graph, optionally + entities declared in a staged M8 batch)."""
@@ -437,6 +466,22 @@ class Unsupported:
     quote: str | None
 
 
+@dataclass(frozen=True)
+class ExtractionBounds:
+    """Bounded work per document (DEF-32): characters read, names paired within one sentence (an enumeration of
+    thousands of keys is not a relation statement — pairs are sought among its first names), and a deadline. A bound
+    that was hit is reported in `Extraction.limits_hit`; what was found before it is kept."""
+
+    # above the default 512 KB document limit: only a larger configured MAX_DOCUMENT_BYTES can hit it
+    max_input_chars: int = 1 << 20
+    max_mentions_per_sentence: int = 64
+    deadline_seconds: float = 10.0
+    clock: Callable[[], float] = time.monotonic
+
+
+DEFAULT_BOUNDS = ExtractionBounds()
+
+
 @dataclass
 class Extraction:
     candidates: list[Candidate] = field(default_factory=list)
@@ -446,6 +491,11 @@ class Extraction:
     mentions: list[Endpoint] = field(default_factory=list)  # every typed entity mention (evaluation, UI)
     model_calls: int = 0
     model_error: str | None = None
+    limits_hit: list[str] = field(default_factory=list)  # input_size | mentions_per_sentence | deadline
+
+    def hit(self, limit: str) -> None:
+        if limit not in self.limits_hit:
+            self.limits_hit.append(limit)
 
 
 # --- helpers ------------------------------------------------------------------------------------------------------
@@ -480,8 +530,10 @@ def _kind_of_key(token: str) -> str | None:
     return next((kind for prefix, kind in _PREFIX_KIND if token.startswith(prefix)), None)
 
 
-def _cue_kind(before: str) -> str | None:
-    tail = before[-40:]
+def _cue_kind(text: str, at: int) -> str | None:
+    """The kind cue right before `at` («система ARIS-DEMO»): only the last 40 characters are read (no copy of the whole
+    prefix per token — that was quadratic in a long sentence, DEF-32)."""
+    tail = text[max(0, at - 40) : at]
     return next((kind for pattern, kind in _CUE_KIND if pattern.search(tail)), None)
 
 
@@ -504,10 +556,13 @@ def _endpoint(m: _Mention) -> Endpoint:
 
 def _mentions(text: str, base: int, registry: Registry, doc_kinds: dict[str, str]) -> list[_Mention]:
     found: list[_Mention] = []
-    taken: list[tuple[int, int]] = []
+    occupied = bytearray(len(text))  # linear, not a scan of every earlier mention per token (DEF-32)
 
     def free(a: int, b: int) -> bool:
-        return all(b <= x or a >= y for x, y in taken)
+        return not any(occupied[a:b])
+
+    def take(a: int, b: int) -> None:
+        occupied[a:b] = b"\x01" * (b - a)
 
     if registry.pattern is not None:
         for m in registry.pattern.finditer(text):
@@ -525,7 +580,7 @@ def _mentions(text: str, base: int, registry: Registry, doc_kinds: dict[str, str
                     tuple(i for i, _ in hits),
                 )
             )
-            taken.append((m.start(), m.end()))
+            take(m.start(), m.end())
     for m in _ATTRIBUTE_RE.finditer(text):
         a, b = m.start(1), m.end(1)
         if free(a, b):
@@ -540,16 +595,16 @@ def _mentions(text: str, base: int, registry: Registry, doc_kinds: dict[str, str
                     tuple(i for i, _ in hits),
                 )
             )
-            taken.append((a, b))
+            take(a, b)
     for m in _KEY_TOKEN_RE.finditer(text):
         token = m.group(0)
         if not free(m.start(), m.end()) or token.casefold() in registry.document_ids:
             continue
-        kind = _kind_of_key(token) or _cue_kind(text[: m.start()]) or doc_kinds.get(token)
+        kind = _kind_of_key(token) or _cue_kind(text, m.start()) or doc_kinds.get(token)
         if kind:
             doc_kinds.setdefault(token, kind)
         found.append(_Mention(token, base + m.start(), base + m.end(), kind, "new", ()))
-        taken.append((m.start(), m.end()))
+        take(m.start(), m.end())
     return sorted(found, key=lambda x: x.start)
 
 
@@ -570,7 +625,7 @@ def _typed_keys(body: str, registry: Registry) -> dict[str, str]:
         token = m.group(0)
         if token.casefold() in registry.document_ids:
             continue
-        kind = _kind_of_key(token) or _cue_kind(body[: m.start()])
+        kind = _kind_of_key(token) or _cue_kind(body, m.start())
         if kind:
             kinds.setdefault(token, kind)
     return kinds
@@ -585,15 +640,32 @@ def _section_at(chunks: list[Chunk], offset: int) -> str | None:
 
 
 # --- rules --------------------------------------------------------------------------------------------------------
-def extract_rules(source: SourceText, registry: Registry) -> Extraction:
+def _readable_input(body: str, limit: int) -> str:
+    """The prefix of `body` the rules read: all of it, or up to `limit` characters ending on a boundary (never inside a
+    name, which would leave a truncated phantom key)."""
+    if len(body) <= limit:
+        return body
+    return body[: _cut(body, 0, limit)[0]]
+
+
+def extract_rules(
+    source: SourceText, registry: Registry, bounds: ExtractionBounds = DEFAULT_BOUNDS
+) -> Extraction:
     out = Extraction()
-    chunks = sections(source.body)
-    doc_kinds = _typed_keys(source.body, registry)
+    deadline = bounds.clock() + bounds.deadline_seconds
+    body = _readable_input(source.body, bounds.max_input_chars)
+    if len(body) < len(source.body):
+        out.hit("input_size")
+    chunks = sections(body)
+    doc_kinds = _typed_keys(body, registry)
     seen: set[str] = set()
     new_seen: set[str] = set()
     mention_seen: set[str] = set()
     for chunk in chunks:
         for s_start, s_end in _sentences(chunk.text):
+            if bounds.clock() > deadline:
+                out.hit("deadline")
+                return out
             sentence = chunk.text[s_start:s_end]
             base = chunk.start + s_start
             mentions = _mentions(sentence, base, registry, doc_kinds)
@@ -604,16 +676,16 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                 if m.resolution == "new" and m.kind and m.label not in new_seen:
                     new_seen.add(m.label)
                     out.new_entities.append(_endpoint(m))
+            paired = mentions[: bounds.max_mentions_per_sentence]
+            if len(paired) < len(mentions):
+                out.hit("mentions_per_sentence")
             clauses: _Clauses | None = None  # built for the first pair that needs it
             starts: list[int] = []
-            for i, subject in enumerate(mentions):
-                for obj in mentions[i + 1 :]:
-                    if (
-                        obj.start - subject.end > MAX_GAP
-                        or not subject.kind
-                        or not obj.kind
-                        or subject.label == obj.label
-                    ):
+            for i, subject in enumerate(paired):
+                for obj in paired[i + 1 :]:
+                    if obj.start - subject.end > MAX_GAP:
+                        break  # mentions are in order: every later object is further away
+                    if not subject.kind or not obj.kind or subject.label == obj.label:
                         continue
                     if clauses is None:
                         names = [(m.start - base, m.end - base) for m in mentions]
@@ -685,6 +757,13 @@ def extract_rules(source: SourceText, registry: Registry) -> Extraction:
                         seen.add(candidate.triple_key)
                         out.candidates.append(candidate)
     return out
+
+
+async def extract_rules_async(
+    source: SourceText, registry: Registry, bounds: ExtractionBounds = DEFAULT_BOUNDS
+) -> Extraction:
+    """`extract_rules` on the bounded discovery worker, never on the event loop (DEF-32)."""
+    return await run_off_loop(extract_rules, source, registry, bounds)
 
 
 # --- model --------------------------------------------------------------------------------------------------------
@@ -784,7 +863,7 @@ def _evidence(
 
 @dataclass
 class _ModelVerifier:
-    """Verifies the hypotheses of one document's model replies."""
+    """Verifies the hypotheses of one document's model replies — CPU work that runs on the discovery worker."""
 
     source: SourceText
     registry: Registry
@@ -944,5 +1023,5 @@ async def extract_model(
         except AIProviderError as exc:
             out.model_error = exc.code
             break
-        verifier.verify(reply.relations)
+        await run_off_loop(verifier.verify, reply.relations)  # never on the event loop (DEF-32)
     return out

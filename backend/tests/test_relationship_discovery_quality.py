@@ -1,24 +1,32 @@
 """M10 extraction quality after the independent M8–M10 audit (docs/RELATIONSHIP_DISCOVERY.md): a name is never
 grammar (DEF-28), every explicit negation or refutation form is negative evidence on both paths (DEF-29), a hypothetical
-statement is never an ordinary candidate and a cue does not reach past its clause. Synthetic text only (DEMO ONLY)."""
+statement is never an ordinary candidate, a cue does not reach past its clause and one document can neither stall the
+API nor run unbounded (DEF-32). Synthetic text only (DEMO ONLY)."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.adapters.ai.base import RelationDiscoveryRequest
 from app.domain.entities import normalize_label
 from app.services.entity_graph import build_entity_graph
 from app.services.relationship_discovery import extract as extract_mod
 from app.services.relationship_discovery.extract import (
+    ExtractionBounds,
     Registry,
     SourceText,
     extract_model,
     extract_rules,
 )
+from tests.conftest import write_doc
 from tests.test_entity_graph import record, snapshot
 
 API = "/api/relationship-discovery"
@@ -297,3 +305,116 @@ def test_the_normalized_form_maps_back_into_the_source() -> None:
                 ch,
                 at,
             )
+
+
+# --- DEF-32: bounded work, off the event loop -----------------------------------------------------------------------
+def test_def32_an_enumeration_of_forty_thousand_names_is_bounded() -> None:
+    body = "# Приложение\n\nСписок: " + ", ".join(f"INT-P{i:05d}" for i in range(40000)) + ".\n"
+    started = time.perf_counter()
+    result = extract_rules(SourceText("DEMO-HUGE", "r", "approved", "t", body), Registry())
+    elapsed = time.perf_counter() - started
+    assert "mentions_per_sentence" in result.limits_hit
+    assert elapsed < 5.0, f"{elapsed:.1f} s"  # was 7–15 s: quadratic in the names of one sentence
+
+
+def test_def32_the_head_of_a_long_enumeration_still_yields_relations() -> None:
+    body = "# Поток\n\nINT-HEAD записывает в " + ", ".join(f"DATASET-P{i:05d}" for i in range(2000)) + ".\n"
+    result = extract_rules(SourceText("DEMO-ENUM", "r", "approved", "t", body), Registry())
+    assert ("INT-HEAD", "writes_to", "DATASET-P00000") in found(result)
+    assert "mentions_per_sentence" in result.limits_hit
+
+
+def test_def32_a_document_deadline_stops_extraction_and_says_so() -> None:
+    ticks = iter(range(1000))
+    body = "# П\n\n" + " ".join(f"INT-D{i:03d} writes into DATASET-D{i:03d}." for i in range(50)) + "\n"
+    result = extract_rules(
+        SourceText("DEMO-DL", "r", "approved", "t", body),
+        Registry(),
+        bounds=ExtractionBounds(deadline_seconds=3.0, clock=lambda: float(next(ticks))),
+    )
+    assert result.limits_hit == ["deadline"]
+    assert 0 < len(result.candidates) < 50  # what was found before the deadline is kept
+
+
+def test_def32_a_model_reply_is_verified_on_the_discovery_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    threads: list[str] = []
+    original = extract_mod._ModelVerifier.verify
+
+    def spy(self: extract_mod._ModelVerifier, relations: object) -> None:
+        threads.append(threading.current_thread().name)
+        original(self, relations)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(extract_mod._ModelVerifier, "verify", spy)
+    result = model("INT-A-DEMO writes into DATASET-A-DEMO.", "INT-A-DEMO", "writes_to", "DATASET-A-DEMO")
+    assert found(result) == {("INT-A-DEMO", "writes_to", "DATASET-A-DEMO")}
+    assert threads and all(name.startswith("skh-discovery") for name in threads)
+
+
+def test_def32_input_beyond_the_size_bound_is_not_read_and_says_so() -> None:
+    head = "INT-HEAD-DEMO writes into DATASET-HEAD-DEMO.\n\n"
+    tail = "INT-TAIL-DEMO writes into DATASET-TAIL-DEMO.\n"
+    body = "# П\n\n" + head + ("Синтетический текст. " * 50) + "\n\n" + tail
+    result = extract_rules(
+        SourceText("DEMO-SIZE", "r", "approved", "t", body),
+        Registry(),
+        bounds=ExtractionBounds(max_input_chars=len(body) - 10),
+    )
+    assert found(result) == {("INT-HEAD-DEMO", "writes_to", "DATASET-HEAD-DEMO")}
+    assert result.limits_hit == ["input_size"]
+    assert all(not e.label.startswith("INT-TAIL") for e in result.new_entities)  # not a truncated name either
+
+
+def _doc(doc_id: str, body: str) -> str:
+    return (
+        f"---\nid: {doc_id}\ntitle: Документ {doc_id}\ntype: integration\nstatus: approved\nowner: demo-team\n"
+        f"tags: [demo]\nreviewed_at: 2026-11-01\n---\n\n{body}"
+    )
+
+
+def _wait(client: TestClient, run_id: str) -> tuple[dict[str, object], float]:
+    worst = 0.0
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        t0 = time.perf_counter()
+        assert client.get(f"{API}/status").status_code == 200
+        worst = max(worst, time.perf_counter() - t0)
+        state = client.get(f"{API}/runs/{run_id}").json()
+        if state["state"] not in ("queued", "running"):
+            return state, worst
+        time.sleep(0.02)
+    raise AssertionError("run did not finish")
+
+
+def test_def32_rule_extraction_runs_off_the_event_loop(
+    client_factory: Callable[..., TestClient], workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_doc(
+        workspace, "DEMO-RD-SLOW.md", _doc("DEMO-RD-SLOW", "# П\n\nINT-SLOW-DEMO writes into DATASET-SLOW.\n")
+    )
+    original = extract_mod._sentences
+
+    def slow(text: str) -> list[tuple[int, int]]:
+        time.sleep(1.5)  # a blocking stand-in for a CPU-heavy document
+        return original(text)
+
+    client = client_factory()
+    monkeypatch.setattr(extract_mod, "_sentences", slow)
+    started = client.post(f"{API}/runs", json={"mode": "rules", "document_ids": ["DEMO-RD-SLOW"]})
+    assert started.status_code == 202, started.text
+    state, worst = _wait(client, started.json()["id"])
+    assert state["state"] == "completed" and state["candidates"] == 1
+    assert worst < 0.75, f"another request waited {worst:.2f} s for the extraction"
+
+
+def test_def32_a_bounded_document_is_named_in_the_run_note(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    names = ", ".join(f"DATASET-N{i:03d}" for i in range(200))
+    write_doc(
+        workspace, "DEMO-RD-LIST.md", _doc("DEMO-RD-LIST", f"# П\n\nINT-LIST-DEMO writes into {names}.\n")
+    )
+    client = client_factory()
+    started = client.post(f"{API}/runs", json={"mode": "rules", "document_ids": ["DEMO-RD-LIST"]})
+    state, _ = _wait(client, started.json()["id"])
+    assert state["state"] == "completed" and state["candidates"] >= 1
+    assert "DEMO-RD-LIST" in str(state["note"]) and "не полностью" in str(state["note"])

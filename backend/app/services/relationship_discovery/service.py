@@ -40,7 +40,7 @@ from app.services.relationship_discovery.extract import (
     SourceText,
     _named,
     extract_model,
-    extract_rules,
+    extract_rules_async,
 )
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 
@@ -207,9 +207,12 @@ class RelationshipDiscoveryService:
             "model_calls": 0,
         }
         self.store.set_run(run_id, documents_total=len(docs))
+        bounded: list[str] = []  # documents whose extraction hit a bound (size, names per sentence, deadline)
         for done, doc in enumerate(docs, start=1):
             source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, doc.body)
-            found = extract_rules(source, registry)
+            found = await extract_rules_async(source, registry)  # bounded, off the event loop (DEF-32)
+            if found.limits_hit:
+                bounded.append(doc.id)
             extra: list[Candidate] = []
             budget = self.limits.model_calls - counts["model_calls"]
             if use_model and model_error is None and budget > 0:
@@ -250,6 +253,11 @@ class RelationshipDiscoveryService:
                 run_id, documents_done=done, **{k: v for k, v in counts.items() if k != "inserted"}
             )
             await asyncio.sleep(0)
+        if bounded:
+            more = f" и ещё {len(bounded) - 5}" if len(bounded) > 5 else ""
+            notes.append(
+                f"Проверены не полностью (предел объёма или времени): {', '.join(bounded[:5])}{more}."
+            )
         if model_error:
             notes.append(f"Модель не ответила ({model_error}) — остальные связи найдены по правилам.")
         rules_only = mode == "model" and (not use_model or model_error is not None)
