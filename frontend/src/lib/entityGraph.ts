@@ -36,6 +36,19 @@ export const PREDICATE_LABEL: Record<string, string> = {
   applies_to: "применяется к",
 };
 
+/**
+ * «<другая сущность> читает из этой сущности»: the relation seen from its object, with the case each preposition
+ * needs (DEF-51: «читает из эту сущность» was wrong).
+ */
+export const INCOMING_PHRASE: Record<string, string> = {
+  exposes: "предоставляет эту сущность",
+  reads_from: "читает из этой сущности",
+  writes_to: "записывает в эту сущность",
+  represents: "представляет эту сущность",
+  has_attribute: "содержит этот атрибут",
+  applies_to: "применяется к этой сущности",
+};
+
 export const ENTITY_STATUS_LABEL: Record<EntityStatus, string> = {
   verified: "Подтверждено",
   declared: "Объявлено, не утверждено",

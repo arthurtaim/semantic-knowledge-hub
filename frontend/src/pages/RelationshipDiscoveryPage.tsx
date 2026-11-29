@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback"
 import { GraphViewsNav } from "../components/GraphViewsNav";
 import { Button } from "../components/ui/Button";
 import { ENTITY_KIND_LABEL, ENTITY_KIND_ORDER, PREDICATE_LABEL, shortRevision } from "../lib/entityGraph";
+import { pluralRu } from "../lib/labels";
 import { newRequestId } from "../lib/requestId";
 
 /**
@@ -59,7 +60,10 @@ function err(e: unknown): ApiError {
 
 function endpointNote(ep: CandidateEndpoint): string | null {
   if (ep.resolution === "resolved") return null;
-  if (ep.resolution === "ambiguous") return `«${ep.label}» неоднозначно: ${ep.candidates.length} сущности`;
+  if (ep.resolution === "ambiguous") {
+    const n = ep.candidates.length;
+    return `«${ep.label}» неоднозначно: ${pluralRu(n, "подходит", "подходят", "подходят")} ${n} ${pluralRu(n, "сущность", "сущности", "сущностей")} — выберите одну`;
+  }
   if (ep.proposed_key) return `новая сущность ${ep.proposed_key}`;
   return `«${ep.label}»: задайте ключ новой сущности`;
 }
@@ -362,7 +366,9 @@ function CandidateCard({
         {c.section ? `Раздел «${c.section}» · ` : ""}
         {c.method === "model" ? `предложено моделью${c.confidence !== null ? `, уверенность ${Math.round(c.confidence * 100)} %` : ""}` : "найдено по правилам"}
         {c.certainty === "uncertain" ? " · неуверенная формулировка" : ""}
-        {c.supporting_documents > 1 ? ` · подтверждают ${c.supporting_documents} документа` : ""}
+        {c.supporting_documents > 1
+          ? ` · подтверждается в ${c.supporting_documents} ${pluralRu(c.supporting_documents, "документе", "документах", "документах")}`
+          : ""}
       </p>
       <p className="muted">{c.explanation}</p>
       {[c.subject, c.object].map((ep, i) => {

@@ -268,3 +268,28 @@ describe("DEF-52 the entity map has room: the legend is never clipped, the contr
     expect(legend.closest(".entity-graph__map")).not.toBeNull();
   });
 });
+
+describe("DEF-51 Russian wording on the entity page", () => {
+  it("an incoming relation reads «читает из этой сущности»; a document status is in Russian", async () => {
+    const HUB = summary({ id: "ent:system:SYS-HUB", kind: "system", kind_label: "Система", key: "SYS-HUB", name: "Центральная шина", degree: 3 });
+    const RELATIONS: EntityDetail["relations"] = [
+      { id: "i1", predicate: "reads_from", predicate_label: "читает из", direction: "in", other: FLOW, status: "verified", evidence: [evidence()] },
+      { id: "i2", predicate: "writes_to", predicate_label: "записывает в", direction: "in", other: ARIS, status: "deprecated", evidence: [evidence({ status: "deprecated" })] },
+      { id: "i3", predicate: "applies_to", predicate_label: "применяется к", direction: "in", other: OLD, status: "verified", evidence: [evidence()] },
+    ];
+    mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(HUB.id)}/neighbors`), body: near([HUB, FLOW], [edge("i1", FLOW, HUB, "reads_from", "verified", "читает из")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(HUB.id)}(\\?|$)`), body: detail(HUB, RELATIONS) },
+      { path: /\/api\/entity-graph\/entities/, body: page([HUB, FLOW]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(HUB.id)}&status=all`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность Центральная шина" });
+    expect(panel).toHaveTextContent("ARIS → Catalog читает из этой сущности");
+    expect(panel).toHaveTextContent("ARIS записывает в эту сущность");
+    expect(panel).toHaveTextContent("Старая шина применяется к этой сущности");
+    expect(panel).not.toHaveTextContent(/из эту сущность|к эту сущность/);
+    expect(panel).toHaveTextContent("документ: устарел");
+    expect(panel).not.toHaveTextContent("документ: deprecated");
+    expect(screen.getByRole("checkbox", { name: "Показать гипотезы (не подтверждены)" })).toBeInTheDocument();
+  });
+});

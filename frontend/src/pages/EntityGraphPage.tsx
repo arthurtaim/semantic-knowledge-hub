@@ -25,6 +25,7 @@ import {
   ENTITY_LABELS,
   ENTITY_STATUS_LABEL,
   HYPOTHESIS_PREFIX,
+  INCOMING_PHRASE,
   PREDICATE_LABEL,
   describeEntityEdge,
   describeEntityNode,
@@ -36,7 +37,7 @@ import {
 } from "../lib/entityGraph";
 import { layoutGraph } from "../lib/graph";
 import { useNodePositions } from "../lib/graphPositions";
-import { pluralRu } from "../lib/labels";
+import { pluralRu, STATUS_LABEL } from "../lib/labels";
 import { quoteHref } from "../lib/quoteLink";
 
 /**
@@ -232,7 +233,7 @@ export function EntityGraphPage() {
             </label>
             <label className="entity-graph__toggle">
               <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Показать гипотезы (не
-              подтверждено)
+              подтверждены)
             </label>
           </form>
           <p className="muted entity-graph__scope">
@@ -370,14 +371,18 @@ function Evidence({ evidence }: { evidence: EntityEvidence }) {
         <Link to={quoteHref(evidence.url, evidence.excerpt, evidence.section, evidence.start_offset)}>{evidence.document_title}</Link> · ревизия{" "}
         {shortRevision(evidence.revision)}
         {evidence.section ? ` · раздел «${evidence.section}»` : ""}
-        {evidence.status !== "approved" ? ` · документ: ${evidence.status}` : ""}
+        {evidence.status !== "approved" ? ` · документ: ${(STATUS_LABEL[evidence.status as keyof typeof STATUS_LABEL] ?? evidence.status).toLocaleLowerCase("ru")}` : ""}
       </p>
     </div>
   );
 }
 
+function incoming(rel: EntityRelationView): string {
+  return INCOMING_PHRASE[rel.predicate] ?? `${rel.predicate_label} (эта сущность)`;
+}
+
 function relationName(rel: EntityRelationView, self: string): string {
-  return rel.direction === "out" ? `${rel.predicate_label} ${rel.other.name}` : `${rel.other.name} ${rel.predicate_label} ${self}`;
+  return rel.direction === "out" ? `${rel.predicate_label} ${rel.other.name}` : `${rel.other.name} ${incoming(rel)} («${self}»)`;
 }
 
 function EntityInspector({
@@ -453,7 +458,7 @@ function EntityInspector({
             <p className="entity-relation__head">
               {rel.direction === "in" ? (
                 <>
-                  <Link to={`/graph/entities?entity=${encodeURIComponent(rel.other.id)}`}>{rel.other.name}</Link> {rel.predicate_label} эту сущность
+                  <Link to={`/graph/entities?entity=${encodeURIComponent(rel.other.id)}`}>{rel.other.name}</Link> {incoming(rel)}
                 </>
               ) : (
                 <>
