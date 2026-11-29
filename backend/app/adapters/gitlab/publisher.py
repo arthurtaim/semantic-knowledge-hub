@@ -434,10 +434,32 @@ class GitLabMRPublisher:
         state = "connected" if repo_status.state == "connected" else "error"
         if self._allowed is not None:
             details["write_allowed_project_ids"] = ",".join(sorted(self._allowed))
+        if state == "error":
+            message = (
+                "Запись в GitLab недоступна, пока не работает чтение репозитория знаний: "
+                f"{repo_status.human_readable_message}"
+            )
+        elif self._allowed is not None:
             try:
                 resolved = await self._repository.resolve_project_numeric_id()
-            except GitLabError:
-                resolved = None
+            except GitLabError as exc:
+                return IntegrationStatus(
+                    name="gitlab_proposals",
+                    title="GitLab Merge Requests для предложений",
+                    kind="proposal_publisher",
+                    state="error",
+                    capabilities=[
+                        "create_branch",
+                        "commit",
+                        "open_merge_request",
+                        "read_merge_request_state",
+                    ],
+                    details={**details, "error_code": exc.code},
+                    human_readable_message=(
+                        f"Запись недоступна: не удалось определить числовой ID проекта для проверки цели записи "
+                        f"({exc.message}). Ничего не записывается, пока проверка не пройдёт."
+                    ),
+                )
             if resolved is None or resolved not in self._allowed:
                 state = "error"
                 message = (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -81,7 +82,10 @@ async def integrations_status(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.view_system))],
 ) -> IntegrationsResponse:
-    await container.knowledge.snapshot(user)  # make document counts current
+    # Fail closed for knowledge, not for diagnostics: every integration still reports its own state, and
+    # the repository's status says what is wrong and what to fix.
+    with suppress(RepositoryUnavailableError):
+        await container.knowledge.snapshot(user)  # make document counts current
     return await container.integrations.status()
 
 

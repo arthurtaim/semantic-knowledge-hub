@@ -43,6 +43,7 @@ class FakeGitLab:
         self.requests: list[httpx.Request] = []
         self.fail: dict[str, list[int]] = {}
         self.project_numeric_id: int | None = 42
+        self.reject_all: int | None = None  # e.g. 401: every request refused (invalid / revoked token)
 
     def _maybe_fail(self, key: str) -> httpx.Response | None:
         queue = self.fail.get(key)
@@ -53,6 +54,8 @@ class FakeGitLab:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         assert request.headers["PRIVATE-TOKEN"] == TOKEN
+        if self.reject_all:
+            return httpx.Response(self.reject_all, json={"message": f"{self.reject_all} Unauthorized"})
         path = request.url.path
         params = request.url.params
         if path == PROJECT:
@@ -62,6 +65,9 @@ class FakeGitLab:
             failure = self._maybe_fail("tree")
             if failure:
                 return failure
+            wanted = params.get("path")
+            if wanted and not any(p.startswith(f"{wanted}/") for p in self.files):
+                return httpx.Response(404, json={"message": "404 invalid revision or path Not Found"})
             items = [
                 {"type": "blob", "path": p, "id": f"blob-{p}-{len(v['content'])}"}
                 for p, v in sorted(self.files.items())
@@ -695,3 +701,90 @@ def test_a_long_reason_is_shortened_at_a_phrase_boundary_outside_quotes() -> Non
 def test_summary_line(text: str, limit: int, expected: str) -> None:
     assert summary_line(text, limit) == expected
     assert len(summary_line(text, limit)) <= limit
+
+
+# --- D2: the Integrations page stays usable and says what to fix ----------------------------------------
+def _gitlab_client(
+    client_factory: Callable[..., TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    fake: FakeGitLab,
+    **settings: Any,
+) -> TestClient:
+    original = GitLabClient.__init__
+
+    def patched(self: GitLabClient, **kwargs: Any) -> None:
+        kwargs["transport"] = httpx.MockTransport(fake.handler)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(GitLabClient, "__init__", patched)
+    base: dict[str, Any] = {
+        "integration_profile": "live_read_only",
+        "knowledge_backend": "gitlab",
+        "gitlab_url": "https://gitlab.internal.example:8443",
+        "gitlab_project_id": "42",
+        "gitlab_token": TOKEN,
+        "gitlab_knowledge_path": "docs",
+        "gitlab_refresh_seconds": 0,
+    }
+    return client_factory(**{**base, **settings})
+
+
+def test_integrations_status_stays_usable_with_an_invalid_token(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.reject_all = 401
+    client = _gitlab_client(client_factory, monkeypatch, fake)
+    response = client.get("/api/integrations/status")
+    assert response.status_code == 200, response.text
+    items = {i["name"]: i for i in response.json()["items"]}
+    gitlab = items["gitlab_knowledge"]
+    assert gitlab["state"] == "error" and gitlab["details"]["error_code"] == "gitlab_auth_failed"
+    assert (
+        "GITLAB_TOKEN_FILE" in gitlab["details"]["action"]
+        and "Что сделать" in gitlab["human_readable_message"]
+    )
+    assert {"search_index", "ai_provider", "task_system"} <= set(items)  # the rest of the page still renders
+    assert TOKEN not in response.text
+    assert client.get("/api/documents").status_code == 503  # knowledge itself stays fail-closed
+
+
+def test_integrations_status_names_a_missing_knowledge_path(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    client = _gitlab_client(client_factory, monkeypatch, fake, gitlab_knowledge_path="no-such-dir")
+    response = client.get("/api/integrations/status")
+    assert response.status_code == 200, response.text
+    gitlab = {i["name"]: i for i in response.json()["items"]}["gitlab_knowledge"]
+    assert gitlab["state"] == "error"
+    assert gitlab["details"]["error_code"] == "gitlab_knowledge_path_not_found"
+    assert (
+        "no-such-dir" in gitlab["human_readable_message"]
+        and "GITLAB_KNOWLEDGE_PATH" in gitlab["details"]["action"]
+    )
+    index = client.get("/api/index/status").json()
+    assert index["state"] == "error" and "no-such-dir" in index["message"]
+    documents = client.get("/api/documents")
+    assert documents.status_code == 503 and documents.json()["code"] == "gitlab_knowledge_path_not_found"
+
+
+def test_write_status_reports_the_repository_failure_not_the_allowlist(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.reject_all = 401
+    client = _gitlab_client(
+        client_factory,
+        monkeypatch,
+        fake,
+        integration_profile="live_write_staging",
+        gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
+    )
+    proposals = {i["name"]: i for i in client.get("/api/integrations/status").json()["items"]}[
+        "gitlab_proposals"
+    ]
+    assert proposals["state"] == "error"
+    assert "GITLAB_WRITE_ALLOWED_PROJECT_IDS" not in proposals["human_readable_message"]
+    assert "401" in proposals["human_readable_message"] or "токен" in proposals["human_readable_message"]

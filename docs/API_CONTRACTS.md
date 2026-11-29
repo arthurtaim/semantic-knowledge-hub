@@ -6,7 +6,7 @@ These are proposed MVP HTTP contracts. Claude Code may refine field details but 
 
 ## 1. Health and integrations
 - `GET /api/health` -> `{ "status": "ok", "mode": "local_demo" }` (no secrets).
-- `GET /api/integrations/status` -> provider status list with `name`, `state` (`connected|disabled|mock|error`), `capabilities`, `human_readable_message`. Never report `connected` solely because an environment variable is set; probe if enabled.
+- `GET /api/integrations/status` -> provider status list with `name`, `state` (`connected|disabled|mock|error`), `capabilities`, `human_readable_message`. Never report `connected` solely because an environment variable is set; probe if enabled. Always answers 200: a knowledge repository that fails closed (invalid token, no access, missing knowledge path) does not fail the endpoint — its item is `error` with `details.error_code` (e.g. `gitlab_auth_failed`, `gitlab_knowledge_path_not_found`) and `details.action` (what to check; settings are named, values never shown), while knowledge endpoints themselves stay `503`.
 
 ## 2. Knowledge
 - `GET /api/documents?query=&type=&status=&owner=&source=&page=1&size=20` -> `{items:[DocumentSummary],total,page,size}`.
