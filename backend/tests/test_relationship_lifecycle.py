@@ -1,9 +1,11 @@
 """M10 candidate lifecycle remediation (independent audit M8–M10 at b86da94, agent D): DEF-44 (a rejection needs a
-reason). Synthetic documents only."""
+reason), the additive store schema v2. Synthetic documents only."""
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,3 +63,106 @@ def test_def44_a_stale_revision_is_still_reported_before_the_missing_reason(
     cand = _one(client, "DEMO-RD-B")
     outdated = review(client, {**cand, "revision": 7}, "reject")
     assert outdated.status_code == 409 and outdated.json()["code"] == "stale_revision"
+
+
+# --- store schema v2: additive, one transaction, safe on existing data --------------------------------------------------
+def _v1_store(path: Path) -> None:
+    """An app_state written by the v1 build: the v1 tables, one run, one candidate with an event and a suppression."""
+    from app.services.relationship_discovery import store as module
+
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE rd_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for statement in module._SCHEMA:
+        conn.execute(statement)
+    conn.execute("INSERT INTO rd_meta VALUES ('schema_version', '1')")
+    conn.execute(
+        "INSERT INTO rd_runs (id, actor, mode, state, scope_json, created_at, documents_total, documents_done, "
+        "candidates) VALUES ('r1', 'u', 'rules', 'completed', '[]', 1.0, 3, 3, 1)"
+    )
+    conn.execute(
+        "INSERT INTO rd_candidates (id, run_id, source_doc_id, source_revision, source_status, triple_key, "
+        "subject_json, predicate, object_json, start_offset, end_offset, excerpt, excerpt_hash, method, certainty, "
+        "explanation, review_state, revision, created_at, updated_at) VALUES ('c1', 'r1', 'D', 'rev1', 'approved', "
+        "'a|writes_to|b', '{}', 'writes_to', '{}', 0, 5, 'x', 'h', 'rule', 'explicit', 'e', 'rejected', 2, 1.0, 1.0)"
+    )
+    conn.execute(
+        "INSERT INTO rd_events (candidate_id, actor, action, before_json, after_json, reason, request_id, "
+        "source_revision, created_at) VALUES ('c1', 'u', 'reject', '{}', '{}', 'нет', NULL, 'rev1', 1.0)"
+    )
+    conn.execute("INSERT INTO rd_suppressions VALUES ('D', 'a|writes_to|b', 'c1', 'u', 1.0)")
+    conn.commit()
+    conn.close()
+
+
+def _columns_of(path: Path, table: str) -> set[str]:
+    with sqlite3.connect(path) as conn:
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def test_v2_migration_keeps_v1_data_and_only_adds(tmp_path: Path) -> None:
+    from app.services.relationship_discovery.store import DiscoveryCandidateStore
+
+    path = tmp_path / "app_state.sqlite3"
+    _v1_store(path)
+    store = DiscoveryCandidateStore(path)
+    assert store.schema_version() == 2
+    run_row = store.run("r1")
+    assert run_row is not None and run_row["candidates"] == 1 and run_row["documents_total"] == 3
+    counters = ("documents_model", "documents_rules_only", "documents_failed", "superseded")
+    assert [run_row[k] for k in counters] == [0, 0, 0, 0]
+    cand = store.candidate("c1")
+    assert cand is not None and cand["review_state"] == "rejected" and cand["revision"] == 2
+    events = [(e["action"], e["reason"], e["proposal_id"]) for e in store.events("c1")]
+    assert events == [("reject", "нет", None)]
+    assert store.suppressed("D", "a|writes_to|b")
+    assert not store.superseded("D", "rev1", "a|writes_to|b")
+    DiscoveryCandidateStore(path)  # idempotent re-open
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_a_failed_v2_step_leaves_the_v1_store_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.relationship_discovery import store as module
+
+    path = tmp_path / "app_state.sqlite3"
+    _v1_store(path)
+    monkeypatch.setattr(module, "_MIGRATIONS", {2: [*module._MIGRATIONS[2], "CREATE TABLE broken (oops"]})
+    with pytest.raises(sqlite3.Error):
+        module.DiscoveryCandidateStore(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT value FROM rd_meta WHERE key = 'schema_version'").fetchone() == ("1",)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "rd_superseded" not in tables and "documents_model" not in _columns_of(path, "rd_runs")
+    assert "proposal_id" not in _columns_of(path, "rd_events")
+    monkeypatch.undo()
+    assert module.DiscoveryCandidateStore(path).schema_version() == 2
+
+
+def test_a_draft_outcome_event_is_recorded_once_per_draft(tmp_path: Path) -> None:
+    from app.services.relationship_discovery.store import DiscoveryCandidateStore
+
+    path = tmp_path / "app_state.sqlite3"
+    _v1_store(path)
+    store = DiscoveryCandidateStore(path)
+    event = {
+        "actor": "reviewer",
+        "action": "draft_rejected",
+        "before_json": "{}",
+        "after_json": "{}",
+        "reason": None,
+        "request_id": None,
+        "source_revision": "rev1",
+        "created_at": 2.0,
+        "proposal_id": "p" * 32,
+    }
+    assert store.add_event("c1", **event) is True
+    # a concurrent reader observing the same outcome adds nothing; another draft is another outcome
+    assert store.add_event("c1", **event) is False
+    assert store.add_event("c1", **{**event, "proposal_id": "q" * 32}) is True
+    assert store.add_event("c1", **{**event, "action": "accept", "proposal_id": None}) is True
+    assert store.draft_outcomes() == {("c1", "p" * 32), ("c1", "q" * 32)}
+    with pytest.raises(sqlite3.IntegrityError):  # a malformed event is an error, never silently dropped
+        store.add_event("c1", **{**event, "actor": None, "proposal_id": "r" * 32})
