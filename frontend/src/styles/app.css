@@ -16207,6 +16207,10 @@ input.plan-task__title {
   color: var(--accent);
 }
 
+.candidate__endpoint--resolved {
+  color: var(--text-secondary);
+}
+
 .candidate__conflict {
   margin: var(--space-1) 0;
   color: var(--danger);

@@ -6,6 +6,7 @@ import type {
   CandidateReview,
   DiscoveryRun,
   DiscoveryStatus,
+  EntitySummary,
   PromotionPreview,
   PromotionResult,
   RelationCandidate,
@@ -13,7 +14,15 @@ import type {
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { GraphViewsNav } from "../components/GraphViewsNav";
 import { Button } from "../components/ui/Button";
-import { ENTITY_KIND_LABEL, ENTITY_KIND_ORDER, PREDICATE_LABEL, shortRevision } from "../lib/entityGraph";
+import {
+  ENTITY_KIND_LABEL,
+  ENTITY_KIND_ORDER,
+  PREDICATE_LABEL,
+  entityOptionLabel,
+  parseEntityId,
+  shortRevision,
+  useEntitySummaries,
+} from "../lib/entityGraph";
 import { pluralRu } from "../lib/labels";
 import { newRequestId } from "../lib/requestId";
 
@@ -61,6 +70,28 @@ function err(e: unknown): ApiError {
 /** What a preview depends on for one candidate: a reload that changes it makes the preview stale (DEF-33). */
 function previewKey(c: RelationCandidate): string {
   return `${c.revision}|${c.source_revision}|${c.review_state}`;
+}
+
+/** At most this many entity cards are read to name resolved ends and ambiguous options (the API has no batch). */
+const NAME_LOOKUP_LIMIT = 60;
+
+type EntityNames = ReadonlyMap<string, EntitySummary | null>;
+
+/** DEF-34: «STAGE» → the entity it resolved to — name (a link to its card), key, kind and scope. */
+function ResolvedEndpoint({ ep, names }: { ep: CandidateEndpoint; names: EntityNames }) {
+  if (ep.resolution !== "resolved" || !ep.entity_id) return null;
+  const found = names.get(ep.entity_id);
+  const { kind, key } = parseEntityId(ep.entity_id);
+  const href = `/graph/entities?entity=${encodeURIComponent(ep.entity_id)}`;
+  const kindLabel = found?.kind_label ?? (kind ? ENTITY_KIND_LABEL[kind] : null);
+  return (
+    <p className="candidate__endpoint candidate__endpoint--resolved">
+      «{ep.label}» → {found ? <Link to={href}>{found.name}</Link> : <Link to={href}>{key}</Link>}
+      {found ? ` · ${found.key}` : ""}
+      {kindLabel ? ` · ${kindLabel}` : ""}
+      {found?.scope ? ` · область ${found.scope}` : ""}
+    </p>
+  );
 }
 
 function endpointNote(ep: CandidateEndpoint): string | null {
@@ -210,6 +241,20 @@ export function RelationshipDiscoveryPage() {
     }
   }
 
+  // DEF-34: the names behind entity ids — resolved ends and the options of ambiguous ones (ambiguous first)
+  const entityIds = useMemo(() => {
+    const ambiguous: string[] = [];
+    const resolved: string[] = [];
+    for (const c of items ?? []) {
+      for (const ep of [c.subject, c.object]) {
+        if (ep.resolution === "ambiguous") ambiguous.push(...ep.candidates);
+        else if (ep.resolution === "resolved" && ep.entity_id) resolved.push(ep.entity_id);
+      }
+    }
+    return [...new Set([...ambiguous, ...resolved])].slice(0, NAME_LOOKUP_LIMIT);
+  }, [items]);
+  const names = useEntitySummaries(entityIds, "all");
+
   const groups = useMemo(() => {
     const map = new Map<string, RelationCandidate[]>();
     for (const item of items ?? []) map.set(item.source_doc_id, [...(map.get(item.source_doc_id) ?? []), item]);
@@ -300,6 +345,7 @@ export function RelationshipDiscoveryPage() {
                 });
               }}
               onReview={(payload) => void reviewOne(c, payload)}
+              names={names}
             />
           ))}
         </section>
@@ -364,11 +410,13 @@ function CandidateCard({
   selected,
   onSelect,
   onReview,
+  names,
 }: {
   candidate: RelationCandidate;
   selected: boolean;
   onSelect: (on: boolean) => void;
   onReview: (payload: Omit<CandidateReview, "expected_source_revision" | "expected_revision">) => void;
+  names: EntityNames;
 }) {
   const [reason, setReason] = useState("");
   const [choice, setChoice] = useState<Record<"subject" | "object", string>>({ subject: "", object: "" });
@@ -411,7 +459,9 @@ function CandidateCard({
           <p key={i} className="candidate__endpoint">
             {note}
           </p>
-        ) : null;
+        ) : (
+          <ResolvedEndpoint key={i} ep={ep} names={names} />
+        );
       })}
       {c.conflicts.map((x) => (
         <p key={x.source_doc_id + x.start_offset} className="candidate__conflict">
@@ -434,7 +484,7 @@ function CandidateCard({
                   <option value="">Выберите</option>
                   {c[side].candidates.map((id) => (
                     <option key={id} value={id}>
-                      {id}
+                      {entityOptionLabel(id, names.get(id))}
                     </option>
                   ))}
                 </select>

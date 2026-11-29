@@ -164,6 +164,20 @@ export function shortRevision(revision: string): string {
   return value.length > 10 ? `${value.slice(0, 10)}…` : value;
 }
 
+/** `ent:<kind>:<KEY>` → its kind and key: the id is stable, the name may change. */
+export function parseEntityId(id: string): { kind: EntityKind | null; key: string } {
+  const [prefix, kind, ...rest] = id.split(":");
+  if (prefix !== "ent" || !kind || !rest.length) return { kind: null, key: id };
+  return { kind: kind in ENTITY_KIND_LABEL ? (kind as EntityKind) : null, key: rest.join(":") };
+}
+
+/** «STAGE · SYS-STAGE-ARIS · область SYS-ARIS» from the card; «SYS-STAGE-ARIS · Система» from the id alone. */
+export function entityOptionLabel(id: string, found: EntitySummary | null | undefined): string {
+  if (found) return [found.name, found.key, found.scope ? `область ${found.scope}` : null].filter(Boolean).join(" · ");
+  const { kind, key } = parseEntityId(id);
+  return kind ? `${key} · ${ENTITY_KIND_LABEL[kind]}` : key;
+}
+
 /** The summary part of an entity card. */
 export function summaryOf(detail: EntityDetail): EntitySummary {
   const { id, kind, kind_label, key, name, aliases, status, degree, sources, synthetic, scope } = detail;

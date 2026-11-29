@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidatePage, PromotionPreview, RelationCandidate } from "../api/types";
 import { RelationshipDiscoveryPage } from "../pages/RelationshipDiscoveryPage";
-import { hypothesis } from "./entityReviewFixtures";
+import { detail, hypothesis, summary } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
 
 /* M8–M10 audit remediation of «Связи на проверке» (DEF-33, DEF-34, DEF-35, DEF-51): the preview is exactly what is
@@ -138,5 +138,50 @@ describe("DEF-33 drafts are created only for the selection a fresh preview showe
     await waitFor(() => expect(round).toBeGreaterThan(0));
     await waitFor(() => expect(screen.queryByRole("button", { name: /Создать черновики/ })).toBeNull());
     expect(screen.getByRole("button", { name: "Проверить отправку (1)" })).toBeEnabled();
+  });
+});
+
+describe("DEF-34 a card shows the entity each name resolved to", () => {
+  const ARIS_STAGE = summary({ id: "ent:system:SYS-STAGE-ARIS", kind: "system", kind_label: "Система", key: "SYS-STAGE-ARIS", name: "STAGE", scope: "SYS-ARIS" });
+  const CATIA_STAGE = summary({ id: "ent:system:SYS-STAGE-CATIA", kind: "system", kind_label: "Система", key: "SYS-STAGE-CATIA", name: "STAGE", scope: "SYS-CATIA" });
+  const RESOLVED = hypothesis({
+    id: "7".repeat(32),
+    subject: { label: "INT-AUD-D3", kind: "integration", resolution: "new", entity_id: null, candidates: [], proposed_key: "INT-AUD-D3" },
+    predicate: "reads_from",
+    predicate_label: "читает из",
+    object: { label: "STAGE", kind: "system", resolution: "resolved", entity_id: ARIS_STAGE.id, candidates: [], proposed_key: null },
+  });
+  const AMBIGUOUS = hypothesis({
+    id: "8".repeat(32),
+    source_doc_id: "DEMO-RD-B",
+    object: { label: "STAGE", kind: "system", resolution: "ambiguous", entity_id: null, candidates: [ARIS_STAGE.id, CATIA_STAGE.id], proposed_key: null },
+  });
+
+  it("names the resolved entity (link, name, key, kind, scope) and the options of an ambiguous name", async () => {
+    mockApi([
+      ...BASE,
+      { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) },
+      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-ARIS/, body: detail(ARIS_STAGE) },
+      { path: /\/api\/entity-graph\/entities\/ent%3Asystem%3ASYS-STAGE-CATIA/, body: detail(CATIA_STAGE) },
+    ]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
+    const link = await within(card).findByRole("link", { name: "STAGE" });
+    expect(link).toHaveAttribute("href", `/graph/entities?entity=${encodeURIComponent(ARIS_STAGE.id)}`);
+    expect(card).toHaveTextContent("«STAGE» → STAGE · SYS-STAGE-ARIS · Система · область SYS-ARIS");
+
+    const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
+    const select = within(ambiguous).getByLabelText("Какая сущность «STAGE»");
+    expect(await within(select).findByRole("option", { name: "STAGE · SYS-STAGE-CATIA · область SYS-CATIA" })).toHaveValue(CATIA_STAGE.id);
+    expect(within(select).getByRole("option", { name: "STAGE · SYS-STAGE-ARIS · область SYS-ARIS" })).toHaveValue(ARIS_STAGE.id);
+  });
+
+  it("without the entity card (hidden, unknown) the key and kind from the id are still shown", async () => {
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([RESOLVED, AMBIGUOUS]) }]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article", { name: /INT-AUD-D3 читает из STAGE/ });
+    expect(card).toHaveTextContent("«STAGE» → SYS-STAGE-ARIS · Система");
+    const ambiguous = screen.getByRole("article", { name: /INT-ARIS-CAT записывает в STAGE/ });
+    expect(within(within(ambiguous).getByLabelText("Какая сущность «STAGE»")).getByRole("option", { name: "SYS-STAGE-CATIA · Система" })).toBeInTheDocument();
   });
 });
