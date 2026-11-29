@@ -40,6 +40,17 @@ def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
 
+def _endpoint(url: str) -> str:
+    """`host:port` the backend will connect to: the port from the URL, else the scheme's default."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:  # an invalid port is reported by the URL checks; never crash the report
+        port = None
+    default = {"https": 443, "http": 80}.get(parts.scheme)
+    return f"{_host(url)}:{port or default}" if (port or default) else _host(url)
+
+
 def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
     checks: list[Check] = []
     hosts: list[str] = []
@@ -103,7 +114,7 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
         )
         ca("GitLab", "GITLAB_CA_BUNDLE", settings.gitlab_ca_bundle)
         if settings.gitlab_url:
-            hosts.append(f"{_host(settings.gitlab_url)}:443 (GitLab REST API v4)")
+            hosts.append(f"{_endpoint(settings.gitlab_url)} (GitLab REST API v4)")
         add(
             "GitLab",
             "запись (MR)",
@@ -112,6 +123,16 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
             if settings.gitlab_proposals_enabled
             else "выключена (GITLAB_PROPOSALS_ENABLED=false)",
         )
+        if settings.gitlab_proposals_enabled or settings.gitlab_write_allowed_project_ids:
+            allowed = ", ".join(settings.gitlab_write_allowed_project_id_list)
+            add(
+                "GitLab",
+                "разрешённые для записи проекты",
+                "info" if allowed else "warning",
+                f"ID {allowed} (GITLAB_WRITE_ALLOWED_PROJECT_IDS; другой проект — отказ до записи)"
+                if allowed
+                else "не заданы (GITLAB_WRITE_ALLOWED_PROJECT_IDS): в реальный GitLab ничего не записывается",
+            )
     else:
         add("GitLab", "источник знаний", "info", "локальный workspace (KNOWLEDGE_BACKEND=local)")
 
@@ -157,7 +178,7 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
             else "per_user не реализован (нужен SSO)",
         )
         if settings.confluence_mcp_url:
-            hosts.append(f"{_host(settings.confluence_mcp_url)} (MCP Streamable HTTP)")
+            hosts.append(f"{_endpoint(settings.confluence_mcp_url)} (MCP Streamable HTTP)")
     else:
         add("Confluence MCP", "коннектор", "info", settings.confluence_connector)
     if not settings.confluence_rest_url:
@@ -189,7 +210,7 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
             _secret_state(settings, "confluence_rest_token"),
         )
         ca("Confluence REST", "CONFLUENCE_REST_CA_BUNDLE", settings.confluence_rest_ca_bundle)
-        hosts.append(f"{_host(settings.confluence_rest_url)} (Confluence DC REST, публикация)")
+        hosts.append(f"{_endpoint(settings.confluence_rest_url)} (Confluence DC REST, публикация)")
 
     # --- AI ------------------------------------------------------------------------------------
     if settings.ai_provider == "internal_api":
@@ -202,7 +223,7 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
         add("AI", "AI_API_KEY", "info", _secret_state(settings, "ai_api_key"))
         ca("AI", "AI_CA_BUNDLE", settings.ai_ca_bundle)
         if settings.ai_base_url:
-            hosts.append(f"{_host(settings.ai_base_url)} (OpenAI-совместимый API)")
+            hosts.append(f"{_endpoint(settings.ai_base_url)} (OpenAI-совместимый API)")
     elif settings.ai_provider == "claude_cli":
         problem = validate_worker_url(settings.claude_cli_worker_url)
         add(
@@ -222,7 +243,9 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
             else "не подтверждено — запуск будет отклонён",
         )
         add("AI", "токен Claude", "info", "хранится только в воркере (файл), backend его не получает")
-        hosts.append(f"{_host(settings.claude_cli_worker_url)} (воркер Claude Code CLI → Anthropic по HTTPS)")
+        hosts.append(
+            f"{_endpoint(settings.claude_cli_worker_url)} (воркер Claude Code CLI → Anthropic по HTTPS)"
+        )
     else:
         add("AI", "провайдер", "info", settings.ai_provider)
     return checks, hosts

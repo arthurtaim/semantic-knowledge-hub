@@ -10,7 +10,7 @@ import logging
 import ssl
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 from pydantic import SecretStr
@@ -105,7 +105,9 @@ class GitLabClient:
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._verify = verify
-        self._project = quote(project_id, safe="")
+        # Accept a numeric ID, a raw path (group/project) or the documented pre-encoded path (group%2Fproject):
+        # decode once, encode once — GitLab paths never contain a literal "%".
+        self._project = quote(unquote(project_id), safe="")
         self._token = token
         self._timeout = timeout_seconds
         self._max_retries = max_retries

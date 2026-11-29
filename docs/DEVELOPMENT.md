@@ -30,6 +30,9 @@ docker compose up --build -d      # или: make up
 - Порт публикуется только на `127.0.0.1` (переменная `BIND_ADDRESS`). При нелокальном адресе backend в режиме
   `local_demo` откажется стартовать.
 - Backend наружу не публикуется и работает в сети без выхода в интернет.
+- nginx интерфейса находит backend при каждом запросе через встроенный DNS Docker (`resolver 127.0.0.11`).
+  Интерфейс стартует и работает, пока backend запускается или перезапускается (`/api` в это время отвечает
+  502), и сам переключается на пересозданный backend. Вне Docker укажите в `frontend/nginx.conf` свой DNS.
 
 ```bash
 docker compose ps          # оба сервиса running, backend — healthy
@@ -226,6 +229,7 @@ cd frontend && npx playwright test                             # нужен за
 | `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 подсказок модели на пакет |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |
 | `GITLAB_PROPOSALS_ENABLED` | `false` | `true` — ветка + коммит + Draft MR (нужен `KNOWLEDGE_BACKEND=gitlab`; запрещено в `live_read_only`) |
+| `GITLAB_WRITE_ALLOWED_PROJECT_IDS` | пусто | Числовые ID проектов GitLab, в которые разрешена запись. Обязателен в `live_write_staging`: без него backend не стартует, другой проект — отказ `403 gitlab_write_target_not_allowed` до записи |
 | `DOCUMENT_TEMPLATES_DIR` | пусто | Каталог шаблонов; пусто — встроенные `backend/app/document_templates/` |
 | `CONFLUENCE_REST_URL` | пусто | Confluence DC с context path; пусто — публикация выключена; задан — задания и dry-run (только чтение) |
 | `CONFLUENCE_REST_TOKEN_FILE` | пусто | Файл с **отдельным** токеном публикации (совпадение с токеном MCP блокирует старт) |

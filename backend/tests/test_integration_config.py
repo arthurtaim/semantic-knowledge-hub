@@ -125,3 +125,41 @@ def test_preflight_reports_integration_gaps_without_secrets(
     assert any("mcp.test.example" in h for h in report["outbound_hosts"])
     tokens = {c["message"] for c in report["checks"] if c["item"] == "GITLAB_TOKEN"}
     assert tokens == {"задан (из файла)"}
+
+
+@pytest.mark.parametrize(
+    ("url", "endpoint"),
+    [
+        (
+            "https://gitlab.skh.test:8443",
+            "gitlab.skh.test:8443",
+        ),  # D3: a non-standard HTTPS port (real staging)
+        ("https://gitlab.test.example", "gitlab.test.example:443"),
+        ("https://GitLab.Test.Example:443/", "gitlab.test.example:443"),
+    ],
+)
+def test_preflight_reports_the_configured_gitlab_port(
+    url: str, endpoint: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clear_env(monkeypatch)
+    monkeypatch.setenv("INTEGRATION_PROFILE", "live_read_only")
+    monkeypatch.setenv("KNOWLEDGE_BACKEND", "gitlab")
+    monkeypatch.setenv("GITLAB_URL", url)
+    monkeypatch.setenv("GITLAB_PROJECT_ID", "group/knowledge")
+    monkeypatch.setenv("GITLAB_TOKEN_FILE", str(write(tmp_path / "gitlab_token", SECRET)))
+    _, hosts = preflight.run_checks(Settings())
+    assert f"{endpoint} (GitLab REST API v4)" in hosts
+
+
+def test_preflight_shows_ports_for_every_outbound_integration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _clear_env(monkeypatch)
+    monkeypatch.setenv("CONFLUENCE_CONNECTOR", "mcp")
+    monkeypatch.setenv("CONFLUENCE_MCP_URL", "https://mcp.test.example:9443/mcp")
+    monkeypatch.setenv("AI_PROVIDER", "internal_api")
+    monkeypatch.setenv("AI_BASE_URL", "https://ai.test.example/v1")
+    monkeypatch.setenv("AI_ALLOWED_HOSTS", "ai.test.example")
+    _, hosts = preflight.run_checks(Settings())
+    assert any(h.startswith("mcp.test.example:9443 ") for h in hosts), hosts
+    assert any(h.startswith("ai.test.example:443 ") for h in hosts), hosts

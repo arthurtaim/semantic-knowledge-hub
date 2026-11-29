@@ -55,7 +55,9 @@ MAX_PARALLEL_READS = 8
 MAX_TREE_PAGES = 500
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{7,64}$")
 # Access problems: cached content must not outlive a revoked permission.
-FAIL_CLOSED_CODES = frozenset({"gitlab_auth_failed", "gitlab_forbidden", "gitlab_not_found"})
+FAIL_CLOSED_CODES = frozenset(
+    {"gitlab_auth_failed", "gitlab_forbidden", "gitlab_not_found", "gitlab_knowledge_path_not_found"}
+)
 
 
 def _next_page_token(response: httpx.Response) -> str | None:
@@ -176,6 +178,41 @@ class GitLabKnowledgeRepository:
         web_url = self.merge_request_web_url_ok(payload.get("web_url"))
         self._project_web_url = web_url.rstrip("/") if web_url else None
 
+    def _path_missing(self) -> GitLabError:
+        return GitLabError(
+            "gitlab_knowledge_path_not_found",
+            f"Каталог знаний «{self._prefix}» не найден в ветке {self._branch} проекта "
+            f"{self._project_name or self._project_id}.",
+            404,
+        )
+
+    def _action(self, code: str) -> str:
+        """What the operator should check for a failed GitLab probe (settings by name, never values)."""
+        project = self._project_name or self._project_id
+        return {
+            "gitlab_auth_failed": "проверьте GITLAB_TOKEN_FILE: токен не отозван, не истёк и имеет область "
+            "read_api (для записи — api); новый токен подхватывается после перезапуска backend.",
+            "gitlab_forbidden": f"выдайте учётной записи токена доступ к проекту {project}: роль не ниже "
+            "Reporter (для записи — Developer).",
+            "gitlab_not_found": f"проверьте GITLAB_PROJECT_ID ({self._project_id}) и GITLAB_DEFAULT_BRANCH "
+            f"({self._branch}): проект или ветка не существуют либо токен их не видит.",
+            "gitlab_knowledge_path_not_found": "проверьте GITLAB_KNOWLEDGE_PATH — путь каталога с документами "
+            f"внутри репозитория, без ведущего «/»; сейчас задан «{self._prefix}».",
+            "gitlab_unreachable": f"проверьте GITLAB_URL ({self._client.host}), DNS и сеть до GitLab; при "
+            "ошибке сертификата — GITLAB_CA_BUNDLE.",
+            "gitlab_timeout": "GitLab не ответил вовремя: проверьте его состояние и GITLAB_TIMEOUT_SECONDS.",
+            "gitlab_rate_limited": "GitLab ограничил частоту запросов: повторите проверку позже.",
+            "gitlab_unavailable": "GitLab отвечает ошибкой сервера: проверьте его состояние и повторите позже.",
+        }.get(code, "проверьте настройки GITLAB_* и журнал backend.")
+
+    async def resolve_project_numeric_id(self) -> str | None:
+        """Numeric ID GitLab reports for the configured project (ID or path). None: no usable answer."""
+        payload = json_body(await self._client.request("GET", self._client.project_path()))
+        value = payload.get("id") if isinstance(payload, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).isdigit():
+            return None
+        return str(value)
+
     async def _list_markdown_files(self) -> list[dict[str, Any]]:
         """Walk the repository tree. Uses keyset pagination (recommended by GitLab for the tree
         endpoint: `pagination=keyset`, next page via the `Link` header's `page_token`) and falls back
@@ -193,9 +230,15 @@ class GitLabKnowledgeRepository:
                 params["pagination"] = "keyset"
                 if page_token:
                     params["page_token"] = page_token
-            response = await self._client.request(
-                "GET", self._client.project_path("/repository/tree"), params=params
-            )
+            try:
+                response = await self._client.request(
+                    "GET", self._client.project_path("/repository/tree"), params=params
+                )
+            except GitLabError as exc:
+                # The branch was just read, so a 404 of the tree means the knowledge directory is missing.
+                if exc.code == "gitlab_not_found" and self._prefix and not entries:
+                    raise self._path_missing() from exc
+                raise
             batch = json_body(response)
             if not isinstance(batch, list):
                 raise GitLabError(
@@ -605,13 +648,23 @@ class GitLabKnowledgeRepository:
             await self._client.request(
                 "GET", self._client.project_path(f"/repository/branches/{quote(self._branch, safe='')}")
             )
+            if self._prefix:  # the knowledge directory itself must exist on the branch
+                try:
+                    await self._client.request(
+                        "GET",
+                        self._client.project_path("/repository/tree"),
+                        params={"ref": self._branch, "path": self._prefix, "per_page": 1},
+                    )
+                except GitLabError as exc:
+                    raise self._path_missing() if exc.code == "gitlab_not_found" else exc from exc
         except GitLabError as exc:
+            action = self._action(exc.code)
             return IntegrationStatus(
                 **base,
                 state="error",
                 capabilities=[],
-                details=details,
-                human_readable_message=f"GitLab настроен, но проверка не прошла: {exc.message}",
+                details={**details, "error_code": exc.code, "action": action},
+                human_readable_message=f"GitLab настроен, но проверка не прошла: {exc.message} Что сделать: {action}",
             )
         count = len(self._snapshot.documents) if self._snapshot else 0
         if self._project_name:

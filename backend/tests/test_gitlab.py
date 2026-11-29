@@ -16,10 +16,10 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.adapters.gitlab.client import GitLabClient, GitLabError, validate_gitlab_config
-from app.adapters.gitlab.publisher import GitLabMRPublisher, branch_name
+from app.adapters.gitlab.publisher import GitLabMRPublisher, branch_name, summary_line
 from app.adapters.gitlab.repository import GitLabKnowledgeRepository
 from app.adapters.knowledge.base import RepositoryUnavailableError
-from app.adapters.publishers.base import ProposalForPublication, PublisherDisabledError
+from app.adapters.publishers.base import ProposalForPublication, PublicationError, PublisherDisabledError
 from app.domain.models import UserContext
 from tests.conftest import FIXTURES_DIR, make_doc
 
@@ -42,6 +42,8 @@ class FakeGitLab:
         self.mrs: list[dict[str, Any]] = []
         self.requests: list[httpx.Request] = []
         self.fail: dict[str, list[int]] = {}
+        self.project_numeric_id: int | None = 42
+        self.reject_all: int | None = None  # e.g. 401: every request refused (invalid / revoked token)
 
     def _maybe_fail(self, key: str) -> httpx.Response | None:
         queue = self.fail.get(key)
@@ -52,14 +54,20 @@ class FakeGitLab:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         assert request.headers["PRIVATE-TOKEN"] == TOKEN
+        if self.reject_all:
+            return httpx.Response(self.reject_all, json={"message": f"{self.reject_all} Unauthorized"})
         path = request.url.path
         params = request.url.params
         if path == PROJECT:
-            return self._maybe_fail("project") or httpx.Response(200, json={"id": 42})
+            body = {} if self.project_numeric_id is None else {"id": self.project_numeric_id}
+            return self._maybe_fail("project") or httpx.Response(200, json=body)
         if path == f"{PROJECT}/repository/tree":
             failure = self._maybe_fail("tree")
             if failure:
                 return failure
+            wanted = params.get("path")
+            if wanted and not any(p.startswith(f"{wanted}/") for p in self.files):
+                return httpx.Response(404, json={"message": "404 invalid revision or path Not Found"})
             items = [
                 {"type": "blob", "path": p, "id": f"blob-{p}-{len(v['content'])}"}
                 for p, v in sorted(self.files.items())
@@ -141,6 +149,7 @@ class FakeGitLab:
                 "web_url": f"https://gitlab.internal.example/kb/-/merge_requests/{len(self.mrs) + 1}",
                 "source_branch": body["source_branch"],
                 "state": "opened",
+                "title": body["title"],
             }
             self.mrs.append(mr)
             return httpx.Response(201, json=mr)
@@ -314,6 +323,7 @@ def test_end_to_end_open_mr_through_api(
         gitlab_project_id="42",
         gitlab_token=TOKEN,
         gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
         gitlab_refresh_seconds=0,
     )
     items = client.get("/api/documents").json()["items"]
@@ -498,3 +508,283 @@ def test_mr_creation_failure_without_mr_is_an_error() -> None:
     with pytest.raises(PublisherDisabledError) as exc:
         asyncio.run(GitLabMRPublisher(repo).publish_proposal(proposal, USER))
     assert exc.value.code == "gitlab_mr_rejected" and not exc.value.uncertain
+
+
+def _writes(fake: FakeGitLab) -> list[httpx.Request]:
+    return [r for r in fake.requests if r.method not in ("GET", "HEAD")]
+
+
+def test_publisher_refuses_a_project_outside_the_write_allowlist() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    publisher = GitLabMRPublisher(repo, allowed_project_ids=frozenset({"7"}))
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(publisher.publish_proposal(proposal_for(repo), USER))
+    assert info.value.code == "gitlab_write_target_not_allowed"
+    assert info.value.retryable is False
+    assert _writes(fake) == [] and fake.branches == {"main"} and fake.mrs == []
+
+
+def test_publisher_writes_only_after_resolving_an_allowlisted_project() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    result = asyncio.run(
+        GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(
+            proposal_for(repo), USER
+        )
+    )
+    assert result.state == "created" and len(fake.mrs) == 1
+    first_write = next(i for i, r in enumerate(fake.requests) if r.method not in ("GET", "HEAD"))
+    assert any(r.url.path == PROJECT for r in fake.requests[:first_write]), "target resolved before writing"
+
+
+@pytest.mark.parametrize("numeric_id", [None, 99])
+def test_publisher_fails_closed_when_the_target_is_unknown_or_different(numeric_id: int | None) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.project_numeric_id = numeric_id  # no id in the answer / the path resolves to another project
+    repo = make_repo(fake)
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(
+                proposal_for(repo), USER
+            )
+        )
+    assert info.value.code == "gitlab_write_target_not_allowed"
+    assert _writes(fake) == []
+
+
+def test_publisher_fails_closed_when_the_project_cannot_be_read() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    proposal = proposal_for(repo)  # reads the snapshot first; the project lookup fails only afterwards
+    fake.fail["project"] = [404]
+    with pytest.raises(PublicationError):
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).publish_proposal(proposal, USER)
+        )
+    assert _writes(fake) == []
+
+
+def test_empty_allowlist_refuses_every_write() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    with pytest.raises(PublicationError) as info:
+        asyncio.run(
+            GitLabMRPublisher(repo, allowed_project_ids=frozenset()).publish_proposal(
+                proposal_for(repo), USER
+            )
+        )
+    assert info.value.code == "gitlab_write_target_not_allowed" and _writes(fake) == []
+
+
+def test_publisher_status_shows_the_write_target_check() -> None:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    allowed = asyncio.run(GitLabMRPublisher(repo, allowed_project_ids=frozenset({"42"})).status())
+    assert allowed.state == "connected" and allowed.details["write_allowed_project_ids"] == "42"
+    refused = asyncio.run(GitLabMRPublisher(repo, allowed_project_ids=frozenset({"7"})).status())
+    assert refused.state == "error" and "42" in refused.human_readable_message
+
+
+def test_api_submit_to_a_foreign_project_is_refused_with_403(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    original = GitLabClient.__init__
+
+    def patched(self: GitLabClient, **kwargs: Any) -> None:
+        kwargs["transport"] = httpx.MockTransport(fake.handler)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(GitLabClient, "__init__", patched)
+    client = client_factory(
+        integration_profile="live_write_staging",
+        knowledge_backend="gitlab",
+        gitlab_url="https://gitlab.internal.example",
+        gitlab_project_id="42",
+        gitlab_token=TOKEN,
+        gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
+        gitlab_refresh_seconds=0,
+    )
+    doc = client.get(f"/api/documents/{client.get('/api/documents').json()['items'][0]['id']}").json()
+    draft = client.post(
+        "/api/drafts",
+        json={
+            "document_id": doc["id"],
+            "base_revision": doc["revision"],
+            "proposed_content": doc["raw"] + "\nX\n",
+            "reason": "guard test",
+        },
+    ).json()
+    client.post(f"/api/drafts/{draft['id']}/mark-ready")
+    fake.project_numeric_id = 99  # GitLab now resolves the configured project to a different one
+    refused = client.post(f"/api/drafts/{draft['id']}/submit")
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["code"] == "gitlab_write_target_not_allowed"
+    assert _writes(fake) == []
+    assert client.get(f"/api/drafts/{draft['id']}").json()["status"] == "submission_failed"
+
+
+@pytest.mark.parametrize("project_id", ["group%2Fknowledge", "group/knowledge", "GROUP%2fknowledge"])
+def test_project_path_is_encoded_exactly_once(project_id: str) -> None:
+    """Found on a real GitLab CE: a documented pre-encoded path (`group%2Fknowledge`) was sent as
+    `group%252Fknowledge` → 404. Both the raw and the pre-encoded form address the same project."""
+    client = GitLabClient(
+        base_url="https://gitlab.internal.example", project_id=project_id, token=SecretStr(TOKEN)
+    )
+    expected = (
+        "/api/v4/projects/GROUP%2Fknowledge"
+        if project_id.startswith("GROUP")
+        else "/api/v4/projects/group%2Fknowledge"
+    )
+    assert client.project_path() == expected
+    assert client.project_path("/repository/tree").endswith("%2Fknowledge/repository/tree")
+
+
+def test_numeric_project_id_is_unchanged() -> None:
+    client = GitLabClient(base_url="https://gitlab.internal.example", project_id="42", token=SecretStr(TOKEN))
+    assert client.project_path() == PROJECT
+
+
+# --- D5: titles and commit subjects are shortened at a phrase boundary, never mid-phrase -------------------
+M10_REASON = (
+    "Обнаружение связей: 1 связ. из документа «Документ E2E 1128164310» — принято на ревью кандидатов."
+)
+LONG_DOC_TITLE = (
+    "Очень длинное название документа о потоках данных, атрибутах, ограничениях качества витрины, "
+    "правилах обновления, источниках, владельцах и всех согласованиях команды семантического слоя"
+)
+
+
+def _title_and_subject(reason: str) -> tuple[str, str]:
+    fake = FakeGitLab(fixture_files())
+    repo = make_repo(fake)
+    asyncio.run(GitLabMRPublisher(repo).publish_proposal(proposal_for(repo, reason=reason), USER))
+    return fake.mrs[0]["title"], fake.commits[0]["message"].splitlines()[0]
+
+
+def _assert_cut_at_boundary(shortened: str, full: str) -> None:
+    assert shortened.endswith("…"), shortened
+    kept = shortened[:-1]
+    assert full.startswith(kept) and kept.count("«") == kept.count("»"), kept
+    assert full[len(kept) :].startswith((" — ", ", ", "; ", ": ", ". ", " ")), f"cut mid-word: {kept!r}"
+
+
+def test_m10_merge_request_title_keeps_the_whole_reason() -> None:
+    """Found on a real GitLab (MR !11): `reason[:80]` cut the M10 reason to «… — принято на»."""
+    title, subject = _title_and_subject(M10_REASON)
+    assert title.endswith("— принято на ревью кандидатов."), title
+    assert subject.endswith("— принято на ревью кандидатов."), subject
+
+
+def test_a_long_reason_is_shortened_at_a_phrase_boundary_outside_quotes() -> None:
+    reason = f"Обнаружение связей: 3 связ. из документа «{LONG_DOC_TITLE}» — принято на ревью кандидатов."
+    title, subject = _title_and_subject(reason)
+    assert len(title) <= 255
+    _assert_cut_at_boundary(title.split(" — ", 1)[1], reason)
+    _assert_cut_at_boundary(subject.split(": ", 1)[1], reason)
+
+
+@pytest.mark.parametrize(
+    ("text", "limit", "expected"),
+    [
+        ("Короткая причина", 80, "Короткая причина"),
+        ("Первая строка\nвторая строка", 80, "Первая строка"),
+        ("  лишние   пробелы  ", 80, "лишние пробелы"),
+        ("", 80, ""),
+        ("Уточнение правил, добавлены примеры и ограничения качества", 30, "Уточнение правил…"),
+        ("слово " * 20, 25, "слово слово слово слово…"),
+        ("Сверхдлинноесловобезпробеловкотороенельзяразрезатькрасиво", 20, "Сверхдлинноесловобе…"),
+    ],
+)
+def test_summary_line(text: str, limit: int, expected: str) -> None:
+    assert summary_line(text, limit) == expected
+    assert len(summary_line(text, limit)) <= limit
+
+
+# --- D2: the Integrations page stays usable and says what to fix ----------------------------------------
+def _gitlab_client(
+    client_factory: Callable[..., TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    fake: FakeGitLab,
+    **settings: Any,
+) -> TestClient:
+    original = GitLabClient.__init__
+
+    def patched(self: GitLabClient, **kwargs: Any) -> None:
+        kwargs["transport"] = httpx.MockTransport(fake.handler)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(GitLabClient, "__init__", patched)
+    base: dict[str, Any] = {
+        "integration_profile": "live_read_only",
+        "knowledge_backend": "gitlab",
+        "gitlab_url": "https://gitlab.internal.example:8443",
+        "gitlab_project_id": "42",
+        "gitlab_token": TOKEN,
+        "gitlab_knowledge_path": "docs",
+        "gitlab_refresh_seconds": 0,
+    }
+    return client_factory(**{**base, **settings})
+
+
+def test_integrations_status_stays_usable_with_an_invalid_token(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.reject_all = 401
+    client = _gitlab_client(client_factory, monkeypatch, fake)
+    response = client.get("/api/integrations/status")
+    assert response.status_code == 200, response.text
+    items = {i["name"]: i for i in response.json()["items"]}
+    gitlab = items["gitlab_knowledge"]
+    assert gitlab["state"] == "error" and gitlab["details"]["error_code"] == "gitlab_auth_failed"
+    assert (
+        "GITLAB_TOKEN_FILE" in gitlab["details"]["action"]
+        and "Что сделать" in gitlab["human_readable_message"]
+    )
+    assert {"search_index", "ai_provider", "task_system"} <= set(items)  # the rest of the page still renders
+    assert TOKEN not in response.text
+    assert client.get("/api/documents").status_code == 503  # knowledge itself stays fail-closed
+
+
+def test_integrations_status_names_a_missing_knowledge_path(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    client = _gitlab_client(client_factory, monkeypatch, fake, gitlab_knowledge_path="no-such-dir")
+    response = client.get("/api/integrations/status")
+    assert response.status_code == 200, response.text
+    gitlab = {i["name"]: i for i in response.json()["items"]}["gitlab_knowledge"]
+    assert gitlab["state"] == "error"
+    assert gitlab["details"]["error_code"] == "gitlab_knowledge_path_not_found"
+    assert (
+        "no-such-dir" in gitlab["human_readable_message"]
+        and "GITLAB_KNOWLEDGE_PATH" in gitlab["details"]["action"]
+    )
+    index = client.get("/api/index/status").json()
+    assert index["state"] == "error" and "no-such-dir" in index["message"]
+    documents = client.get("/api/documents")
+    assert documents.status_code == 503 and documents.json()["code"] == "gitlab_knowledge_path_not_found"
+
+
+def test_write_status_reports_the_repository_failure_not_the_allowlist(
+    client_factory: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeGitLab(fixture_files())
+    fake.reject_all = 401
+    client = _gitlab_client(
+        client_factory,
+        monkeypatch,
+        fake,
+        integration_profile="live_write_staging",
+        gitlab_proposals_enabled=True,
+        gitlab_write_allowed_project_ids="42",
+    )
+    proposals = {i["name"]: i for i in client.get("/api/integrations/status").json()["items"]}[
+        "gitlab_proposals"
+    ]
+    assert proposals["state"] == "error"
+    assert "GITLAB_WRITE_ALLOWED_PROJECT_IDS" not in proposals["human_readable_message"]
+    assert "401" in proposals["human_readable_message"] or "токен" in proposals["human_readable_message"]
