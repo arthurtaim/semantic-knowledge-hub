@@ -85,7 +85,7 @@ export function EntityGraphPage() {
     setListLoading(true);
     setListError(null);
     api
-      .entities({ kind: kind || undefined, q: q || undefined, status, limit: 50 })
+      .entities({ kind: kind || undefined, q: q || undefined, status, predicate: predicate || undefined, limit: 50 })
       .then((page) => {
         if (!active) return;
         setItems(page.items);
@@ -98,12 +98,12 @@ export function EntityGraphPage() {
     return () => {
       active = false;
     };
-  }, [kind, q, status]);
+  }, [kind, q, status, predicate]);
 
   async function loadMore() {
     if (!cursor) return;
     try {
-      const page = await api.entities({ kind: kind || undefined, q: q || undefined, status, limit: 50, cursor });
+      const page = await api.entities({ kind: kind || undefined, q: q || undefined, status, predicate: predicate || undefined, limit: 50, cursor });
       setItems((prev) => [...prev, ...page.items.filter((e) => !prev.some((p) => p.id === e.id))]);
       setCursor(page.next_cursor);
     } catch (err) {
@@ -242,7 +242,7 @@ export function EntityGraphPage() {
             {all
               ? "Показаны все объявленные сущности: неутверждённые и устаревшие отмечены."
               : "Показаны только подтверждённые сущности и связи из утверждённых документов."}
-            {predicate ? ` Показаны только связи «${PREDICATE_LABEL[predicate]}»: на карте, в карточке и в пути.` : ""}
+            {predicate ? ` Только сущности со связью «${PREDICATE_LABEL[predicate]}» и только такие связи — в списке, на карте, в карточке и в пути.` : ""}
           </p>
           {listLoading ? <Loading label="Загрузка сущностей…" /> : null}
           {listError ? <ErrorState error={listError} title="Сущности не загружены" /> : null}
@@ -414,7 +414,7 @@ function EntityInspector({
     let active = true;
     const timer = window.setTimeout(() => {
       api
-        .entities({ q, status, limit: PATH_SEARCH_LIMIT })
+        .entities({ q, status, predicate: predicate || undefined, limit: PATH_SEARCH_LIMIT })
         .then((result) => active && setFound({ items: result.items, total: result.total, failed: false }))
         .catch(() => active && setFound({ items: [], total: 0, failed: true }));
     }, PATH_SEARCH_DELAY_MS);
@@ -422,7 +422,7 @@ function EntityInspector({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [targetQuery, status]);
+  }, [targetQuery, status, predicate]);
   const options = (found ? found.items : candidates).filter((c) => c.id !== detail.id);
   const chosen = options.some((c) => c.id === target) ? target : "";
   const [path, setPath] = useState<EntityPath | null>(null);

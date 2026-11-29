@@ -178,7 +178,7 @@ describe("DEF-24 the entity page filters by relation type", () => {
     const panel = screen.getByRole("region", { name: "Сущность ARIS → Catalog" });
     expect(within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ })).toBeInTheDocument();
     expect(within(panel).queryByRole("listitem", { name: /читает из ARIS/ })).toBeNull();
-    expect(screen.getByText(/Показаны только связи «записывает в»/)).toBeInTheDocument();
+    expect(screen.getByText(/Только сущности со связью «записывает в» и только такие связи/)).toBeInTheDocument();
 
     await userEvent.selectOptions(within(panel).getByLabelText("Сущность назначения"), CAT.id);
     await userEvent.click(within(panel).getByRole("button", { name: "Найти путь" }));
@@ -204,6 +204,31 @@ describe("DEF-24 the entity page filters by relation type", () => {
     renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}&predicate=drop_table`, ROUTES);
     await waitFor(() => expect(again.some((c) => c.url.includes("/neighbors"))).toBe(true));
     expect(again.some((c) => c.url.includes("predicate="))).toBe(false);
+  });
+});
+
+describe("DEF-24 the entity list follows the relation type", () => {
+  it("asks the list, its next pages and the path search for entities with such a relation", async () => {
+    const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+    const calls = mockApi([
+      { path: /\/api\/entity-graph\/entities\?.*cursor=c1/, body: page([ARIS], 3) },
+      { path: /\/api\/entity-graph\/entities\?.*predicate=writes_to/, body: { ...page([FLOW, CAT], 3), next_cursor: "c1" } },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, CAT], [edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    const list = await screen.findByRole("list", { name: "Сущности" });
+    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    await userEvent.selectOptions(screen.getByLabelText("Тип связи"), "writes_to");
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(calls.filter((c) => /\/entities\?/.test(c.url)).at(-1)?.url).toContain("predicate=writes_to");
+    await userEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
+    expect(calls.find((c) => c.url.includes("cursor=c1"))?.url).toContain("predicate=writes_to");
+    const panel = screen.getByRole("region", { name: "Сущность ARIS → Catalog" });
+    await userEvent.type(within(panel).getByLabelText("Найти сущность назначения"), "Data");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("q=Data") && c.url.includes("predicate=writes_to"))).toBe(true));
   });
 });
 
