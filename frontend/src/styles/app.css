@@ -15694,6 +15694,10 @@ input.plan-task__title {
   overflow-wrap: anywhere;
 }
 
+.onb-draft-link {
+  display: block;
+}
+
 .onb-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

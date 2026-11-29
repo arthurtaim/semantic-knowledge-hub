@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type {
@@ -7,6 +7,7 @@ import type {
   OnboardingCapabilities,
   OnboardingConfirmResult,
   OnboardingItem,
+  OnboardingOutcome,
   OnboardingPreview,
 } from "../api/types";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
@@ -20,7 +21,9 @@ import { newRequestId } from "../lib/requestId";
  * A ZIP, a folder or several files become a STAGED batch (nothing in the knowledge base, the index or the graph).
  * The person reviews each file, selects files explicitly (nothing is preselected) and creates DRAFTS with a separate
  * action; drafts then go through the ordinary review → GitLab merge request → merge → sync. The batch is in the URL
- * (`?batch=`), so a reload resumes it; a repeated confirm returns the same drafts.
+ * (`?batch=`), so a reload resumes it; a repeated confirm returns the same drafts, and the links to created drafts come
+ * from the outcomes the server stores per file (DEF-12), not only from the last confirm of this tab. Focus follows the
+ * inspector and every action (DEF-13).
  */
 
 const STATUS_LABEL: Record<string, string> = {
@@ -46,6 +49,10 @@ const STATE_LABEL: Record<string, string> = {
   expired: "срок хранения истёк",
 };
 const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков"];
+
+function draftLabel(outcome: OnboardingOutcome): string {
+  return `черновик ${outcome.document_id ?? ""}`.trim();
+}
 
 function eligible(item: OnboardingItem): boolean {
   return (
@@ -194,6 +201,27 @@ export function KnowledgeOnboardingPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const cancelQuestionId = useId();
+
+  // DEF-13: where focus goes after the next render (an action replaced or disabled the control that had it).
+  const focusNext = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const selectReadyRef = useRef<HTMLButtonElement>(null);
+  const checkRef = useRef<HTMLButtonElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const closedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    next()?.focus();
+  });
+  const focusAfter = (target: () => HTMLElement | null | undefined) => {
+    focusNext.current = target;
+  };
 
   const load = useCallback(async () => {
     if (!batchId) return;
@@ -219,8 +247,9 @@ export function KnowledgeOnboardingPage() {
       .then((list) => setTemplates(list.map((t) => ({ id: t.id, title: t.title }))))
       .catch(() => setTemplates([]));
   }, []);
-
   const closed = batch ? batch.state === "rejected" || batch.state === "expired" : false;
+  const items = batch?.items ?? [];
+  const ready = items.filter(eligible);
   const step = !batchId ? 0 : !batch ? 1 : result || batch.state === "confirmed" || batch.state === "partially_confirmed" ? 3 : 2;
 
   function toggle(itemId: string, on: boolean) {
@@ -231,8 +260,20 @@ export function KnowledgeOnboardingPage() {
     setPlan(null);
   }
 
+  function rowButton(itemId: string): HTMLButtonElement | null | undefined {
+    return Array.from(tableRef.current?.querySelectorAll<HTMLTableRowElement>("tr[data-item]") ?? [])
+      .find((row) => row.dataset.item === itemId)
+      ?.querySelector<HTMLButtonElement>(".onb-file");
+  }
+
+  function closeInspector() {
+    const itemId = open;
+    setOpen(null);
+    if (itemId) focusAfter(() => rowButton(itemId));
+  }
+
   async function suggest() {
-    if (!batch) return;
+    if (!batch || closed || selected.size === 0 || busy !== null || !batch.ai_available) return;
     const ids = [...selected];
     setBusy("suggest");
     setStatus(null);
@@ -259,8 +300,10 @@ export function KnowledgeOnboardingPage() {
     try {
       setPlan(await api.onboardingPreview(batch.batch_id, [...selected]));
       setPlanKey(newRequestId());
+      focusAfter(() => planRef.current);
     } catch (err) {
       setStatus(err instanceof ApiError ? err.message : "Проверка выбора не удалась.");
+      focusAfter(() => checkRef.current);
     } finally {
       setBusy(null);
     }
@@ -280,12 +323,14 @@ export function KnowledgeOnboardingPage() {
       setResult(res);
       setSelected(new Set());
       setPlan(null);
+      focusAfter(() => resultRef.current);
       await load();
     } catch (err) {
       setStatus(
         err instanceof ApiError && err.status === 409 ? "План устарел: проверьте выбор заново." : err instanceof ApiError ? err.message : "Черновики не созданы.",
       );
       setPlan(null);
+      focusAfter(() => checkRef.current);
     } finally {
       setBusy(null);
     }
@@ -297,15 +342,20 @@ export function KnowledgeOnboardingPage() {
     try {
       setBatch(await api.onboardingCancel(batch.batch_id));
       setConfirmCancel(false);
+      focusAfter(() => closedRef.current);
     } catch (err) {
       setStatus(err instanceof ApiError ? err.message : "Пакет не отменён.");
+      focusAfter(() => keepRef.current);
     } finally {
       setBusy(null);
     }
   }
 
-  const items = batch?.items ?? [];
-  const ready = items.filter(eligible);
+  // DEF-12: the stored per-file outcomes (they survive a reload) plus this tab's last confirm, one entry per file
+  const outcomes: [string, OnboardingOutcome][] = items.filter((i) => i.outcome).map((i) => [i.item_id, i.outcome as OnboardingOutcome]);
+  for (const [itemId, outcome] of Object.entries(result?.outcomes ?? {})) if (!outcomes.some(([id]) => id === itemId)) outcomes.push([itemId, outcome]);
+  const createdCount = outcomes.filter(([, o]) => o.state === "draft_created").length;
+  const failedCount = outcomes.length - createdCount;
   return (
     <div className="onboarding">
       <PageToolbar
@@ -336,17 +386,29 @@ export function KnowledgeOnboardingPage() {
               пройдут обычное ревью и merge в GitLab.
             </p>
           </section>
-          {closed ? <Notice tone="warning">Пакет {STATE_LABEL[batch.state]}: изменить его нельзя.</Notice> : null}
+          {closed ? (
+            <div ref={closedRef} tabIndex={-1} className="onb-closed">
+              <Notice tone="warning">Пакет {STATE_LABEL[batch.state]}: изменить его нельзя.</Notice>
+            </div>
+          ) : null}
           <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
-            <Button size="sm" disabled={closed || ready.length === 0} onClick={() => setSelected(new Set(ready.map((i) => i.item_id)))}>
+            <Button ref={selectReadyRef} size="sm" disabled={closed || ready.length === 0} onClick={() => setSelected(new Set(ready.map((i) => i.item_id)))}>
               Выбрать готовые ({ready.length})
             </Button>
-            <Button size="sm" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>
+            <Button
+              size="sm"
+              disabled={selected.size === 0}
+              onClick={() => {
+                setSelected(new Set());
+                setPlan(null);
+                focusAfter(() => selectReadyRef.current);
+              }}
+            >
               Снять выбор
             </Button>
             <Button
               size="sm"
-              disabled={closed || selected.size === 0 || busy !== null || !batch.ai_available}
+              aria-disabled={closed || selected.size === 0 || busy !== null || !batch.ai_available || undefined}
               title={batch.ai_available ? undefined : "Языковая модель не подключена"}
               onClick={() => void suggest()}
             >
@@ -361,7 +423,7 @@ export function KnowledgeOnboardingPage() {
           ) : null}
           <div className={`onb-layout${open ? " onb-layout--open" : ""}`}>
             <div className="onb-table-wrap">
-              <table className="onb-table">
+              <table className="onb-table" ref={tableRef}>
                 <caption className="visually-hidden">Файлы пакета</caption>
                 <thead>
                   <tr>
@@ -403,6 +465,11 @@ export function KnowledgeOnboardingPage() {
                       </td>
                       <td>
                         <span className={`onb-status onb-status--${item.status}`}>{STATUS_LABEL[item.status] ?? item.status}</span>
+                        {item.outcome?.state === "draft_created" && item.outcome.proposal_id ? (
+                          <Link className="onb-draft-link" to={`/proposals/${item.outcome.proposal_id}`}>
+                            {draftLabel(item.outcome)}
+                          </Link>
+                        ) : null}
                         {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
                       </td>
                       <td>{OPERATION_LABEL[item.proposed_operation]}</td>
@@ -422,7 +489,15 @@ export function KnowledgeOnboardingPage() {
               </table>
             </div>
             {open ? (
-              <ItemInspector batchId={batch.batch_id} itemId={open} templates={templates} locked={closed} onChanged={() => void load()} onClose={() => setOpen(null)} />
+              <ItemInspector
+                batchId={batch.batch_id}
+                itemId={open}
+                path={items.find((i) => i.item_id === open)?.path}
+                templates={templates}
+                locked={closed}
+                onChanged={() => void load()}
+                onClose={closeInspector}
+              />
             ) : null}
           </div>
 
@@ -431,11 +506,11 @@ export function KnowledgeOnboardingPage() {
               Создание черновиков
             </h2>
             {!plan ? (
-              <Button variant="secondary" disabled={closed || selected.size === 0 || busy !== null} onClick={() => void review()}>
+              <Button ref={checkRef} variant="secondary" disabled={closed || selected.size === 0 || busy !== null} onClick={() => void review()}>
                 Проверить выбор ({selected.size})
               </Button>
             ) : (
-              <div className="onb-plan">
+              <div ref={planRef} tabIndex={-1} className="onb-plan" role="region" aria-label="План создания черновиков">
                 <p>
                   Будет создано черновиков: <strong>{plan.planned.length}</strong> (новых документов {plan.creates}, изменений существующих {plan.updates}).
                   Не выбрано: {plan.skipped.length}.
@@ -457,24 +532,40 @@ export function KnowledgeOnboardingPage() {
                   <Button variant="primary" disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null} onClick={() => void confirm()}>
                     Создать черновики ({plan.planned.length})
                   </Button>
-                  <Button onClick={() => setPlan(null)}>Изменить выбор</Button>
+                  <Button
+                    onClick={() => {
+                      setPlan(null);
+                      focusAfter(() => checkRef.current);
+                    }}
+                  >
+                    Изменить выбор
+                  </Button>
                 </div>
               </div>
             )}
-            {result ? (
-              <div className="onb-result" role="status">
-                <p>
-                  Создано черновиков: <strong>{result.created}</strong>
-                  {result.failed ? `, не создано: ${result.failed}` : ""}.
-                </p>
+            {outcomes.length > 0 ? (
+              <div ref={resultRef} tabIndex={-1} className="onb-result" role="region" aria-label="Результат создания черновиков">
+                {result ? (
+                  <p role="status">
+                    Создано черновиков: <strong>{result.created}</strong>
+                    {result.failed ? `, не создано: ${result.failed}` : ""}.
+                  </p>
+                ) : (
+                  <p>
+                    Черновики по этому пакету: создано <strong>{createdCount}</strong>
+                    {failedCount ? `, не создано: ${failedCount}` : ""}.
+                  </p>
+                )}
                 <ul>
-                  {Object.entries(result.outcomes).map(([itemId, outcome]) => {
+                  {outcomes.map(([itemId, outcome]) => {
                     const item = items.find((i) => i.item_id === itemId);
                     return (
                       <li key={itemId}>
-                        {item?.display_name ?? itemId}:{" "}
+                        <span className="onb-result__file">{item?.display_name ?? itemId}</span>:{" "}
                         {outcome.state === "draft_created" && outcome.proposal_id ? (
-                          <Link to={`/proposals/${outcome.proposal_id}`}>черновик {outcome.document_id}</Link>
+                          <Link to={`/proposals/${outcome.proposal_id}`}>{draftLabel(outcome)}</Link>
+                        ) : outcome.state === "draft_created" ? (
+                          draftLabel(outcome)
                         ) : (
                           <span className="onb-fail">не создан — {outcome.message}</span>
                         )}
@@ -489,17 +580,32 @@ export function KnowledgeOnboardingPage() {
             ) : null}
             {!closed ? (
               confirmCancel ? (
-                <div className="onb-cancel">
-                  <span>Отменить пакет? Загруженный текст будет удалён; созданные черновики останутся.</span>
+                <div className="onb-cancel" role="group" aria-labelledby={cancelQuestionId}>
+                  <span id={cancelQuestionId}>Отменить пакет? Загруженный текст будет удалён; созданные черновики останутся.</span>
                   <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => void cancel()}>
                     Отменить пакет
                   </Button>
-                  <Button size="sm" onClick={() => setConfirmCancel(false)}>
+                  <Button
+                    ref={keepRef}
+                    size="sm"
+                    onClick={() => {
+                      setConfirmCancel(false);
+                      focusAfter(() => cancelRef.current);
+                    }}
+                  >
                     Не отменять
                   </Button>
                 </div>
               ) : (
-                <Button size="sm" variant="quiet" onClick={() => setConfirmCancel(true)}>
+                <Button
+                  ref={cancelRef}
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    setConfirmCancel(true);
+                    focusAfter(() => keepRef.current);
+                  }}
+                >
                   Отменить пакет…
                 </Button>
               )
