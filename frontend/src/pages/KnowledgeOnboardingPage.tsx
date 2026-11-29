@@ -83,6 +83,18 @@ function lifecycle(batch: OnboardingBatch): string {
   return `${STATE_SENTENCE[batch.state] ?? batch.state}. Пакет хранится до ${fmtDate(batch.expires_at)}.`;
 }
 
+/** A confirm interrupted half-way (500 confirm_interrupted / 503 storage_busy): exactly what exists and what to do. */
+function interruptedText(err: ApiError): string {
+  const { created, pending } = err.details;
+  if (typeof created === "number" && typeof pending === "number") {
+    return (
+      `Подтверждение прервано: создано черновиков ${created} из ${created + pending}, остальные ${pending} не созданы. ` +
+      "Повторите «Создать черновики» — уже созданные черновики не продублируются."
+    );
+  }
+  return `${err.message} Повторите «Создать черновики» — повтор не создаст дублей.`;
+}
+
 function draftLabel(outcome: OnboardingOutcome): string {
   return `черновик ${outcome.document_id ?? ""}`.trim();
 }
@@ -119,6 +131,14 @@ function Stepper({ step }: { step: number }) {
   );
 }
 
+/** Stage-2 staging errors get their own title; the server's message already says what is used and what to do. */
+const UPLOAD_ERROR_TITLE: Record<string, string> = {
+  staging_quota_exceeded: "Лимит ваших пакетов во временном хранилище исчерпан",
+  staging_full: "Временное хранилище импорта заполнено",
+  onboarding_busy: "Сервер занят разбором других пакетов",
+  storage_busy: "Хранилище занято",
+};
+
 function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) {
   const [caps, setCaps] = useState<OnboardingCapabilities | null>(null);
   const [recent, setRecent] = useState<OnboardingBatchListItem[]>([]);
@@ -126,6 +146,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
   const [error, setError] = useState<ApiError | null>(null);
   const [dragging, setDragging] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
+  const lastUpload = useRef<{ files: File[]; kind: "zip" | "files" | "folder" } | null>(null);
 
   useEffect(() => {
     api.onboardingCapabilities().then(setCaps).catch(() => setCaps(null));
@@ -137,6 +158,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
 
   async function send(files: File[], kind: "zip" | "files" | "folder") {
     if (files.length === 0 || pending) return;
+    lastUpload.current = { files, kind };
     setPending(true);
     setError(null);
     const sourceKind = kind === "files" && files.length === 1 && files[0]?.name.toLowerCase().endsWith(".zip") ? "zip" : kind;
@@ -208,7 +230,15 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
         <p className="muted">Ничего не попадёт в базу знаний на этом шаге: файлы только разбираются и ждут вашей проверки.</p>
       </div>
       {pending ? <Loading label="Загружаю и разбираю файлы…" /> : null}
-      {error ? <ErrorState error={error} title="Пакет не загружен" /> : null}
+      {error ? (
+        <ErrorState
+          error={error}
+          title={UPLOAD_ERROR_TITLE[error.code] ?? "Пакет не загружен"}
+          // a busy or full staging passes: the same files can be sent again (a quota needs space freed first)
+          onRetry={error.details.retryable === true && lastUpload.current ? () => void send(lastUpload.current?.files ?? [], lastUpload.current?.kind ?? "files") : undefined}
+          retryLabel="Повторить загрузку"
+        />
+      ) : null}
       {recent.length > 0 ? (
         <div className="onb-recent">
           <h3 className="onb-section-title">Недавние пакеты</h3>
@@ -241,6 +271,7 @@ export function KnowledgeOnboardingPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
   const [bulkTemplate, setBulkTemplate] = useState("");
   const [inspectorVersion, setInspectorVersion] = useState(0);
   const bulkTemplateId = useId();
@@ -256,6 +287,7 @@ export function KnowledgeOnboardingPage() {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -479,6 +511,7 @@ export function KnowledgeOnboardingPage() {
     try {
       setPlan(await api.onboardingPreview(batch.batch_id, selectedReady.map((i) => i.item_id)));
       setPlanKey(newRequestId());
+      setInterrupted(false);
       focusAfter(() => planRef.current);
     } catch (err) {
       setStatus(err instanceof ApiError ? err.message : "Проверка выбора не удалась.");
@@ -502,9 +535,18 @@ export function KnowledgeOnboardingPage() {
       setResult(res);
       setSelected(new Set());
       setPlan(null);
+      setInterrupted(false);
       focusAfter(() => resultRef.current);
       await load();
     } catch (err) {
+      if (err instanceof ApiError && (err.code === "confirm_interrupted" || err.code === "storage_busy")) {
+        // DEF-39: drafts created so far stay; the SAME request (key, fingerprint, files) resumes without doubles
+        setStatus(interruptedText(err));
+        setInterrupted(true);
+        focusAfter(() => createRef.current);
+        await load(); // the drafts that exist get their links (stored per file)
+        return;
+      }
       setStatus(
         err instanceof ApiError && err.status === 409 ? "План устарел: проверьте выбор заново." : err instanceof ApiError ? err.message : "Черновики не созданы.",
       );
@@ -749,8 +791,13 @@ export function KnowledgeOnboardingPage() {
                 ) : null}
                 <p className="muted">Черновики не утверждаются и не попадают в поиск: дальше — обычное ревью, merge request в GitLab и синхронизация.</p>
                 <div className="onb-plan__actions">
-                  <Button variant="primary" disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null} onClick={() => void confirm()}>
-                    Создать черновики ({plan.planned.length})
+                  <Button
+                    ref={createRef}
+                    variant="primary"
+                    disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null}
+                    onClick={() => void confirm()}
+                  >
+                    {interrupted ? "Повторить создание черновиков" : "Создать черновики"} ({plan.planned.length})
                   </Button>
                   <Button
                     onClick={() => {
