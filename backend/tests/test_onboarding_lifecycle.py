@@ -4,11 +4,12 @@ batches and case variants (DEF-09, DEF-37, DEF-40), control characters (DEF-38),
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.test_onboarding import confirm, preview
+from tests.test_onboarding import batch_of, by_path, confirm, preview
 
 API = "/api/onboarding"
 NO_YAML = "# Профиль синтетического набора\n\nSYNTHETIC набор обновляется ежедневно и хранит `model_code`.\n"
@@ -75,3 +76,103 @@ def test_def38_other_control_characters_are_removed_with_a_warning(client: TestC
     assert outcome["state"] == "draft_created"
     draft = client.get(f"/api/drafts/{outcome['proposal_id']}").json()
     assert not any(ord(ch) < 32 and ch not in "\t\n" for ch in draft["proposed_content"])
+
+
+# --- DEF-37: ids that differ only by case are one id, before the confirm ---------------------------------------
+def test_def37_case_variant_ids_in_one_batch_are_a_conflict_before_confirm(client: TestClient) -> None:
+    batch = batch_of(client, {"a.md": doc("DEMO-CASE-ID", "Case A"), "b.md": doc("demo-case-id", "Case B")})
+    items = by_path(batch)
+    assert items["a.md"]["parse_status"] == "conflict" and items["b.md"]["parse_status"] == "conflict"
+    assert items["b.md"]["excluded"] is True and items["a.md"]["excluded"] is False
+    assert any(d["kind"] == "same_id" for d in items["b.md"]["duplicates"])
+    assert _patch(client, batch, items["b.md"]["item_id"], excluded=False).status_code == 200
+    plan = preview(client, batch, [items["a.md"]["item_id"], items["b.md"]["item_id"]])
+    assert not plan["planned"] or len(plan["planned"]) == 1
+    assert any(e["code"] == "duplicate_target" for b in plan["blocked"] for e in b["errors"])
+
+
+def test_def37_a_case_variant_of_an_open_draft_is_flagged_at_upload(client: TestClient) -> None:
+    first = batch_of(client, {"a.md": doc("DEMO-CASE-OPEN", "Открытый черновик")})
+    assert _confirm_eligible(client, first, "case-open-1").json()["created"] == 1
+    second = batch_of(client, {"b.md": doc("demo-case-open", "Тот же ID в другом регистре")})
+    (item,) = second["items"]
+    assert item["parse_status"] == "conflict"
+    assert any(d["kind"] == "open_draft" for d in item["duplicates"])
+
+
+# --- DEF-40: an exact duplicate cannot be put back into the import ----------------------------------------------
+def test_def40_an_exact_copy_cannot_be_re_included(client: TestClient) -> None:
+    same = "# Точная копия\n\nSYNTHETIC одинаковый текст.\n"
+    batch = batch_of(client, {"copy1.md": same, "copy2.md": same})
+    items = by_path(batch)
+    copy2 = items["copy2.md"]["item_id"]
+    assert items["copy2.md"]["parse_status"] == "duplicate"
+    for body in ({"excluded": False}, {"excluded": False, "operation": "create"}, {"operation": "create"}):
+        refused = _patch(client, batch, copy2, **body)
+        assert refused.status_code == 422 and refused.json()["code"] == "item_duplicate", body
+    plan = preview(client, batch, [items["copy1.md"]["item_id"], copy2])
+    assert [p["item_id"] for p in plan["planned"]] == [items["copy1.md"]["item_id"]]
+    assert {e["code"] for b in plan["blocked"] for e in b["errors"]} >= {"item_duplicate"}
+    before = len(_drafts(client))
+    assert _confirm_eligible(client, batch, "dup-copy-1").json()["created"] == 1
+    assert len(_drafts(client)) == before + 1
+
+
+def test_def40_a_file_identical_to_the_current_document_cannot_become_an_update(client: TestClient) -> None:
+    existing = client.get("/api/documents/SEM-ARCH-001").json()
+    batch = batch_of(client, {"same.md": existing["raw"]})
+    (item,) = batch["items"]
+    assert item["parse_status"] == "duplicate"
+    refused = _patch(client, batch, item["item_id"], operation="update")
+    assert refused.status_code == 422 and refused.json()["code"] == "item_duplicate"
+
+
+# --- DEF-09: the same file imported again while its draft is open is a duplicate, not a second draft ------------
+def test_def09_reimporting_the_same_archive_creates_no_second_draft(client: TestClient) -> None:
+    archive = {"a.md": doc("DEMO-REIMP-1", "С YAML"), "noyaml.md": NO_YAML}
+    first = batch_of(client, archive)
+    result = _confirm_eligible(client, first, "reimport-1").json()
+    assert result["created"] == 2
+    noyaml_draft = next(
+        o for i, o in result["outcomes"].items() if i == by_path(first)["noyaml.md"]["item_id"]
+    )
+    n_before = len(_drafts(client))
+    second = batch_of(client, archive)
+    again = by_path(second)["noyaml.md"]
+    assert again["parse_status"] == "duplicate" and again["excluded"] is True
+    (dup,) = [d for d in again["duplicates"] if d["kind"] == "open_draft"]
+    assert dup["document_id"] == noyaml_draft["document_id"]
+    assert any(d["kind"] == "open_draft" for d in by_path(second)["a.md"]["duplicates"])
+    _confirm_eligible(client, second, "reimport-2")
+    assert len(_drafts(client)) == n_before
+    refused = _patch(client, second, again["item_id"], excluded=False)
+    assert refused.status_code == 422 and refused.json()["code"] == "item_duplicate"
+
+
+def test_def09_after_the_draft_is_discarded_the_file_can_be_imported_again(client: TestClient) -> None:
+    first = batch_of(client, {"noyaml.md": NO_YAML})
+    outcome = next(iter(_confirm_eligible(client, first, "discard-1").json()["outcomes"].values()))
+    assert client.delete(f"/api/drafts/{outcome['proposal_id']}").status_code == 204
+    again = batch_of(client, {"noyaml.md": NO_YAML})["items"][0]
+    assert again["parse_status"] == "parsed" and not again["duplicates"]
+
+
+def test_def09_another_authors_open_draft_is_not_revealed(client_factory: Callable[..., TestClient]) -> None:
+    client = client_factory()
+    first = batch_of(client, {"noyaml.md": NO_YAML})
+    _confirm_eligible(client, first, "author-1")
+    store = client.app.state.container.proposals._store  # type: ignore[attr-defined]
+    with store._lock, store._conn:  # the open draft now belongs to someone else
+        store._conn.execute("UPDATE proposals SET author = 'someone-else'")
+    again = batch_of(client, {"noyaml.md": NO_YAML})["items"][0]
+    assert again["parse_status"] == "parsed" and not again["duplicates"]
+
+
+def test_def09_a_body_equal_to_a_document_of_the_base_is_existing_content(client: TestClient) -> None:
+    existing = client.get("/api/documents/SEM-ARCH-001").json()
+    body = existing["raw"].split("\n---", 1)[1].split("\n", 1)[1]
+    (item,) = batch_of(client, {"arch-copy.md": body})["items"]
+    assert item["parse_status"] == "duplicate" and item["excluded"] is True
+    assert [(d["kind"], d["document_id"]) for d in item["duplicates"]] == [
+        ("existing_content", "SEM-ARCH-001")
+    ]

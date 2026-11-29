@@ -53,13 +53,13 @@ from app.domain.onboarding import (
     SuggestResult,
 )
 from app.domain.proposals import DraftCreate, NewDocumentDraftCreate, NewDocumentMetadata
-from app.domain.schema import load_frontmatter, parse_document, split_frontmatter
+from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
 from app.errors import ApiError
 from app.services.attachments import AttachmentLimits
 from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
 from app.services.metadata import MetadataService
-from app.services.onboarding.analysis import ItemAnalysis, analyze_file, resolve_batch
+from app.services.onboarding.analysis import ItemAnalysis, analyze_file, body_key, resolve_batch
 from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
 from app.services.onboarding.relations import declarations_for, discover_batch_relations
@@ -71,6 +71,10 @@ logger = logging.getLogger("skh.onboarding")
 CLOSED = ("rejected", "expired")
 REASON = "Массовый импорт {batch}: файл «{path}»"
 MIN_RELATION_REASON = 3
+DUPLICATE_MESSAGE = (
+    "Это точная копия (см. «Дубликаты»): второй черновик по ней не создаётся. Правьте первый файл или открытый "
+    "черновик."
+)
 
 
 def _metadata_max_length(name: str) -> int | None:
@@ -169,7 +173,9 @@ class OnboardingService:
         analysed: list[ItemAnalysis] = []
         for ordinal, incoming in enumerate(ingested.files):
             analysed.append(await analyze_file(user, incoming, ordinal, self._metadata, self._parse_limits))
-        resolve_batch(analysed, snapshot, self._proposals._store.open_create_ids())
+        resolve_batch(
+            analysed, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
+        )
         graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
         discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
         now = self._clock()
@@ -218,6 +224,20 @@ class OnboardingService:
             ingested.source_kind,
         )
         return self.get_batch(user, batch_id)
+
+    def _open_draft_bodies(self, user: UserContext) -> dict[str, str]:
+        """Body key → document id of THIS author's open create drafts (another author's drafts are never revealed)."""
+        out: dict[str, str] = {}
+        for row in self._proposals._store.list_rows(None, None, open_only=True):
+            if row["author"] != user.user_id or (row["operation"] or "update") != "create":
+                continue
+            try:
+                body = split_frontmatter(row["proposed_content"] or "")[1]
+            except FrontmatterError:
+                continue
+            if body.strip():
+                out.setdefault(body_key(body), row["document_id"])
+        return out
 
     def ingest_upload(self, parts: list[Any], source_kind: str) -> Ingested:
         """Form parts → files; a ZIP part is unpacked (bounded), every other part is one file (its name may carry
@@ -435,6 +455,10 @@ class OnboardingService:
             )
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
+        if row["parse_status"] == "duplicate" and (
+            patch.excluded is False or patch.operation in ("create", "update")
+        ):  # an exact copy (of a file, a draft or the current document) never becomes a second draft: DEF-40
+            raise ApiError(422, "item_duplicate", DUPLICATE_MESSAGE)
         if patch.excluded is not None:
             if not patch.excluded and row["parse_status"] in ("invalid", "unsupported"):
                 raise ApiError(422, "item_not_importable", "Этот файл нельзя импортировать: см. диагностику.")
@@ -586,6 +610,8 @@ class OnboardingService:
                 )
             if d.excluded or operation == "skip":
                 errors.append(_diag("error", "item_excluded", "Файл исключён из импорта."))
+            if r["parse_status"] == "duplicate":
+                errors.append(_diag("error", "item_duplicate", DUPLICATE_MESSAGE))
             if r["content"] is None and not (outcome and outcome.get("state") == "draft_created"):
                 errors.append(
                     _diag("error", "staging_missing", "Текст файла больше не хранится: загрузите заново.")
@@ -643,16 +669,17 @@ class OnboardingService:
                             )
                         )
             if doc_id and operation == "create":
-                if doc_id in targets:
+                key = doc_id.lower()  # drafts and the base compare ids case-insensitively (DEF-37)
+                if key in targets:
                     errors.append(
                         _diag(
                             "error",
                             "duplicate_target",
-                            f"ID {doc_id} выбран дважды (и в «{targets[doc_id]}»).",
+                            f"ID {doc_id} выбран дважды (и в «{targets[key]}»).",
                             "id",
                         )
                     )
-                targets.setdefault(doc_id, r["path"])
+                targets.setdefault(key, r["path"])
             related = self._related_ids(a, d)
             plan = PlannedItem(
                 item_id=item_id,

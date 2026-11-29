@@ -277,11 +277,29 @@ def _declared_id(text: str) -> str | None:
     return str(raw) if raw and ID_CANDIDATE_RE.fullmatch(str(raw)) else None
 
 
-def resolve_batch(items: list[ItemAnalysis], snapshot: KnowledgeSnapshot, open_create_ids: set[str]) -> None:
-    """Batch-level: UPDATE of existing documents, duplicates and conflicts, relation candidates (in place)."""
+def body_key(body: str) -> str:
+    """The same text regardless of line wrapping and blank lines: a body identical to a draft or a document."""
+    return _hex(" ".join(body.split()))
+
+
+def resolve_batch(
+    items: list[ItemAnalysis],
+    snapshot: KnowledgeSnapshot,
+    open_create_ids: set[str],
+    open_draft_bodies: dict[str, str] | None = None,
+) -> None:
+    """Batch-level: UPDATE of existing documents, duplicates and conflicts, relation candidates (in place).
+
+    `open_draft_bodies`: body key → document id of this author's OPEN create drafts. A file without a usable YAML id
+    whose body is one of them — or the body of a document of the reader's snapshot — is a duplicate (DEF-09): an
+    import of the same archive again never creates a second identical draft. IDs compare case-insensitively, as
+    drafts and the knowledge base do (DEF-37)."""
     by_hash: dict[str, ItemAnalysis] = {}
     by_id: dict[str, list[ItemAnalysis]] = {}
     titles = {d.title.casefold(): d.id for d in snapshot.documents.values()}
+    open_ids = {i.lower() for i in open_create_ids}
+    drafts = open_draft_bodies or {}
+    documents: dict[str, str] | None = None  # body key → document id, computed once when needed
     for item in items:
         if item.parsed.status != "parsed":
             continue
@@ -299,6 +317,30 @@ def resolve_batch(items: list[ItemAnalysis], snapshot: KnowledgeSnapshot, open_c
             continue
         by_hash[item.checksum] = item
         doc_id = a["document_id"]
+        if not doc_id and str(a.get("body") or "").strip():
+            key = body_key(str(a["body"]))
+            if documents is None:
+                documents = {body_key(d.body): d.id for d in snapshot.documents.values() if d.body.strip()}
+            ref = None
+            if key in drafts:
+                ref = DuplicateRef(
+                    kind="open_draft",
+                    document_id=drafts[key],
+                    message=f"Этот текст уже импортирован: открыт черновик {drafts[key]}. Второй черновик не "
+                    "создаётся — правьте открытый черновик.",
+                )
+            elif key in documents:
+                ref = DuplicateRef(
+                    kind="existing_content",
+                    document_id=documents[key],
+                    message=f"Такой же текст уже есть в базе: {documents[key]}. Второй документ не создаётся.",
+                )
+            if ref is not None:
+                item.parsed.status = "duplicate"
+                a["operation"] = "skip"
+                a["duplicates"].append(ref.model_dump())
+                item.decisions = {"excluded": True}
+                continue
         declared = a.get("declared_id")
         if not doc_id and declared and snapshot.get(declared) is not None:
             a["diagnostics"].append(
@@ -346,7 +388,7 @@ def resolve_batch(items: list[ItemAnalysis], snapshot: KnowledgeSnapshot, open_c
                         "id",
                     )
                 )
-            elif doc_id in open_create_ids:
+            elif doc_id.lower() in open_ids:
                 item.parsed.status = "conflict"
                 a["duplicates"].append(
                     DuplicateRef(
@@ -355,7 +397,7 @@ def resolve_batch(items: list[ItemAnalysis], snapshot: KnowledgeSnapshot, open_c
                         message=f"Черновик нового документа {doc_id} уже открыт.",
                     ).model_dump()
                 )
-            by_id.setdefault(doc_id, []).append(item)
+            by_id.setdefault(doc_id.lower(), []).append(item)
         title_hit = titles.get(str(a["title"]).casefold())
         if title_hit and title_hit != doc_id:
             a["duplicates"].append(
@@ -365,17 +407,20 @@ def resolve_batch(items: list[ItemAnalysis], snapshot: KnowledgeSnapshot, open_c
                     message=f"Такое же название у {title_hit} (проверьте, не дубль ли).",
                 ).model_dump()
             )
-    for doc_id, group in by_id.items():
+    for group in by_id.values():
         if len(group) < 2:
             continue
         for index, item in enumerate(group):
             others = [g for g in group if g is not item]
+            doc_id, other_id = item.analysis["document_id"], others[0].analysis["document_id"]
+            case = " (отличается только регистром)" if doc_id != other_id else ""
             item.parsed.status = "conflict"
             item.analysis["duplicates"].append(
                 DuplicateRef(
                     kind="same_id",
                     item_id=others[0].item_id,
-                    message=f"ID {doc_id} есть и в «{others[0].path}»: создать можно только один файл с этим ID.",
+                    message=f"ID {doc_id} есть и в «{others[0].path}»{case}: создать можно только один файл с "
+                    "этим ID.",
                 ).model_dump()
             )
             if index > 0:
