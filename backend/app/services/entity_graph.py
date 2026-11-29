@@ -189,11 +189,23 @@ class EntityGraph:
         return self._triples.get((subject_id, predicate, object_id))
 
     def resolve(self, label: str) -> tuple[Literal["resolved", "ambiguous", "unknown"], list[str]]:
-        """A key (exact, case-insensitive) first, then names and aliases; several matches are `ambiguous`."""
-        ids = self.by_key.get(label.strip().casefold()) or self.by_label.get(normalize_label(label)) or []
-        if not ids:
+        """The projection's own rule over its entities (DEF-01): an exact key (case-insensitive) wins unless a name or
+        alias of an entity of a BETTER status says otherwise; then names, aliases and keys, where only the best status
+        competes. Several matches of that status are `ambiguous` — a draft or deprecated key never resolves a label
+        that an approved name or alias already claims, nor breaks a tie between approved entities."""
+
+        def rank(ent_id: str) -> int:
+            return STATUS_RANK[self.entities[ent_id].status]
+
+        keyed = self.by_key.get(label.strip().casefold(), [])
+        labelled = self.by_label.get(normalize_label(label), [])
+        named = [i for i in labelled if i not in keyed]
+        hits = keyed if keyed and not (named and max(map(rank, named)) > max(map(rank, keyed))) else labelled
+        if not hits:
             return "unknown", []
-        return ("resolved" if len(ids) == 1 else "ambiguous"), sorted(ids)
+        best = max(map(rank, hits))
+        ids = sorted(i for i in hits if rank(i) == best)
+        return ("resolved" if len(ids) == 1 else "ambiguous"), ids
 
     def fingerprint(self) -> str:
         payload = {

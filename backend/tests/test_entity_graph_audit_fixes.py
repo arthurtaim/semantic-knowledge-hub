@@ -504,3 +504,106 @@ def test_o12_a_wrapped_blockquote_line_continues_its_sentence_but_a_new_block_do
         _q("INT-Q-FLOW записывает итоги в DS-Q-LEDGER", "- INT-Q-FLOW записывает итоги\n- в DS-Q-LEDGER")
     )
     assert "entity_quote_crosses_sentence" in _codes(listed)
+
+
+# --- DEF-01 (verification of b4c3748): unapproved keys never re-point approved references or move verified evidence ---
+HJ_FLOW = "  - key: INT-HJ-FLOW\n    kind: integration\n    name: Поток HJ\n"
+HJ_REL = (
+    "entity_relations:\n  - subject: HJCORE\n    predicate: exposes\n    object: INT-HJ-FLOW\n"
+    '    quote: "Ядро HJ предоставляет поток HJ"\n'
+)
+HJ_BODY = "# HJ\n\nЯдро HJ предоставляет поток HJ для витрины.\n"
+HJ_OTHER_BODY = "# Z\n\nСинтетический документ о посторонней системе.\n"
+UNAPPROVED = ("draft", "in_review", "deprecated")
+
+
+def _hj_key(status: str, kind: str = "system", key: str = "HJCORE") -> DocumentRecord:
+    return record(
+        "DEMO-HJ-Z",
+        f"entities:\n  - key: {key}\n    kind: {kind}\n    name: Черновая система\n",
+        HJ_OTHER_BODY,
+        status=status,
+    )
+
+
+def test_def01_an_unapproved_key_never_resolves_an_ambiguous_approved_alias() -> None:
+    one = record(
+        "DEMO-HJ-A",
+        "entities:\n  - key: SYS-HJ-ONE\n    kind: system\n    name: Ядро один\n    aliases: [HJCORE]\n"
+        + HJ_FLOW,
+        HJ_OTHER_BODY,
+    )
+    two = record(
+        "DEMO-HJ-B",
+        "entities:\n  - key: SYS-HJ-TWO\n    kind: system\n    name: Ядро два\n    aliases: [HJCORE]\n",
+        HJ_OTHER_BODY,
+    )
+    user = record("DEMO-HJ-C", HJ_REL, HJ_BODY)
+    for status in UNAPPROVED:
+        graph = _projection(one, two, user, _hj_key(status))
+        assert not [r for r in graph.relations if r.predicate == "exposes"], status
+        ambiguous = [d for d in graph.diagnostics if d.code == "ambiguous_reference"]
+        assert len(ambiguous) == 1 and ambiguous[0].document_id == "DEMO-HJ-C", status
+        assert set(ambiguous[0].candidates) == {"ent:system:SYS-HJ-ONE", "ent:system:SYS-HJ-TWO"}, status
+        assert graph.resolve("HJCORE")[0] == "ambiguous", status
+
+
+def test_def01_the_verified_edge_keeps_its_evidence_when_an_unapproved_key_appears() -> None:
+    approved = record(
+        "DEMO-HJ-A",
+        "entities:\n  - key: SYS-HJ-CORE\n    kind: system\n    name: Ядро HJ\n    aliases: [HJCORE]\n"
+        + HJ_FLOW
+        + HJ_REL,
+        HJ_BODY,
+    )
+    edge = ("ent:system:SYS-HJ-CORE", "exposes", "ent:integration:INT-HJ-FLOW")
+    before = _projection(approved).relation(*edge)
+    assert before is not None and before.status == "verified" and before.evidence[0].excerpt
+    for status in UNAPPROVED:
+        graph = _projection(approved, _hj_key(status))
+        after = graph.relation(*edge)
+        assert after is not None and after.status == "verified", status
+        assert after.evidence == before.evidence, (
+            status
+        )  # same document, field, revision, offsets, excerpt, hash
+        assert not graph.out_adj.get("ent:system:HJCORE") and not graph.in_adj.get("ent:system:HJCORE"), (
+            status
+        )
+        assert graph.resolve("HJCORE") == ("resolved", ["ent:system:SYS-HJ-CORE"]), status
+
+
+def test_def01_an_unapproved_name_or_alias_never_re_points_an_approved_key() -> None:
+    approved = record(
+        "DEMO-HJ-A",
+        "entities:\n  - key: HJCORE\n    kind: system\n    name: Ядро HJ\n" + HJ_FLOW + HJ_REL,
+        HJ_BODY,
+    )
+    edge = ("ent:system:HJCORE", "exposes", "ent:integration:INT-HJ-FLOW")
+    for status in UNAPPROVED:
+        for decl in ("    name: HJCORE\n", "    name: Чужая система\n    aliases: [HJCORE]\n"):
+            other = record(
+                "DEMO-HJ-Z",
+                "entities:\n  - key: SYS-HJ-OTHER\n    kind: system\n" + decl,
+                HJ_OTHER_BODY,
+                status=status,
+            )
+            graph = _projection(approved, other)
+            rel = graph.relation(*edge)
+            assert rel is not None and rel.status == "verified", (status, decl)
+            assert graph.relation("ent:system:SYS-HJ-OTHER", "exposes", "ent:integration:INT-HJ-FLOW") is None
+
+
+def test_def01_an_unapproved_declaration_of_the_same_key_as_another_kind_never_wins() -> None:
+    approved = record(
+        "DEMO-HJ-A",
+        "entities:\n  - key: SYS-HJ-CORE\n    kind: system\n    name: Ядро HJ\n"
+        + HJ_FLOW
+        + HJ_REL.replace("subject: HJCORE", "subject: SYS-HJ-CORE"),
+        HJ_BODY,
+    )
+    for status in UNAPPROVED:
+        graph = _projection(approved, _hj_key(status, kind="dataset", key="SYS-HJ-CORE"))
+        rel = graph.relation("ent:system:SYS-HJ-CORE", "exposes", "ent:integration:INT-HJ-FLOW")
+        assert rel is not None and rel.status == "verified", status
+        assert "entity_key_kind_conflict" in _codes(graph)
+        assert graph.resolve("SYS-HJ-CORE") == ("resolved", ["ent:system:SYS-HJ-CORE"]), status
