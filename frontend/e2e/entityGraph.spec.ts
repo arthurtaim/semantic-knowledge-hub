@@ -94,7 +94,11 @@ test("@gitlab M9+M10: ZIP → relation hypotheses → choose one → review + me
   await page.getByRole("button", { name: "Создать черновики (2)" }).click();
   await expect(page.getByText(/Создано черновиков: 2/)).toBeVisible({ timeout: 30_000 });
   const links = page.getByRole("link", { name: /^черновик / });
-  const proposalIds = (await links.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""))).map((href) => href.split("/").pop() ?? "");
+  // DEF-12: a created draft is linked both in its file row and in the persistent «Результат создания черновиков» block,
+  // so count DISTINCT drafts — exactly two drafts were created (no duplicate draft).
+  const proposalIds = [
+    ...new Set((await links.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""))).map((href) => href.split("/").pop() ?? "")),
+  ];
   expect(proposalIds).toHaveLength(2);
 
   // a draft is not knowledge
