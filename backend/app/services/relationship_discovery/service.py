@@ -10,15 +10,18 @@ Every read is computed from the reader's snapshot: a candidate from a hidden doc
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any
 
+from app.adapters.ai.discovery_protocol import PROMPT_VERSION
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import (
     ENTITY_KEY_RE,
@@ -26,6 +29,7 @@ from app.domain.entities import (
     EntityKind,
     EntityPredicate,
     entity_id,
+    normalize_label,
     predicate_allows,
 )
 from app.domain.models import DocStatus, UserContext
@@ -45,7 +49,14 @@ from app.services.relationship_discovery.extract import (
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 
 logger = logging.getLogger("skh.relationship_discovery")
-OPEN_STATES = ("pending_review", "needs_more_evidence", "accepted_for_submission", "stale")
+OPEN_STATES = ("pending_review", "needs_more_evidence", "accepted_for_submission", "stale", "draft_rejected")
+# How a promotion draft can end without merge (DEF-45) → the proposal audit action that records it.
+_DRAFT_OUTCOME_ACTIONS = {
+    "rejected": "rejected",
+    "merge_request_closed": "merge_request_closed",
+    "conflict": "conflict_detected",
+    "deleted": "draft_deleted",
+}
 REVIEW_ACTIONS = ("accept", "reject", "edit", "needs_more_evidence")
 
 
@@ -73,20 +84,179 @@ def _endpoint_json(ep: Endpoint) -> str:
 
 
 def _reader_endpoint(raw: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
-    """The endpoint as THIS reader may see it: an entity id (or ambiguity candidates) outside the reader's graph is
-    dropped, so a candidate never reveals an entity of a document the reader cannot open."""
+    """The endpoint as THIS reader may see it (DEF-48): an entity outside the reader's graph is not named, and nothing
+    derived from it stays — no id, no kind (it came from the hidden declaration), no ambiguity candidate — so the end
+    looks exactly like a name the reader's own graph does not know (unreadable and nonexistent are the same)."""
     ep = dict(raw)
-    shown = [c for c in ep.get("candidates") or [] if c in graph.entities]
+    listed = list(ep.get("candidates") or [])
+    shown = [c for c in listed if c in graph.entities]
     if ep.get("entity_id") and ep["entity_id"] not in graph.entities:
-        ep["entity_id"], ep["resolution"] = None, "unknown"
-    if ep.get("resolution") == "ambiguous" and len(shown) < 2:
-        ep["resolution"], shown = "unknown", []
+        ep.update(entity_id=None, resolution="unknown", kind=None, proposed_key=None)
+        shown = []
+    elif ep.get("resolution") == "ambiguous" and len(shown) < len(listed):
+        if len(shown) < 2:
+            ep.update(resolution="unknown", kind=None)
+            shown = []
+        else:  # the kind of the ambiguity as the reader's own entities give it
+            kinds = {graph.entities[c].kind for c in shown}
+            ep["kind"] = next(iter(kinds)) if len(kinds) == 1 else None
     ep["candidates"] = shown
     return ep
 
 
+def _reader_ref(ep: dict[str, Any]) -> str:
+    """`Endpoint.ref` of a reader-scoped end: the visible entity id, else the normalized label."""
+    return str(ep.get("entity_id") or f"label:{normalize_label(str(ep.get('label') or ''))}")
+
+
+def _shown_endpoint(ep: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
+    """A reader-scoped end plus what the page shows about it without N extra requests: the name and scope of a
+    resolved entity and, for an ambiguous end, its candidate entities — all from the reader's graph."""
+    ent = graph.entities.get(str(ep.get("entity_id"))) if ep.get("entity_id") else None
+    choices = [graph.entities[c] for c in ep.get("candidates") or [] if c in graph.entities]
+    return {
+        **ep,
+        "entity_name": ent.canonical_name if ent else None,
+        "entity_scope": ent.scope if ent else None,
+        "candidate_entities": [
+            {"id": e.id, "name": e.canonical_name, "scope": e.scope, "kind": e.kind}
+            for e in (choices if ep.get("resolution") == "ambiguous" else [])
+        ],
+    }
+
+
 def _opaque(triple_key: str) -> str:
     return hashlib.sha256(triple_key.encode("utf-8")).hexdigest()[:20]
+
+
+# Data flows with a direction: «X reads from Y» is Y → X, «X writes to Y» is X → Y (DEF-30).
+_OPPOSITE = {"reads_from": "writes_to", "writes_to": "reads_from"}
+_CONFLICT_ORDER = {"negation": 0, "opposite_direction": 1, "competing_constraint": 2}
+
+
+def _firm_ref(ep: dict[str, Any]) -> str | None:
+    """The entity a reader-scoped end certainly names — a visible entity, or a new one with a key and a kind — or None
+    (ambiguous / unknown ends are never compared: a shared label is not a shared entity)."""
+    if ep.get("resolution") == "resolved" and ep.get("entity_id"):
+        return str(ep["entity_id"])
+    if ep.get("resolution") == "new" and ep.get("kind") and ep.get("proposed_key"):
+        return entity_id(str(ep["kind"]), str(ep["proposed_key"]))
+    return None
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """A relation one document states, as the reader sees it: a live candidate of its current text or the evidence of
+    a verified relation of their graph."""
+
+    subject: str
+    predicate: str
+    object: str
+    subject_label: str
+    object_label: str
+    document_id: str
+    excerpt: str
+    start_offset: int | None
+    end_offset: int | None
+
+
+@dataclass
+class _ReaderScope:
+    """Everything one request computes candidate views from — ONLY what this reader may see: their snapshot and
+    entity graph, candidates and current denials of their documents, and every endpoint / triple as filtered for them
+    (DEF-48: a comparison or hash of stored, unfiltered endpoints would reveal a hidden entity)."""
+
+    snapshot: KnowledgeSnapshot
+    graph: EntityGraph
+    rows: list[dict[str, Any]]
+    negatives: list[dict[str, Any]]
+    _ends: dict[str, tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=dict)
+    _support: dict[str, set[str]] | None = None
+    _claims: dict[tuple[str, str, str], list[_Claim]] | None = None
+    _constraints: dict[str, list[_Claim]] | None = None
+
+    def endpoints(self, row: dict[str, Any], key: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        key = key or str(row["id"])
+        if key not in self._ends:
+            self._ends[key] = (
+                _reader_endpoint(json.loads(row["subject_json"]), self.graph),
+                _reader_endpoint(json.loads(row["object_json"]), self.graph),
+            )
+        return self._ends[key]
+
+    def triple(self, row: dict[str, Any], key: str | None = None) -> str:
+        subject, obj = self.endpoints(row, key)
+        return f"{_reader_ref(subject)}|{row['predicate']}|{_reader_ref(obj)}"
+
+    def negative_triple(self, negative: dict[str, Any]) -> str:
+        return self.triple(negative, f"negative:{negative['id']}")
+
+    def label(self, ep: dict[str, Any]) -> str:
+        ent = self.graph.entities.get(str(ep.get("entity_id"))) if ep.get("entity_id") else None
+        return ent.key if ent else str(ep.get("proposed_key") or ep.get("label") or "")
+
+    def claims(self) -> dict[tuple[str, str, str], list[_Claim]]:
+        """Every relation stated by a document of this reader, by (subject, predicate, object): live candidates of the
+        current text (a rejected hypothesis states nothing) and the evidence of verified relations."""
+        if self._claims is None:
+            self._claims = {}
+            for r in self.rows:
+                doc = self.snapshot.get(r["source_doc_id"])
+                if r["review_state"] == "rejected" or doc is None or doc.revision != r["source_revision"]:
+                    continue
+                subject, obj = self.endpoints(r)
+                s, o = _firm_ref(subject), _firm_ref(obj)
+                if s and o:
+                    self._claims.setdefault((s, r["predicate"], o), []).append(
+                        _Claim(
+                            s,
+                            r["predicate"],
+                            o,
+                            self.label(subject),
+                            self.label(obj),
+                            str(r["source_doc_id"]),
+                            str(r["excerpt"]),
+                            r["start_offset"],
+                            r["end_offset"],
+                        )
+                    )
+            for rel in self.graph.relations:
+                if rel.status != "verified":
+                    continue  # a draft declaration contradicts nothing (status is eligibility)
+                s_key, o_key = self.graph.entities[rel.subject_id].key, self.graph.entities[rel.object_id].key
+                for ev in rel.evidence:
+                    self._claims.setdefault((rel.subject_id, rel.predicate, rel.object_id), []).append(
+                        _Claim(
+                            rel.subject_id,
+                            rel.predicate,
+                            rel.object_id,
+                            s_key,
+                            o_key,
+                            ev.document_id,
+                            ev.excerpt or f"{s_key} {rel.predicate} {o_key} (объявление {ev.field})",
+                            ev.start_offset,
+                            ev.end_offset,
+                        )
+                    )
+            self._constraints = {}
+            for (_, predicate, target), items in self._claims.items():
+                if predicate == "applies_to":
+                    self._constraints.setdefault(target, []).extend(items)
+        return self._claims
+
+    def constraints_on(self, target: str) -> list[_Claim]:
+        self.claims()
+        assert self._constraints is not None
+        return self._constraints.get(target, [])
+
+    def supporting(self, row: dict[str, Any]) -> int:
+        """Documents of this reader proposing the same relation as they see it (rejected ones do not support)."""
+        if self._support is None:
+            self._support = {}
+            for r in self.rows:
+                if r["review_state"] != "rejected":
+                    self._support.setdefault(self.triple(r), set()).add(str(r["source_doc_id"]))
+        return len(self._support.get(self.triple(row), ()))
 
 
 _HIDDEN_EVENT_KEYS = {"subject_json", "object_json", "triple_key"}
@@ -204,34 +374,69 @@ class RelationshipDiscoveryService:
             "unsupported": 0,
             "suppressed": 0,
             "already_verified": 0,
+            "superseded": 0,
             "model_calls": 0,
+            # DEF-31: every finished document is either read by the model or by the rules only; a failed one by neither
+            "documents_model": 0,
+            "documents_rules_only": 0,
+            "documents_failed": 0,
         }
         self.store.set_run(run_id, documents_total=len(docs))
         bounded: list[str] = []  # documents whose extraction hit a bound (size, names per sentence, deadline)
+        failed: list[str] = []  # documents whose extraction raised: named in the note, the run goes on
+        budget_hit = False
         for done, doc in enumerate(docs, start=1):
             source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, doc.body)
-            found = await extract_rules_async(source, registry)  # bounded, off the event loop (DEF-32)
+            try:
+                found = await extract_rules_async(source, registry)  # bounded, off the event loop (DEF-32)
+            except Exception:  # one broken document must not cost the others their search (DEF-31)
+                logger.exception(
+                    "relationship discovery extraction failed run=%s document=%s", run_id, doc.id
+                )
+                failed.append(doc.id)
+                counts["documents_failed"] += 1
+                self.store.set_run(run_id, documents_done=done, **counts)
+                continue
             if found.limits_hit:
                 bounded.append(doc.id)
             extra: list[Candidate] = []
             budget = self.limits.model_calls - counts["model_calls"]
-            if use_model and model_error is None and budget > 0:
-                model = await extract_model(
-                    source,
-                    registry,
-                    self.provider,
-                    provider_name=str(provider_name),
-                    model_version=str(model_name) if model_name else None,
-                    max_calls=min(budget, self.limits.model_calls_per_document),
-                )
-                counts["model_calls"] += model.model_calls
-                counts["unsupported"] += len(model.unsupported)
-                model_error = model.model_error
-                extra = model.candidates
+            read_by_model = False
+            if use_model and model_error is None and budget <= 0:
+                budget_hit = True
+            elif use_model and model_error is None:
+                try:
+                    model = await extract_model(
+                        source,
+                        registry,
+                        self.provider,
+                        provider_name=str(provider_name),
+                        model_version=str(model_name) if model_name else None,
+                        max_calls=min(budget, self.limits.model_calls_per_document),
+                    )
+                except (
+                    Exception
+                ) as exc:  # an adapter error that is not AIProviderError stops the MODEL, not the run (O5)
+                    logger.warning(
+                        "relationship discovery model failed run=%s document=%s error=%s",
+                        run_id,
+                        doc.id,
+                        type(exc).__name__,
+                    )
+                    counts["model_calls"] += 1  # at least the call that failed
+                    model_error = type(exc).__name__
+                else:
+                    counts["model_calls"] += model.model_calls
+                    counts["unsupported"] += len(model.unsupported)
+                    model_error = model.model_error
+                    extra = model.candidates
+                    read_by_model = model.model_error is None
+            counts["documents_model" if read_by_model else "documents_rules_only"] += 1
             seen = {c.triple_key for c in found.candidates}
             for cand in [*found.candidates, *(c for c in extra if c.triple_key not in seen)]:
                 outcome = self._store_candidate(run_id, cand, graph)
-                counts[outcome] = counts.get(outcome, 0) + 1
+                if outcome in counts:  # "inserted": the same hypothesis is already stored — nothing to count
+                    counts[outcome] += 1
             for neg in found.negatives:
                 if self.store.insert_negative(
                     {
@@ -249,37 +454,59 @@ class RelationshipDiscoveryService:
                     }
                 ):
                     counts["negatives"] += 1
-            self.store.set_run(
-                run_id, documents_done=done, **{k: v for k, v in counts.items() if k != "inserted"}
-            )
+            self.store.set_run(run_id, documents_done=done, **counts)
             await asyncio.sleep(0)
         if bounded:
             more = f" и ещё {len(bounded) - 5}" if len(bounded) > 5 else ""
             notes.append(
                 f"Проверены не полностью (предел объёма или времени): {', '.join(bounded[:5])}{more}."
             )
+        if failed:
+            more = f" и ещё {len(failed) - 5}" if len(failed) > 5 else ""
+            notes.append(f"Ошибка при обработке, связи не искались: {', '.join(failed[:5])}{more}.")
         if model_error:
             notes.append(f"Модель не ответила ({model_error}) — остальные связи найдены по правилам.")
-        rules_only = mode == "model" and (not use_model or model_error is not None)
+        if use_model and counts["documents_rules_only"]:
+            read = counts["documents_model"]
+            finished = read + counts["documents_rules_only"]
+            cause = (
+                f": исчерпан лимит {self.limits.model_calls} вызовов модели за прогон,"
+                if budget_hit and model_error is None
+                else ","
+            )
+            notes.append(
+                f"Модель проверила {read} из {finished} документов{cause} "
+                f"остальные {counts['documents_rules_only']} — только по правилам."
+            )
+        # «rules only» is what happened, not what was asked: a model run in which the model read no document
+        rules_only = mode == "model" and counts["documents_model"] == 0
+        state = "completed_rules_only" if rules_only else "completed"
+        if docs and len(failed) == len(docs):
+            state = "failed"
         self.store.set_run(
             run_id,
-            state="completed_rules_only" if rules_only else "completed",
+            state=state,
             finished_at=self._clock(),
             model_provider=str(provider_name) if use_model else None,
             model_version=str(model_name) if use_model and model_name else None,
-            prompt_version="skh-relations/1" if use_model else None,
+            prompt_version=PROMPT_VERSION if use_model else None,  # one source: the protocol module
             note=" ".join(notes) or None,
-            **{k: v for k, v in counts.items() if k != "inserted"},
+            **counts,
         )
 
     def _store_candidate(self, run_id: str, cand: Candidate, graph: EntityGraph) -> str:
         if self.store.suppressed(cand.source_doc_id, cand.triple_key):
             return "suppressed"
+        if self.store.superseded(cand.source_doc_id, cand.source_revision, cand.triple_key):
+            return "superseded"  # a person corrected this hypothesis of this very text (DEF-47)
         if cand.subject.entity_id and cand.object.entity_id:
             rel = graph.relation(cand.subject.entity_id, cand.predicate, cand.object.entity_id)
             if rel is not None and any(e.document_id == cand.source_doc_id for e in rel.evidence):
                 return "already_verified"
-        previous = self.store.latest_for(cand.source_doc_id, cand.triple_key)
+        # the predecessor: the same hypothesis of an earlier revision, or the candidate a person corrected it into
+        previous = self.store.latest_for(cand.source_doc_id, cand.triple_key) or self.store.superseded_by(
+            cand.source_doc_id, cand.triple_key
+        )
         inserted = self.store.insert_candidate(
             {
                 "id": uuid.uuid4().hex,
@@ -322,10 +549,10 @@ class RelationshipDiscoveryService:
             doc is None or doc.revision != row["source_revision"]
         ):
             return "stale"
-        if stored == "submitted" and row["proposal_id"]:
-            proposal = self._proposals._store.get(row["proposal_id"])
-            if proposal is not None and str(proposal["status"]) in ("rejected", "conflict"):
-                return "accepted_for_submission"  # the draft was turned down: decide again or resubmit
+        if stored == "submitted" and row["proposal_id"] and self._draft_outcome(row["proposal_id"]):
+            # the draft ended without merge: said out loud, never a silent «accepted» again (DEF-45) — the person
+            # decides anew (accept → a NEW draft, reject, …); a source changed since then needs a new search first
+            return "stale" if doc is None or doc.revision != row["source_revision"] else "draft_rejected"
         if stored == "submitted":
             s, o = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
             sid = s.entity_id or (entity_id(s.kind, s.proposed_key) if s.kind and s.proposed_key else None)
@@ -339,20 +566,139 @@ class RelationshipDiscoveryService:
                 return "materialized_verified"
         return stored
 
-    def _view(
-        self,
-        row: dict[str, Any],
-        snapshot: KnowledgeSnapshot,
-        graph: EntityGraph,
-        rows: list[dict[str, Any]],
-        negatives: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+    def _draft_outcome(self, proposal_id: str) -> str | None:
+        """How the promotion draft ended without merge — `rejected` (on review), `merge_request_closed` (in GitLab),
+        `conflict` (its document changed) or `deleted` — or None while it is open or merged."""
+        proposal = self._proposals._store.get(proposal_id)
+        if proposal is None:
+            return "deleted"
+        status = str(proposal["status"])
+        if status == "conflict":
+            return "conflict"
+        if status != "rejected":
+            return None
+        history = self._proposals._store.history(proposal_id)
+        return (
+            "merge_request_closed"
+            if any(e["action"] == "merge_request_closed" for e in history)
+            else "rejected"
+        )
+
+    def _reconcile_drafts(self, rows: list[dict[str, Any]]) -> None:
+        """Write into the candidate's journal what happened to its promotion draft (DEF-45): once per (candidate,
+        draft) — a unique index makes concurrent observers converge — with the actor, time and comment of the draft
+        decision itself, whoever observes it first. The draft decision lives in the proposal workflow (local reject,
+        MR closed in GitLab, conflict, deletion); this is its trace on the hypothesis."""
+        pending = [r for r in rows if r["review_state"] == "submitted" and r["proposal_id"]]
+        if not pending:
+            return
+        recorded = self.store.draft_outcomes()
+        for row in pending:
+            pid = str(row["proposal_id"])
+            outcome = None if (row["id"], pid) in recorded else self._draft_outcome(pid)
+            if outcome is None:
+                continue
+            decision = [
+                e
+                for e in self._proposals._store.history(pid)
+                if e["action"] == _DRAFT_OUTCOME_ACTIONS[outcome]
+            ]
+            proposal = self._proposals._store.get(pid)
+            comment = str(proposal["review_comment"] or "") if proposal is not None else ""
+            at = self._clock()
+            if decision:
+                with contextlib.suppress(ValueError):  # an unreadable timestamp: the time of observation
+                    at = datetime.fromisoformat(str(decision[-1]["at"])).timestamp()
+            self.store.add_event(
+                row["id"],
+                actor=str(decision[-1]["actor"]) if decision else "system",
+                action="draft_rejected",
+                before_json=json.dumps({"review_state": "submitted", "proposal_id": pid}),
+                after_json=json.dumps(
+                    {"review_state": "draft_rejected", "draft_outcome": outcome, "proposal_id": pid}
+                ),
+                reason=comment[:500] or None,
+                request_id=None,
+                source_revision=row["source_revision"],
+                created_at=at,
+                proposal_id=pid,
+            )
+
+    def _conflicts(self, row: dict[str, Any], scope: _ReaderScope) -> list[dict[str, Any]]:
+        """What may contradict the relation, as THIS reader sees it — every conflict names its source document and
+        nothing is resolved automatically:
+        * `negation` — the current text of another document denies the same relation (accept needs a reason);
+        * `opposite_direction` — another document states the flow the other way round on the same pair («X reads from
+          Y» against «X writes to Y», DEF-30; accept needs a reason);
+        * `competing_constraint` — another document applies a different constraint to the same target (DEF-30). The
+          system cannot know whether the two exclude each other, so it is a warning: accept needs no reason.
+        Statements of the candidate's own document are not conflicts: a text naming both directions means both."""
+        out: list[dict[str, Any]] = []
+        triple = scope.triple(row)
+        for n in scope.negatives:
+            if scope.negative_triple(n) == triple:
+                out.append(
+                    {
+                        "kind": "negation",
+                        "source_doc_id": n["source_doc_id"],
+                        "excerpt": n["excerpt"],
+                        "start_offset": n["start_offset"],
+                        "end_offset": n["end_offset"],
+                        "requires_reason": True,
+                        "message": f"Документ {n['source_doc_id']} отрицает эту связь.",
+                    }
+                )
+        subject, obj = scope.endpoints(row)
+        s, o = _firm_ref(subject), _firm_ref(obj)
+        own = str(row["source_doc_id"])
+        seen: set[tuple[str, ...]] = set()
+
+        def add(kind: str, claim: _Claim, requires_reason: bool, message: str) -> None:
+            key = (kind, claim.document_id, claim.subject, claim.predicate, claim.object)
+            if claim.document_id == own or key in seen:
+                return
+            seen.add(key)
+            out.append(
+                {
+                    "kind": kind,
+                    "source_doc_id": claim.document_id,
+                    "excerpt": claim.excerpt,
+                    "start_offset": claim.start_offset,
+                    "end_offset": claim.end_offset,
+                    "requires_reason": requires_reason,
+                    "message": message,
+                }
+            )
+
+        if s and o:
+            opposite = _OPPOSITE.get(str(row["predicate"]))
+            if opposite:
+                for claim in scope.claims().get((s, opposite, o), []):
+                    add(
+                        "opposite_direction",
+                        claim,
+                        True,
+                        f"Документ {claim.document_id} описывает поток в обратном направлении: "
+                        f"{claim.subject_label} {PREDICATE_LABELS.get(opposite, opposite)} {claim.object_label}.",
+                    )
+            if row["predicate"] == "applies_to":
+                for claim in scope.constraints_on(o):
+                    if claim.subject != s:
+                        add(
+                            "competing_constraint",
+                            claim,
+                            False,
+                            f"Документ {claim.document_id} применяет к {claim.object_label} другое ограничение — "
+                            f"{claim.subject_label}: проверьте, что они не исключают друг друга.",
+                        )
+        return sorted(
+            out, key=lambda c: (_CONFLICT_ORDER[c["kind"]], c["source_doc_id"], c["start_offset"] or 0)
+        )
+
+    def _view(self, row: dict[str, Any], scope: _ReaderScope) -> dict[str, Any]:
+        snapshot, graph = scope.snapshot, scope.graph
         doc = snapshot.get(row["source_doc_id"])
-        same = {
-            r["source_doc_id"]
-            for r in rows
-            if r["triple_key"] == row["triple_key"] and r["review_state"] != "rejected"
-        }
+        subject, obj = scope.endpoints(row)
         return {
             "id": row["id"],
             "extraction_run_id": row["run_id"],
@@ -361,12 +707,13 @@ class RelationshipDiscoveryService:
             "source_revision": row["source_revision"],
             "current_source_revision": doc.revision if doc else None,
             "source_status": row["source_status"],
-            "triple_key": _opaque(row["triple_key"]),
-            "supporting_documents": len(same),
-            "subject": _reader_endpoint(json.loads(row["subject_json"]), graph),
+            # a hash of the relation AS THIS READER SEES IT: never of an entity id they cannot read (DEF-48)
+            "triple_key": _opaque(scope.triple(row)),
+            "supporting_documents": scope.supporting(row),
+            "subject": _shown_endpoint(subject, graph),
             "predicate": row["predicate"],
             "predicate_label": PREDICATE_LABELS.get(row["predicate"], row["predicate"]),
-            "object": _reader_endpoint(json.loads(row["object_json"]), graph),
+            "object": _shown_endpoint(obj, graph),
             "section": row["section"],
             "start_offset": row["start_offset"],
             "end_offset": row["end_offset"],
@@ -387,28 +734,23 @@ class RelationshipDiscoveryService:
             "proposal_id": row["proposal_id"],
             "revision": row["revision"],
             "created_at": row["created_at"],
-            "conflicts": [
-                {
-                    "source_doc_id": n["source_doc_id"],
-                    "excerpt": n["excerpt"],
-                    "start_offset": n["start_offset"],
-                    "end_offset": n["end_offset"],
-                }
-                for n in negatives
-                if n["triple_key"] == row["triple_key"]
-            ],
+            "conflicts": self._conflicts(row, scope),
         }
+
+    def _reader_scope(self, snapshot: KnowledgeSnapshot, graph: EntityGraph) -> _ReaderScope:
+        visible = {d.id for d in snapshot.documents.values()}
+        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
+        return _ReaderScope(snapshot, graph, rows, self._current_negatives(snapshot))
 
     async def list_candidates(
         self, user: UserContext, state: str | None = None, document_id: str | None = None
     ) -> list[dict[str, Any]]:
         snapshot, graph = await self._scope(user)
-        visible = {d.id for d in snapshot.documents.values()}
-        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        negatives = self._current_negatives(snapshot)
+        scope = self._reader_scope(snapshot, graph)
+        self._reconcile_drafts(scope.rows)
         views = [
-            self._view(r, snapshot, graph, rows, negatives)
-            for r in rows
+            self._view(r, scope)
+            for r in scope.rows
             if document_id is None or r["source_doc_id"] == document_id
         ]
         if state in (None, "", "open"):
@@ -430,9 +772,8 @@ class RelationshipDiscoveryService:
 
     async def get_candidate(self, user: UserContext, candidate_id: str) -> dict[str, Any]:
         row, snapshot, graph = await self._visible(user, candidate_id)
-        visible = {d.id for d in snapshot.documents.values()}
-        rows = [r for r in self.store.candidates() if r["source_doc_id"] in visible]
-        view = self._view(row, snapshot, graph, rows, self._current_negatives(snapshot))
+        self._reconcile_drafts([row])
+        view = self._view(row, self._reader_scope(snapshot, graph))
 
         def shown(raw: str) -> dict[str, Any]:  # endpoint JSON may name entities the reader cannot see
             data = json.loads(raw)
@@ -470,6 +811,7 @@ class RelationshipDiscoveryService:
         request_id: str | None,
     ) -> dict[str, Any]:
         row, snapshot, graph = await self._visible(user, candidate_id)
+        self._reconcile_drafts([row])  # the draft outcome precedes the new decision in the journal
         doc = snapshot.get(row["source_doc_id"])
         assert doc is not None
         state = self._state(row, snapshot, graph)
@@ -515,8 +857,9 @@ class RelationshipDiscoveryService:
                         "endpoint_unresolved",
                         f"Уточните сущность «{ep.label}»: выберите существующую или задайте ключ.",
                     )
-            negatives = [n for n in self._current_negatives(snapshot) if n["triple_key"] == row["triple_key"]]
-            if negatives and not (reason and reason.strip()):
+            # the conflicts this reader is shown — never one they cannot see (DEF-48)
+            conflicts = self._conflicts(row, self._reader_scope(snapshot, graph))
+            if any(c["requires_reason"] for c in conflicts) and not (reason and reason.strip()):
                 raise ApiError(
                     422,
                     "conflict_reason_required",
@@ -528,11 +871,18 @@ class RelationshipDiscoveryService:
                 "reviewed_at": self._clock(),
             }
         elif action == "reject":
+            reason = (reason or "").strip()
+            if not reason:  # the documented rule, enforced by the server, not only by the page (DEF-44)
+                raise ApiError(
+                    422,
+                    "rejection_reason_required",
+                    "Укажите причину отклонения: она попадёт в журнал, а гипотеза больше не появится.",
+                )
             changes = {
                 "review_state": "rejected",
                 "reviewer": user.user_id,
                 "reviewed_at": self._clock(),
-                "rejection_reason": (reason or "")[:500] or None,
+                "rejection_reason": reason[:500],
             }
         elif action == "needs_more_evidence":
             changes = {
@@ -544,18 +894,47 @@ class RelationshipDiscoveryService:
             changes = self._edited(row, subject, obj, edit or {}, graph)
         else:
             raise ApiError(422, "invalid_action", "Действие: accept, reject, edit или needs_more_evidence.")
-        if not self.store.update_candidate(candidate_id, expected_revision, **changes):
+        triple = str(row["triple_key"])
+        if not self.store.review_candidate(
+            candidate_id,
+            expected_revision,
+            changes,
+            event=self._event(row, user, action, changes, reason, request_id, shown_state=state),
+            # a rejection is remembered for the source document: the hypothesis never comes back …
+            suppress=triple if action == "reject" else None,
+            # … unless the person reopens it — then a later revision may propose it again (DEF-46)
+            lift=triple if row["review_state"] == "rejected" and action != "reject" else None,
+            # an edit replaces the uncorrected hypothesis for this source revision (DEF-47)
+            supersede=triple if action == "edit" and changes["triple_key"] != triple else None,
+        ):
             raise ApiError(409, "stale_revision", "Кандидата уже изменили: обновите страницу.")
-        self._record(row, user, action, changes, reason, request_id)
-        if action == "reject":
-            self.store.suppress(
-                row["source_doc_id"],
-                changes.get("triple_key", row["triple_key"]),
-                candidate_id,
-                user.user_id,
-                self._clock(),
-            )
         return await self.get_candidate(user, candidate_id)
+
+    def _event(
+        self,
+        row: dict[str, Any],
+        user: UserContext,
+        action: str,
+        changes: dict[str, Any],
+        reason: str | None,
+        request_id: str | None,
+        shown_state: str | None = None,
+    ) -> dict[str, Any]:
+        before = {k: row.get(k) for k in changes if k in row}
+        if shown_state is not None and "review_state" in before:
+            before["review_state"] = (
+                shown_state  # what the reviewer saw (e.g. draft_rejected), not the stored mark
+            )
+        return {
+            "actor": user.user_id,
+            "action": action,
+            "before_json": json.dumps(before, ensure_ascii=False, default=str),
+            "after_json": json.dumps(changes, ensure_ascii=False, default=str),
+            "reason": (reason or None) and reason[:500],
+            "request_id": request_id,
+            "source_revision": row["source_revision"],
+            "created_at": self._clock(),
+        }
 
     def _record(
         self,
@@ -568,18 +947,7 @@ class RelationshipDiscoveryService:
     ) -> None:
         if action == "stale":
             self.store.update_candidate(row["id"], row["revision"], review_state="stale")
-        before = {k: row.get(k) for k in changes if k in row}
-        self.store.add_event(
-            row["id"],
-            actor=user.user_id,
-            action=action,
-            before_json=json.dumps(before, ensure_ascii=False, default=str),
-            after_json=json.dumps(changes, ensure_ascii=False, default=str),
-            reason=(reason or None) and reason[:500],
-            request_id=request_id,
-            source_revision=row["source_revision"],
-            created_at=self._clock(),
-        )
+        self.store.add_event(row["id"], **self._event(row, user, action, changes, reason, request_id))
 
     def _edited(
         self, row: dict[str, Any], subject: Endpoint, obj: Endpoint, edit: dict[str, Any], graph: EntityGraph

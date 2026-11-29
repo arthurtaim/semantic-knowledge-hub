@@ -13,10 +13,13 @@ catalog, the FTS index and the document graph serve.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import math
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -119,8 +122,12 @@ class GraphDiagnostic:
     message: str
     document_id: str | None = None
     field: str | None = None
-    label: str | None = None  # the reference as the reader's own document wrote it
+    label: str | None = (
+        None  # the reference as the reader's own document wrote it (a relation id for a contradiction)
+    )
     candidates: tuple[str, ...] = ()
+    # every document the message names (DEF-16): a projection restricted to fewer documents drops the diagnostic
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -213,7 +220,10 @@ class EntityGraph:
             "ontology": self.ontology_version,
             "entities": [asdict(self.entities[k]) for k in sorted(self.entities)],
             "relations": [asdict(r) for r in self.relations],
-            "diagnostics": [asdict(d) for d in self.diagnostics],
+            # `sources` only when set: the fingerprint of a graph without contradictions is unchanged (DEF-16)
+            "diagnostics": [
+                {k: v for k, v in asdict(d).items() if k != "sources" or v} for d in self.diagnostics
+            ],
         }
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -585,7 +595,143 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             )
         )
     documents = {d.id: doc_ref(d) for d in docs}
-    return EntityGraph(generation, entities, relations, diagnostics, documents)
+    graph = EntityGraph(generation, entities, relations, diagnostics, documents)
+    graph.diagnostics.extend(_contradictions(graph, docs))
+    return graph
+
+
+# Deterministic bounds only (input size, names per sentence): no deadline, so the projection stays reproducible.
+_CONTRADICTION_BOUNDS_DEADLINE = math.inf
+
+
+# Two names further apart than this are never paired by the rules: at most MAX_GAP (160) characters between them, plus
+# the first name itself (a declaration name is at most 200 characters).
+_NEAR = 160 + 200
+
+
+def _paragraph(body: str, start: int, end: int) -> tuple[int, int]:
+    """The paragraph (between blank lines) around [start, end): a span that begins at a sentence break, so M10's
+    sentence splitter gives exactly the sentences it gives for the whole body."""
+    lo = body.rfind("\n\n", 0, start)
+    hi = body.find("\n\n", end)
+    return (0 if lo < 0 else lo + 2), (len(body) if hi < 0 else hi)
+
+
+def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[GraphDiagnostic]:
+    """DEF-16: a VERIFIED relation whose denial stands in the text of an APPROVED document of the same snapshot
+    («RULE-X не применяется к DATASET-Y») — found by M10's own negation rules (relationship_discovery.extract). A
+    warning naming both sources, never a resolution: the reviewed relation stays as it is; people correct a document.
+
+    Bounded so the projection stays cheap: a substring pass over the case-folded text finds where both ends of a
+    verified relation are named close together; only those sentences — and only when they carry a negation or
+    refutation word — are read by the rules. Every filter is a superset of what the rules can call a denial."""
+    verified = {
+        (r.subject_id, r.predicate, r.object_id): r for r in graph.relations if r.status == "verified"
+    }
+    if not verified:
+        return []
+    # imported here: the extraction module imports this one (EntityGraph)
+    from app.services.relationship_discovery.extract import (
+        FRAME_REFUTED_RE,
+        NEGATION_RE,
+        REFUTED_TAIL_RE,
+        ExtractionBounds,
+        Registry,
+        SourceText,
+        _sentences,
+        extract_rules,
+    )
+
+    # the longest word of every normalized name / alias / key → the ends it may name (any word of a name is a
+    # superset; the longest is the most selective)
+    needles: dict[str, set[str]] = {}
+    for ent_id in {e for s, _, o in verified for e in (s, o)}:
+        ent = graph.entities[ent_id]
+        for label in {ent.key, ent.canonical_name, *ent.aliases}:
+            words = normalize_label(label).split()
+            if words and len(" ".join(words)) >= 2:
+                needles.setdefault(max(words, key=len), set()).add(ent_id)
+
+    def named(folded_text: str) -> set[str]:
+        return {i for needle, ids in needles.items() if needle in folded_text for i in ids}
+
+    pairs = {(s, o) for s, _, o in verified}
+    denial_words = (NEGATION_RE, REFUTED_TAIL_RE, FRAME_REFUTED_RE)
+    registry: Registry | None = None
+    bounds = ExtractionBounds(deadline_seconds=_CONTRADICTION_BOUNDS_DEADLINE)
+    found: list[GraphDiagnostic] = []
+    seen: set[tuple[str, str]] = set()
+    for doc in docs:
+        if doc.status != DocStatus.approved:
+            continue  # status is eligibility: only an approved text contradicts a verified relation
+        body = doc.body
+        folded = body.casefold().replace("ё", "е")
+        positions: dict[str, list[int]] = {}
+        for needle, ids in needles.items():
+            at = folded.find(needle)
+            while at != -1:
+                for ent_id in ids:
+                    positions.setdefault(ent_id, []).append(at)
+                at = folded.find(needle, at + 1)
+        if len(folded) != len(
+            body
+        ):  # a length-changing case fold («ß» → «ss»): offsets drift, read every paragraph
+            spans = (
+                {_paragraph(body, 0, len(body))}
+                if any(s in positions and o in positions for s, o in pairs)
+                else set()
+            )
+        else:
+            spans = set()
+            for s, o in pairs:
+                if s not in positions or o not in positions:
+                    continue
+                theirs = sorted(positions[o])
+                for at in positions[s]:
+                    near = theirs[bisect_left(theirs, at - _NEAR) : bisect_right(theirs, at + _NEAR)]
+                    if near:
+                        spans.add(_paragraph(body, min(at, near[0]), max(at, near[-1]) + 1))
+        picked: dict[tuple[int, int], str] = {}
+        for lo, hi in sorted(spans):
+            for a, b in _sentences(body[lo:hi]):
+                if (lo + a, lo + b) in picked:
+                    continue
+                text = body[lo + a : lo + b]
+                ends_here = named(folded[lo + a : lo + b] if len(folded) == len(body) else text.casefold())
+                if any(s in ends_here and o in ends_here for s, o in pairs) and any(
+                    p.search(text) for p in denial_words
+                ):
+                    picked[(lo + a, lo + b)] = text
+        if not picked:
+            continue
+        if registry is None:
+            registry = Registry.from_graph(graph, document_ids=[d.id for d in docs])
+        # the picked sentences as paragraphs of their own: each is read exactly as in the document
+        source = SourceText(doc.id, doc.revision, doc.status.value, doc.title, "\n\n".join(picked.values()))
+        for neg in extract_rules(source, registry, bounds).negatives:
+            key = (str(neg.subject.entity_id), neg.predicate, str(neg.object.entity_id))
+            rel = verified.get(key)
+            if rel is None or (rel.id, doc.id) in seen:
+                continue
+            seen.add((rel.id, doc.id))
+            subject, obj = graph.entities[rel.subject_id], graph.entities[rel.object_id]
+            backers = sorted({e.document_id for e in rel.evidence if e.status == DocStatus.approved.value})
+            excerpt = " ".join(neg.excerpt.split())
+            excerpt = excerpt if len(excerpt) <= 300 else excerpt[:299] + "…"
+            found.append(
+                GraphDiagnostic(
+                    "entity_relation_contradicted",
+                    "warning",
+                    f"Связь {subject.key} «{rel.predicate}» {obj.key} подтверждена документом "
+                    f"{', '.join(backers)}, но утверждённый документ {doc.id} её отрицает: «{excerpt}». "
+                    "Граф не выбирает сторону: исправьте один из документов.",
+                    document_id=doc.id,
+                    label=rel.id,
+                    candidates=(rel.subject_id, rel.object_id),
+                    sources=tuple(sorted({*backers, doc.id})),
+                )
+            )
+    return found
 
 
 def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
@@ -601,7 +747,11 @@ def restrict(graph: EntityGraph, visible: set[str]) -> EntityGraph:
         evidence = tuple(e for e in rel.evidence if e.document_id in visible)
         if evidence and rel.subject_id in entities and rel.object_id in entities:
             relations.append(EntityRelation(**{**rel.__dict__, "evidence": evidence}))
-    diagnostics = [d for d in graph.diagnostics if d.document_id is None or d.document_id in visible]
+    diagnostics = [
+        d
+        for d in graph.diagnostics
+        if (d.document_id is None or d.document_id in visible) and all(x in visible for x in d.sources)
+    ]
     documents = {k: v for k, v in graph.documents.items() if k in visible}
     return EntityGraph(
         graph.generation, entities, relations, diagnostics, documents, graph.ontology_version, stale=True
@@ -633,7 +783,8 @@ class EntityGraphService:
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
         try:
-            built = self.builder(snapshot, generation)
+            # off the event loop: the projection reads every approved text for contradictions (DEF-16)
+            built = await asyncio.to_thread(self.builder, snapshot, generation)
         except (
             Exception
         ) as exc:  # a broken projection must not take the graph down — nor leak another reader's view

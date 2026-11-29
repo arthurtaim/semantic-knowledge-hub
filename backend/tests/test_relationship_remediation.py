@@ -165,7 +165,8 @@ def test_def33_an_edit_after_the_preview_invalidates_it(client_factory: Callable
     ).json()["fingerprint"]
     edited = review(client, a, "edit", edit={"predicate": "reads_from"}, reason="Поток читает, а не пишет")
     assert edited.status_code == 200, edited.text
-    accepted = review(client, edited.json(), "accept")
+    # DEF-30: DEMO-RD-B still says the flow WRITES into the dataset — an opposite direction needs a reason
+    accepted = review(client, edited.json(), "accept", reason="DEMO-RD-B устарел: поток только читает")
     assert accepted.status_code == 200, accepted.text
     stale = client.post(
         f"{API}/candidates/submit",

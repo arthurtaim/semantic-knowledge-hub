@@ -18,7 +18,7 @@ from typing import Any
 from app.adapters.ai.base import AIProviderError, RelationDiscoveryRequest
 from app.adapters.ai.untrusted import DATA_REMINDER, escape_delimiters, untrusted
 
-PROMPT_VERSION = "skh-relations/1"
+PROMPT_VERSION = "skh-relations/2"  # v2: the text is wrapped as untrusted data (masking + reminder, DEF-42)
 MARKER = "Режим извлечения связей SKH."
 PROMPT = f"""{MARKER}
 Ты помогаешь найти в ОДНОМ документе базы знаний сущности (системы, интеграции, датасеты, бизнес-сущности, атрибуты,
