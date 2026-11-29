@@ -6,6 +6,7 @@ import type {
   EntityEvidence,
   EntityKind,
   EntityPath,
+  EntityPredicate,
   EntityRelationView,
   EntitySubgraph,
   EntitySummary,
@@ -24,6 +25,7 @@ import {
   ENTITY_LABELS,
   ENTITY_STATUS_LABEL,
   HYPOTHESIS_PREFIX,
+  PREDICATE_LABEL,
   describeEntityEdge,
   describeEntityNode,
   entityEdge,
@@ -49,6 +51,9 @@ export function EntityGraphPage() {
   const q = params.get("q") ?? "";
   const all = params.get("status") === "all";
   const status = all ? "all" : undefined;
+  // DEF-24: one relation type for the map, the relations, the hypotheses and the path (an unknown one is ignored)
+  const rawPredicate = params.get("predicate") ?? "";
+  const predicate = (rawPredicate in PREDICATE_LABEL ? rawPredicate : "") as EntityPredicate | "";
   const [query, setQuery] = useState(q);
 
   const update = useCallback(
@@ -115,7 +120,7 @@ export function EntityGraphPage() {
     }
     let active = true;
     setDetailError(null);
-    Promise.all([api.entity(selected, status), api.entityNeighbours(selected, { depth, status, limit: 100 })])
+    Promise.all([api.entity(selected, status), api.entityNeighbours(selected, { depth, status, limit: 100, predicate: predicate || undefined })])
       .then(([d, n]) => {
         if (!active) return;
         setDetail(d);
@@ -130,7 +135,7 @@ export function EntityGraphPage() {
     return () => {
       active = false;
     };
-  }, [selected, status, depth]);
+  }, [selected, status, depth, predicate]);
 
   // M10 hypotheses: opt-in, drawn dashed, never part of the verified neighbourhood or a path
   const [overlay, setOverlay] = useState(false);
@@ -149,14 +154,15 @@ export function EntityGraphPage() {
       active = false;
     };
   }, [overlay]);
+  const shownHypotheses = useMemo(() => (predicate ? hypotheses.filter((h) => h.predicate === predicate) : hypotheses), [hypotheses, predicate]);
   const verifiedNodes = useMemo(() => (near ? near.nodes.map(entityNode) : []), [near]);
   const verifiedEdges = useMemo(() => (near ? near.edges.map(entityEdge) : []), [near]);
   // DEF-20: the other end of a hypothesis may be an entity outside the neighbourhood — read it with the reader's rights
-  const outsideIds = useMemo(() => endsOutside(verifiedNodes, hypotheses), [verifiedNodes, hypotheses]);
+  const outsideIds = useMemo(() => endsOutside(verifiedNodes, shownHypotheses), [verifiedNodes, shownHypotheses]);
   const outside = useEntitySummaries(outsideIds, status);
   const { nodes, edges, hidden } = useMemo(
-    () => overlayHypotheses(verifiedNodes, verifiedEdges, hypotheses, outside),
-    [verifiedNodes, verifiedEdges, hypotheses, outside],
+    () => overlayHypotheses(verifiedNodes, verifiedEdges, shownHypotheses, outside),
+    [verifiedNodes, verifiedEdges, shownHypotheses, outside],
   );
   // verified / declared / deprecated / hypothesis: each drawn, described and voiced in its own way (DEF-21)
   const edgeStates = useMemo(() => new Map((near?.edges ?? []).map((e) => [e.id, e.status])), [near]);
@@ -168,7 +174,7 @@ export function EntityGraphPage() {
     return states;
   }, [all, overlay]);
   const layout = useMemo(() => layoutGraph(nodes, edges, near?.focus ?? null), [nodes, edges, near]);
-  const positions = useNodePositions(`entities|${selected ?? ""}|${depth}|${all ? "all" : "verified"}`, `entities|${selected ?? ""}`);
+  const positions = useNodePositions(`entities|${selected ?? ""}|${depth}|${all ? "all" : "verified"}|${predicate}`, `entities|${selected ?? ""}`);
   const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
 
   return (
@@ -210,6 +216,15 @@ export function EntityGraphPage() {
                 </option>
               ))}
             </select>
+            <label htmlFor="entity-predicate">Тип связи</label>
+            <select id="entity-predicate" value={predicate} onChange={(e) => update({ predicate: e.target.value || null })}>
+              <option value="">Все типы связей</option>
+              {Object.entries(PREDICATE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <label className="entity-graph__toggle">
               <input type="checkbox" checked={all} onChange={(e) => update({ status: e.target.checked ? "all" : null })} /> Показать
               неутверждённые и устаревшие
@@ -223,6 +238,7 @@ export function EntityGraphPage() {
             {all
               ? "Показаны все объявленные сущности: неутверждённые и устаревшие отмечены."
               : "Показаны только подтверждённые сущности и связи из утверждённых документов."}
+            {predicate ? ` Показаны только связи «${PREDICATE_LABEL[predicate]}»: на карте, в карточке и в пути.` : ""}
           </p>
           {listLoading ? <Loading label="Загрузка сущностей…" /> : null}
           {listError ? <ErrorState error={listError} title="Сущности не загружены" /> : null}
@@ -319,7 +335,7 @@ export function EntityGraphPage() {
             </>
           ) : null}
         </section>
-        {detail ? <EntityInspector detail={detail} candidates={items} status={status} /> : null}
+        {detail ? <EntityInspector detail={detail} candidates={items} status={status} predicate={predicate} /> : null}
       </div>
     </div>
   );
@@ -358,20 +374,31 @@ function relationName(rel: EntityRelationView, self: string): string {
   return rel.direction === "out" ? `${rel.predicate_label} ${rel.other.name}` : `${rel.other.name} ${rel.predicate_label} ${self}`;
 }
 
-function EntityInspector({ detail, candidates, status }: { detail: EntityDetail; candidates: EntitySummary[]; status: string | undefined }) {
+function EntityInspector({
+  detail,
+  candidates,
+  status,
+  predicate,
+}: {
+  detail: EntityDetail;
+  candidates: EntitySummary[];
+  status: string | undefined;
+  predicate: EntityPredicate | "";
+}) {
+  const relations = predicate ? detail.relations.filter((rel) => rel.predicate === predicate) : detail.relations;
   const [target, setTarget] = useState("");
   const [path, setPath] = useState<EntityPath | null>(null);
   const [pathError, setPathError] = useState<string | null>(null);
   useEffect(() => {
     setPath(null);
     setPathError(null);
-  }, [detail.id]);
+  }, [detail.id, predicate]);
 
   async function findPath() {
     if (!target) return;
     try {
       setPathError(null);
-      setPath(await api.entityPath(detail.id, target, status));
+      setPath(await api.entityPath(detail.id, target, status, predicate || undefined));
     } catch (err) {
       setPathError(err instanceof ApiError ? err.message : "Путь не найден.");
     }
@@ -388,9 +415,11 @@ function EntityInspector({ detail, candidates, status }: { detail: EntityDetail;
       {detail.scope ? <p className="muted">Область: {detail.scope}</p> : null}
       {detail.description ? <p>{detail.description}</p> : null}
       <h3>Связи</h3>
-      {detail.relations.length === 0 ? <p className="muted">Подтверждённых связей нет.</p> : null}
+      {relations.length === 0 ? (
+        <p className="muted">{predicate ? `Связей «${PREDICATE_LABEL[predicate]}» нет.` : "Подтверждённых связей нет."}</p>
+      ) : null}
       <ul className="entity-relations">
-        {detail.relations.map((rel) => (
+        {relations.map((rel) => (
           <li key={rel.id} aria-label={relationName(rel, detail.name)}>
             <p className="entity-relation__head">
               {rel.direction === "in" ? (
@@ -458,7 +487,7 @@ function EntityInspector({ detail, candidates, status }: { detail: EntityDetail;
             ))}
           </ol>
         ) : (
-          <p role="status">Подтверждённого пути нет (до 6 шагов).</p>
+          <p role="status">{predicate ? `Пути только по связям «${PREDICATE_LABEL[predicate]}» нет (до 6 шагов).` : "Подтверждённого пути нет (до 6 шагов)."}</p>
         )
       ) : null}
       <p className="muted entity-inspector__generation">

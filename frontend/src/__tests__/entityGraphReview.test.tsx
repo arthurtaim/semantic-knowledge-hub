@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EntityGraphPage } from "../pages/EntityGraphPage";
 import css from "../styles/app.css?raw";
-import { ARIS, DRAFTED, FAR, FLOW, OLD, detail, edge, hypothesis, near, page } from "./entityReviewFixtures";
+import type { EntityDetail } from "../api/types";
+import { ARIS, DRAFTED, FAR, FLOW, OLD, detail, edge, evidence, hypothesis, near, page, summary } from "./entityReviewFixtures";
 import { mockApi, renderRoutes } from "./helpers";
 
 /* M8–M10 audit remediation of the entity map (DEF-20, DEF-21, DEF-22, DEF-24, DEF-51, DEF-52): a hypothesis is never
@@ -137,5 +138,67 @@ describe("DEF-20 a hypothesis to a permitted entity outside the neighbourhood is
     expect(document.querySelector(`[data-edge-id="hyp:${"f".repeat(32)}"]`)).toBeNull();
     await waitFor(() => expect(screen.getByText(/Не показано гипотез: 1/)).toBeInTheDocument());
     expect(screen.queryByText(/INT-SECRET/)).toBeNull();
+  });
+});
+
+describe("DEF-24 the entity page filters by relation type", () => {
+  const CAT = summary({ id: "ent:system:SYS-CAT", kind: "system", kind_label: "Система", key: "SYS-CAT", name: "Data Catalog", degree: 1 });
+  const RELATIONS: EntityDetail["relations"] = [
+    { id: "r1", predicate: "reads_from", predicate_label: "читает из", direction: "out", other: ARIS, status: "verified", evidence: [evidence()] },
+    { id: "r2", predicate: "writes_to", predicate_label: "записывает в", direction: "out", other: CAT, status: "verified", evidence: [evidence()] },
+  ];
+  const ALL = near([FLOW, ARIS, CAT], [edge("r1", FLOW, ARIS, "reads_from", "verified", "читает из"), edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]);
+  const WRITES = near([FLOW, CAT], [edge("r2", FLOW, CAT, "writes_to", "verified", "записывает в")]);
+  const READ_HYP = hypothesis({ id: "1".repeat(32), predicate: "reads_from", predicate_label: "читает из", object: { label: "SYS-NEW", kind: "system", resolution: "new", entity_id: null, candidates: [], proposed_key: "SYS-NEW" } });
+  const WRITE_HYP = hypothesis({ id: "2".repeat(32) });
+
+  it("asks the server for one relation type: the map, the relations, the hypotheses and the path follow it", async () => {
+    const calls = mockApi([
+      { path: /\/api\/relationship-discovery\/candidates/, body: { items: [READ_HYP, WRITE_HYP], total: 2, counts: {} } },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors\\?.*predicate=writes_to`), body: WRITES },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: ALL },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW, RELATIONS) },
+      { path: /\/api\/entity-graph\/path/, body: { found: false, nodes: [], edges: [], generation: "g7" } },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
+    expect(await screen.findByRole("group", { name: /Схема графа: 5 узлов, 4 связи/ })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Тип связи"), "writes_to");
+    expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("/neighbors") && c.url.includes("predicate=writes_to"))).toBe(true);
+    expect(document.querySelector(`[data-edge-id="hyp:${"2".repeat(32)}"]`)).not.toBeNull();
+    expect(document.querySelector(`[data-edge-id="hyp:${"1".repeat(32)}"]`)).toBeNull();
+    const panel = screen.getByRole("region", { name: "Сущность ARIS → Catalog" });
+    expect(within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ })).toBeInTheDocument();
+    expect(within(panel).queryByRole("listitem", { name: /читает из ARIS/ })).toBeNull();
+    expect(screen.getByText(/Показаны только связи «записывает в»/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(within(panel).getByLabelText("Сущность назначения"), CAT.id);
+    await userEvent.click(within(panel).getByRole("button", { name: "Найти путь" }));
+    await waitFor(() => expect(calls.some((c) => c.url.includes("/api/entity-graph/path") && c.url.includes("predicate=writes_to"))).toBe(true));
+  });
+
+  it("a relation type in the link is applied on arrival; an unknown one is ignored", async () => {
+    const calls = mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: WRITES },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW, RELATIONS) },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    const first = renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}&predicate=writes_to`, ROUTES);
+    expect(await screen.findByLabelText("Тип связи")).toHaveValue("writes_to");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("predicate=writes_to"))).toBe(true));
+    first.unmount();
+    vi.restoreAllMocks();
+    const again = mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: ALL },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW, RELATIONS) },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS, CAT]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}&predicate=drop_table`, ROUTES);
+    await waitFor(() => expect(again.some((c) => c.url.includes("/neighbors"))).toBe(true));
+    expect(again.some((c) => c.url.includes("predicate="))).toBe(false);
   });
 });
