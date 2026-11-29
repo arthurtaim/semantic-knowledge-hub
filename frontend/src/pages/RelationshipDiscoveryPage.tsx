@@ -24,6 +24,7 @@ import {
   useEntitySummaries,
 } from "../lib/entityGraph";
 import { pluralRu } from "../lib/labels";
+import { quoteHref } from "../lib/quoteLink";
 import { newRequestId } from "../lib/requestId";
 
 /**
@@ -326,9 +327,9 @@ export function RelationshipDiscoveryPage() {
       ) : null}
       {groups.map(([docId, list]) => (
         <section key={docId} className="discovery__group" aria-label={`${list[0]!.source_title} (${docId})`}>
+          {/* the document only: each card carries the revision it was found in (DEF-35) */}
           <h2>
             <Link to={`/documents/${docId}`}>{list[0]!.source_title}</Link> <code className="doc-id">{docId}</code>
-            <span className="muted"> · ревизия {shortRevision(list[0]!.source_revision)}</span>
           </h2>
           {list.map((c) => (
             <CandidateCard
@@ -427,7 +428,9 @@ function CandidateCard({
   const unresolved = (["subject", "object"] as const).filter(
     (side) => c[side].resolution === "ambiguous" || (c[side].resolution !== "resolved" && !c[side].proposed_key),
   );
-  const open = ["pending_review", "needs_more_evidence"].includes(c.review_state);
+  // DEF-35: found in an older revision than the document's current one — the server would refuse a decision
+  const stale = c.review_state === "stale" || (c.current_source_revision !== null && c.current_source_revision !== c.source_revision);
+  const open = !stale && ["pending_review", "needs_more_evidence"].includes(c.review_state);
   const reasonId = `reason-${c.id}`;
   const title = `${c.subject.label} ${PREDICATE_LABEL[c.predicate] ?? c.predicate} ${c.object.label}`;
   return (
@@ -444,6 +447,17 @@ function CandidateCard({
         <span className="entity-status">{STATE_LABEL[c.review_state] ?? c.review_state}</span>
       </header>
       <blockquote className="entity-evidence__quote">{c.excerpt}</blockquote>
+      <p className="entity-evidence__source">
+        Найдено в ревизии {shortRevision(c.source_revision)} ·{" "}
+        <Link to={quoteHref(`/documents/${c.source_doc_id}`, c.excerpt, c.section, c.start_offset)}>Открыть цитату в документе</Link>
+      </p>
+      {stale ? (
+        <p className="candidate__stale" role="note">
+          Устарела: документ изменился после поиска
+          {c.current_source_revision ? ` (сейчас ревизия ${shortRevision(c.current_source_revision)})` : ""}. Решение по этой
+          гипотезе не примется — запустите «Найти связи» заново, чтобы проверить текущий текст.
+        </p>
+      ) : null}
       <p className="entity-evidence__source">
         {c.section ? `Раздел «${c.section}» · ` : ""}
         {c.method === "model" ? `предложено моделью${c.confidence !== null ? `, уверенность ${Math.round(c.confidence * 100)} %` : ""}` : "найдено по правилам"}

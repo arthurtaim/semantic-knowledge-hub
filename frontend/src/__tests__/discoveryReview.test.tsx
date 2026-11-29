@@ -185,3 +185,46 @@ describe("DEF-34 a card shows the entity each name resolved to", () => {
     expect(within(within(ambiguous).getByLabelText("Какая сущность «STAGE»")).getByRole("option", { name: "SYS-STAGE-CATIA · Система" })).toBeInTheDocument();
   });
 });
+
+describe("DEF-35 every card carries its own source revision; a stale one says what to do", () => {
+  const FRESH = hypothesis({ id: "9".repeat(32), source_doc_id: "DEMO-RD-C", source_title: "Поток C", source_revision: "sha256:new1112222", current_source_revision: "sha256:new1112222", section: "Потоки", excerpt: "INT-ARIS-CAT writes into DATASET-NEW every week.", start_offset: 40 });
+  const STALE = hypothesis({
+    id: "0".repeat(32),
+    source_doc_id: "DEMO-RD-C",
+    source_title: "Поток C",
+    source_revision: "sha256:old0003333",
+    current_source_revision: "sha256:new1112222",
+    review_state: "stale",
+    section: "Потоки",
+    excerpt: "INT-ARIS-CAT writes into DATASET-NEW every week.",
+    start_offset: 12,
+  });
+
+  it("shows the revision a candidate was found in, marks the stale one and links each quote", async () => {
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([STALE, FRESH]) }]);
+    renderRoutes("/graph/discovery?state=all", ROUTES);
+    const group = await screen.findByRole("region", { name: /DEMO-RD-C/ });
+    // the header names the document only: a single revision there would be wrong for one of the cards
+    expect(within(group).getByRole("heading", { level: 2 })).not.toHaveTextContent(/ревизия/);
+    const [stale, fresh] = within(group).getAllByRole("article");
+    expect(stale).toHaveTextContent("Найдено в ревизии old0003333");
+    expect(stale).toHaveTextContent("Устарела: документ изменился после поиска (сейчас ревизия new1112222)");
+    expect(stale).toHaveTextContent(/запустите «Найти связи» заново/);
+    expect(within(stale!).queryByRole("button", { name: "Принять" })).toBeNull();
+    expect(fresh).toHaveTextContent("Найдено в ревизии new1112222");
+    expect(fresh).not.toHaveTextContent(/Устарела/);
+    const href = new URL(within(fresh!).getByRole("link", { name: "Открыть цитату в документе" }).getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/documents/DEMO-RD-C");
+    expect(href.searchParams.get("quote")).toBe(FRESH.excerpt);
+    expect(href.searchParams.get("at")).toBe("40");
+  });
+
+  it("a candidate whose document moved on is marked stale even before the server says so", async () => {
+    const MOVED = { ...FRESH, id: "c".repeat(32), current_source_revision: "sha256:next4444" };
+    mockApi([...BASE, { path: /\/api\/relationship-discovery\/candidates/, body: list([MOVED]) }]);
+    renderRoutes("/graph/discovery", ROUTES);
+    const card = await screen.findByRole("article");
+    expect(card).toHaveTextContent("Устарела: документ изменился после поиска (сейчас ревизия next4444)");
+    expect(within(card).queryByRole("button", { name: "Принять" })).toBeNull();
+  });
+});

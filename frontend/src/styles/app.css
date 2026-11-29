@@ -16207,6 +16207,14 @@ input.plan-task__title {
   color: var(--accent);
 }
 
+.candidate__stale {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+}
+
 .candidate__endpoint--resolved {
   color: var(--text-secondary);
 }
