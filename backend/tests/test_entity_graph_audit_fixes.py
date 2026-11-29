@@ -4,6 +4,7 @@ mention spans, reader-scoped projection caches and declaration quotes. Synthetic
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.models import DocumentRecord
+from app.services.entity_graph import EntityGraph, build_entity_graph
 from tests.conftest import write_doc
+from tests.test_entity_graph import record, snapshot
 
 API = "/api/entity-graph"
 
@@ -146,3 +150,45 @@ def test_def17_the_first_page_is_unchanged(
     ids = {n["id"] for n in page["nodes"]}
     assert all(e["source"] in ids and e["target"] in ids for e in page["edges"])
     assert page["partial"] is True and page["next_cursor"] == 5 and page["total_nodes"] == 11
+
+
+# --- DEF-43: an entity mention is a whole word of the original text ---------------------------------------------------
+def _projection(*records: DocumentRecord) -> EntityGraph:
+    return build_entity_graph(snapshot(*records), "g1")
+
+
+def test_def43_a_mention_is_found_on_word_boundaries_not_inside_another_word() -> None:
+    rec = record(
+        "DEMO-MN-1",
+        "entities:\n  - key: SYS-ARI\n    kind: system\n    name: ARI\n",
+        "# Mention\n\nКомпания PARIS-DEMO, ARI-X и система ARI в синтетическом тексте.\n",
+    )
+    p = _projection(rec).entities["ent:system:SYS-ARI"].provenance[0]
+    assert p.start_offset is not None and p.end_offset is not None
+    assert rec.body[p.start_offset : p.end_offset] == p.excerpt == "ARI"
+    assert rec.body[p.start_offset - len("система ") : p.end_offset] == "система ARI"
+    assert p.snippet_hash == hashlib.sha256(b"ARI").hexdigest()
+
+
+def test_def43_offsets_index_the_original_text_even_when_casefold_changes_length() -> None:
+    rec = record(
+        "DEMO-MN-2",
+        "entities:\n  - key: SYS-STR\n    kind: system\n    name: Zielsystem\n",
+        "# Mention\n\nStraße Straße Straße und das ZIELSYSTEM im synthetischen Text.\n",
+    )
+    p = _projection(rec).entities["ent:system:SYS-STR"].provenance[0]
+    assert p.excerpt == "ZIELSYSTEM" and rec.body[p.start_offset : p.end_offset] == "ZIELSYSTEM"  # type: ignore[misc]
+
+
+def test_def43_yo_and_spacing_do_not_hide_a_mention_and_no_word_means_no_span() -> None:
+    rec = record(
+        "DEMO-MN-3",
+        "entities:\n  - key: BE-OBYOM\n    kind: business_entity\n    name: Объём заказа\n"
+        "  - key: SYS-NOWHERE\n    kind: system\n    name: Невидимка\n",
+        "# Mention\n\nПоле содержит объем\n  заказа в синтетических единицах; НевидимкаX не упоминание.\n",
+    )
+    graph = _projection(rec)
+    p = graph.entities["ent:business_entity:BE-OBYOM"].provenance[0]
+    assert p.excerpt == "объем\n  заказа"
+    none = graph.entities["ent:system:SYS-NOWHERE"].provenance[0]
+    assert none.start_offset is None and none.excerpt is None and none.field == "entities[1]"

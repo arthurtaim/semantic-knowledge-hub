@@ -205,21 +205,39 @@ def _evidence(doc: DocumentRecord, field_name: str, quote: str | None) -> Eviden
     )
 
 
+_MARKUP_QUOTES = re.compile(r"[`«»\"'“”„]")
+_YO = "еёЕЁ"
+
+
+def _label_pattern(label: str) -> re.Pattern[str] | None:
+    """A label as a whole word of the ORIGINAL text: word boundaries that also treat «-» as part of a word (as M10
+    does: «ARI» is not in «PARIS-DEMO» or «ARI-X»), any whitespace between its words, case and «ё»/«е» ignored."""
+    words = _MARKUP_QUOTES.sub("", label).split()
+    if not words:
+        return None
+    parts = ["".join(f"[{_YO}]" if c in _YO else re.escape(c) for c in w) for w in words]
+    return re.compile(r"(?<![\w-])" + r"\s+".join(parts) + r"(?![\w-])", re.IGNORECASE)
+
+
 def _mention(doc: DocumentRecord, field_name: str, labels: tuple[str, ...]) -> EvidenceRef:
-    """Provenance of an entity declaration: the field, plus the first mention of its name / key in the body."""
+    """Provenance of an entity declaration: the field, plus the first whole-word mention of its name / key in the
+    body. Offsets index the original body (never a case-folded copy, whose length may differ: «ß» → «ss»), so the
+    excerpt and its hash are exactly the text at those offsets (DEF-43)."""
     for label in labels:
-        index = doc.body.casefold().find(label.casefold()) if label else -1
-        if index >= 0:
-            excerpt = doc.body[index : index + len(label)]
+        pattern = _label_pattern(label) if label else None
+        match = pattern.search(doc.body) if pattern else None
+        if match is not None:
+            start, end = match.span()
+            excerpt = doc.body[start:end]
             return EvidenceRef(
                 doc.id,
                 doc.revision,
                 doc.status.value,
                 field_name,
                 doc.path,
-                section=_section_of(doc.body, index),
-                start_offset=index,
-                end_offset=index + len(label),
+                section=_section_of(doc.body, start),
+                start_offset=start,
+                end_offset=end,
                 excerpt=excerpt,
                 snippet_hash=hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
             )
