@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from app.api.entity_graph import _View
 from app.domain.models import DocumentRecord, UserContext
 from app.services.entity_graph import EntityGraph, build_entity_graph
 from tests.conftest import write_doc
+from tests.support.gitlab_env import BASE_URL, Env
 from tests.support.work_identity import ServerSideTestIdentity
 from tests.test_entity_graph import record, snapshot
 
@@ -607,3 +609,66 @@ def test_def01_an_unapproved_declaration_of_the_same_key_as_another_kind_never_w
         assert rel is not None and rel.status == "verified", status
         assert "entity_key_kind_conflict" in _codes(graph)
         assert graph.resolve("SYS-HJ-CORE") == ("resolved", ["ent:system:SYS-HJ-CORE"]), status
+
+
+# --- Gate A probe of the audit (audit_tests/m9/test_m9_gate_a.py), adapted to O-12 -------------------------------------
+def test_gate_a_round_trip_with_a_one_sentence_quote_and_the_audit_quote_refused(gitlab: Env) -> None:
+    """The audit probe builds its quote from words 5..8 of SEM-ARCH-001 («ONLY This page contains»), which crosses
+    «DEMO ONLY. This page …»: since O-12 the structured API refuses it. The same round trip with words 6..9 (one
+    sentence) still becomes verified only after review → MR → merge → sync, with the quote as evidence."""
+    client = gitlab.client
+    doc = get_doc(client, "SEM-ARCH-001")
+    words = re.findall(r"[А-Яа-яЁёA-Za-z]{3,}", doc["content_markdown"])
+    change: dict[str, Any] = {
+        "document_id": "SEM-ARCH-001",
+        "base_revision": doc["revision"],
+        "add_entities": [
+            {"key": "SYS-GA-SRC", "kind": "system", "name": "Источник GA"},
+            {"key": "INT-GA-FLOW", "kind": "integration", "name": "Поток GA"},
+            {"key": "DS-GA-MART", "kind": "dataset", "name": "Витрина GA"},
+        ],
+        "add_relations": [
+            {
+                "subject": "SYS-GA-SRC",
+                "predicate": "exposes",
+                "object": "INT-GA-FLOW",
+                "quote": " ".join(words[5:9]),
+            },
+            {"subject": "INT-GA-FLOW", "predicate": "writes_to", "object": "DS-GA-MART"},
+        ],
+    }
+    refused = client.post(f"{API}/preview", json=change).json()
+    assert refused["valid"] is False
+    assert "entity_quote_crosses_sentence" in {i["code"] for i in refused["issues"]}
+    quote = " ".join(words[6:10])
+    change["add_relations"][0]["quote"] = quote
+    preview = client.post(f"{API}/preview", json=change).json()
+    assert preview["valid"] is True, preview["issues"]
+    draft = client.post(
+        f"{API}/proposals",
+        json={**change, "reason": "Gate A: объявить сущности", "client_request_id": "gate-a-o12-01"},
+    ).json()
+    assert not [
+        e for e in get(client, "/entities", status="all")["items"] if "GA-" in e["id"]
+    ]  # a draft is not knowledge
+    gitlab.ready(draft["id"])
+    assert gitlab.submit(draft["id"]).status_code == 200
+    assert (
+        TestClient(gitlab.mock, base_url=BASE_URL).post("/__mock__/merge-requests/1/merge").status_code == 200
+    )
+    assert client.post(f"/api/drafts/{draft['id']}/refresh-status").json()["status"] == "merged"
+    statuses = {
+        e["id"]: e["status"] for e in get(client, "/entities", status="all")["items"] if "GA-" in e["id"]
+    }
+    assert statuses == {
+        "ent:system:SYS-GA-SRC": "verified",
+        "ent:integration:INT-GA-FLOW": "verified",
+        "ent:dataset:DS-GA-MART": "verified",
+    }
+    (rel,) = get(client, "/entities/ent:system:SYS-GA-SRC")["relations"]
+    evidence = rel["evidence"][0]
+    after = get_doc(client, "SEM-ARCH-001")
+    assert rel["status"] == "verified" and evidence["excerpt"] == quote
+    assert (
+        evidence["revision"] == after["revision"] != doc["revision"] and evidence["owner"] == after["owner"]
+    )
