@@ -17,7 +17,7 @@ from app.services.entity_graph import EntityGraphService, build_entity_graph
 from app.services.relationship_discovery.extract import Registry, SourceText, extract_model, extract_rules
 from tests.conftest import write_doc
 from tests.test_entity_graph import record, snapshot
-from tests.test_relationship_discovery import API, candidates, doc, review, run
+from tests.test_relationship_discovery import API, candidates, doc, review, run, submit_previewed
 from tests.test_relationship_extraction import FakeModel
 
 
@@ -322,9 +322,7 @@ def test_i7_a_rejected_draft_reopens_its_candidate_for_a_new_decision(
     run(client, mode="rules")
     cand = next(c for c in candidates(client) if c["object"]["label"] == "DS-EDIT-ONE")
     review(client, cand, "accept")
-    first = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "i7-submit-01"}
-    ).json()
+    first = submit_previewed(client, [cand["id"]], "i7-submit-01").json()
     proposal_id = first["proposals"][0]["id"]
     assert client.post(f"/api/drafts/{proposal_id}/reject", json={"comment": "Не то"}).status_code == 200
     reopened = client.get(f"{API}/candidates/{cand['id']}").json()
@@ -333,9 +331,7 @@ def test_i7_a_rejected_draft_reopens_its_candidate_for_a_new_decision(
         reopened["events"][-1]["action"] == "draft_rejected" and reopened["events"][-1]["reason"] == "Не то"
     )
     assert review(client, reopened, "accept").status_code == 200
-    again = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "i7-submit-02"}
-    ).json()
+    again = submit_previewed(client, [cand["id"]], "i7-submit-02").json()
     assert again["proposals"][0]["id"] != proposal_id and again["proposals"][0]["status"] == "draft"
 
 
@@ -357,10 +353,9 @@ def test_m6_submit_creates_nothing_when_one_document_cannot_be_declared(
         bad["id"], row["revision"], excerpt="this quote is not in the document at all"
     )
     before = len(client.get("/api/drafts").json()["items"])
-    refused = client.post(
-        f"{API}/candidates/submit",
-        json={"candidate_ids": [good["id"], bad["id"]], "client_request_id": "m6-submit-01"},
-    )
-    assert refused.status_code == 422
+    refused = submit_previewed(
+        client, [good["id"], bad["id"]], "m6-submit-01"
+    )  # the preview shows it invalid
+    assert refused.status_code == 422 and refused.json()["code"] == "declaration_invalid"
     assert len(client.get("/api/drafts").json()["items"]) == before
     assert client.get(f"{API}/candidates/{good['id']}").json()["review_state"] == "accepted_for_submission"

@@ -17,7 +17,6 @@ from app.container import Container
 from app.domain.models import UserContext
 from app.domain.proposals import ProposalDetail
 from app.errors import request_id_of
-from app.services import entity_declarations as decl
 from app.services.proposals import compute_diff
 
 router = APIRouter(prefix="/api/relationship-discovery", tags=["relationship-discovery"])
@@ -69,8 +68,10 @@ class EntityChoiceOut(BaseModel):
 
 
 class EndpointOut(BaseModel):
-    """An end of a candidate as THIS reader may see it: an entity they cannot read is not named and leaves no kind,
-    id or ambiguity candidate behind (DEF-48)."""
+    """An end of a candidate as THIS reader may see it (DEF-48): an end stored with an entity they cannot read is named
+    the way their own extraction names that label — a new entity by its key (kind from the prefix / cue word), a new
+    name without a key, or the one entity of theirs that carries the name — exactly like one that exists nowhere; no
+    id, kind or ambiguity candidate of the hidden declaration stays."""
 
     label: str
     kind: str | None
@@ -188,8 +189,8 @@ class SelectionIn(BaseModel):
 
 class SubmitIn(SelectionIn):
     client_request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
-    # the `fingerprint` of the preview the reviewer saw; the UI always sends it (DEF-33)
-    preview_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # REQUIRED: the `fingerprint` of the preview the reviewer saw — no preview, no drafts (DEF-33); missing → 422
+    preview_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class PromotionDocOut(BaseModel):
@@ -205,7 +206,8 @@ class PromotionDocOut(BaseModel):
 
 class PromotionOut(BaseModel):
     documents: list[PromotionDocOut]
-    fingerprint: str  # send it back with the submit: the drafts are exactly what this preview showed
+    # REQUIRED by the submit: binds the diffs, the target documents' base revisions and the reader's graph (DEF-33)
+    fingerprint: str
     note: str
 
 
@@ -282,59 +284,27 @@ async def preview_promotion(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> PromotionOut:
-    """No writes: per source document, the declarations that would be added, their check and their graph impact."""
-    service = container.relationship_discovery
-    snapshot = await container.knowledge.snapshot(user)
-    graph = await container.entity_graph.graph(user)
-    documents = []
-    plans = await service.preview_promotion(user, body.candidate_ids)
-    for plan in plans:
-        doc, raw = plan["document"], plan["raw"]
-        issues = [i.model_dump() for i in decl.validate(raw)]
-        impact: dict[str, Any] = {"new_entities": [], "new_relations": []}
-        if not issues:
-            result = decl.impact(snapshot, graph, doc, raw)
-            if result is not None:
-                impact = {
-                    "new_entities": [
-                        {
-                            "id": i,
-                            "name": result.after.entities[i].canonical_name,
-                            "kind": result.after.entities[i].kind,
-                        }
-                        for i in result.new_entities
-                    ],
-                    "new_relations": [
-                        {
-                            "subject_id": r.subject_id,
-                            "predicate": r.predicate,
-                            "object_id": r.object_id,
-                            "status": r.status,
-                        }
-                        for r in result.new_relations
-                    ],
-                }
-                before = {(d.code, d.field, d.label) for d in graph.diagnostics if d.document_id == doc.id}
-                issues += [  # only problems this change would ADD — the same rule as submit
-                    {"code": d.code, "severity": d.severity, "message": d.message, "field": d.field}
-                    for d in result.diagnostics
-                    if d.severity == "error" and (d.code, d.field, d.label) not in before
-                ]
-        documents.append(
-            PromotionDocOut(
-                document_id=doc.id,
-                document_title=doc.title,
-                base_revision=doc.revision,
-                valid=not issues,
-                issues=issues,
-                diff=[line.model_dump() for line in compute_diff(doc.raw, raw, doc.path).lines],
-                impact=impact,
-                candidate_ids=[r["id"] for r in plan["rows"]],
-            )
-        )
+    """No writes: per source document, the declarations that would be added, their check and their graph impact —
+    and the fingerprint the submit must send back. Everything is computed from this reader's snapshot and graph."""
+    preview = await container.relationship_discovery.preview_promotion(user, body.candidate_ids)
     return PromotionOut(
-        documents=documents,
-        fingerprint=service.selection_fingerprint([r for plan in plans for r in plan["rows"]]),
+        documents=[
+            PromotionDocOut(
+                document_id=plan.document.id,
+                document_title=plan.document.title,
+                base_revision=plan.document.revision,
+                valid=not plan.issues,
+                issues=plan.issues,
+                diff=[
+                    line.model_dump()
+                    for line in compute_diff(plan.document.raw, plan.raw, plan.document.path).lines
+                ],
+                impact=plan.impact,
+                candidate_ids=[r["id"] for r in plan.rows],
+            )
+            for plan in preview.plans
+        ],
+        fingerprint=preview.fingerprint,
         note="Связи станут фактами графа только после ревью, merge и синхронизации этих документов.",
     )
 
