@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections import deque
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
@@ -51,6 +52,8 @@ STATUS_LABELS = {"verified": "Подтверждено", "declared": "Объяв
 PAGE_DEFAULT, PAGE_MAX = 50, 200
 NEIGHBOURS_DEFAULT, NEIGHBOURS_MAX = 100, 200
 DEPTH_MAX, PATH_DEPTH_MAX = 2, 6
+IDS_MAX = 100  # `ids=` batch lookup of the entity list
+_ENTITY_ID_RE = re.compile(ENTITY_ID_PATTERN)
 # A NEW declaration proposed through this API meets the M10 bar for its quote (one sentence, audit O-12): an existing
 # document with such a quote keeps its relation (shown without the quote, with a warning), a new one is not accepted.
 PREVIEW_BLOCKING = frozenset({"entity_quote_crosses_sentence"})
@@ -284,6 +287,21 @@ def _statuses(raw: str | None) -> frozenset[str]:
     return frozenset(STATUS_LABELS) if "all" in chosen else chosen
 
 
+def _ids(raw: str | None) -> frozenset[str] | None:
+    """`ids=` of the entity list: comma-separated entity ids, at most IDS_MAX. A malformed id is a 422 (it says
+    nothing about existence); an unknown or hidden one is just not in the result."""
+    if not raw:
+        return None
+    chosen = [i.strip() for i in raw.split(",") if i.strip()]
+    if not chosen or len(set(chosen)) > IDS_MAX or not all(_ENTITY_ID_RE.fullmatch(i) for i in chosen):
+        raise ApiError(
+            422,
+            "invalid_ids",
+            f"ids: до {IDS_MAX} идентификаторов сущностей вида ent:<вид>:<KEY> через запятую.",
+        )
+    return frozenset(chosen)
+
+
 def _predicates(raw: str | None) -> frozenset[str] | None:
     if not raw:
         return None
@@ -458,15 +476,29 @@ async def entities(
     status: Annotated[str | None, Query(max_length=60)] = None,
     cursor: Annotated[str | None, Query(max_length=400)] = None,
     limit: Annotated[int, Query(ge=1)] = PAGE_DEFAULT,
+    ids: Annotated[str | None, Query(max_length=IDS_MAX * 101)] = None,
+    predicate: Annotated[str | None, Query(max_length=200)] = None,
 ) -> EntityPageOut:
+    """`ids` — a batch lookup (≤ 100 entity ids, comma-separated): ids the reader cannot see, or that do not exist,
+    are simply absent. `predicate` — only entities with at least one relation of that type (comma list: any of them)
+    visible to the reader under `status`. Both narrow the same sorted, cursor-paged list as the other filters."""
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status))
+    wanted = _ids(ids)
+    chosen = _predicates(predicate)
+    related = (
+        {end for r in view.relations if r.predicate in chosen for end in (r.subject_id, r.object_id)}
+        if chosen is not None
+        else None
+    )
     needle = normalize_label(q)
     rows = sorted(
         (
             e
             for e in view.entities.values()
             if (kind is None or e.kind == kind.value)
+            and (wanted is None or e.id in wanted)
+            and (related is None or e.id in related)
             and (
                 not needle or any(needle in normalize_label(x) for x in (e.canonical_name, e.key, *e.aliases))
             )

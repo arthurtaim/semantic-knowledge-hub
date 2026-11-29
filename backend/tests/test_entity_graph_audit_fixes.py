@@ -722,3 +722,125 @@ def test_def51_locate_quote_itself_is_unchanged_for_m10() -> None:
     start, end = locate_quote("INT-Q-FLOW записывает итоги в «Реестр Q»", body)  # type: ignore[misc]
     assert body[start:end] == "INT-Q-FLOW записывает итоги в «Реестр Q"  # M10 stores hashes of these spans
     assert body[slice(*whole_quote_span(body, (start, end)))] == "INT-Q-FLOW записывает итоги в «Реестр Q»"
+
+
+# --- UI support: /entities?ids= (batch lookup) and ?predicate= (entities with a visible relation of that type) ----------
+def _lookup_workspace(workspace: Path) -> None:
+    ents = (
+        "entities:\n"
+        "  - key: SYS-LK\n    kind: system\n    name: Система LK\n"
+        "  - key: INT-LK-1\n    kind: integration\n    name: Поток LK 1\n"
+        "  - key: INT-LK-2\n    kind: integration\n    name: Поток LK 2\n"
+        "  - key: DS-LK\n    kind: dataset\n    name: Таблица LK\n"
+        "  - key: DS-LK-LONELY\n    kind: dataset\n    name: Одинокая таблица LK\n"
+        "entity_relations:\n"
+        "  - subject: SYS-LK\n    predicate: exposes\n    object: INT-LK-1\n"
+        "  - subject: INT-LK-1\n    predicate: writes_to\n    object: DS-LK\n"
+    )
+    body = "# LK\n\nСинтетический документ для пакетного поиска сущностей.\n"
+    write_doc(workspace, "DEMO-LK-1.md", doc_text("DEMO-LK-1", ents, body))
+    draft = (
+        "entities:\n  - key: INT-LK-DRAFT\n    kind: integration\n    name: Черновой поток LK\n"
+        "entity_relations:\n  - subject: INT-LK-DRAFT\n    predicate: reads_from\n    object: DS-LK\n"
+    )
+    write_doc(workspace, "DEMO-LK-2.md", doc_text("DEMO-LK-2", draft, body, status="draft"))
+
+
+def _ids(page: Any) -> list[str]:
+    return [e["id"] for e in page["items"]]
+
+
+def test_entities_ids_is_a_reader_scoped_batch_lookup(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _lookup_workspace(workspace)
+    write_doc(
+        workspace,
+        "DEMO-ACL-PUB.md",
+        doc_text("DEMO-ACL-PUB", ACL_PUB, "# ACL\n\nСинтетический публичный документ графа.\n"),
+    )
+    write_doc(
+        workspace,
+        "DEMO-ACL-HID.md",
+        doc_text("DEMO-ACL-HID", ACL_HID, "# ACL\n\nСинтетический скрытый документ графа.\n"),
+    )
+    client = client_factory()
+    identity = _readers(client, {"DEMO-ACL-HID"})
+    _as(identity, "guest")
+    wanted = "ent:dataset:DS-LK, ent:system:SYS-LK,ent:integration:INT-ACL-SECRETFLOW,ent:system:SYS-NEVER,ent:system:SYS-LK"
+    page = get(client, "/entities", ids=wanted)
+    # hidden and unknown ids are simply absent — the same answer, no error that reveals existence
+    assert _ids(page) == ["ent:system:SYS-LK", "ent:dataset:DS-LK"] and page["total"] == 2
+    assert page["items"][0]["degree"] == 1 and page["next_cursor"] is None
+    # status still applies (verified by default): a draft entity appears only when asked for
+    assert _ids(get(client, "/entities", ids="ent:integration:INT-LK-DRAFT")) == []
+    assert _ids(get(client, "/entities", ids="ent:integration:INT-LK-DRAFT", status="all")) == [
+        "ent:integration:INT-LK-DRAFT"
+    ]
+    # combines with the other filters and the cursor
+    assert _ids(get(client, "/entities", ids="ent:dataset:DS-LK,ent:system:SYS-LK", kind="dataset")) == [
+        "ent:dataset:DS-LK"
+    ]
+    first = get(
+        client, "/entities", ids="ent:dataset:DS-LK,ent:system:SYS-LK,ent:integration:INT-LK-1", limit=2
+    )
+    rest = get(
+        client,
+        "/entities",
+        ids="ent:dataset:DS-LK,ent:system:SYS-LK,ent:integration:INT-LK-1",
+        limit=2,
+        cursor=first["next_cursor"],
+    )
+    assert len(_ids(first) + _ids(rest)) == len(set(_ids(first) + _ids(rest))) == 3
+    _as(identity, "owner")
+    assert "ent:integration:INT-ACL-SECRETFLOW" in _ids(get(client, "/entities", ids=wanted))
+
+
+def test_entities_ids_is_bounded_and_validated(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _lookup_workspace(workspace)
+    client = client_factory()
+    too_many = ",".join(f"ent:system:SYS-LK-{i}" for i in range(101))
+    response = client.get(f"{API}/entities", params={"ids": too_many})
+    assert response.status_code == 422 and response.json()["code"] == "invalid_ids"
+    assert (
+        get(
+            client,
+            "/entities",
+            ids=",".join(f"ent:system:SYS-LK-{i}" for i in range(99)) + ",ent:system:SYS-LK",
+        )["total"]
+        == 1
+    )
+    for bad in ("doc:DEMO-LK-1", "ent:system:sys-lower", "ent:system:SYS-LK;DROP", ",,"):
+        response = client.get(f"{API}/entities", params={"ids": bad})
+        assert response.status_code == 422 and response.json()["code"] == "invalid_ids", bad
+    assert get(client, "/entities", ids="")["total"] == get(client, "/entities")["total"]  # empty = no filter
+
+
+def test_entities_predicate_keeps_entities_with_a_visible_relation_of_that_type(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    _lookup_workspace(workspace)
+    client = client_factory()
+    assert _ids(get(client, "/entities", predicate="writes_to")) == [
+        "ent:integration:INT-LK-1",
+        "ent:dataset:DS-LK",
+    ]
+    exposes = get(client, "/entities", predicate="exposes")
+    assert _ids(exposes) == ["ent:system:SYS-LK", "ent:integration:INT-LK-1"]
+    assert (
+        exposes["items"][1]["degree"] == 2
+    )  # degree stays the entity's full degree, not only this predicate
+    # the draft relation is not visible by default; with status=all it is
+    assert _ids(get(client, "/entities", predicate="reads_from")) == []
+    assert set(_ids(get(client, "/entities", predicate="reads_from", status="all"))) == {
+        "ent:integration:INT-LK-DRAFT",
+        "ent:dataset:DS-LK",
+    }
+    both = get(
+        client, "/entities", predicate="exposes,writes_to", ids="ent:dataset:DS-LK,ent:dataset:DS-LK-LONELY"
+    )
+    assert _ids(both) == ["ent:dataset:DS-LK"]
+    response = client.get(f"{API}/entities", params={"predicate": "depends_on"})
+    assert response.status_code == 422 and response.json()["code"] == "invalid_predicate"
