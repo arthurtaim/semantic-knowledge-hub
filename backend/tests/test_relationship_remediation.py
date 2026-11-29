@@ -17,7 +17,14 @@ from app.domain.models import UserContext
 from app.domain.proposals import DraftCreate
 from app.services.proposals import ProposalStore
 from tests.conftest import CLIENT_HEADERS
-from tests.test_relationship_discovery import API, candidates, kb, review, run  # noqa: F401 — `kb` is a fixture
+from tests.test_relationship_discovery import (  # noqa: F401 — `kb` is a fixture
+    API,
+    candidates,
+    kb,
+    preview_fingerprint,
+    review,
+    run,
+)
 
 USER = UserContext(user_id="local-demo-user", display_name="Demo")
 
@@ -43,6 +50,7 @@ def test_def25_concurrent_http_submits_of_one_decision_create_one_draft(
     client = client_factory()
     run(client, mode="rules")
     cand = _accepted(client, "writes_to")
+    fingerprint = preview_fingerprint(client, [cand["id"]])  # one preview, six clicks (DEF-33)
     app = client.app
 
     async def burst() -> list[httpx.Response]:
@@ -54,7 +62,11 @@ def test_def25_concurrent_http_submits_of_one_decision_create_one_draft(
                 *[
                     ac.post(
                         f"{API}/candidates/submit",
-                        json={"candidate_ids": [cand["id"]], "client_request_id": f"rem-burst-{n:04d}"},
+                        json={
+                            "candidate_ids": [cand["id"]],
+                            "client_request_id": f"rem-burst-{n:04d}",
+                            "preview_fingerprint": fingerprint,
+                        },
                     )
                     for n in range(6)
                 ]

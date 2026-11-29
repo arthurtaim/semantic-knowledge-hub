@@ -28,8 +28,10 @@ from tests.test_relationship_discovery import (  # noqa: F401 — `kb` is a fixt
     candidates,
     doc,
     kb,
+    preview_fingerprint,
     review,
     run,
+    submit_previewed,
 )
 
 
@@ -407,9 +409,7 @@ def _submitted(client: TestClient, request_id: str) -> tuple[dict[str, Any], str
     run(client, mode="rules")
     cand = _one(client, "DEMO-RD-A", "writes_to")
     assert review(client, cand, "accept").status_code == 200
-    sub = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": request_id}
-    )
+    sub = submit_previewed(client, [cand["id"]], request_id)
     assert sub.status_code == 200, sub.text
     return cand, sub.json()["proposals"][0]["id"]
 
@@ -441,16 +441,19 @@ def test_def45_a_rejected_draft_turns_the_candidate_into_draft_rejected_with_an_
     _detail(client, cand["id"])  # observing it again records nothing new
     assert [e["action"] for e in _detail(client, cand["id"])["events"]].count("draft_rejected") == 1
     # no silent one-click resubmit: the person decides again first
-    again = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-def45-0002"}
+    again = client.post(  # any well-formed fingerprint: the candidate's state is checked first
+        f"{API}/candidates/submit",
+        json={
+            "candidate_ids": [cand["id"]],
+            "client_request_id": "rd-def45-0002",
+            "preview_fingerprint": "0" * 64,
+        },
     )
     assert again.status_code == 409 and again.json()["code"] == "candidate_not_accepted"
     reaccepted = review(client, detail, "accept")
     assert reaccepted.status_code == 200 and reaccepted.json()["review_state"] == "accepted_for_submission"
     assert reaccepted.json()["events"][-1]["before"]["review_state"] == "draft_rejected"
-    resubmitted = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-def45-0003"}
-    )
+    resubmitted = submit_previewed(client, [cand["id"]], "rd-def45-0003")
     assert resubmitted.status_code == 200, resubmitted.text
     new_pid = resubmitted.json()["proposals"][0]["id"]
     assert new_pid != pid
@@ -615,7 +618,7 @@ def test_def48_a_hidden_entity_leaves_no_trace_in_a_visible_candidate(
         assert view["object"] == {
             "label": "Тайный датасет",
             "kind": None,
-            "resolution": "unknown",
+            "resolution": "new",  # a name no entity of theirs carries (post-audit R-6: never `unknown`)
             "entity_id": None,
             "candidates": [],
             "proposed_key": None,
@@ -631,7 +634,7 @@ def test_def48_a_hidden_entity_leaves_no_trace_in_a_visible_candidate(
     assert "SECRET-X" not in json.dumps(detail["events"], ensure_ascii=False)
     accept = review(
         client, listed, "accept"
-    )  # an unknown end must be named first — the same as for a nonexistent one
+    )  # a new name without a key must be named first — the same as for a nonexistent one
     assert accept.status_code == 422 and accept.json()["code"] == "endpoint_unresolved"
 
 
@@ -653,7 +656,16 @@ def test_endpoints_carry_entity_names_and_scopes_for_the_page(
     _as_guest(client, {"DEMO-RD-REG"})  # the registry hidden: the guest sees none of these entities
     guest = _one(client, "DEMO-RD-STAGE")
     assert guest["object"]["candidate_entities"] == [] and guest["object"]["candidates"] == []
-    assert guest["subject"]["entity_name"] is None and guest["subject"]["kind"] is None
+    assert (
+        guest["object"]["resolution"] == "new" and guest["object"]["kind"] is None
+    )  # «STAGE»: no key, no cue
+    # the hidden INT-STAGE-LOAD is named like a key that exists nowhere: a new integration by its prefix (R-6)
+    assert guest["subject"]["entity_name"] is None and guest["subject"]["entity_id"] is None
+    assert (guest["subject"]["resolution"], guest["subject"]["kind"], guest["subject"]["proposed_key"]) == (
+        "new",
+        "integration",
+        "INT-STAGE-LOAD",
+    )
 
 
 # --- DEF-30: opposite directions and competing constraints are flagged, never resolved automatically ---------------------
@@ -853,11 +865,17 @@ def test_def25_after_a_rejected_draft_concurrent_reaccepts_and_resubmits_converg
             accepts = await asyncio.gather(
                 *[ac.post(f"{API}/candidates/{cand['id']}/review", json=body) for _ in range(5)]
             )
+            plan = await ac.post(f"{API}/candidates/preview-promotion", json={"candidate_ids": [cand["id"]]})
+            fingerprint = plan.json()["fingerprint"]  # one preview, six clicks (DEF-33)
             submits = await asyncio.gather(
                 *[
                     ac.post(
                         f"{API}/candidates/submit",
-                        json={"candidate_ids": [cand["id"]], "client_request_id": f"rd-def25-burst-{n:02d}"},
+                        json={
+                            "candidate_ids": [cand["id"]],
+                            "client_request_id": f"rd-def25-burst-{n:02d}",
+                            "preview_fingerprint": fingerprint,
+                        },
                     )
                     for n in range(6)
                 ]

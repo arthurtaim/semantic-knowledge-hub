@@ -252,9 +252,15 @@ def test_def36_an_m10_promotion_draft_of_a_hidden_document_stays_hidden(env: Env
         },
     )
     assert accepted.status_code == 200, accepted.text
+    plan = c.post(f"{api}/candidates/preview-promotion", json={"candidate_ids": [cand["id"]]})
+    assert plan.status_code == 200, plan.text
     submitted = c.post(
         f"{api}/candidates/submit",
-        json={"candidate_ids": [cand["id"]], "client_request_id": "def36-promo-01"},
+        json={
+            "candidate_ids": [cand["id"]],
+            "client_request_id": "def36-promo-01",
+            "preview_fingerprint": plan.json()["fingerprint"],
+        },
     )
     assert submitted.status_code == 200, submitted.text
     (proposal,) = submitted.json()["proposals"]

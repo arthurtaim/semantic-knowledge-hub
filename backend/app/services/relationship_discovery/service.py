@@ -32,7 +32,7 @@ from app.domain.entities import (
     normalize_label,
     predicate_allows,
 )
-from app.domain.models import DocStatus, UserContext
+from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
 from app.errors import ApiError
 from app.services import entity_declarations as decl
@@ -45,9 +45,15 @@ from app.services.relationship_discovery.extract import (
     Endpoint,
     Registry,
     SourceText,
+    _endpoint_for,
+    _mentions,
     _named,
+    _typed_keys,
     extract_model,
     extract_rules_async,
+)
+from app.services.relationship_discovery.extract import (
+    _endpoint as _mention_endpoint,
 )
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 
@@ -82,29 +88,30 @@ def _endpoint(data: str) -> Endpoint:
     )
 
 
+def _endpoint_dict(ep: Endpoint) -> dict[str, Any]:
+    return {**asdict(ep), "candidates": list(ep.candidates)}
+
+
 def _endpoint_json(ep: Endpoint) -> str:
-    return json.dumps({**asdict(ep), "candidates": list(ep.candidates)}, ensure_ascii=False)
+    return json.dumps(_endpoint_dict(ep), ensure_ascii=False)
 
 
-def _reader_endpoint(raw: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
-    """The endpoint as THIS reader may see it (DEF-48): an entity outside the reader's graph is not named, and nothing
-    derived from it stays — no id, no kind (it came from the hidden declaration), no ambiguity candidate — so the end
-    looks exactly like a name the reader's own graph does not know (unreadable and nonexistent are the same)."""
-    ep = dict(raw)
-    listed = list(ep.get("candidates") or [])
-    shown = [c for c in listed if c in graph.entities]
-    if ep.get("entity_id") and ep["entity_id"] not in graph.entities:
-        ep.update(entity_id=None, resolution="unknown", kind=None, proposed_key=None)
-        shown = []
-    elif ep.get("resolution") == "ambiguous" and len(shown) < len(listed):
-        if len(shown) < 2:
-            ep.update(resolution="unknown", kind=None)
-            shown = []
-        else:  # the kind of the ambiguity as the reader's own entities give it
-            kinds = {graph.entities[c].kind for c in shown}
-            ep["kind"] = next(iter(kinds)) if len(kinds) == 1 else None
-    ep["candidates"] = shown
-    return ep
+def _reader_endpoint(
+    raw: dict[str, Any], graph: EntityGraph, unseen: Callable[[str], dict[str, Any]]
+) -> dict[str, Any]:
+    """The endpoint as THIS reader may see it (DEF-48). An end stored with an entity outside the reader's graph —
+    resolved to it, or ambiguous between it and others — is named again by `unseen(label)`: the way the reader's OWN
+    extraction names that label with the reader's registry. A key that names no entity of theirs is then a NEW entity
+    with that key and the kind of its prefix / cue word / typed mention, a name no entity of theirs carries is a new
+    name without a key, a name only one of their entities carries resolves to it. Nothing stored from the hidden
+    declaration stays (id, kind, ambiguity candidate), so a hidden entity and one that exists nowhere give the same
+    end — in every view, review, preview, fingerprint and submit."""
+    listed = list(raw.get("candidates") or [])
+    if (raw.get("entity_id") and raw["entity_id"] not in graph.entities) or any(
+        c not in graph.entities for c in listed
+    ):
+        return unseen(str(raw.get("label") or ""))
+    return {**raw, "candidates": listed}
 
 
 def _reader_ref(ep: dict[str, Any]) -> str:
@@ -146,15 +153,54 @@ class _ReaderScope:
     _support: dict[str, set[str]] | None = None
     _claims: dict[tuple[str, str, str], list[_Claim]] | None = None
     _constraints: dict[str, list[_Claim]] | None = None
+    _registry: Registry | None = None
+    _doc_kinds: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    def registry(self) -> Registry:
+        """The registry this reader's own run would use (built only when an end names something they cannot see)."""
+        if self._registry is None:
+            self._registry = Registry.from_graph(
+                self.graph, document_ids=[d.id for d in self.snapshot.documents.values()]
+            )
+        return self._registry
+
+    def unseen(self, row: dict[str, Any], label: str) -> dict[str, Any]:
+        """`label` of this row's quote as the reader's own run names it (DEF-48): the rules' mention scan with this
+        reader's registry and the source document's typed keys; a label the rules do not name there (a model
+        hypothesis) is named like the model path names it — the reader's registry, else a new entity whose kind and
+        key come from the label (the model's own kind hint is not stored, see docs/RELATIONSHIP_DISCOVERY.md §7)."""
+        doc_id = str(row["source_doc_id"])
+        if doc_id not in self._doc_kinds:
+            doc = self.snapshot.get(doc_id)
+            self._doc_kinds[doc_id] = _typed_keys(doc.body, self.registry()) if doc else {}
+        found = next(
+            (
+                m
+                for m in _mentions(str(row["excerpt"]), 0, self.registry(), dict(self._doc_kinds[doc_id]))
+                if m.label == label
+            ),
+            None,
+        )
+        return _endpoint_dict(
+            _mention_endpoint(found) if found else _endpoint_for(label, None, self.registry())
+        )
 
     def endpoints(self, row: dict[str, Any], key: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         key = key or str(row["id"])
         if key not in self._ends:
+
+            def unseen(label: str) -> dict[str, Any]:
+                return self.unseen(row, label)
+
             self._ends[key] = (
-                _reader_endpoint(json.loads(row["subject_json"]), self.graph),
-                _reader_endpoint(json.loads(row["object_json"]), self.graph),
+                _reader_endpoint(json.loads(row["subject_json"]), self.graph, unseen),
+                _reader_endpoint(json.loads(row["object_json"]), self.graph, unseen),
             )
         return self._ends[key]
+
+    def endpoint_objects(self, row: dict[str, Any]) -> tuple[Endpoint, Endpoint]:
+        subject, obj = self.endpoints(row)
+        return _endpoint(json.dumps(subject)), _endpoint(json.dumps(obj))
 
     def triple(self, row: dict[str, Any], key: str | None = None) -> str:
         subject, obj = self.endpoints(row, key)
@@ -232,6 +278,24 @@ class _ReaderScope:
 
 
 _HIDDEN_EVENT_KEYS = {"subject_json", "object_json", "triple_key"}
+
+
+@dataclass(frozen=True)
+class PromotionPlan:
+    """One source document of a promotion: the content its draft gets, the candidates it declares, and the check and
+    graph impact the preview shows for it."""
+
+    document: DocumentRecord
+    raw: str
+    rows: list[dict[str, Any]]
+    issues: list[dict[str, Any]]
+    impact: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PromotionPreview:
+    plans: list[PromotionPlan]
+    fingerprint: str  # REQUIRED by the submit: the drafts are exactly what this preview showed (DEF-33)
 
 
 def _triple_key(subject: Endpoint, predicate: str, obj: Endpoint) -> str:
@@ -514,9 +578,9 @@ class RelationshipDiscoveryService:
     async def _scope(self, user: UserContext) -> tuple[KnowledgeSnapshot, EntityGraph]:
         return await self._knowledge.snapshot(user), await self._graph.graph(user)
 
-    def _state(self, row: dict[str, Any], snapshot: KnowledgeSnapshot, graph: EntityGraph) -> str:
+    def _state(self, row: dict[str, Any], scope: _ReaderScope) -> str:
         stored = str(row["review_state"])
-        doc = snapshot.get(row["source_doc_id"])
+        doc = scope.snapshot.get(row["source_doc_id"])
         if stored in ("pending_review", "needs_more_evidence", "accepted_for_submission") and (
             doc is None or doc.revision != row["source_revision"]
         ):
@@ -526,10 +590,11 @@ class RelationshipDiscoveryService:
             # decides anew (accept → a NEW draft, reject, …); a source changed since then needs a new search first
             return "stale" if doc is None or doc.revision != row["source_revision"] else "draft_rejected"
         if stored == "submitted":
-            s, o = _endpoint(row["subject_json"]), _endpoint(row["object_json"])
+            # the ends as THIS reader sees them: never a stored id of an entity they cannot read (DEF-48)
+            s, o = scope.endpoint_objects(row)
             sid = s.entity_id or (entity_id(s.kind, s.proposed_key) if s.kind and s.proposed_key else None)
             oid = o.entity_id or (entity_id(o.kind, o.proposed_key) if o.kind and o.proposed_key else None)
-            rel = graph.relation(sid, row["predicate"], oid) if sid and oid else None
+            rel = scope.graph.relation(sid, row["predicate"], oid) if sid and oid else None
             if (
                 rel is not None
                 and rel.status == "verified"
@@ -642,7 +707,7 @@ class RelationshipDiscoveryService:
             "model_provider": row["model_provider"],
             "model_version": row["model_version"],
             "prompt_version": row["prompt_version"],
-            "review_state": self._state(row, snapshot, graph),
+            "review_state": self._state(row, scope),
             "reviewer": row["reviewer"],
             "reviewed_at": row["reviewed_at"],
             "rejection_reason": row["rejection_reason"],
@@ -730,7 +795,8 @@ class RelationshipDiscoveryService:
         self._reconcile_drafts([row])  # the draft outcome precedes the new decision in the journal
         doc = snapshot.get(row["source_doc_id"])
         assert doc is not None
-        state = self._state(row, snapshot, graph)
+        scope = self._reader_scope(snapshot, graph)
+        state = self._state(row, scope)
         if state in ("submitted", "materialized_verified"):
             raise ApiError(409, "candidate_closed", "Связь уже отправлена на ревью документа.")
         if doc.revision != row["source_revision"] or expected_source_revision != row["source_revision"]:
@@ -760,8 +826,7 @@ class RelationshipDiscoveryService:
                 "Кандидата уже изменили: обновите страницу.",
                 {"current_revision": row["revision"]},
             )
-        subject = _endpoint(json.dumps(_reader_endpoint(json.loads(row["subject_json"]), graph)))
-        obj = _endpoint(json.dumps(_reader_endpoint(json.loads(row["object_json"]), graph)))
+        subject, obj = scope.endpoint_objects(row)  # as THIS reader sees them (DEF-48)
         changes: dict[str, Any]
         if action == "accept":
             for ep in (subject, obj):
@@ -774,7 +839,7 @@ class RelationshipDiscoveryService:
                         f"Уточните сущность «{ep.label}»: выберите существующую или задайте ключ.",
                     )
             # the conflicts this reader is shown — never one they cannot see (DEF-48)
-            conflicts = self._conflicts(row, self._reader_scope(snapshot, graph))
+            conflicts = self._conflicts(row, scope)
             if any(c["requires_reason"] for c in conflicts) and not (reason and reason.strip()):
                 raise ApiError(
                     422,
@@ -923,12 +988,13 @@ class RelationshipDiscoveryService:
         }
 
     # --- promotion -------------------------------------------------------------------------------------------
-    def _declarations(self, rows: list[dict[str, Any]], graph: EntityGraph) -> decl.DeclarationChange:
+    def _declarations(self, rows: list[dict[str, Any]], scope: _ReaderScope) -> decl.DeclarationChange:
+        graph = scope.graph
         change = decl.DeclarationChange()
         added: set[str] = set()
         for row in rows:
             keys = []
-            for ep in (_endpoint(row["subject_json"]), _endpoint(row["object_json"])):
+            for ep in scope.endpoint_objects(row):  # as THIS reader sees them, never a hidden entity (DEF-48)
                 if ep.resolution == "resolved" and ep.entity_id in graph.entities:
                     keys.append(graph.entities[ep.entity_id].key)
                     continue
@@ -950,14 +1016,15 @@ class RelationshipDiscoveryService:
 
     async def _groups(
         self, user: UserContext, candidate_ids: list[str], *, allow_submitted: bool
-    ) -> tuple[KnowledgeSnapshot, EntityGraph, dict[str, list[dict[str, Any]]]]:
+    ) -> tuple[_ReaderScope, dict[str, list[dict[str, Any]]]]:
         snapshot, graph = await self._scope(user)
+        scope = _ReaderScope(snapshot, graph, [], [])  # endpoints and states only: no queue-wide comparisons
         groups: dict[str, list[dict[str, Any]]] = {}
         for cid in dict.fromkeys(candidate_ids):
             row = self.store.candidate(cid)
             if row is None or snapshot.get(row["source_doc_id"]) is None:
                 raise ApiError(404, "candidate_not_found", "Кандидат не найден.")
-            state = self._state(row, snapshot, graph)
+            state = self._state(row, scope)
             if state == "stale":
                 raise ApiError(
                     409, "candidate_stale", "Документ изменился после поиска связей: запустите поиск заново."
@@ -970,52 +1037,112 @@ class RelationshipDiscoveryService:
             if state not in allowed:
                 raise ApiError(409, "candidate_not_accepted", "Отправить можно только принятые связи.")
             groups.setdefault(row["source_doc_id"], []).append(row)
-        return snapshot, graph, groups
+        for (
+            rows
+        ) in groups.values():  # text order, not click order: the same selection always gives the same diff
+            rows.sort(key=lambda r: (r["start_offset"] or 0, r["end_offset"] or 0, str(r["id"])))
+        return scope, groups
+
+    def _plans(self, scope: _ReaderScope, groups: dict[str, list[dict[str, Any]]]) -> list[PromotionPlan]:
+        """Per source document: the content its draft gets, checked the way the preview shows it — the document's own
+        validation, then (only if that passes) the errors this change would ADD to the reader's entity graph, and the
+        new entities and relations. The same function serves the preview and the submit."""
+        plans = []
+        for doc_id, rows in groups.items():
+            doc = scope.snapshot.get(doc_id)
+            assert doc is not None
+            raw = decl.apply_declarations(doc.raw, self._declarations(rows, scope))
+            issues: list[dict[str, Any]] = [i.model_dump() for i in decl.validate(raw)]
+            impact: dict[str, Any] = {"new_entities": [], "new_relations": []}
+            if not issues:
+                result = decl.impact(scope.snapshot, scope.graph, doc, raw)
+                if result is not None:
+                    impact = {
+                        "new_entities": [
+                            {
+                                "id": i,
+                                "name": result.after.entities[i].canonical_name,
+                                "kind": result.after.entities[i].kind,
+                            }
+                            for i in result.new_entities
+                        ],
+                        "new_relations": [
+                            {
+                                "subject_id": r.subject_id,
+                                "predicate": r.predicate,
+                                "object_id": r.object_id,
+                                "status": r.status,
+                            }
+                            for r in result.new_relations
+                        ],
+                    }
+                    before = {
+                        (d.code, d.field, d.label) for d in scope.graph.diagnostics if d.document_id == doc.id
+                    }
+                    issues += [  # only problems this change would ADD — the same rule as M9 `/proposals`
+                        {"code": d.code, "severity": d.severity, "message": d.message, "field": d.field}
+                        for d in result.diagnostics
+                        if d.severity == "error" and (d.code, d.field, d.label) not in before
+                    ]
+            plans.append(PromotionPlan(doc, raw, rows, issues, impact))
+        return plans
 
     @staticmethod
-    def selection_fingerprint(rows: list[dict[str, Any]]) -> str:
-        """What a reviewer saw in «Проверить отправку»: the candidates, their triples, quotes and source revisions.
-        Unchanged by the submit itself (review state, draft link), changed by any edit or a new selection (DEF-33)."""
-        parts = sorted(
-            "|".join(
-                str(r[k])
-                for k in (
-                    "id",
-                    "source_doc_id",
-                    "source_revision",
-                    "predicate",
-                    "subject_json",
-                    "object_json",
-                    "excerpt",
-                )
+    def _fingerprint(scope: _ReaderScope, plans: list[PromotionPlan]) -> str:
+        """What a reviewer saw in «Проверить отправку» (DEF-33), computed ONLY from what this reader may see (DEF-48):
+        per target document its id, base revision and resulting content (so its diff); the reader's entity graph the
+        check and the impact were computed against; every candidate as the reader sees it — ends, predicate, quote,
+        source revision. Unchanged by the submit itself (review state, draft link); changed by another selection, an
+        edit of a candidate, a change of a target document or any change of the reader's entity graph."""
+        candidates = sorted(
+            json.dumps(
+                [
+                    r["id"],
+                    r["source_doc_id"],
+                    r["source_revision"],
+                    r["predicate"],
+                    *scope.endpoints(r),
+                    r["excerpt"],
+                ],
+                ensure_ascii=False,
+                sort_keys=True,
             )
-            for r in rows
+            for plan in plans
+            for r in plan.rows
         )
-        return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+        payload = {
+            "version": 2,
+            "graph": scope.graph.fingerprint(),
+            "documents": sorted(
+                [plan.document.id, plan.document.revision, hashlib.sha256(plan.raw.encode()).hexdigest()]
+                for plan in plans
+            ),
+            "candidates": candidates,
+        }
+        return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
-    async def preview_promotion(self, user: UserContext, candidate_ids: list[str]) -> list[dict[str, Any]]:
-        snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=False)
-        out = []
-        for doc_id, rows in groups.items():
-            doc = snapshot.get(doc_id)
-            assert doc is not None
-            raw = decl.apply_declarations(doc.raw, self._declarations(rows, graph))
-            out.append({"document": doc, "raw": raw, "rows": rows})
-        return out
+    async def preview_promotion(self, user: UserContext, candidate_ids: list[str]) -> PromotionPreview:
+        """No writes: per source document the declarations its draft would get, their check and graph impact — and
+        the fingerprint of exactly this preview, which the submit must send back (DEF-33)."""
+        scope, groups = await self._groups(user, candidate_ids, allow_submitted=False)
+        plans = self._plans(scope, groups)
+        return PromotionPreview(plans, self._fingerprint(scope, plans))
 
     async def submit(
         self,
         user: UserContext,
         candidate_ids: list[str],
         request_id: str | None,
-        preview_fingerprint: str | None = None,
+        preview_fingerprint: str,
     ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
-        """All-or-nothing: every document's declarations are built and validated BEFORE the first draft is created.
-        A candidate whose earlier draft was rejected is sent again as a NEW draft.
+        """Exactly the reviewed preview, all-or-nothing (DEF-33): `preview_fingerprint` (required) must equal the
+        fingerprint of the preview recomputed NOW — same selection, same candidates, same target documents and the same
+        reader's entity graph, so the same diffs — otherwise `409 preview_mismatch` and nothing is created. A preview
+        with problems is refused (`422 declaration_invalid`). A candidate whose earlier draft was rejected is sent again
+        as a NEW draft.
 
         Serialized: concurrent submits of the same candidates create ONE draft — the later ones find them
-        `submitted` and replay it (DEF-25; the proposal store also refuses a second draft per request id). With
-        `preview_fingerprint` the selection must be exactly the one the reviewer previewed (DEF-33)."""
+        `submitted` and replay it (DEF-25; the proposal store also refuses a second draft per request id)."""
         async with self._submit_lock:
             return await self._submit(user, candidate_ids, request_id, preview_fingerprint)
 
@@ -1024,39 +1151,40 @@ class RelationshipDiscoveryService:
         user: UserContext,
         candidate_ids: list[str],
         request_id: str | None,
-        preview_fingerprint: str | None,
+        preview_fingerprint: str,
     ) -> tuple[list[ProposalDetail], list[dict[str, Any]]]:
-        snapshot, graph, groups = await self._groups(user, candidate_ids, allow_submitted=True)
-        if preview_fingerprint is not None and preview_fingerprint != self.selection_fingerprint(
-            [r for rows in groups.values() for r in rows]
-        ):
-            raise ApiError(
-                409,
-                "preview_mismatch",
-                "Выбор или кандидаты изменились после «Проверить отправку»: проверьте отправку заново.",
-            )
-        plans: list[tuple[Any, list[dict[str, Any]], str, set[str]]] = []
+        scope, groups = await self._groups(user, candidate_ids, allow_submitted=True)
+        mismatch = ApiError(
+            409,
+            "preview_mismatch",
+            "Выбор, кандидаты, документы или граф изменились после «Проверить отправку»: проверьте отправку заново.",
+        )
+        try:
+            plans = self._plans(scope, groups)
+        except ApiError:  # an end can no longer be declared: no preview could have shown this content
+            raise mismatch from None
+        if self._fingerprint(scope, plans) != preview_fingerprint:
+            raise mismatch
+        creates: list[tuple[PromotionPlan, set[str]]] = []
         replays: set[str] = set()
-        for doc_id, rows in groups.items():
-            doc = snapshot.get(doc_id)
-            assert doc is not None
-            pending = [r for r in rows if self._state(r, snapshot, graph) == "accepted_for_submission"]
+        for plan in plans:
+            pending = [r for r in plan.rows if self._state(r, scope) == "accepted_for_submission"]
             if not pending:  # replay: the drafts already exist
-                replays |= {r["proposal_id"] for r in rows if r["proposal_id"]}
+                replays |= {r["proposal_id"] for r in plan.rows if r["proposal_id"]}
                 continue
-            raw = decl.apply_declarations(doc.raw, self._declarations(pending, graph))
-            issues = decl.validate(raw)
-            if issues:
+            if len(pending) < len(plan.rows):  # a part went into another draft meanwhile: not the shown diff
+                raise mismatch
+            if plan.issues:
                 raise ApiError(
                     422,
                     "declaration_invalid",
-                    f"Объявление для документа {doc_id} не проходит проверку: ничего не отправлено.",
-                    {"document_id": doc_id, "issues": [i.model_dump() for i in issues]},
+                    f"Объявление для документа {plan.document.id} не проходит проверку: ничего не отправлено.",
+                    {"document_id": plan.document.id, "issues": plan.issues},
                 )
-            previous = {r["proposal_id"] for r in pending if r["proposal_id"]}
-            plans.append((doc, pending, raw, previous))
+            creates.append((plan, {r["proposal_id"] for r in pending if r["proposal_id"]}))
         proposals: list[ProposalDetail] = [await self._proposals.get(user, pid) for pid in sorted(replays)]
-        for doc, pending, raw, previous in plans:
+        for plan, previous in creates:
+            doc, pending = plan.document, plan.rows
             ids = ",".join(sorted(r["id"] for r in pending))
             earlier = ",".join(sorted(previous))
             request = "rd-" + hashlib.sha256(f"{doc.id}|{ids}|{earlier}".encode()).hexdigest()[:40]
@@ -1065,7 +1193,7 @@ class RelationshipDiscoveryService:
                 DraftCreate(
                     document_id=doc.id,
                     base_revision=doc.revision,
-                    proposed_content=raw,
+                    proposed_content=plan.raw,
                     reason=f"Обнаружение связей: {len(pending)} связ. из документа «{doc.title}» — принято на ревью кандидатов."[
                         :2000
                     ],

@@ -84,6 +84,25 @@ def review(client: TestClient, cand: dict[str, Any], action: str, **extra: Any) 
     )
 
 
+def preview_fingerprint(client: TestClient, ids: list[str]) -> str:
+    """«Проверить отправку»: the fingerprint the submit must send back (required since the post-audit DEF-33 fix)."""
+    response = client.post(f"{API}/candidates/preview-promotion", json={"candidate_ids": ids})
+    assert response.status_code == 200, response.text
+    return response.json()["fingerprint"]  # type: ignore[no-any-return]
+
+
+def submit_previewed(client: TestClient, ids: list[str], request_id: str) -> Any:
+    """«Проверить отправку» → «Создать черновики», as the page does it: preview, then submit with its fingerprint."""
+    return client.post(
+        f"{API}/candidates/submit",
+        json={
+            "candidate_ids": ids,
+            "client_request_id": request_id,
+            "preview_fingerprint": preview_fingerprint(client, ids),
+        },
+    )
+
+
 def entity_fingerprint(client: TestClient) -> str:
     return client.get("/api/entity-graph/entities", params={"status": "all"}).json()["fingerprint"]  # type: ignore[no-any-return]
 
@@ -201,7 +220,11 @@ def test_rd09_rd10_accept_and_submit_create_one_update_draft_and_nothing_verifie
         "ent:dataset:DATASET-ALPHA-DEMO",
     }
     before = entity_fingerprint(client)
-    body = {"candidate_ids": [cand["id"]], "client_request_id": "rd-submit-0001"}
+    body = {
+        "candidate_ids": [cand["id"]],
+        "client_request_id": "rd-submit-0001",
+        "preview_fingerprint": preview.json()["fingerprint"],
+    }
     submitted = client.post(f"{API}/candidates/submit", json=body)
     replay = client.post(f"{API}/candidates/submit", json=body)
     assert submitted.status_code == replay.status_code == 200, submitted.text
@@ -411,9 +434,7 @@ def test_gate_b_an_accepted_candidate_is_verified_only_after_merge_and_sync(gitl
     run(client, mode="rules", document_ids=["SEM-ARCH-001"])
     cand = next(c for c in candidates(client) if c["subject"]["label"] == "INT-GAMMA-DEMO")
     assert review(client, cand, "accept").status_code == 200
-    proposal = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-gate-b-01"}
-    ).json()["proposals"][0]
+    proposal = submit_previewed(client, [cand["id"]], "rd-gate-b-01").json()["proposals"][0]
     assert client.get("/api/entity-graph/entities").json()["items"] == []  # submitted ≠ verified
     gitlab.ready(proposal["id"])
     assert gitlab.submit(proposal["id"]).status_code == 200
