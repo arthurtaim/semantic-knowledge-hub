@@ -227,4 +227,7 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "gitlab_proposals": False,
         "confluence_publish": False,
         "work_management": "local_operator",  # M6, additive
+        "onboarding": True,  # DEF-53 feature gates, additive
+        "entity_graph": True,
+        "relationship_discovery": True,
     }

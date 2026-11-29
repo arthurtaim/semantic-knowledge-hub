@@ -212,6 +212,18 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
         ca("Confluence REST", "CONFLUENCE_REST_CA_BUNDLE", settings.confluence_rest_ca_bundle)
         hosts.append(f"{_endpoint(settings.confluence_rest_url)} (Confluence DC REST, публикация)")
 
+    # --- M8 / M9 / M10 feature gates (DEF-53) -------------------------------------------------------
+    off = [
+        name
+        for name, on in (
+            ("ONBOARDING_ENABLED", settings.onboarding_enabled),
+            ("ENTITY_GRAPH_ENABLED", settings.entity_graph_enabled),
+            ("RELATIONSHIP_DISCOVERY_ENABLED", settings.relationship_discovery_enabled),
+        )
+        if not on
+    ]
+    add("Функции", "M8 / M9 / M10", "info", "выключены: " + ", ".join(off) if off else "все включены")
+
     # --- AI ------------------------------------------------------------------------------------
     if settings.ai_provider == "internal_api":
         problem = validate_endpoint(

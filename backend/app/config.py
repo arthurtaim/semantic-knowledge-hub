@@ -152,6 +152,11 @@ class Settings(BaseSettings):
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)
+    # DEF-53 feature gates: switch a feature off on a stand without a release. A disabled feature answers
+    # 503 `feature_disabled` naming its flag; the document graph (/api/graph) is not affected. M10 needs M9.
+    onboarding_enabled: bool = True  # M8 «Массовый импорт»
+    entity_graph_enabled: bool = True  # M9 «Предметные сущности»
+    relationship_discovery_enabled: bool = True  # M10 «Связи на проверке»
     # M8 knowledge onboarding (docs/KNOWLEDGE_ONBOARDING.md): bounded batch upload of a ZIP / folder / files, staged
     # as extracted TEXT in the app-state SQLite until the person confirms drafts or the TTL ends.
     onboarding_upload_mb: int = Field(
@@ -433,6 +438,11 @@ def security_violations(settings: Settings, *, in_container: bool | None = None)
     """Return human-readable reasons why this configuration must not start (fail closed)."""
     problems: list[str] = []
     container = running_in_container() if in_container is None else in_container
+    if settings.relationship_discovery_enabled and not settings.entity_graph_enabled:
+        problems.append(
+            "RELATIONSHIP_DISCOVERY_ENABLED=true требует ENTITY_GRAPH_ENABLED=true: кандидаты связей разрешаются в "
+            "сущности графа. Включите граф или выключите и поиск связей (RELATIONSHIP_DISCOVERY_ENABLED=false)."
+        )
     if settings.auth_mode == "local_demo":
         if settings.app_env in ("staging", "production"):
             problems.append(f"AUTH_MODE=local_demo is not allowed with APP_ENV={settings.app_env}.")
