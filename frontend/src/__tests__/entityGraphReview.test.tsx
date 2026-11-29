@@ -235,3 +235,36 @@ describe("DEF-22 the path target is searched beyond the loaded page", () => {
     expect(pathCall.url).toContain(`target=${enc(FAR.id)}`);
   });
 });
+
+describe("DEF-52 the entity map has room: the legend is never clipped, the controls never cover the map at 1360 px", () => {
+  /** The rule for `selector` inside the media block that starts with `media` (or at top level when null). */
+  function ruleIn(media: string | null, selector: string): string {
+    const from = media ? css.indexOf(media) : 0;
+    if (from < 0) throw new Error(`no ${media}`);
+    const start = css.indexOf(`${selector} {`, from);
+    if (start < 0) throw new Error(`no rule ${selector}`);
+    return css.slice(start, css.indexOf("}", start));
+  }
+
+  it("puts the inspector under a wide map until the window is wide enough for three columns", () => {
+    const base = cssRule(".entity-graph__layout");
+    expect(base).toMatch(/grid-template-areas:\s*"list map"\s*"list inspector"/);
+    const tracks = (/grid-template-columns:\s*([^;]+);/.exec(base)?.[1] ?? "").replace(/\([^)]*\)/g, "()").trim().split(/\s+/);
+    expect(tracks).toHaveLength(2); // two columns, not three
+    const wide = ruleIn("@media (min-width: 1680px)", ".entity-graph__layout");
+    expect(wide).toMatch(/grid-template-areas:\s*"list map inspector"/);
+    expect(cssRule(".entity-graph__bar")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("draws the legend under the canvas, not over it", async () => {
+    mockApi([
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}/neighbors`), body: near([FLOW, ARIS], [edge("r-ok", FLOW, ARIS, "reads_from", "verified", "читает из")]) },
+      { path: new RegExp(`/api/entity-graph/entities/${enc(FLOW.id)}(\\?|$)`), body: detail(FLOW) },
+      { path: /\/api\/entity-graph\/entities/, body: page([FLOW, ARIS]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${enc(FLOW.id)}`, ROUTES);
+    const legend = await screen.findByRole("list", { name: "Условные обозначения карты" });
+    expect(legend.closest(".graph-canvas")).toBeNull();
+    expect(legend.closest(".entity-graph__map")).not.toBeNull();
+  });
+});

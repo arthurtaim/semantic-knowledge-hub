@@ -15870,12 +15870,32 @@ input.plan-task__title {
   max-width: 72ch;
 }
 
+/* DEF-52: three columns left the map ≈ 260 px at 1360 px (legend clipped, controls over the nodes). The list and a
+   wide map share the first row, the inspector sits under the map; three columns only on a wide window. */
 .entity-graph__layout {
   display: grid;
-  grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr) minmax(18rem, 24rem);
+  grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+  grid-template-areas: "list map" "list inspector";
   gap: var(--space-4);
   padding: var(--space-3) var(--space-5) var(--space-5);
   align-items: start;
+}
+
+.entity-graph__list {
+  grid-area: list;
+  min-width: 0;
+}
+
+.entity-graph__layout > .entity-inspector {
+  grid-area: inspector;
+  min-width: 0;
+}
+
+@media (min-width: 1680px) {
+  .entity-graph__layout {
+    grid-template-columns: minmax(16rem, 20rem) minmax(32rem, 1fr) minmax(20rem, 26rem);
+    grid-template-areas: "list map inspector";
+  }
 }
 
 .entity-graph__filters {
@@ -15951,6 +15971,8 @@ input.plan-task__title {
 }
 
 .entity-graph__map {
+  grid-area: map;
+  min-width: 0;
   min-height: 28rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-block);
@@ -15962,12 +15984,13 @@ input.plan-task__title {
 
 .entity-graph__map .graph-canvas {
   flex: 1;
-  min-height: 26rem;
+  min-height: 30rem;
 }
 
 .entity-graph__bar {
   display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
   align-items: center;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line);
@@ -16110,6 +16133,7 @@ input.plan-task__title {
 @media (max-width: 1100px) {
   .entity-graph__layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "list" "map" "inspector";
   }
 }
 
