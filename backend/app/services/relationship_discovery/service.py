@@ -37,6 +37,9 @@ from app.domain.proposals import DraftCreate, ProposalDetail
 from app.errors import ApiError
 from app.services import entity_declarations as decl
 from app.services.entity_graph import EntityGraph, EntityGraphService
+from app.services.relationship_discovery.conflicts import Claim as _Claim
+from app.services.relationship_discovery.conflicts import firm_ref as _firm_ref
+from app.services.relationship_discovery.conflicts import relation_conflicts
 from app.services.relationship_discovery.extract import (
     Candidate,
     Endpoint,
@@ -127,37 +130,6 @@ def _shown_endpoint(ep: dict[str, Any], graph: EntityGraph) -> dict[str, Any]:
 
 def _opaque(triple_key: str) -> str:
     return hashlib.sha256(triple_key.encode("utf-8")).hexdigest()[:20]
-
-
-# Data flows with a direction: «X reads from Y» is Y → X, «X writes to Y» is X → Y (DEF-30).
-_OPPOSITE = {"reads_from": "writes_to", "writes_to": "reads_from"}
-_CONFLICT_ORDER = {"negation": 0, "opposite_direction": 1, "competing_constraint": 2}
-
-
-def _firm_ref(ep: dict[str, Any]) -> str | None:
-    """The entity a reader-scoped end certainly names — a visible entity, or a new one with a key and a kind — or None
-    (ambiguous / unknown ends are never compared: a shared label is not a shared entity)."""
-    if ep.get("resolution") == "resolved" and ep.get("entity_id"):
-        return str(ep["entity_id"])
-    if ep.get("resolution") == "new" and ep.get("kind") and ep.get("proposed_key"):
-        return entity_id(str(ep["kind"]), str(ep["proposed_key"]))
-    return None
-
-
-@dataclass(frozen=True)
-class _Claim:
-    """A relation one document states, as the reader sees it: a live candidate of its current text or the evidence of
-    a verified relation of their graph."""
-
-    subject: str
-    predicate: str
-    object: str
-    subject_label: str
-    object_label: str
-    document_id: str
-    excerpt: str
-    start_offset: int | None
-    end_offset: int | None
 
 
 @dataclass
@@ -625,74 +597,18 @@ class RelationshipDiscoveryService:
             )
 
     def _conflicts(self, row: dict[str, Any], scope: _ReaderScope) -> list[dict[str, Any]]:
-        """What may contradict the relation, as THIS reader sees it — every conflict names its source document and
-        nothing is resolved automatically:
-        * `negation` — the current text of another document denies the same relation (accept needs a reason);
-        * `opposite_direction` — another document states the flow the other way round on the same pair («X reads from
-          Y» against «X writes to Y», DEF-30; accept needs a reason);
-        * `competing_constraint` — another document applies a different constraint to the same target (DEF-30). The
-          system cannot know whether the two exclude each other, so it is a warning: accept needs no reason.
-        Statements of the candidate's own document are not conflicts: a text naming both directions means both."""
-        out: list[dict[str, Any]] = []
-        triple = scope.triple(row)
-        for n in scope.negatives:
-            if scope.negative_triple(n) == triple:
-                out.append(
-                    {
-                        "kind": "negation",
-                        "source_doc_id": n["source_doc_id"],
-                        "excerpt": n["excerpt"],
-                        "start_offset": n["start_offset"],
-                        "end_offset": n["end_offset"],
-                        "requires_reason": True,
-                        "message": f"Документ {n['source_doc_id']} отрицает эту связь.",
-                    }
-                )
+        """What may contradict the relation, as THIS reader sees it (`negation`, `opposite_direction` — accept needs a
+        reason; `competing_constraint` — a warning): the one rule set shared with the bulk import (conflicts.py)."""
         subject, obj = scope.endpoints(row)
-        s, o = _firm_ref(subject), _firm_ref(obj)
-        own = str(row["source_doc_id"])
-        seen: set[tuple[str, ...]] = set()
-
-        def add(kind: str, claim: _Claim, requires_reason: bool, message: str) -> None:
-            key = (kind, claim.document_id, claim.subject, claim.predicate, claim.object)
-            if claim.document_id == own or key in seen:
-                return
-            seen.add(key)
-            out.append(
-                {
-                    "kind": kind,
-                    "source_doc_id": claim.document_id,
-                    "excerpt": claim.excerpt,
-                    "start_offset": claim.start_offset,
-                    "end_offset": claim.end_offset,
-                    "requires_reason": requires_reason,
-                    "message": message,
-                }
-            )
-
-        if s and o:
-            opposite = _OPPOSITE.get(str(row["predicate"]))
-            if opposite:
-                for claim in scope.claims().get((s, opposite, o), []):
-                    add(
-                        "opposite_direction",
-                        claim,
-                        True,
-                        f"Документ {claim.document_id} описывает поток в обратном направлении: "
-                        f"{claim.subject_label} {PREDICATE_LABELS.get(opposite, opposite)} {claim.object_label}.",
-                    )
-            if row["predicate"] == "applies_to":
-                for claim in scope.constraints_on(o):
-                    if claim.subject != s:
-                        add(
-                            "competing_constraint",
-                            claim,
-                            False,
-                            f"Документ {claim.document_id} применяет к {claim.object_label} другое ограничение — "
-                            f"{claim.subject_label}: проверьте, что они не исключают друг друга.",
-                        )
-        return sorted(
-            out, key=lambda c: (_CONFLICT_ORDER[c["kind"]], c["source_doc_id"], c["start_offset"] or 0)
+        return relation_conflicts(
+            triple=scope.triple(row),
+            subject=_firm_ref(subject),
+            predicate=str(row["predicate"]),
+            obj=_firm_ref(obj),
+            own=frozenset({str(row["source_doc_id"])}),
+            negatives=[(scope.negative_triple(n), n) for n in scope.negatives],
+            claims=scope.claims(),
+            constraints_on=scope.constraints_on,
         )
 
     def _view(self, row: dict[str, Any], scope: _ReaderScope) -> dict[str, Any]:
