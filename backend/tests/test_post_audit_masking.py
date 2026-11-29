@@ -502,3 +502,22 @@ def test_confluence_key_split_across_fragments_is_masked_in_both(
     sent = rec.sent()
     assert CTRL in sent and "CTRLSECONDQX8" in sent, "both fragments must reach the prompt"
     assert KEY_MARK not in sent
+
+
+def test_confluence_token_straddling_the_fragment_cut_never_reaches_the_prompt(
+    recorded: Callable[..., tuple[TestClient, Recorder]], tmp_path: Path
+) -> None:
+    """Master, post-audit integration: a fragment is cut to 1500 characters BEFORE the passage is masked. A token
+    straddling the cut left a prefix shorter than its pattern (`glpat-` + 15 characters), which no pattern masked."""
+    lead = f"Синтетическая страница. {CTRL} Zorbex выгрузка описана здесь. "
+    lead += "слово " * ((1479 - len(lead)) // 6)
+    lead += "x" * (1479 - len(lead) - 1) + " "
+    body = f"<p>{lead}{GITLAB}Qq хвост абзаца.</p>"
+    text = fragments(storage_to_text(body, max_chars=100_000)[0])[0].text
+    at = text.find(GITLAB)
+    assert at + len("glpat-") + 20 > 1500 > at, "the token must straddle the 1500-character cut"
+    client, rec = recorded(**corpus(tmp_path, "Выгрузка Zorbex", body))
+    ask(client, question="Как устроена выгрузка Zorbex?", **PATHS["external_evidence_path"])
+    sent = rec.sent()
+    assert CTRL in sent
+    assert GITLAB[: 1500 - at] not in sent
