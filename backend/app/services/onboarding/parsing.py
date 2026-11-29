@@ -6,6 +6,7 @@ diagnostic — extracted text of a PDF is never presented as reliable. A parser 
 from __future__ import annotations
 
 import importlib.util
+import re
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -21,6 +22,10 @@ MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 _PARSER_MODULE = {"pdf": "pypdf", "docx": "docx"}
+# C0 controls (except tab / newline) and DEL break YAML, git and FTS: dropped from every staged text (DEF-38). A
+# vertical tab or form feed (Word soft break / page break) is a line break.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0e-\x1f\x7f]")
+_BREAK_RE = re.compile(r"[\x0b\x0c]")
 
 
 @dataclass
@@ -47,15 +52,17 @@ def _diag(severity: str, code: str, message: str) -> Diagnostic:
 
 
 def _decode(data: bytes) -> tuple[str | None, list[Diagnostic]]:
+    binary = [_diag("error", "binary_content", "Двоичные данные под текстовым расширением.")]
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return data.decode("utf-16"), [
-                _diag("info", "encoding_utf16", "Кодировка UTF-16 — текст перекодирован.")
-            ]
+            decoded = data.decode("utf-16")
         except UnicodeDecodeError:
             return None, [_diag("error", "encoding_error", "Файл в UTF-16 повреждён.")]
-    if b"\x00" in data[:8192]:
-        return None, [_diag("error", "binary_content", "Двоичные данные под текстовым расширением.")]
+        if "\x00" in decoded:
+            return None, binary
+        return decoded, [_diag("info", "encoding_utf16", "Кодировка UTF-16 — текст перекодирован.")]
+    if b"\x00" in data:  # anywhere in the file, not only its first 8 KiB (DEF-38)
+        return None, binary
     try:
         return data.decode("utf-8-sig"), []
     except UnicodeDecodeError:
@@ -75,6 +82,25 @@ def normalize_text(text: str) -> str:
     return unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n")).strip("﻿")
 
 
+def strip_controls(text: str) -> tuple[str, int]:
+    """(text without C0 control characters, how many were removed or turned into line breaks)."""
+    text, breaks = _BREAK_RE.subn("\n", text)
+    text, removed = _CONTROL_RE.subn("", text)
+    return text, breaks + removed
+
+
+def _controls_diag(count: int) -> list[Diagnostic]:
+    if not count:
+        return []
+    return [
+        _diag(
+            "warning",
+            "control_characters_removed",
+            f"Удалены управляющие символы ({count}): они ломают YAML и git — проверьте текст.",
+        )
+    ]
+
+
 def parse_file(path: str, data: bytes, limits: AttachmentLimits) -> Parsed:
     ext = extension(path)
     if looks_executable(data):
@@ -91,7 +117,8 @@ def parse_file(path: str, data: bytes, limits: AttachmentLimits) -> Parsed:
         text, diagnostics = _decode(data)
         if text is None:
             return Parsed(kind, MEDIA_TYPES[kind], "invalid", diagnostics=diagnostics)
-        text = normalize_text(text)
+        text, controls = strip_controls(normalize_text(text))
+        diagnostics += _controls_diag(controls)
         if not text.strip():
             return Parsed(
                 kind, MEDIA_TYPES[kind], "invalid", diagnostics=[_diag("error", "empty_file", "Файл пуст.")]
@@ -129,7 +156,9 @@ def parse_file(path: str, data: bytes, limits: AttachmentLimits) -> Parsed:
                     )
                 ],
             )
-        text = normalize_text("\n".join(u.text for u in extracted.units if u.text.strip()))
+        text, controls = strip_controls(
+            normalize_text("\n".join(u.text for u in extracted.units if u.text.strip()))
+        )
         if not text.strip():
             return Parsed(
                 kind,
@@ -151,6 +180,7 @@ def parse_file(path: str, data: bytes, limits: AttachmentLimits) -> Parsed:
             diagnostics.append(
                 _diag("warning", "truncated", "Извлечена только часть текста (ограничение объёма).")
             )
+        diagnostics += _controls_diag(controls)
         return Parsed(kind, MEDIA_TYPES[kind], "parsed", text=text, diagnostics=diagnostics)
     return Parsed(
         "none",

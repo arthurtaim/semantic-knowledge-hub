@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -53,17 +54,30 @@ from app.domain.onboarding import (
     SuggestResult,
 )
 from app.domain.proposals import DraftCreate, NewDocumentDraftCreate, NewDocumentMetadata
-from app.domain.schema import load_frontmatter, parse_document, split_frontmatter
-from app.errors import ApiError
+from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
+from app.errors import ApiError, is_storage_busy
 from app.services.attachments import AttachmentLimits
 from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
 from app.services.metadata import MetadataService
-from app.services.onboarding.analysis import ItemAnalysis, analyze_file, resolve_batch
-from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
+from app.services.onboarding.analysis import (
+    PREVIEW_CHARS,
+    Analyzer,
+    ItemAnalysis,
+    analyze_file,
+    body_key,
+    body_of,
+    failure_codes,
+    resolve_batch,
+    restore_item,
+    retryable,
+    stored_analysis,
+)
+from app.services.onboarding.ingest import MIB, IncomingFile, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
 from app.services.onboarding.relations import declarations_for, discover_batch_relations
-from app.services.onboarding.store import OnboardingStore
+from app.services.onboarding.store import OnboardingStore, StagingQuotaError
+from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
 
 logger = logging.getLogger("skh.onboarding")
@@ -71,6 +85,10 @@ logger = logging.getLogger("skh.onboarding")
 CLOSED = ("rejected", "expired")
 REASON = "Массовый импорт {batch}: файл «{path}»"
 MIN_RELATION_REASON = 3
+DUPLICATE_MESSAGE = (
+    "Это точная копия (см. «Дубликаты»): второй черновик по ней не создаётся. Правьте первый файл или открытый "
+    "черновик."
+)
 
 
 def _metadata_max_length(name: str) -> int | None:
@@ -107,6 +125,11 @@ class OnboardingService:
         ttl_hours: int,
         ai_items: int,
         clock: Callable[[], datetime] = _now,
+        workers: int = 2,
+        file_seconds: float = 20.0,
+        user_quota_mb: int = 300,
+        total_quota_mb: int = 1000,
+        retention_days: int = 30,
     ) -> None:
         self._store = store
         self._knowledge = knowledge
@@ -118,6 +141,10 @@ class OnboardingService:
         self._clock = clock
         self._locks: dict[str, asyncio.Lock] = {}
         self._parse_limits = AttachmentLimits(file_bytes=limits.file_bytes)
+        self.pool = WorkerPool(workers, file_seconds)  # DEF-07: parsing / analysis off the event loop
+        self.user_quota = user_quota_mb * MIB  # DEF-08: staged bytes per person / for everyone (open batches)
+        self.total_quota = total_quota_mb * MIB
+        self._retention = timedelta(days=retention_days)  # closed batches are deleted after their TTL + this
         self.suggester: Any = None  # set by the container: OnboardingSuggester (model suggestions), optional
         self.entity_graph: Any = (
             None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
@@ -157,6 +184,49 @@ class OnboardingService:
         )
 
     # --- create ----------------------------------------------------------------------------------------------
+    async def upload(self, user: UserContext, parts: list[Any], source_kind: str) -> BatchOut:
+        """The whole upload in a bounded worker slot (DEF-07): unpacking and analysis run off the event loop; while
+        `workers` uploads are being analysed the next one waits, then gets `503 onboarding_busy`."""
+        self._expire()
+        self._check_quota(
+            user.user_id, *self._store.staged_usage(user.user_id), 0
+        )  # full already: no analysis
+        async with self.pool.slot():
+            ingested = await self.pool.run(lambda _abandoned: self.ingest_upload(parts, source_kind))
+            return await self.create_batch(user, ingested)
+
+    def _check_quota(self, actor: str, used_user: int, used_total: int, size: int) -> None:
+        if used_user + size > self.user_quota or (size == 0 and used_user >= self.user_quota):
+            raise self._quota_error(StagingQuotaError("user", used_user, self.user_quota, size))
+        if used_total + size > self.total_quota or (size == 0 and used_total >= self.total_quota):
+            raise self._quota_error(StagingQuotaError("total", used_total, self.total_quota, size))
+
+    def _quota_error(self, exc: StagingQuotaError) -> ApiError:
+        """Honest, actionable: how much is used, the limit, and how space comes back (DEF-08)."""
+
+        def mb(n: int) -> float:
+            return round(n / MIB, 1)
+
+        details = {"used_mb": mb(exc.used), "limit_mb": mb(exc.limit), "needed_mb": mb(exc.size)}
+        if exc.scope == "user":
+            return ApiError(
+                413,
+                "staging_quota_exceeded",
+                f"Во временном хранилище уже {mb(exc.used)} МБ ваших пакетов"
+                + (f", этот добавил бы {mb(exc.size)} МБ" if exc.size else "")
+                + f" — лимит {mb(exc.limit)} МБ. Создайте черновики по готовым пакетам и отмените их (или отмените "
+                "ненужные) — место освободится сразу. Ничего не сохранено.",
+                details,
+            )
+        hours = int(self._ttl.total_seconds() // 3600)
+        return ApiError(
+            503,
+            "staging_full",
+            f"Временное хранилище импорта заполнено ({mb(exc.used)} из {mb(exc.limit)} МБ). Повторите позже: место "
+            f"освобождается, когда пакеты отменяют или истекает их срок ({hours} ч). Ничего не сохранено.",
+            {**details, "retryable": True},
+        )
+
     async def create_batch(self, user: UserContext, ingested: Ingested) -> BatchOut:
         if not ingested.files:
             raise ApiError(422, "upload_empty", "Не выбрано ни одного файла.")
@@ -165,31 +235,24 @@ class OnboardingService:
                 413, "too_many_files", f"В пакете больше {self.limits.max_files} файлов: разделите его."
             )
         self._expire()
-        snapshot = await self._knowledge.snapshot(user)
+        snapshot = await self._knowledge.snapshot(user)  # once, on the event loop; the workers read it pinned
+        taken = {d.id for d in snapshot.documents.values()} | self._proposals._store.open_create_ids()
+        analyzer = Analyzer.pinned(self._metadata, snapshot, taken, self.pool)
         analysed: list[ItemAnalysis] = []
         for ordinal, incoming in enumerate(ingested.files):
-            analysed.append(await analyze_file(user, incoming, ordinal, self._metadata, self._parse_limits))
-        resolve_batch(analysed, snapshot, self._proposals._store.open_create_ids())
+            analysed.append(await analyze_file(user, incoming, ordinal, analyzer, self._parse_limits))
         graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
-        discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
         now = self._clock()
         batch_id = uuid.uuid4().hex
-        upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
-        self._store.insert_batch(
-            {
-                "id": batch_id,
-                "actor": user.user_id,
-                "source_kind": ingested.source_kind,
-                "state": "parsed",
-                "file_count": len(analysed),
-                "bytes_total": ingested.bytes_total,
-                "upload_hash": upload_hash,
-                "revision": 1,
-                "created_at": now.isoformat(),
-                "expires_at": (now + self._ttl).isoformat(),
-                "expires_ts": (now + self._ttl).timestamp(),
-            },
-            [
+
+        def resolve_and_stage(abandoned: threading.Event) -> None:
+            """Batch-level resolution, relation hypotheses and the ONE staging transaction — in a worker too."""
+            resolve_batch(
+                analysed, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
+            )
+            discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
+            upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
+            rows = [
                 {
                     "id": i.item_id,
                     "batch_id": batch_id,
@@ -200,16 +263,41 @@ class OnboardingService:
                     "media_type": i.parsed.media_type,
                     "parser": i.parsed.parser,
                     "parse_status": i.parsed.status,
-                    "analysis_json": json.dumps(i.analysis, ensure_ascii=False, default=str),
+                    "analysis_json": json.dumps(stored_analysis(i), ensure_ascii=False, default=str),
                     "content": i.content,
                     "decisions_json": json.dumps(i.decisions, ensure_ascii=False),
                     "ai_json": json.dumps({"state": "none"}),
                     "revision": 1,
                     "outcome_json": None,
+                    # DEF-15: the bytes of a failure a retry may fix (bounded by the quota, dropped with the batch)
+                    "raw": incoming.data if retryable(i) else None,
                 }
-                for n, i in enumerate(analysed)
-            ],
-        )
+                for n, (i, incoming) in enumerate(zip(analysed, ingested.files, strict=True))
+            ]
+            check(abandoned)
+            self._store.insert_batch(
+                {
+                    "id": batch_id,
+                    "actor": user.user_id,
+                    "source_kind": ingested.source_kind,
+                    "state": "parsed",
+                    "file_count": len(analysed),
+                    "bytes_total": ingested.bytes_total,
+                    "upload_hash": upload_hash,
+                    "revision": 1,
+                    "created_at": now.isoformat(),
+                    "expires_at": (now + self._ttl).isoformat(),
+                    "expires_ts": (now + self._ttl).timestamp(),
+                },
+                rows,
+                user_quota=self.user_quota,
+                total_quota=self.total_quota,
+            )
+
+        try:
+            await self.pool.run(resolve_and_stage)
+        except StagingQuotaError as exc:
+            raise self._quota_error(exc) from None
         logger.info(
             "onboarding batch created id=%s files=%d parsed=%d kind=%s",
             batch_id,
@@ -219,16 +307,38 @@ class OnboardingService:
         )
         return self.get_batch(user, batch_id)
 
+    def _open_draft_bodies(self, user: UserContext) -> dict[str, str]:
+        """Body key → document id of THIS author's open create drafts (another author's drafts are never revealed)."""
+        out: dict[str, str] = {}
+        for row in self._proposals._store.list_rows(None, None, open_only=True):
+            if row["author"] != user.user_id or (row["operation"] or "update") != "create":
+                continue
+            try:
+                body = split_frontmatter(row["proposed_content"] or "")[1]
+            except FrontmatterError:
+                continue
+            if body.strip():
+                out.setdefault(body_key(body), row["document_id"])
+        return out
+
     def ingest_upload(self, parts: list[Any], source_kind: str) -> Ingested:
         """Form parts → files; a ZIP part is unpacked (bounded), every other part is one file (its name may carry
         the folder path the browser reported)."""
-        from app.services.onboarding.ingest import _add, is_system_junk, is_zip
+        from app.services.onboarding.ingest import _add, declared_size, is_system_junk, is_zip
 
         out = Ingested(source_kind=source_kind)
         seen: dict[str, str] = {}
         files = [p for p in parts if p.filename is not None and not is_system_junk(p.filename)]
         if not files or all(not p.data for p in files):
             raise ApiError(422, "upload_empty", "Не выбрано ни одного файла.")
+        # the budget over ALL parts first (cheapest, most actionable), before any archive is decompressed
+        declared = sum(
+            declared_size(p.data, self.limits) if is_zip(p.filename) else len(p.data) for p in files
+        )
+        if declared > self.limits.expanded_bytes:
+            raise ApiError(
+                413, "archive_too_large", f"После распаковки больше {self.limits.expanded_bytes // MIB} МБ."
+            )
         for part in files:
             if is_zip(part.filename):
                 out.source_kind = "zip" if len(files) == 1 else source_kind
@@ -237,7 +347,7 @@ class OnboardingService:
                 if len(out.files) >= self.limits.max_files:
                     raise ApiError(413, "too_many_files", f"В пакете больше {self.limits.max_files} файлов.")
                 _add(out, seen, part.filename or "", part.data, self.limits)
-        if out.bytes_total > self.limits.expanded_bytes:
+        if out.expanded_total > self.limits.expanded_bytes:
             raise ApiError(
                 413, "archive_too_large", f"Файлы занимают больше {self.limits.expanded_bytes // MIB} МБ."
             )
@@ -245,7 +355,9 @@ class OnboardingService:
 
     # --- read ------------------------------------------------------------------------------------------------
     def _expire(self) -> None:
-        self._store.expire(self._clock().timestamp())
+        now = self._clock()
+        self._store.expire(now.timestamp())
+        self._store.purge((now - self._retention).timestamp())
 
     def _batch_row(self, user: UserContext, batch_id: str) -> Any:
         self._expire()
@@ -319,6 +431,8 @@ class OnboardingService:
             ai_state=ai.get("state", "none"),
             revision=row["revision"],
             outcome=outcome,
+            risky_markup=bool(a.get("risky_markup")),
+            retryable=bool(row["has_raw"]) and parse_status in ("invalid", "unsupported"),
         )
 
     @staticmethod
@@ -405,7 +519,7 @@ class OnboardingService:
                 for rel in a.get("relations") or []
             ],
             decisions=d,
-            body_preview=a.get("body_preview") or "",
+            body_preview=a.get("body_preview") or body_of(a, row["content"])[:PREVIEW_CHARS],
             preview_html=a.get("preview_html") or "",
             diff=a.get("diff"),
             diff_stats=a.get("diff_stats"),
@@ -435,6 +549,10 @@ class OnboardingService:
             )
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
+        if row["parse_status"] == "duplicate" and (
+            patch.excluded is False or patch.operation in ("create", "update")
+        ):  # an exact copy (of a file, a draft or the current document) never becomes a second draft: DEF-40
+            raise ApiError(422, "item_duplicate", DUPLICATE_MESSAGE)
         if patch.excluded is not None:
             if not patch.excluded and row["parse_status"] in ("invalid", "unsupported"):
                 raise ApiError(422, "item_not_importable", "Этот файл нельзя импортировать: см. диагностику.")
@@ -586,6 +704,8 @@ class OnboardingService:
                 )
             if d.excluded or operation == "skip":
                 errors.append(_diag("error", "item_excluded", "Файл исключён из импорта."))
+            if r["parse_status"] == "duplicate":
+                errors.append(_diag("error", "item_duplicate", DUPLICATE_MESSAGE))
             if r["content"] is None and not (outcome and outcome.get("state") == "draft_created"):
                 errors.append(
                     _diag("error", "staging_missing", "Текст файла больше не хранится: загрузите заново.")
@@ -643,16 +763,17 @@ class OnboardingService:
                             )
                         )
             if doc_id and operation == "create":
-                if doc_id in targets:
+                key = doc_id.lower()  # drafts and the base compare ids case-insensitively (DEF-37)
+                if key in targets:
                     errors.append(
                         _diag(
                             "error",
                             "duplicate_target",
-                            f"ID {doc_id} выбран дважды (и в «{targets[doc_id]}»).",
+                            f"ID {doc_id} выбран дважды (и в «{targets[key]}»).",
                             "id",
                         )
                     )
-                targets.setdefault(doc_id, r["path"])
+                targets.setdefault(key, r["path"])
             related = self._related_ids(a, d)
             plan = PlannedItem(
                 item_id=item_id,
@@ -757,52 +878,102 @@ class OnboardingService:
                     {"blocked": [b.model_dump() for b in plan.blocked]},
                 )
             outcomes: dict[str, DraftOutcome] = {}
-            closed: str | None = None
-            for item in plan.planned:
-                # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
-                # finishes from the plan's snapshot, nothing after it is created (DEF-03)
-                current = self._store.batch(batch_id)
-                closed = closed or (
-                    "rejected"
-                    if current is None
-                    else current["state"]
-                    if current["state"] in CLOSED
-                    else None
-                )
-                if closed is not None:
-                    outcomes[item.item_id] = DraftOutcome(
-                        state="draft_failed",
-                        operation=item.operation,
-                        code="batch_closed",
-                        message="Пакет отменён или истёк во время подтверждения: черновик по файлу не создан.",
-                        document_id=item.document_id,
-                    )
-                else:
-                    outcomes[item.item_id] = await self._create_one(user, batch_id, item, used[item.item_id])
-                self._store.set_outcome(batch_id, item.item_id, outcomes[item.item_id].model_dump())
-            failed = sum(1 for o in outcomes.values() if o.state == "draft_failed")
+            try:
+                return await self._apply(user, batch_id, req, request_hash, plan, used, outcomes)
+            except ApiError:
+                raise
+            except Exception as exc:  # infrastructure: no stored result — the retry with the same key resumes
+                raise self._interrupted(batch_id, plan, outcomes, exc) from exc
+
+    @staticmethod
+    def _interrupted(
+        batch_id: str, plan: BatchPreview, outcomes: dict[str, DraftOutcome], exc: Exception
+    ) -> ApiError:
+        """An infrastructure failure mid-confirm (a database lock, a crash) says exactly what exists (DEF-39): the
+        drafts created so far stay (each is idempotent per file), the rest are not created, and the SAME request
+        resumes. Nothing is stored as the confirm's result, so the retry is not a replay of this failure."""
+        total = len(plan.planned)
+        done = [i for i, o in outcomes.items() if o.state == "draft_created"]
+        busy = is_storage_busy(exc)
+        logger.warning(
+            "onboarding confirm interrupted batch=%s created=%d of=%d error=%s",
+            batch_id,
+            len(done),
+            total,
+            type(exc).__name__,
+        )
+        cause = "хранилище занято другой операцией" if busy else "внутренняя ошибка сервера"
+        created = (
+            f"черновики уже созданы для {len(done)} из {total} файлов, остальные не созданы"
+            if done
+            else f"черновики не созданы (0 из {total})"
+        )
+        return ApiError(
+            503 if busy else 500,
+            "storage_busy" if busy else "confirm_interrupted",
+            f"Подтверждение прервано ({cause}): {created}. Повторите «Создать черновики» — уже созданные черновики "
+            "не продублируются.",
+            {
+                "retryable": True,
+                "created": len(done),
+                "pending": total - len(done),
+                "created_item_ids": done,
+            },
+        )
+
+    async def _apply(
+        self,
+        user: UserContext,
+        batch_id: str,
+        req: ConfirmRequest,
+        request_hash: str,
+        plan: BatchPreview,
+        used: dict[str, Any],
+        outcomes: dict[str, DraftOutcome],
+    ) -> ConfirmResult:
+        """Creates the planned drafts (filling `outcomes` as it goes) and stores the confirm's result."""
+        closed: str | None = None
+        for item in plan.planned:
+            # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
+            # finishes from the plan's snapshot, nothing after it is created (DEF-03)
             current = self._store.batch(batch_id)
-            if closed is None and current is not None and current["state"] in CLOSED:
-                closed = current["state"]
-            state = closed or ("partially_confirmed" if failed else "confirmed")
-            if closed is None:  # a closed batch stays closed: a confirm never reopens a cancelled batch
-                self._store.set_batch(batch_id, state=state)
-            result = ConfirmResult(
-                batch_id=batch_id,
-                state=state,
-                outcomes=outcomes,
-                created=len(outcomes) - failed,
-                failed=failed,
+            closed = closed or (
+                "rejected" if current is None else current["state"] if current["state"] in CLOSED else None
             )
-            self._store.put_confirmation(
-                batch_id,
-                req.idempotency_key,
-                request_hash,
-                result.model_dump(mode="json"),
-                self._clock().isoformat(),
-            )
-            logger.info("onboarding confirm batch=%s created=%d failed=%d", batch_id, result.created, failed)
-            return result
+            if closed is not None:
+                outcomes[item.item_id] = DraftOutcome(
+                    state="draft_failed",
+                    operation=item.operation,
+                    code="batch_closed",
+                    message="Пакет отменён или истёк во время подтверждения: черновик по файлу не создан.",
+                    document_id=item.document_id,
+                )
+            else:
+                outcomes[item.item_id] = await self._create_one(user, batch_id, item, used[item.item_id])
+            self._store.set_outcome(batch_id, item.item_id, outcomes[item.item_id].model_dump())
+        failed = sum(1 for o in outcomes.values() if o.state == "draft_failed")
+        current = self._store.batch(batch_id)
+        if closed is None and current is not None and current["state"] in CLOSED:
+            closed = current["state"]
+        state = closed or ("partially_confirmed" if failed else "confirmed")
+        if closed is None:  # a closed batch stays closed: a confirm never reopens a cancelled batch
+            self._store.set_batch(batch_id, state=state)
+        result = ConfirmResult(
+            batch_id=batch_id,
+            state=state,
+            outcomes=outcomes,
+            created=len(outcomes) - failed,
+            failed=failed,
+        )
+        self._store.put_confirmation(
+            batch_id,
+            req.idempotency_key,
+            request_hash,
+            result.model_dump(mode="json"),
+            self._clock().isoformat(),
+        )
+        logger.info("onboarding confirm batch=%s created=%d failed=%d", batch_id, result.created, failed)
+        return result
 
     @staticmethod
     def _merged_yaml(content: str, d: ItemDecisions, item: PlannedItem) -> str:
@@ -919,7 +1090,7 @@ class OnboardingService:
                     entities=change.add_entities if change else [],
                     entity_relations=change.add_relations if change else [],
                 )
-                body = (a.get("body") or content).strip("\n") + "\n"
+                body = (body_of(a, content) or content).strip("\n") + "\n"
                 detail = await self._proposals.create_new_document(
                     user,
                     NewDocumentDraftCreate(
@@ -991,6 +1162,103 @@ class OnboardingService:
         # a batch cancelled while the model answered stays cancelled (never back to «review»)
         revision = self._store.set_batch(batch_id, state=None if self.is_closed(batch_id) else "review")
         return SuggestResult(batch_id=batch_id, revision=revision, states=states, note=note)
+
+    # --- retry of parsing (DEF-15) ----------------------------------------------------------------------------
+    async def reparse(
+        self, user: UserContext, batch_id: str, item_ids: list[str], expected_revisions: dict[str, int]
+    ) -> BatchOut:
+        """Parses failed files again from the bytes staging kept. Under the batch lock (no edit / confirm / model
+        call in between), idempotent (a file no longer failed is skipped; one failing again the same way is left as
+        it was), never a draft. A stale revision is 409; a file whose bytes were never kept is 422."""
+        async with self._lock(batch_id):
+            self._open_batch(user, batch_id)
+            rows = {r["id"]: r for r in self._store.items(batch_id)}
+            unknown = [i for i in item_ids if i not in rows]
+            if unknown:
+                raise ApiError(
+                    422, "item_unknown", "В выборе есть файлы не из этого пакета.", {"item_ids": unknown}
+                )
+            todo = []
+            for item_id in dict.fromkeys(item_ids):
+                row = rows[item_id]
+                if row["parse_status"] not in ("invalid", "unsupported"):
+                    continue  # parsed already (e.g. by an earlier try of this very request): nothing to do
+                if expected_revisions.get(item_id) != row["revision"]:
+                    raise ApiError(
+                        409,
+                        "stale_revision",
+                        "Файл уже изменили: обновите страницу.",
+                        {"item_id": item_id, "current_revision": row["revision"]},
+                    )
+                if not row["has_raw"]:
+                    raise ApiError(
+                        422,
+                        "item_not_retryable",
+                        "Повторить разбор этого файла нельзя: он отклонён при загрузке или ошибка не исправится "
+                        "повтором (см. диагностику). Исправьте файл и загрузите его заново.",
+                        {"item_id": item_id},
+                    )
+                todo.append(row)
+            if todo:
+                async with self.pool.slot():
+                    await self._reparse(user, batch_id, todo, list(rows.values()))
+            return self.get_batch(user, batch_id)
+
+    async def _reparse(self, user: UserContext, batch_id: str, todo: list[Any], rows: list[Any]) -> None:
+        snapshot = await self._knowledge.snapshot(user)
+        taken = {d.id for d in snapshot.documents.values()} | self._proposals._store.open_create_ids()
+        analyzer = Analyzer.pinned(self._metadata, snapshot, taken, self.pool)
+        fresh: list[tuple[Any, ItemAnalysis, bytes]] = []
+        for row in todo:
+            data = self._store.raw(batch_id, row["id"])
+            if data is None:  # dropped meanwhile (the batch was closed): nothing to parse
+                continue
+            item = await analyze_file(
+                user, IncomingFile(path=row["path"], data=data), row["ord"], analyzer, self._parse_limits
+            )
+            item.item_id = row["id"]
+            fresh.append((row, item, data))
+        graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
+        ids = {row["id"] for row, _, _ in fresh}
+
+        def resolve_and_store(abandoned: threading.Event) -> list[str]:
+            # the rest of the batch as it stood before resolution; the re-parsed files come last, so an identical
+            # or same-id file already in the batch keeps its place and the re-parsed one is the duplicate
+            items = [restore_item(r) for r in rows if r["id"] not in ids] + [i for _, i, _ in fresh]
+            resolve_batch(
+                items, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
+            )
+            discover_batch_relations(items, graph, [d.id for d in snapshot.documents.values()])
+            refused: list[str] = []
+            for row, item, data in fresh:
+                old = json.loads(row["analysis_json"])
+                if item.parsed.status in ("invalid", "unsupported") and failure_codes(
+                    item.analysis
+                ) == failure_codes(old):
+                    continue  # failing the same way again: left as it was (a repeated request changes nothing)
+                check(abandoned)
+                fields = {
+                    "parse_status": item.parsed.status,
+                    "media_type": item.parsed.media_type,
+                    "parser": item.parsed.parser,
+                    "analysis_json": json.dumps(stored_analysis(item), ensure_ascii=False, default=str),
+                    "content": item.content,
+                    "decisions_json": json.dumps(item.decisions, ensure_ascii=False),
+                    "ai_json": json.dumps({"state": "none"}),
+                    "raw": data if retryable(item) else None,
+                }
+                if not self._store.replace_item(batch_id, row["id"], row["revision"], fields):
+                    refused.append(row["id"])
+            return refused
+
+        refused = await self.pool.run(resolve_and_store)
+        if refused:
+            if self.is_closed(batch_id):
+                raise ApiError(409, "batch_closed", "Пакет отменён или истёк: повтор разбора не сохранён.")
+            raise ApiError(
+                409, "stale_revision", "Файл уже изменили: обновите страницу.", {"item_ids": refused}
+            )
+        logger.info("onboarding reparse batch=%s files=%d", batch_id, len(fresh))
 
     # --- cancel ----------------------------------------------------------------------------------------------
     def cancel(self, user: UserContext, batch_id: str) -> BatchOut:
