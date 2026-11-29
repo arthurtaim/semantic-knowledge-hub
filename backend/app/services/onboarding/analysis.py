@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.models import UserContext
@@ -22,11 +24,14 @@ from app.domain.onboarding import (
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.safety import find_personal_identifiers, find_secrets
 from app.domain.schema import FrontmatterError, load_frontmatter, parse_document, split_frontmatter
+from app.domain.templates import suggest_document_id
 from app.domain.wikilinks import extract_wikilinks
 from app.errors import ApiError
+from app.services.authoring import BLANK_ID_PREFIX
 from app.services.metadata import ImportPreviewRequest, MetadataService
 from app.services.onboarding.ingest import IncomingFile
 from app.services.onboarding.parsing import Parsed, parse_file
+from app.services.onboarding.workers import AnalysisTimeout, WorkerPool, check
 from app.services.proposals import compute_diff
 from app.services.retrieval import ID_CANDIDATE_RE
 
@@ -70,38 +75,133 @@ def sensitive_kinds(text: str) -> list[str]:
     return [*find_secrets(text), *find_personal_identifiers(text)]
 
 
-async def analyze_file(
-    user: UserContext, incoming: IncomingFile, ordinal: int, metadata: MetadataService, limits: Any
-) -> ItemAnalysis:
-    """One file → one row. Any failure of THIS file is a refused row of the batch, never a failed upload (DEF-02)."""
+class _PinnedKnowledge:
+    """The knowledge service with ONE reader's snapshot, fetched on the event loop: a worker thread never refreshes
+    the repository or syncs the index; it only reads that snapshot (and the thread-safe search index)."""
+
+    def __init__(self, inner: Any, snapshot: KnowledgeSnapshot) -> None:
+        self._inner = inner
+        self._snapshot = snapshot
+
+    async def snapshot(self, user: UserContext) -> KnowledgeSnapshot:
+        return self._snapshot
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _PinnedAuthoring:
+    """The authoring service whose ID suggestion is computed from ids taken on the event loop (no I/O off it)."""
+
+    def __init__(self, inner: Any, taken: set[str]) -> None:
+        self._inner = inner
+        self._taken = taken
+
+    async def allocate_id(self, user: UserContext, template: Any) -> str:
+        prefix = template.id_prefix if template is not None else BLANK_ID_PREFIX
+        return suggest_document_id(prefix, self._taken)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+@dataclass(frozen=True)
+class Analyzer:
+    """One upload's analysis context: the single-file import preview pinned to the reader's snapshot (so it can run
+    in a worker thread) and the bounded worker pool with its per-file deadline (DEF-07)."""
+
+    metadata: MetadataService
+    pool: WorkerPool
+
+    @classmethod
+    def pinned(
+        cls, metadata: MetadataService, snapshot: KnowledgeSnapshot, taken: set[str], pool: WorkerPool
+    ) -> Analyzer:
+        clone = MetadataService(
+            cast(Any, _PinnedKnowledge(metadata._knowledge, snapshot)),
+            cast(Any, _PinnedAuthoring(metadata._authoring, taken)),
+            metadata._repository,
+        )
+        return cls(clone, pool)
+
+
+def run_coroutine[T](coro: Coroutine[Any, Any, T]) -> T:
+    """Drives a coroutine whose awaits are already-resolved values (the pinned snapshot) to its result in THIS
+    thread. A real suspension (I/O) off the event loop is a bug: refused loudly, never run on a second loop."""
     try:
-        return await _analyze_file(user, incoming, ordinal, metadata, limits)
+        coro.send(None)
+    except StopIteration as stop:
+        return cast(T, stop.value)
+    coro.close()
+    raise RuntimeError("onboarding analysis awaited real I/O in a worker thread")
+
+
+def _refused_row(incoming: IncomingFile, ordinal: int, code: str, message: str) -> ItemAnalysis:
+    data = incoming.data or b""
+    checksum = hashlib.sha256(data).hexdigest()
+    parsed = Parsed("none", "application/octet-stream", "invalid")
+    item = ItemAnalysis(
+        _hex(f"{ordinal}:{incoming.path}:{checksum}")[:16], incoming.path, len(data), checksum, parsed
+    )
+    item.analysis = _empty(incoming.path, [_diag("error", code, message)])
+    item.decisions = {"excluded": True}
+    return item
+
+
+async def analyze_file(
+    user: UserContext, incoming: IncomingFile, ordinal: int, analyzer: Analyzer, limits: Any
+) -> ItemAnalysis:
+    """One file → one row. Any failure of THIS file is a refused row of the batch, never a failed upload (DEF-02);
+    so is a file whose analysis runs past the deadline (DEF-07). A busy server (`onboarding_busy`) fails the upload:
+    it is not about this file."""
+    try:
+        return await _analyze_file(user, incoming, ordinal, analyzer, limits)
+    except ApiError as exc:
+        if exc.code == "onboarding_busy":
+            raise
+        return _failed(incoming, ordinal, exc)
+    except AnalysisTimeout:
+        logger.warning("onboarding analysis timeout path_chars=%d", len(incoming.path))
+        return _refused_row(
+            incoming,
+            ordinal,
+            "analysis_timeout",
+            f"Разбор файла занял больше {analyzer.pool.file_seconds:g} с: файл исключён, остальные файлы пакета не "
+            "затронуты. Упростите или разделите файл.",
+        )
     except Exception as exc:  # a per-file boundary: the other files of the upload stay
-        logger.warning(
-            "onboarding analysis failed path_chars=%d error=%s", len(incoming.path), type(exc).__name__
-        )
-        data = incoming.data or b""
-        checksum = hashlib.sha256(data).hexdigest()
-        parsed = Parsed("none", "application/octet-stream", "invalid")
-        item = ItemAnalysis(
-            _hex(f"{ordinal}:{incoming.path}:{checksum}")[:16], incoming.path, len(data), checksum, parsed
-        )
-        item.analysis = _empty(
-            incoming.path,
-            [
-                _diag(
-                    "error",
-                    "analysis_failed",
-                    "Файл не удалось разобрать: он исключён, остальные файлы пакета не затронуты.",
-                )
-            ],
-        )
-        item.decisions = {"excluded": True}
-        return item
+        return _failed(incoming, ordinal, exc)
+
+
+def _failed(incoming: IncomingFile, ordinal: int, exc: Exception) -> ItemAnalysis:
+    logger.warning(
+        "onboarding analysis failed path_chars=%d error=%s", len(incoming.path), type(exc).__name__
+    )
+    return _refused_row(
+        incoming,
+        ordinal,
+        "analysis_failed",
+        "Файл не удалось разобрать: он исключён, остальные файлы пакета не затронуты.",
+    )
 
 
 async def _analyze_file(
-    user: UserContext, incoming: IncomingFile, ordinal: int, metadata: MetadataService, limits: Any
+    user: UserContext, incoming: IncomingFile, ordinal: int, analyzer: Analyzer, limits: Any
+) -> ItemAnalysis:
+    """The whole per-file analysis in a worker thread, under the per-file deadline (DEF-07)."""
+    return await analyzer.pool.run(
+        lambda abandoned: _analyze_sync(user, incoming, ordinal, analyzer.metadata, limits, abandoned),
+        analyzer.pool.file_seconds,
+    )
+
+
+def _analyze_sync(
+    user: UserContext,
+    incoming: IncomingFile,
+    ordinal: int,
+    metadata: MetadataService,
+    limits: Any,
+    abandoned: threading.Event,
 ) -> ItemAnalysis:
     data = incoming.data or b""
     checksum = hashlib.sha256(data).hexdigest()
@@ -116,6 +216,7 @@ async def _analyze_file(
         item.decisions = {"excluded": True}
         return item
     parsed = parse_file(incoming.path, data, limits)
+    check(abandoned)
     item = ItemAnalysis(item_id, incoming.path, len(data), checksum, parsed)
     diagnostics = [d.model_dump() for d in parsed.diagnostics]
     if parsed.status != "parsed":
@@ -133,13 +234,16 @@ async def _analyze_file(
         return item
     filename = incoming.path.rsplit("/", 1)[-1]  # ≤ MAX_PATH_CHARS = ImportPreviewRequest.filename (DEF-02)
     try:
-        preview = await metadata.import_preview(user, ImportPreviewRequest(content=text, filename=filename))
+        preview = run_coroutine(
+            metadata.import_preview(user, ImportPreviewRequest(content=text, filename=filename))
+        )
     except ApiError as exc:
         item.parsed.status = "invalid"
         diagnostics.append(_diag("error", exc.code, exc.message))
         item.analysis = _empty(incoming.path, diagnostics)
         item.decisions = {"excluded": True}
         return item
+    check(abandoned)
     item.content = text
     for issue in preview.issues:
         if issue.code == "document_id_taken":

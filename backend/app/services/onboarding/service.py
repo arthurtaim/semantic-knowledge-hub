@@ -19,6 +19,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -59,11 +60,12 @@ from app.services.attachments import AttachmentLimits
 from app.services.entity_declarations import apply_declarations
 from app.services.knowledge import KnowledgeService
 from app.services.metadata import MetadataService
-from app.services.onboarding.analysis import ItemAnalysis, analyze_file, body_key, resolve_batch
+from app.services.onboarding.analysis import Analyzer, ItemAnalysis, analyze_file, body_key, resolve_batch
 from app.services.onboarding.ingest import MIB, Ingested, IngestLimits, read_zip
 from app.services.onboarding.parsing import BINARY_FORMATS, TEXT_FORMATS, parser_available
 from app.services.onboarding.relations import declarations_for, discover_batch_relations
 from app.services.onboarding.store import OnboardingStore
+from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
 
 logger = logging.getLogger("skh.onboarding")
@@ -111,6 +113,8 @@ class OnboardingService:
         ttl_hours: int,
         ai_items: int,
         clock: Callable[[], datetime] = _now,
+        workers: int = 2,
+        file_seconds: float = 20.0,
     ) -> None:
         self._store = store
         self._knowledge = knowledge
@@ -122,6 +126,7 @@ class OnboardingService:
         self._clock = clock
         self._locks: dict[str, asyncio.Lock] = {}
         self._parse_limits = AttachmentLimits(file_bytes=limits.file_bytes)
+        self.pool = WorkerPool(workers, file_seconds)  # DEF-07: parsing / analysis off the event loop
         self.suggester: Any = None  # set by the container: OnboardingSuggester (model suggestions), optional
         self.entity_graph: Any = (
             None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
@@ -161,6 +166,13 @@ class OnboardingService:
         )
 
     # --- create ----------------------------------------------------------------------------------------------
+    async def upload(self, user: UserContext, parts: list[Any], source_kind: str) -> BatchOut:
+        """The whole upload in a bounded worker slot (DEF-07): unpacking and analysis run off the event loop; while
+        `workers` uploads are being analysed the next one waits, then gets `503 onboarding_busy`."""
+        async with self.pool.slot():
+            ingested = await self.pool.run(lambda _abandoned: self.ingest_upload(parts, source_kind))
+            return await self.create_batch(user, ingested)
+
     async def create_batch(self, user: UserContext, ingested: Ingested) -> BatchOut:
         if not ingested.files:
             raise ApiError(422, "upload_empty", "Не выбрано ни одного файла.")
@@ -169,33 +181,24 @@ class OnboardingService:
                 413, "too_many_files", f"В пакете больше {self.limits.max_files} файлов: разделите его."
             )
         self._expire()
-        snapshot = await self._knowledge.snapshot(user)
+        snapshot = await self._knowledge.snapshot(user)  # once, on the event loop; the workers read it pinned
+        taken = {d.id for d in snapshot.documents.values()} | self._proposals._store.open_create_ids()
+        analyzer = Analyzer.pinned(self._metadata, snapshot, taken, self.pool)
         analysed: list[ItemAnalysis] = []
         for ordinal, incoming in enumerate(ingested.files):
-            analysed.append(await analyze_file(user, incoming, ordinal, self._metadata, self._parse_limits))
-        resolve_batch(
-            analysed, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
-        )
+            analysed.append(await analyze_file(user, incoming, ordinal, analyzer, self._parse_limits))
         graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
-        discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
         now = self._clock()
         batch_id = uuid.uuid4().hex
-        upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
-        self._store.insert_batch(
-            {
-                "id": batch_id,
-                "actor": user.user_id,
-                "source_kind": ingested.source_kind,
-                "state": "parsed",
-                "file_count": len(analysed),
-                "bytes_total": ingested.bytes_total,
-                "upload_hash": upload_hash,
-                "revision": 1,
-                "created_at": now.isoformat(),
-                "expires_at": (now + self._ttl).isoformat(),
-                "expires_ts": (now + self._ttl).timestamp(),
-            },
-            [
+
+        def resolve_and_stage(abandoned: threading.Event) -> None:
+            """Batch-level resolution, relation hypotheses and the ONE staging transaction — in a worker too."""
+            resolve_batch(
+                analysed, snapshot, self._proposals._store.open_create_ids(), self._open_draft_bodies(user)
+            )
+            discover_batch_relations(analysed, graph, [d.id for d in snapshot.documents.values()])
+            upload_hash = hashlib.sha256("".join(i.checksum for i in analysed).encode()).hexdigest()
+            rows = [
                 {
                     "id": i.item_id,
                     "batch_id": batch_id,
@@ -214,8 +217,26 @@ class OnboardingService:
                     "outcome_json": None,
                 }
                 for n, i in enumerate(analysed)
-            ],
-        )
+            ]
+            check(abandoned)
+            self._store.insert_batch(
+                {
+                    "id": batch_id,
+                    "actor": user.user_id,
+                    "source_kind": ingested.source_kind,
+                    "state": "parsed",
+                    "file_count": len(analysed),
+                    "bytes_total": ingested.bytes_total,
+                    "upload_hash": upload_hash,
+                    "revision": 1,
+                    "created_at": now.isoformat(),
+                    "expires_at": (now + self._ttl).isoformat(),
+                    "expires_ts": (now + self._ttl).timestamp(),
+                },
+                rows,
+            )
+
+        await self.pool.run(resolve_and_stage)
         logger.info(
             "onboarding batch created id=%s files=%d parsed=%d kind=%s",
             batch_id,
@@ -242,13 +263,21 @@ class OnboardingService:
     def ingest_upload(self, parts: list[Any], source_kind: str) -> Ingested:
         """Form parts → files; a ZIP part is unpacked (bounded), every other part is one file (its name may carry
         the folder path the browser reported)."""
-        from app.services.onboarding.ingest import _add, is_system_junk, is_zip
+        from app.services.onboarding.ingest import _add, declared_size, is_system_junk, is_zip
 
         out = Ingested(source_kind=source_kind)
         seen: dict[str, str] = {}
         files = [p for p in parts if p.filename is not None and not is_system_junk(p.filename)]
         if not files or all(not p.data for p in files):
             raise ApiError(422, "upload_empty", "Не выбрано ни одного файла.")
+        # the budget over ALL parts first (cheapest, most actionable), before any archive is decompressed
+        declared = sum(
+            declared_size(p.data, self.limits) if is_zip(p.filename) else len(p.data) for p in files
+        )
+        if declared > self.limits.expanded_bytes:
+            raise ApiError(
+                413, "archive_too_large", f"После распаковки больше {self.limits.expanded_bytes // MIB} МБ."
+            )
         for part in files:
             if is_zip(part.filename):
                 out.source_kind = "zip" if len(files) == 1 else source_kind
@@ -257,7 +286,7 @@ class OnboardingService:
                 if len(out.files) >= self.limits.max_files:
                     raise ApiError(413, "too_many_files", f"В пакете больше {self.limits.max_files} файлов.")
                 _add(out, seen, part.filename or "", part.data, self.limits)
-        if out.bytes_total > self.limits.expanded_bytes:
+        if out.expanded_total > self.limits.expanded_bytes:
             raise ApiError(
                 413, "archive_too_large", f"Файлы занимают больше {self.limits.expanded_bytes // MIB} МБ."
             )

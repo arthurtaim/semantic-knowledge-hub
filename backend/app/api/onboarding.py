@@ -46,8 +46,8 @@ async def capabilities(container: Box, user: Writer) -> OnboardingCapabilities:
 @router.post("/batches", response_model=BatchOut, status_code=201)
 async def create_batch(request: Request, container: Box, user: Writer) -> BatchOut:
     """multipart/form-data: `files` (one ZIP, or several files — a file name may carry its folder path), optional
-    `source_kind` (`zip` | `files` | `folder`). Analysed at once (deterministic, bounded); nothing is written to the
-    knowledge base."""
+    `source_kind` (`zip` | `files` | `folder`). Analysed at once (deterministic, bounded, in worker threads with a
+    per-file deadline; `503 onboarding_busy` while the workers are full); nothing is written to the knowledge base."""
     service = container.onboarding
     try:
         form = await read_form(
@@ -69,8 +69,7 @@ async def create_batch(request: Request, container: Box, user: Writer) -> BatchO
     kind = form.field("source_kind") or "files"
     if kind not in ("zip", "files", "folder"):
         raise ApiError(422, "validation_failed", "source_kind: zip, files или folder.")
-    ingested = service.ingest_upload(form.parts, kind)
-    return await service.create_batch(user, ingested)
+    return await service.upload(user, form.parts, kind)  # unpacked and analysed off the event loop (DEF-07)
 
 
 @router.get("/batches", response_model=list[BatchListItem])

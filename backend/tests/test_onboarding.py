@@ -5,6 +5,7 @@ may change the knowledge base, the index or the graph. Scenario ids OB-xx follow
 from __future__ import annotations
 
 import io
+import random
 import stat
 import time
 import zipfile
@@ -667,9 +668,11 @@ def test_several_archives_share_one_expanded_size_budget() -> None:
 
     limits = IngestLimits(expanded_bytes=MIB)
     out, seen = Ingested(source_kind="files"), {}
-    read_zip(zip_bytes({"a.md": "a" * (600 * 1024)}), limits, out, seen)
+    # ordinary-ratio text (≈ 2:1): a run of one letter would now be refused as a ratio bomb first (DEF-07)
+    text = random.Random(1).randbytes(300 * 1024).hex()  # noqa: S311 (test data)
+    read_zip(zip_bytes({"a.md": text}), limits, out, seen)
     with pytest.raises(ApiError) as refused:  # the second archive is refused BEFORE it is decompressed
-        read_zip(zip_bytes({"b.md": "b" * (600 * 1024)}), limits, out, seen)
+        read_zip(zip_bytes({"b.md": text[::-1]}), limits, out, seen)
     assert refused.value.code == "archive_too_large"
 
 

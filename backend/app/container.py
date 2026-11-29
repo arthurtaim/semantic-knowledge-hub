@@ -512,6 +512,8 @@ def build_container(settings: Settings) -> Container:
         ),
         ttl_hours=settings.onboarding_ttl_hours,
         ai_items=settings.onboarding_ai_items,
+        workers=settings.onboarding_analysis_workers,
+        file_seconds=settings.onboarding_file_seconds,
     )
     onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
     onboarding.entity_graph = entity_graph  # M10: relation hypotheses across the staged files
