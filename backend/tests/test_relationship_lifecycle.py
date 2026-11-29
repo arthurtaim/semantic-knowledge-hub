@@ -827,3 +827,49 @@ def test_the_model_hypotheses_carry_prompt_version_two() -> None:
     found = asyncio.run(extract_model(source, Registry(), Scripted(), provider_name="scripted"))
     assert PROMPT_VERSION == "skh-relations/2"
     assert [(c.method, c.prompt_version) for c in found.candidates] == [("model", "skh-relations/2")]
+
+
+# --- DEF-25 (verification): one draft per decision also on the re-decision path of DEF-45 -------------------------------
+@pytest.mark.usefixtures("kb")
+def test_def25_after_a_rejected_draft_concurrent_reaccepts_and_resubmits_converge(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory()
+    cand, pid = _submitted(client, "rd-def25-0001")
+    client.post(f"/api/drafts/{pid}/reject", json={"comment": "Неверно"})
+    detail = _detail(client, cand["id"])
+    app = client.app
+    body = {
+        "action": "accept",
+        "expected_source_revision": detail["source_revision"],
+        "expected_revision": detail["revision"],
+    }
+
+    async def burst() -> tuple[list[httpx.Response], list[httpx.Response]]:
+        transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost", headers=CLIENT_HEADERS
+        ) as ac:
+            accepts = await asyncio.gather(
+                *[ac.post(f"{API}/candidates/{cand['id']}/review", json=body) for _ in range(5)]
+            )
+            submits = await asyncio.gather(
+                *[
+                    ac.post(
+                        f"{API}/candidates/submit",
+                        json={"candidate_ids": [cand["id"]], "client_request_id": f"rd-def25-burst-{n:02d}"},
+                    )
+                    for n in range(6)
+                ]
+            )
+            return accepts, submits
+
+    accepts, submits = client.portal.call(burst)  # type: ignore[union-attr]
+    assert {r.status_code for r in accepts} <= {200, 409} and any(r.status_code == 200 for r in accepts)
+    assert {r.status_code for r in submits} == {200}
+    new_ids = {r.json()["proposals"][0]["id"] for r in submits}
+    assert len(new_ids) == 1 and pid not in new_ids
+    drafts = [d for d in client.get("/api/drafts").json()["items"] if d["document_id"] == "DEMO-RD-A"]
+    assert sorted(d["status"] for d in drafts) == ["draft", "rejected"]  # the rejected one and ONE new draft
+    events = [e["action"] for e in _detail(client, cand["id"])["events"]]
+    assert events == ["accept", "submit", "draft_rejected", "accept", "submit"]
