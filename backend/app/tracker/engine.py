@@ -426,7 +426,9 @@ class SyncEngine:
                     types = tuple(t.id for t in await run.port.list_unit_types(row["remote_space_id"]))
                 except terr.TrackerError:
                     types = tuple(units)
-                run.bindings[row["id"]] = BindingRun(row, timezone, units, tuple(sorted(set(types) | set(units))))
+                run.bindings[row["id"]] = BindingRun(
+                    row, timezone, units, tuple(sorted(set(types) | set(units)))
+                )
 
     async def _pause_binding(
         self, run: _Run, row: sqlite3.Row, unit: str, schema: RemoteSchema, workflow: WorkflowDescriptor

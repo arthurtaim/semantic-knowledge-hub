@@ -36,8 +36,15 @@ def test_t01_skh_task_is_created_once_in_tracker_a_with_its_own_id(tmp_path: Pat
     link = world.link(task_id, "conn-a")
     remote = fake.state["tasks"][link["remote_task_id"]]
     assert link["sync_state"] == "linked" and link["origin"] == "skh_export"
-    assert link["remote_code"] == f"ALPHA-{link['remote_task_id']}" != world.task(task_id).key  # two independent ids
-    assert remote["fields"] == {"name": "Задача из SKH", "details": "", "priority": "H", "deadline": "2027-01-20"}
+    assert (
+        link["remote_code"] == f"ALPHA-{link['remote_task_id']}" != world.task(task_id).key
+    )  # two independent ids
+    assert remote["fields"] == {
+        "name": "Задача из SKH",
+        "details": "",
+        "priority": "H",
+        "deadline": "2027-01-20",
+    }
     assert remote["state"] == "QUEUED"
     world.settle("conn-a")
     assert fake.task_count() == 1 and fake.calls["create_task"] == 1  # no second create, ever
@@ -47,14 +54,23 @@ def test_t02_a_remote_task_becomes_a_new_skh_task_once(tmp_path: Path) -> None:
     world = World(tmp_path, key="ARIS")
     fake = FakeTrackerA()
     world.connect("conn-a", fake, FAKE_A_PROFILE)
-    remote = fake.remote_create({"name": "Создано в трекере A", "priority": "BLOCKER", "deadline": "2027-02-01"})
+    remote = fake.remote_create(
+        {"name": "Создано в трекере A", "priority": "BLOCKER", "deadline": "2027-02-01"}
+    )
     world.settle("conn-a")
     [link] = rows(world.svc, "SELECT * FROM tracker_task_links")
     task = world.task(link["task_id"])
-    assert (task.title, task.priority, str(task.due_date)) == ("Создано в трекере A", "critical", "2027-02-01")
+    assert (task.title, task.priority, str(task.due_date)) == (
+        "Создано в трекере A",
+        "critical",
+        "2027-02-01",
+    )
     assert task.key == "ARIS-1" and task.key != remote.remote_code  # SKH numbering, never the remote code
     assert link["origin"] == "remote_import" and link["remote_task_id"] == remote.remote_task_id
-    assert rows(world.svc, "SELECT actor_id FROM work_audit_events WHERE task_id = ?", task.id)[0][0] == "tracker:conn-a"
+    assert (
+        rows(world.svc, "SELECT actor_id FROM work_audit_events WHERE task_id = ?", task.id)[0][0]
+        == "tracker:conn-a"
+    )
     # redelivery: the feed is replayed from the start → duplicates, no second task
     with world.svc.db.write() as conn:
         conn.execute("UPDATE tracker_checkpoints SET cursor = NULL")
@@ -107,7 +123,11 @@ def test_t07_a_post_function_is_detected_by_read_after_write_and_not_overwritten
     world = World(tmp_path)
     fake = FakeTrackerB()
     profile = FAKE_B_PROFILE.model_copy(
-        update={"transition_defaults": {"approve": {"resolution_code": ApprovedDefault(value="ACCEPTED", **APPROVED)}}}
+        update={
+            "transition_defaults": {
+                "approve": {"resolution_code": ApprovedDefault(value="ACCEPTED", **APPROVED)}
+            }
+        }
     )
     world.connect("conn-b", fake, profile)
     task_id = _create(world, priority="high")
@@ -154,7 +174,12 @@ def test_t12_parallel_edit_of_one_field_keeps_both_versions(tmp_path: Path) -> N
     assert world.task(task_id).title == "B" and fake.state["tasks"][remote_id]["fields"]["name"] == "C"
     [conflict] = [c for c in world.conflicts() if c["kind"] == "field_conflict"]
     [values] = json.loads(conflict["fields_json"])
-    assert (values["field"], values["last_common"], values["local"], values["remote"]) == ("title", "A", "B", "C")
+    assert (values["field"], values["last_common"], values["local"], values["remote"]) == (
+        "title",
+        "A",
+        "B",
+        "C",
+    )
 
 
 def test_t13_different_fields_merge_in_both_directions(tmp_path: Path) -> None:
@@ -190,13 +215,18 @@ def test_t15_redelivery_restart_and_no_echo_loop(tmp_path: Path) -> None:
     # a worker died after claiming an item: a NEW worker (after the lease expired) recovers and sends it once
     _edit(world, task_id, priority="low")
     with world.svc.db.write() as conn:
-        conn.execute("UPDATE work_sync_outbox SET state = 'in_flight', lease_token = 999 WHERE state = 'pending'")
+        conn.execute(
+            "UPDATE work_sync_outbox SET state = 'in_flight', lease_token = 999 WHERE state = 'pending'"
+        )
     world.clock.advance(120)
     report = world.tick("conn-a", owner="worker-2")
     assert report.acquired and report.outbound["updated"] == 1
     remote_id = world.link(task_id, "conn-a")["remote_task_id"]
     assert fake.state["tasks"][remote_id]["fields"]["priority"] == "L"
-    assert rows(world.svc, "SELECT COUNT(*) FROM work_sync_outbox WHERE state NOT IN ('done', 'skipped')")[0][0] == 0
+    assert (
+        rows(world.svc, "SELECT COUNT(*) FROM work_sync_outbox WHERE state NOT IN ('done', 'skipped')")[0][0]
+        == 0
+    )
 
 
 def test_owner_req1_a_skh_b_relay_converges_without_a_loop(tmp_path: Path) -> None:
@@ -217,7 +247,13 @@ def test_owner_req1_a_skh_b_relay_converges_without_a_loop(tmp_path: Path) -> No
     assert world.task(task.id).title == a_task["fields"]["name"] == "Правка в трекере B"
     writes = (a.calls["update_fields"], b.calls["update_fields"], count(world.svc, "work_audit_events"))
     world.settle("conn-a", "conn-b")
-    assert (a.calls["update_fields"], b.calls["update_fields"], count(world.svc, "work_audit_events")) == writes
+    assert (
+        a.calls["update_fields"],
+        b.calls["update_fields"],
+        count(world.svc, "work_audit_events"),
+    ) == writes
     assert rounds <= 8
-    actors = {r[0] for r in rows(world.svc, "SELECT actor_id FROM work_audit_events WHERE task_id = ?", task.id)}
+    actors = {
+        r[0] for r in rows(world.svc, "SELECT actor_id FROM work_audit_events WHERE task_id = ?", task.id)
+    }
     assert actors == {"tracker:conn-a", "tracker:conn-b"}  # every inbound change audited with its origin
