@@ -232,6 +232,7 @@ class TrackerAdminService:
                     )
                 if visible is not None and not bindings:
                     continue
+                shown_ids = None if visible is None else [b["id"] for b in bindings]
                 cls = FAKE_ADAPTERS.get(c["adapter_id"])
                 out.append(
                     {
@@ -245,10 +246,10 @@ class TrackerAdminService:
                         "state": c["state"],
                         "pause_reason": c["pause_reason"],
                         "last_sync_at": c["last_sync_at"],
-                        "queue_depth": tstore.outbox_depth(conn, c["id"]),
-                        "open_conflicts": tstore.count_open_conflicts(conn, c["id"]),
+                        "queue_depth": tstore.outbox_depth(conn, c["id"], shown_ids),
+                        "open_conflicts": tstore.count_open_conflicts(conn, c["id"], shown_ids),
                         # unfinished multi-task groups (AI plan, Gantt, change-set, initial export): «completed/total»
-                        "groups": tstore.group_summaries(conn, c["id"]),
+                        "groups": tstore.group_summaries(conn, c["id"], shown_ids),
                         "bindings": bindings,
                     }
                 )
@@ -1240,6 +1241,8 @@ class TrackerAdminService:
             verified = await self._remote(self._port(connection).get_task(body.remote_task_id))
             if verified.space_id != binding["remote_space_id"]:
                 raise ApiError(422, "invalid_action", "Задача находится в другом пространстве трекера.")
+        if row["kind"] == "field_conflict" and body.action in ("keep_local", "keep_remote", "dismiss"):
+            await self._ensure_fresh(row, binding, connection)
         stamp = self._stamp()
 
         def resolve(conn: sqlite3.Connection) -> None:
@@ -1249,6 +1252,21 @@ class TrackerAdminService:
                 raise ApiError(409, "conflict", "Конфликт уже закрыт.", {"reason": "closed"})
             link = tstore.get_link(conn, row["link_id"]) if row["link_id"] else None
             self._apply_resolution(conn, binding, row, link, body, verified, stamp)
+            task_id = link["task_id"] if link is not None else row["task_id"]
+            if task_id and body.action in (
+                "dismiss",
+                "retry",
+                "keep_local",
+                "keep_remote",
+                "link_remote",
+                "confirm_not_created",
+                "detach",
+            ):
+                # a decision on a member never leaves its groups stuck: dismiss takes it out, anything else lets the
+                # rest be checked again
+                tstore.release_groups_of_task(
+                    conn, binding["connection_id"], task_id, stamp, drop=body.action in ("dismiss", "detach")
+                )
             tstore.close_conflict(
                 conn,
                 conflict_id,
@@ -1278,6 +1296,55 @@ class TrackerAdminService:
             "state": "dismissed" if body.action == "dismiss" else "resolved",
             "action": body.action,
         }
+
+    async def _ensure_fresh(self, row: sqlite3.Row, binding: sqlite3.Row, connection: sqlite3.Row) -> None:
+        """A field conflict is resolved only on the values the person saw: if either side changed meanwhile, the
+        item is refreshed with the current values and the decision is refused (409) — never applied to unseen data."""
+
+        def load(conn: sqlite3.Connection) -> tuple[Any, ...]:
+            link = tstore.get_link(conn, row["link_id"]) if row["link_id"] else None
+            task = work_store.get_task(conn, link["task_id"]) if link is not None else None
+            found = (
+                tstore.approved_profile(conn, binding["id"], link["unit_type_id"])
+                if link is not None
+                else None
+            )
+            return link, task, found
+
+        link, task, found = await asyncio.to_thread(self._read, load)
+        if link is None or task is None or found is None or not row["field"] or not link["remote_task_id"]:
+            return
+        snapshot = await self._remote(self._port(connection).get_task(link["remote_task_id"]))
+        allowed = frozenset(referenced_remote_fields(found[1]))
+        snapshot = snapshot.redacted(allowed)
+        field_name = str(row["field"])
+        local_now = local_values(task).get(field_name)
+        remote_now = remote_raw(snapshot, found[1]).get(field_name)
+        shown = (tstore.loads(row["fields_json"], []) or [{}])[0]
+        if shown.get("local") == local_now and shown.get("remote") == remote_now:
+            stamp = self._stamp()
+            await asyncio.to_thread(
+                self._write,
+                lambda c: tstore.put_snapshot(
+                    c, link["id"], bounded_snapshot(snapshot), snapshot.fingerprint, stamp
+                ),
+            )
+            return
+        refreshed = [{**shown, "field": field_name, "local": local_now, "remote": remote_now}]
+
+        def refresh(conn: sqlite3.Connection) -> None:
+            tstore.update_conflict_values(conn, row["id"], tstore.dumps(refreshed))
+            tstore.put_snapshot(
+                conn, link["id"], bounded_snapshot(snapshot), snapshot.fingerprint, self._stamp()
+            )
+
+        await asyncio.to_thread(self._write, refresh)
+        raise ApiError(
+            409,
+            "stale_conflict",
+            "Значения изменились с момента показа — проверьте их и решите снова.",
+            {"values": refreshed},
+        )
 
     def _apply_resolution(
         self,
@@ -1325,9 +1392,9 @@ class TrackerAdminService:
             remote_id = link["remote_task_id"] if link is not None else row["remote_task_id"]
             if remote_id:
                 for item in conn.execute(
-                    "SELECT id FROM tracker_inbox WHERE connection_id = ? AND remote_task_id = ? "
+                    "SELECT id FROM tracker_inbox WHERE connection_id = ? AND binding_id = ? AND remote_task_id = ? "
                     "AND state IN ('needs_mapping', 'conflict', 'blocked', 'dead')",
-                    (binding["connection_id"], remote_id),
+                    (binding["connection_id"], binding["id"], remote_id),
                 ):
                     tstore.set_inbox(
                         conn, item["id"], {"state": "pending", "attempts": 0, "next_attempt_at": stamp}

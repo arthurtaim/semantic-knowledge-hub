@@ -255,7 +255,8 @@ def waiting_outbox_payload(
     count: a later return to an earlier value must be sent again."""
     row = conn.execute(
         "SELECT payload_json FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? "
-        "AND state IN ('pending', 'in_flight', 'blocked') ORDER BY seq DESC LIMIT 1",
+        "AND (state IN ('pending', 'in_flight') OR (state = 'blocked' AND last_error_code = 'group_preflight_failed')) "
+        "ORDER BY seq DESC LIMIT 1",
         (connection_id, task_id),
     ).fetchone()
     return None if row is None else dict(loads(row["payload_json"], {}))
@@ -264,7 +265,7 @@ def waiting_outbox_payload(
 def has_waiting_create(conn: sqlite3.Connection, connection_id: str, task_id: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? AND operation = 'create' "
-        "AND state IN ('pending', 'in_flight', 'blocked')",
+        "AND (state IN ('pending', 'in_flight') OR (state = 'blocked' AND last_error_code = 'group_preflight_failed'))",
         (connection_id, task_id),
     ).fetchone()
     return row is not None
@@ -290,6 +291,74 @@ def outbox_group_of(conn: sqlite3.Connection, connection_id: str, task_id: str) 
     return None
 
 
+def _waiting_groups(conn: sqlite3.Connection, connection_id: str, task_id: str) -> list[str]:
+    out = []
+    for row in conn.execute(
+        "SELECT group_key, MIN(seq) AS first FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? "
+        "AND group_key IS NOT NULL AND (state = 'pending' OR (state = 'blocked' AND last_error_code = ?)) "
+        "GROUP BY group_key ORDER BY first",
+        (connection_id, task_id, GROUP_BLOCKED),
+    ):
+        size = conn.execute(
+            "SELECT COUNT(DISTINCT task_id) FROM work_sync_outbox WHERE connection_id = ? AND group_key = ?",
+            (connection_id, row["group_key"]),
+        ).fetchone()[0]
+        if int(size) >= 2:
+            out.append(str(row["group_key"]))
+    return out
+
+
+def outbox_group_component(conn: sqlite3.Connection, connection_id: str, task_id: str) -> list[str] | None:
+    """Every waiting group connected to this task through shared members (G1 = {T1, T2} and G2 = {T2, T3} are ONE
+    unit): checked and sent together, so one failing member holds all of them."""
+    keys = _waiting_groups(conn, connection_id, task_id)
+    if not keys:
+        return None
+    seen_keys: list[str] = []
+    seen_tasks: set[str] = {task_id}
+    queue = list(keys)
+    while queue:
+        key = queue.pop(0)
+        if key in seen_keys:
+            continue
+        seen_keys.append(key)
+        for member in {
+            r["task_id"]
+            for r in group_items(conn, connection_id, key)
+            if r["state"] == "pending" or (r["state"] == "blocked" and r["last_error_code"] == GROUP_BLOCKED)
+        } - seen_tasks:
+            seen_tasks.add(member)
+            queue.extend(k for k in _waiting_groups(conn, connection_id, member) if k not in seen_keys)
+    return seen_keys
+
+
+def release_groups_of_task(
+    conn: sqlite3.Connection, connection_id: str, task_id: str, at: str, *, drop: bool
+) -> None:
+    """After a person's decision on a member: `drop` (dismiss) takes the member's waiting items out of its groups;
+    then every item held for those groups is released, so the rest is checked again (never stuck, never skipped)."""
+    keys = [
+        r["group_key"]
+        for r in conn.execute(
+            "SELECT DISTINCT group_key FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? "
+            "AND group_key IS NOT NULL",
+            (connection_id, task_id),
+        )
+    ]
+    if drop:
+        conn.execute(
+            "UPDATE work_sync_outbox SET state = 'skipped', last_error_code = 'dismissed_by_operator', done_at = ? "
+            "WHERE connection_id = ? AND task_id = ? AND state = 'blocked'",
+            (at, connection_id, task_id),
+        )
+    for key in keys:
+        conn.execute(
+            "UPDATE work_sync_outbox SET state = 'pending', next_attempt_at = ?, last_error_code = NULL "
+            "WHERE connection_id = ? AND group_key = ? AND state = 'blocked' AND last_error_code = ?",
+            (at, connection_id, key, GROUP_BLOCKED),
+        )
+
+
 def group_items(conn: sqlite3.Connection, connection_id: str, group_key: str) -> list[Row]:
     return list(
         conn.execute(
@@ -299,15 +368,21 @@ def group_items(conn: sqlite3.Connection, connection_id: str, group_key: str) ->
     )
 
 
-def group_summaries(conn: sqlite3.Connection, connection_id: str) -> list[dict[str, Any]]:
+def group_summaries(
+    conn: sqlite3.Connection, connection_id: str, binding_ids: Iterable[str] | None = None
+) -> list[dict[str, Any]]:
     """Unfinished multi-task groups: total tasks, completed (every item sent), blocked, waiting."""
     out: list[dict[str, Any]] = []
     keys = conn.execute(
-        "SELECT group_key, MIN(created_at) AS first FROM work_sync_outbox WHERE connection_id = ? "
-        "AND group_key IS NOT NULL GROUP BY group_key HAVING COUNT(DISTINCT task_id) >= 2 ORDER BY first",
+        "SELECT group_key, MIN(created_at) AS first, MIN(binding_id) AS binding FROM work_sync_outbox "
+        "WHERE connection_id = ? AND group_key IS NOT NULL GROUP BY group_key HAVING COUNT(DISTINCT task_id) >= 2 "
+        "ORDER BY first",
         (connection_id,),
     ).fetchall()
+    visible = None if binding_ids is None else set(binding_ids)
     for key in keys:
+        if visible is not None and key["binding"] not in visible:
+            continue
         per_task: dict[str, list[str]] = {}
         for item in group_items(conn, connection_id, key["group_key"]):
             per_task.setdefault(item["task_id"], []).append(item["state"])
@@ -368,10 +443,21 @@ def orphaned_in_flight(conn: sqlite3.Connection, connection_id: str, token: int)
     )
 
 
-def outbox_depth(conn: sqlite3.Connection, connection_id: str) -> int:
+def _binding_filter(binding_ids: Iterable[str] | None) -> tuple[str, list[str]]:
+    if binding_ids is None:
+        return "", []
+    wanted = list(binding_ids) or [""]
+    return f" AND binding_id IN ({', '.join('?' for _ in wanted)})", wanted
+
+
+def outbox_depth(
+    conn: sqlite3.Connection, connection_id: str, binding_ids: Iterable[str] | None = None
+) -> int:
+    where, params = _binding_filter(binding_ids)
     row = conn.execute(
-        "SELECT COUNT(*) FROM work_sync_outbox WHERE connection_id = ? AND state IN ('pending', 'in_flight')",
-        (connection_id,),
+        "SELECT COUNT(*) FROM work_sync_outbox WHERE connection_id = ? AND state IN ('pending', 'in_flight')"  # noqa: S608
+        + where,
+        (connection_id, *params),
     ).fetchone()
     return int(row[0])
 
@@ -563,11 +649,37 @@ def close_conflict(
     return cursor.rowcount == 1
 
 
-def count_open_conflicts(conn: sqlite3.Connection, connection_id: str) -> int:
+def count_open_conflicts(
+    conn: sqlite3.Connection, connection_id: str, binding_ids: Iterable[str] | None = None
+) -> int:
+    where, params = _binding_filter(binding_ids)
     row = conn.execute(
-        "SELECT COUNT(*) FROM tracker_conflicts WHERE connection_id = ? AND state = 'open'", (connection_id,)
+        "SELECT COUNT(*) FROM tracker_conflicts WHERE connection_id = ? AND state = 'open'" + where,  # noqa: S608
+        (connection_id, *params),
     ).fetchone()
     return int(row[0])
+
+
+def update_conflict_values(conn: sqlite3.Connection, conflict_id: str, fields_json: str) -> None:
+    conn.execute(
+        "UPDATE tracker_conflicts SET fields_json = ? WHERE id = ? AND state = 'open'",
+        (fields_json, conflict_id),
+    )
+
+
+def drifted_links(conn: sqlite3.Connection, binding_id: str) -> list[Row]:
+    """Linked tasks whose SKH version moved on without anything waiting to be sent — e.g. edited while the sync
+    was switched off (no observer then): the next tick compares them with the last common state."""
+    return list(
+        conn.execute(
+            "SELECT l.* FROM tracker_task_links l JOIN work_tasks t ON t.id = l.task_id "
+            "WHERE l.binding_id = ? AND l.sync_state IN ('linked', 'conflict') AND t.archived_at IS NULL "
+            "AND (l.last_local_version IS NULL OR t.version > l.last_local_version) "
+            "AND NOT EXISTS (SELECT 1 FROM work_sync_outbox o WHERE o.connection_id = l.connection_id "
+            "AND o.task_id = l.task_id AND (o.state IN ('pending', 'in_flight') OR o.state = 'blocked'))",
+            (binding_id,),
+        )
+    )
 
 
 # --- previews ---------------------------------------------------------------------------------------------------

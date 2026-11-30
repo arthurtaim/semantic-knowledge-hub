@@ -144,6 +144,26 @@ def _downgrade_tracker(path: Path, *, confirmed: bool) -> int:
         return 1
     keep = path.with_name(f"{path.name}.pre-downgrade-tracker-{_stamp()}.bak")
     backup_database(path, keep)
+    probe = sqlite3.connect(path)
+    try:
+        lost = {
+            "outbox ожидают": probe.execute(
+                "SELECT COUNT(*) FROM work_sync_outbox WHERE state IN ('pending', 'in_flight', 'blocked')"
+            ).fetchone()[0],
+            "открытых конфликтов": probe.execute(
+                "SELECT COUNT(*) FROM tracker_conflicts WHERE state = 'open'"
+            ).fetchone()[0],
+            "связей задач": probe.execute("SELECT COUNT(*) FROM tracker_task_links").fetchone()[0],
+            "inbox ожидают": probe.execute(
+                "SELECT COUNT(*) FROM tracker_inbox WHERE state = 'pending'"
+            ).fetchone()[0],
+        }
+    finally:
+        probe.close()
+    print(
+        "удаляются данные синхронизации M11 (они остаются в резервной копии): "
+        + ", ".join(f"{name} {value}" for name, value in lost.items())
+    )
     conn = sqlite3.connect(path, isolation_level=None)
     try:
         conn.execute("BEGIN IMMEDIATE")

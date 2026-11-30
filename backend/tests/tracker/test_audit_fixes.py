@@ -1,0 +1,372 @@
+"""Findings of the independent audit of PR #15 (2026-11-30), each pinned by the CORRECT behaviour: overlapping groups,
+dismissed refusals, cross-binding retries, resolution on stale values, cross-binding superseding, refusals inside a
+group, a dismissed group member, edits made while the sync was off, foreign counters, traceability, a reported
+downgrade and a pause in the middle of a tick."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.domain.models import UserContext
+from app.errors import ApiError
+from app.tools import work_db
+from app.tracker import errors
+from app.tracker.engine import SyncEngine
+from app.tracker.fakes import FakeTrackerA, FakeTrackerB
+from app.tracker.fakes.profiles import FAKE_A_PROFILE, FAKE_B_PROFILE
+from app.tracker.profile import FieldPolicy, FieldRule
+from app.tracker.service import FakeRegistry, ResolveRequest, TrackerAdminService
+from app.work.db import WorkDatabase
+from app.work.models import (
+    ProjectCreate,
+    ScheduleApplyRequest,
+    SchedulePreviewRequest,
+    TaskCreate,
+    TaskDateChange,
+    TaskUpdate,
+)
+from app.work.permissions import WorkAccessMode, WorkPrincipal
+from app.work.service import WorkService
+from tests.tracker.helpers import Clock, P, World, add_binding, add_connection, count, make_service, rows
+from tests.tracker.test_group_preflight import _plan
+
+ANNA = WorkPrincipal(user=UserContext(user_id="anna", display_name="Анна", is_demo=False), request_id="r1")
+BORIS = WorkPrincipal(user=UserContext(user_id="boris", display_name="Борис", is_demo=False), request_id="r2")
+
+
+def _edit(world: World, task_id: str, **fields: object) -> None:
+    task = world.task(task_id)
+    world.svc.update_task(P, task_id, TaskUpdate(expected_version=task.version, **fields))  # type: ignore[arg-type]
+
+
+def _admin(world: World, connection_id: str) -> TrackerAdminService:
+    registry = FakeRegistry(None)
+    registry._instances[connection_id] = world.fakes[connection_id]
+    return TrackerAdminService(world.svc, registry, world.engine(), now=world.clock)
+
+
+def _b_with_plan() -> Any:
+    rules = dict(FAKE_B_PROFILE.fields)
+    rules["plan"] = FieldRule(
+        policy=FieldPolicy.bidirectional, remote="planned_start", remote_finish="planned_finish"
+    )
+    return FAKE_B_PROFILE.model_copy(update={"fields": rules})
+
+
+def _gantt(world: World, changes: list[tuple[str, date]], key: str) -> str:
+    preview = world.svc.preview(
+        P,
+        world.project,
+        SchedulePreviewRequest(
+            changes=[TaskDateChange(task_id=t, start_date=d, duration_workdays=2) for t, d in changes]
+        ),
+    )
+    world.svc.apply(
+        P,
+        world.project,
+        ScheduleApplyRequest(
+            preview_id=preview.preview_id,
+            expected_plan_revision=preview.base_plan_revision,
+            client_request_id=key,
+        ),
+    )
+    return preview.preview_id
+
+
+# --- D1: overlapping groups ---------------------------------------------------------------------------------------
+def test_d1_overlapping_groups_are_checked_together_and_send_nothing_if_one_member_fails(
+    tmp_path: Path,
+) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, _b_with_plan())
+    ids = [
+        world.svc.create_task(
+            P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7), duration_workdays=2)
+        ).id
+        for i in (1, 2, 3)
+    ]
+    world.settle("conn-b")
+    t1, t2, t3 = ids
+    remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
+    _edit(world, t3, title="T3 SKH")
+    fake.remote_edit(remote[t3], fields={"summary": "T3 remote"})
+    world.settle("conn-b")
+    before = {t: dict(fake.state["tasks"][remote[t]]["fields"]) for t in ids}
+    _gantt(world, [(t1, date(2026, 12, 14)), (t2, date(2026, 12, 14))], "gantt-apply-g1")
+    _gantt(world, [(t2, date(2026, 12, 21)), (t3, date(2026, 12, 21))], "gantt-apply-g2")
+    writes = fake.calls["update_fields"]
+    world.settle("conn-b")
+    assert fake.calls["update_fields"] == writes  # G1 and G2 share T2: one failing member holds BOTH
+    assert {t: dict(fake.state["tasks"][remote[t]]["fields"]) for t in ids} == before
+
+
+# --- D2: a dismissed refusal must not linger as «waiting» ----------------------------------------------------------
+def test_d2_a_dismissed_refusal_does_not_swallow_a_later_revert(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="A")).id
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    _edit(world, task_id, title="B")
+    fake.faults.inject("update_fields", errors.RemoteValidationError("refused"))
+    world.settle("conn-a")
+    [conflict] = world.conflicts()
+    asyncio.run(_admin(world, "conn-a").resolve_conflict(P, conflict["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-a")
+    _edit(world, task_id, title="C")
+    world.settle("conn-a")
+    _edit(world, task_id, title="B")
+    world.settle("conn-a")
+    assert fake.state["tasks"][remote_id]["fields"]["name"] == world.task(task_id).title == "B"
+    assert rows(world.svc, "SELECT COUNT(*) FROM work_sync_outbox WHERE state = 'blocked'")[0][0] == 0
+
+
+# --- D3 / D5: cross-binding isolation ---------------------------------------------------------------------------------
+def _two_projects(tmp_path: Path, p1_profile: Any = FAKE_A_PROFILE, p2_first: bool = False) -> dict[str, Any]:
+    clock = Clock()
+    svc = make_service(tmp_path, clock, mode=WorkAccessMode.membership)
+    p1 = svc.create_project(ANNA, ProjectCreate(key="ONE", title="Проект Анны")).id
+    p2 = svc.create_project(BORIS, ProjectCreate(key="TWO", title="Проект Бориса")).id
+    fake = FakeTrackerA()
+    add_connection(svc, "conn-a")
+    fps = {
+        s: (
+            asyncio.run(fake.schema(s, "Task")).fingerprint,
+            asyncio.run(fake.workflow(s, "Task")).fingerprint,
+        )
+        for s in ("sp-alpha", "sp-alpha-2")
+    }
+    order = [("b2", p2, "sp-alpha-2", FAKE_A_PROFILE), ("b1", p1, "sp-alpha", p1_profile)]
+    if not p2_first:
+        order.reverse()
+    out: dict[str, Any] = {"svc": svc, "clock": clock, "fake": fake, "p1": p1, "p2": p2}
+    for name, project, space, profile in order:
+        out[name] = add_binding(
+            svc, project, space=space, profile=profile, schema_fp=fps[space][0], workflow_fp=fps[space][1]
+        )
+        clock.advance(1)
+    out["engine"] = SyncEngine(svc, lambda row: fake, now=clock, owner="w")
+    registry = FakeRegistry(None)
+    registry._instances["conn-a"] = fake
+    out["admin"] = TrackerAdminService(svc, registry, out["engine"], now=clock)
+    return out
+
+
+def _tick(w: dict[str, Any]) -> Any:
+    report = asyncio.run(w["engine"].tick("conn-a"))
+    w["clock"].advance(1)
+    return report
+
+
+def test_d3_a_retry_in_one_project_never_flags_another_projects_link(tmp_path: Path) -> None:
+    rules = dict(FAKE_A_PROFILE.fields)
+    status = rules["status"]
+    rules["status"] = status.model_copy(
+        update={"from_remote": {k: v for k, v in status.from_remote.items() if k != "ACTIVE"}}
+    )
+    w = _two_projects(tmp_path, FAKE_A_PROFILE.model_copy(update={"fields": rules}))
+    fake, svc = w["fake"], w["svc"]
+    record = fake.remote_create({"name": "Задача"})
+    fake.remote_edit(record.remote_task_id, state="ACTIVE")
+    _tick(w)
+    [staged] = rows(svc, "SELECT * FROM tracker_conflicts WHERE state = 'open'")
+    fake.remote_move(record.remote_task_id, "sp-alpha-2")
+    _tick(w)
+    [t2] = [r["id"] for r in rows(svc, "SELECT id FROM work_tasks WHERE project_id = ?", w["p2"])]
+    asyncio.run(w["admin"].resolve_conflict(ANNA, staged["id"], ResolveRequest(action="retry")))
+    _tick(w)
+    [link] = rows(svc, "SELECT * FROM tracker_task_links WHERE task_id = ?", t2)
+    assert link["sync_state"] == "linked"
+    task = svc.get_task(BORIS, t2)
+    svc.update_task(BORIS, t2, TaskUpdate(expected_version=task.version, title="Борис правит"))
+    _tick(w)
+    assert fake.state["tasks"][record.remote_task_id]["fields"]["name"] == "Борис правит"
+
+
+def test_d5_events_of_two_bindings_do_not_supersede_each_other(tmp_path: Path) -> None:
+    w = _two_projects(tmp_path, p2_first=True)
+    svc = w["svc"]
+    with svc.db.write() as conn:
+        conn.execute("UPDATE tracker_project_bindings SET auto_import_new = 0 WHERE id = ?", (w["b1"],))
+    record = w["fake"].remote_create({"name": "Задача"})
+    _tick(w)
+    w["fake"].remote_move(record.remote_task_id, "sp-alpha-2")
+    _tick(w)
+    _tick(w)
+    assert len(rows(svc, "SELECT id FROM work_tasks WHERE project_id = ?", w["p2"])) == 1
+
+
+def test_d10_status_counters_cover_only_the_readers_projects(tmp_path: Path) -> None:
+    w = _two_projects(tmp_path)
+    svc = w["svc"]
+    task = svc.create_task(BORIS, w["p2"], TaskCreate(title="Задача Бориса"))
+    _tick(w)
+    remote = rows(svc, "SELECT remote_task_id FROM tracker_task_links WHERE task_id = ?", task.id)[0][0]
+    svc.update_task(
+        BORIS, task.id, TaskUpdate(expected_version=svc.get_task(BORIS, task.id).version, title="B")
+    )
+    w["fake"].remote_edit(remote, fields={"name": "R"})
+    _tick(w)
+    [connection] = w["admin"].status(ANNA)["connections"]
+    assert connection["open_conflicts"] == 0 and connection["queue_depth"] == 0 and connection["groups"] == []
+    assert [b["project_key"] for b in connection["bindings"]] == ["ONE"]
+
+
+# --- D4: resolution on what the operator saw ---------------------------------------------------------------------------
+def test_d4_keep_local_on_a_changed_remote_value_is_refused_and_the_values_refreshed(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="Base")).id
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    _edit(world, task_id, title="L")
+    fake.remote_edit(remote_id, fields={"name": "R1"})
+    world.settle("conn-a")
+    [conflict] = world.conflicts()
+    fake.remote_edit(remote_id, fields={"name": "R2"})  # changes again while the item is open
+    world.settle("conn-a")
+    admin = _admin(world, "conn-a")
+    with pytest.raises(ApiError) as stale:
+        asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_local")))
+    assert stale.value.code == "stale_conflict"
+    [shown] = admin.conflicts(P, None, "open")
+    assert (
+        shown["values"][0]["remote"] == "R2" and shown["values"][0]["local"] == "L"
+    )  # the person sees R2 now
+    asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_local")))
+    world.settle("conn-a")
+    assert fake.state["tasks"][remote_id]["fields"]["name"] == "L"
+
+
+def test_d4_keep_remote_on_a_changed_local_value_is_refused_and_the_values_refreshed(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="Base")).id
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    _edit(world, task_id, title="L1")
+    fake.remote_edit(remote_id, fields={"name": "R"})
+    world.settle("conn-a")
+    [conflict] = world.conflicts()
+    _edit(world, task_id, title="L2")
+    world.settle("conn-a")
+    admin = _admin(world, "conn-a")
+    with pytest.raises(ApiError) as stale:
+        asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_remote")))
+    assert stale.value.code == "stale_conflict"
+    assert admin.conflicts(P, None, "open")[0]["values"][0]["local"] == "L2"
+    asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_remote")))
+    world.settle("conn-a")
+    assert world.task(task_id).title == "R"
+
+
+# --- D6 / D7: refusals and decisions inside a group -------------------------------------------------------------------
+def test_d6_a_definite_refusal_mid_group_holds_the_rest_until_a_decision(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    _plan(world, ["Один", "Два", "Три"])
+    original = fake.create_task
+    calls = {"n": 0}
+
+    async def refuse_second(command: Any, key: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise errors.RemoteValidationError("refused by the tracker")
+        return await original(command, key)
+
+    fake.create_task = refuse_second  # type: ignore[method-assign]
+    for _ in range(4):
+        world.tick("conn-a")
+        world.clock.advance(3600)
+    assert fake.task_count() == 1  # the third member did NOT go out without a decision
+    [conflict] = world.conflicts()
+    asyncio.run(_admin(world, "conn-a").resolve_conflict(P, conflict["id"], ResolveRequest(action="retry")))
+    world.settle("conn-a")
+    assert fake.task_count() == 3
+
+
+def test_d7_dismissing_a_held_members_item_releases_the_rest_of_the_group(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, FAKE_B_PROFILE)
+    _, ids = _plan(world, ["Первая", "Я" * 111, "Третья"])
+    world.settle("conn-b")
+    [conflict] = world.conflicts()
+    asyncio.run(_admin(world, "conn-b").resolve_conflict(P, conflict["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-b")
+    assert fake.task_count() == 2  # the dismissed member stays out, the others are no longer stuck
+    assert not rows(world.svc, "SELECT 1 FROM tracker_task_links WHERE task_id = ?", ids[1])
+
+
+# --- D9: edits made while the sync was off -----------------------------------------------------------------------------
+def test_d9_an_edit_made_while_the_sync_was_off_is_sent_after_it_is_on_again(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="До выключения")).id
+    world.settle("conn-a")
+    observer, world.svc.observer = world.svc.observer, None  # TRACKER_SYNC=disabled for a while
+    _edit(world, task_id, title="Правка при выключенной синхронизации")
+    world.svc.observer = observer
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    assert fake.state["tasks"][remote_id]["fields"]["name"] == "Правка при выключенной синхронизации"
+
+
+# --- D11: traceability -------------------------------------------------------------------------------------------------
+def test_d11_outbound_events_carry_the_correlation_of_the_change(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    world.connect("conn-a", FakeTrackerA(), FAKE_A_PROFILE)
+    group, _ = _plan(world, ["Один", "Два"])
+    world.settle("conn-a")
+    events = rows(
+        world.svc, "SELECT correlation_id FROM tracker_sync_events WHERE operation = 'outbound_create'"
+    )
+    assert len(events) == 2 and all(group in (e[0] or "") for e in events)
+
+
+# --- D12: the downgrade says what it removes ----------------------------------------------------------------------------
+def test_d12_downgrade_reports_the_sync_state_it_drops(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = World(tmp_path)
+    world.connect("conn-a", FakeTrackerA(), FAKE_A_PROFILE)
+    world.svc.create_task(P, world.project, TaskCreate(title="Ждёт отправки"))
+    path = world.svc.db.path
+    assert work_db.main(["--db", str(path), "downgrade-tracker", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "outbox ожидают 1" in out and "резервной копии" in out and "backup →" in out
+
+
+# --- D13: a pause in the middle of a tick -------------------------------------------------------------------------------
+def test_d13_a_binding_paused_mid_tick_leaves_inbound_events_waiting_not_dead(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    binding = world.connect("conn-a", fake, FAKE_A_PROFILE)
+    original = fake.list_changes
+
+    async def pause_then_list(scope: Any, checkpoint: Any) -> Any:
+        page = await original(scope, checkpoint)
+        with world.svc.db.write() as conn:  # an operator pauses the binding while the tick runs
+            conn.execute("UPDATE tracker_project_bindings SET state = 'paused' WHERE id = ?", (binding,))
+        return page
+
+    fake.list_changes = pause_then_list  # type: ignore[method-assign]
+    fake.remote_create({"name": "Пришла во время паузы"})
+    world.tick("conn-a")
+    states = [r[0] for r in rows(world.svc, "SELECT state FROM tracker_inbox")]
+    assert states == ["pending"] and count(world.svc, "work_tasks") == 0
+
+
+_ = (WorkDatabase, WorkService, json)
