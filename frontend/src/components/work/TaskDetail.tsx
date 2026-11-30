@@ -39,6 +39,7 @@ import { Icon } from "../ui/Icon";
 import { InlineDate, InlineText } from "./InlineEdit";
 import { SchedulePreviewInline, type ScheduleRequest } from "./SchedulePreviewDialog";
 import { TaskDocuments } from "./TaskDocuments";
+import { TaskTrackerBadges } from "./TrackerPanel";
 import { AssigneeName, AssigneeOptions, PriorityMark, TaskFlags, TaskStatusMark } from "./WorkBits";
 
 /*
@@ -107,6 +108,7 @@ export function TaskDetail(props: TaskDetailProps) {
           )}
         </Title>
         <TaskFlags task={task} keyOf={keyOf} today={today} />
+        <TaskTrackerBadges taskId={task.id} version={task.version} />
       </header>
 
       <dl className="task-props">
