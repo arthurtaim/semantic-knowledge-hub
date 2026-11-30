@@ -116,3 +116,8 @@ Nothing is copied before the confirmation.
 tables, returns `work.sqlite3` to v4), start the previous version. (3) The synthetic trackers' own state is in
 `TRACKER_FAKE_STATE_DIR` (one JSON file per connection) and can simply be deleted.
 
+**Note for a stand rollback.** Migration v5 is applied by any M11-capable version, even with `TRACKER_SYNC=disabled`.
+A rollback of the demo stand to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`) must
+run `python -m app.tools.work_db downgrade-tracker --yes` against `work.sqlite3` first, or the previous version refuses
+the newer schema at start.
+

@@ -1,6 +1,6 @@
 # M11 — архитектура синхронизации задач с внешним трекером (ADR, этап A1)
 
-**Статус:** PROPOSED — ждёт утверждения владельцем. Код M11-A2 не начат.
+**Статус:** ACCEPTED — A1 утверждён владельцем 30.11.2026 (решения 9.1–9.7). A2 реализован, факты и проверки — §12.
 **Дата:** 30.11.2026 · **Ветка:** `feature/m11-tracker-sync-foundation` от `main` `1780a5c`
 **Решают:** владелец SKH
 **Основание:** требования M11 v3 (`00_M11_FOUNDATION_V3_RU.md`, T01–T24), вспомогательный пакет M11-A (не источник API), фактический
@@ -433,7 +433,114 @@ idempotency, CAS, лента изменений, Jira-совместимость
 
 ## 11. Финал A1 (шаблон 08 §7)
 
-- **A1:** PROPOSED → ждёт APPROVED / REWORK от владельца (решения 9.1–9.7).
-- **A2:** не начат.
+- **A1:** APPROVED владельцем 30.11.2026 (решения 9.1–9.7 и дополнительные требования 1–7, §12.2).
+- **A2:** реализован в той же ветке, §12.
 - **REAL API CONNECTED: NO** — банковской OpenAPI нет.
 - **Ветка / SHA:** `feature/m11-tracker-sync-foundation`, коммит этого документа (локально, без push).
+
+---
+
+## 12. Реализация A2 (факты на 30.11.2026)
+
+Итоговый статус: **`FOUNDATION_READY / FAKE_E2E_PASS / REAL_API_NOT_CONNECTED`**. Все T01–T24 проходят на двух
+синтетических трекерах. Обращений к SberTrack, сети и демо-стенду нет. Слово «подключён» к реальному трекеру
+не используется нигде.
+
+### 12.1 Что построено (сверх описанного в §2–§6)
+
+- `backend/app/tracker/`: `models`, `errors`, `port`, `profile`, `mapping`, `richtext` (чистые функции), `fakes/` (A и B,
+  общий контрактный набор), `store`, `observer` (шов), `engine` (воркер), `service` (действия оператора), `module`
+  (подключение в приложение). `backend/app/api/tracker.py`. Миграция v5: 13 таблиц. Против §3 добавлена
+  `tracker_ignored_remote` — список удалённых задач, которые оператор не выбрал при первой синхронизации.
+- Интерфейс: кнопка «Внешний трекер» на странице проекта (только для тех, кто может менять задачи) и метки в карточке
+  задачи.
+
+### 12.2 Дополнительные требования владельца к A2 и чем они доказаны
+
+| # | Требование | Доказательство (`backend/tests/tracker/…`) |
+|---|---|---|
+| 1 | Нет эха; цепочка A ↔ SKH ↔ B сходится | `test_sync_e2e::test_owner_req1_a_skh_b_relay_converges_without_a_loop`, `test_review_fixes::test_relay_a_b_a_converges`, `test_outbox_capture::test_an_inbound_write_is_audited_once_never_echoes_and_relays_to_the_other_tracker` |
+| 2 | Идемпотентность: потерянный ответ, повторная доставка, рестарт, истечение аренды, конкурирующие воркеры — без дублей | `test_sync_failures::test_t14_*` (2), `::test_owner_req2_lost_answer_after_a_successful_update_is_not_written_twice`, `::test_owner_req2_competing_workers_and_a_lease_takeover_never_duplicate`, `test_sync_e2e::test_t15_*`, `test_review_fixes::test_overlapping_ticks_*`, `::test_a_long_tick_renews_its_lease`, `::test_a_stale_worker_is_fenced_before_its_remote_write`, `::test_an_operation_key_match_in_another_space_is_never_recreated` |
+| 3 | Конфликты без last-write-wins, обе версии, решение оператора | `test_sync_e2e::test_t12_*`, `test_conflict_resolution.py` (8 тестов: «оставить SKH» / «взять трекер» / «оставить как есть» / сверка создания / повтор / смена схемы / права) |
+| 4 | Служебный пользователь только в разрешённых проектах; данные трекера не расширяют прав | `test_outbox_capture::test_the_integration_principal_is_narrow`, `::test_the_gate_admits_the_integration_principal_only_in_safe_modes` (5 режимов), `test_tracker_api::test_owner_req4_http_never_yields_the_integration_principal`, `test_review_fixes::test_a_conflict_of_one_binding_cannot_act_on_a_link_of_another`, `::test_viewers_and_strangers_see_no_raw_fields_or_foreign_bindings` |
+| 5 | При `TRACKER_SYNC=disabled` стенд работает как раньше; блокируется только включение M11 на публичном стенде | `test_tracker_api::test_owner_req5_a_public_stand_starts_unchanged_while_m11_is_disabled`, `::test_owner_req5_enabling_m11_on_a_public_stand_is_refused`, `::test_t20_disabled_by_default_nothing_of_m11_runs` |
+| 6 | Нет рекурсивного аудита и outbox; ошибка постановки в очередь откатывает исходную транзакцию; синхронизация прослеживаема | `test_outbox_capture::test_an_outbox_failure_rolls_the_task_change_back`, `::test_an_inbound_write_is_audited_once_*`, журнал `tracker_sync_events` (append-only, `test_storage::test_sync_event_log_is_append_only`), аудит с `actor_id = tracker:<connection>` |
+| 7 | Первая синхронизация: только выбранные задачи, предпросмотр, подтверждение; без массового экспорта при включении | `test_initial_sync.py` (3 теста), `test_outbox_capture::test_pre_existing_and_demo_tasks_are_never_exported_implicitly`, `test_review_fixes::test_a_draft_binding_cannot_be_activated_around_the_preview`, `::test_a_preview_that_would_be_truncated_is_refused`, `::test_a_selected_import_survives_auto_import_off` |
+
+### 12.3 Матрица T01–T24
+
+Среда: настоящий `WorkService` и `work.sqlite3`, `SyncEngine`, синтетические трекеры в процессе. Сети нет, сам движок
+не подменяется. Проверка JSON-примеров пакета к доказательствам не относится.
+
+| ID | Тесты | Среда | Итог |
+|---|---|---|---|
+| T01 | `test_sync_e2e::test_t01_*`; `test_review_fixes::test_a_task_created_in_a_later_status_gets_its_transition` | A | PASS |
+| T02 | `test_sync_e2e::test_t02_*` (в т.ч. повтор ленты с начала) | A | PASS |
+| T03 | `test_sync_failures::test_t03_*`; `test_mapping::test_create_is_blocked_until_every_required_field_has_a_value` | B | PASS |
+| T04 | `test_sync_e2e::test_t04_*`; `test_mapping::test_unknown_state_enum_and_user_are_issues_never_a_guess` | B | PASS |
+| T05 | `test_port_contract.py` (оба трекера), `test_sync_failures::test_t05_no_vendor_branches_in_the_orchestrator` | A + B | PASS |
+| T06 | `test_sync_e2e::test_t06_*`; `test_review_fixes::test_a_status_the_workflow_cannot_reach_at_create_is_flagged`; `test_mapping::test_no_direct_transition_*` | B | PASS |
+| T07 | `test_sync_e2e::test_t07_*` | B | PASS |
+| T08 | `test_sync_e2e::test_t08_*`; `test_mapping::test_profile_report_*`, `::test_many_to_one_*` | A | PASS |
+| T09 | `test_sync_e2e::test_t09_t10_t11_*`; `test_mapping::test_a_title_over_*`, `::test_markdown_*`, `::test_plain_text_*`; `test_review_fixes::test_html_text_that_looks_like_markdown_*` | B | PASS |
+| T10 | `test_sync_e2e::test_t09_t10_t11_*`; `test_mapping::test_deadline_*`, `::test_inclusive_remote_finish_*` | B | PASS |
+| T11 | `test_sync_e2e::test_t09_t10_t11_*`; `test_mapping::test_a_profile_cannot_map_hierarchy_*`, `::test_remote_decomposition_*` | B | PASS |
+| T12 | `test_sync_e2e::test_t12_*`; `test_conflict_resolution.py`; `test_review_fixes::test_returning_*`, `::test_a_tracker_without_revisions_*`, `::test_a_field_added_by_a_new_profile_version_*` | A + B | PASS |
+| T13 | `test_sync_e2e::test_t13_*`, `::test_t07_*` (пересечение с post-function) | A + B | PASS |
+| T14 | `test_sync_failures::test_t14_*` (2), `::test_owner_req2_competing_workers_*`; `test_review_fixes::test_an_operation_key_match_in_another_space_*`, `::test_link_remote_recomputes_the_baseline` | B, A | PASS |
+| T15 | `test_sync_e2e::test_t15_*`, `::test_t02_*`; `test_review_fixes::test_a_tracker_without_revisions_*`, `::test_overlapping_ticks_*` | A + B | PASS |
+| T16 | `test_outbox_capture::test_every_local_write_path_captures_exactly_one_outbox_row` (ручное создание, PATCH, Гант, архив и восстановление); `test_tracker_api::test_t16_*` (HTTP: карточка «Создать задачу», Kanban PATCH, «AI план», набор изменений M7, повтор без дублей); `test_review_fixes::test_an_edit_while_the_create_is_still_queued_*` | SKH | PASS |
+| T17 | `test_sync_failures::test_t17_*` (FS и `date_locked`) | B | PASS |
+| T18 | `test_initial_sync.py`; `test_outbox_capture::test_pre_existing_and_demo_*`; `test_review_fixes::test_a_draft_binding_*`, `::test_a_preview_that_would_be_truncated_*` | A + B | PASS |
+| T19 | `test_sync_failures::test_t19_*`; `test_conflict_resolution::test_a_schema_change_resumes_only_through_a_new_approved_profile_version` | B | PASS |
+| T20 | `test_outbox_capture::test_without_tracker_sync_*`, `test_tracker_api::test_t20_*`; полный регресс: `make check` | SKH | PASS |
+| T21 | `test_sync_failures::test_t21_*` (429, 403, 5xx → dead letter, 401 → пауза); `test_port_contract::test_faults_*` | A | PASS |
+| T22 | `test_initial_sync::test_t18_*` (совпавшее название — только подсказка); `::test_an_explicit_pair_*` | A | PASS |
+| T23 | `test_sync_failures::test_t23_*`; `test_review_fixes::test_a_move_seen_in_a_change_feed_is_flagged`, `::test_a_task_moved_into_another_bound_space_*` | A + B | PASS |
+| T24 | `test_tracker_api::test_t24_*`; `frontend/src/__tests__/trackerPanel.test.tsx` (7) | SKH | PASS |
+
+### 12.4 Независимое ревью и исправления
+
+Ревью backend со свежим контекстом нашло 16 дефектов: 15 подтверждены запуском, 1 — чтением. Главные: молчаливое
+расхождение данных, возможный второй CREATE, обход первой синхронизации, действия над связью чужой привязки, утечка
+сырых полей трекера роли viewer. Все важные исправлены в одном проходе: сначала тест, который падает, потом
+исправление (`test_review_fixes.py`, 24 теста). Из 17 исходных сценариев ревьюера 14 теперь падают. Остальные 3
+ничего не утверждают и покрыты нашими тестами.
+
+### 12.5 Отклонения от A1 (решения исполнителя)
+
+- Проект можно привязать к нескольким подключениям: без этого нельзя проверить цепочку A ↔ SKH ↔ B. Уникальность
+  остаётся в пределах одного подключения.
+- Автоматически экспортируются только задачи, созданные после включения привязки; правки старых невыбранных задач не
+  экспортируются. Автоматический импорт касается только удалённых задач, которых не было в предпросмотре
+  (`tracker_ignored_remote`).
+- Состояние синтетических трекеров хранится в JSON-файле на каждое подключение (`TRACKER_FAKE_STATE_DIR`), а не в
+  `fake_trackers.sqlite3`. В `work.sqlite3` его по-прежнему нет.
+- Хранится не весь снимок задачи трекера, а только поля, на которые ссылаются одобренные профили. Это строже, чем
+  допускает v3 §6.
+- Опрос охватывает все типы задач пространства, чтобы несопоставленные типы попадали в staging (T04).
+- Пока неизвестен результат создания, новые удалённые задачи этой привязки не импортируются: это может быть та же
+  задача.
+
+### 12.6 Известные ограничения
+
+1. **Решение 9.5 реализовано не полностью.** Группа (Гант, AI-план) отправляется по одной задаче, состояние каждой видно
+   оператору. Предварительной проверки всей группы до первой отправки нет: если одна задача группы не проходит
+   маппинг, остальные уходят. Для удалённой стороны это частичное состояние, его видно в конфликтах. Нужна доработка.
+2. **Трекер без CAS.** Если воркер «засыпает» между проверкой аренды перед удалённой записью и самой отправкой, его
+   устаревшая запись может дойти до трекера после записи нового владельца. С CAS (у трекера A есть) такую запись
+   отклонит условие ревизии. Окно сужено: аренда проверяется и продлевается перед каждой удалённой записью.
+3. Удаление и перенос в режиме полного скана обнаруживаются, только если весь скан прошёл за один такт (≤ 200
+   страниц).
+4. Идентификатор удалённой задачи считается уникальным в пределах подключения. Стабильность id при переносе в
+   SberTrack — `UNKNOWN` (`docs/M11_SBERTRACK_DISCOVERY.md`).
+5. Миграция v5 применяется и при `TRACKER_SYNC=disabled`. Откат стенда на версию до M11 требует
+   `python -m app.tools.work_db downgrade-tracker --yes`: `deploy/claude-test/rollback.sh` сохраняет том с данными.
+6. В `GET /api/integrations/status` появилась строка `task_tracker_sync` (при выключенной синхронизации — `disabled`).
+7. Воркер работает внутри процесса backend. Аренда рассчитана и на несколько процессов, но нагрузочно это не
+   проверялось.
+8. Интерфейс: нет ввода пар для `link_existing` в предпросмотре (есть в API), нет экрана истории синхронизации задачи
+   (есть в API), подключения при повторном «Подключить» не переиспользуются. Браузерный E2E (Playwright) для нового
+   интерфейса не запускался; интерфейс проверен vitest, tsc и eslint.
+9. В командном режиме подключения создаёт только локальный оператор: глобальной роли администратора нет.
+
