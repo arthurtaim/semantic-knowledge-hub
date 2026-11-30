@@ -533,6 +533,7 @@ class SyncEngine:
                         conn, [i["id"] for i in items], {"state": "pending", "next_attempt_at": stamp}
                     )
                     outcome = "absent_by_operation_key"
+                tstore.release_held_imports(conn, link["binding_id"], stamp)
                 tstore.log_event(
                     conn,
                     at=stamp,
@@ -864,7 +865,21 @@ class SyncEngine:
                 )
             await self._finish_inbox(run, row, "no_change", "deleted")
             return
-        snapshot = RemoteTaskSnapshot.from_dict(tstore.loads(row["snapshot_json"], {}))
+        if row["snapshot_json"] is None:  # a person asked to re-read the remote task (conflict resolution)
+            try:
+                snapshot = await run.port.get_task(row["remote_task_id"])
+            except terr.RemoteNotFound:
+                if link is not None:
+                    await self._mark_gone(
+                        run, binding.id, link, "external_missing", {"detected_by": "resync"}
+                    )
+                await self._finish_inbox(run, row, "no_change", "deleted")
+                return
+            except terr.TrackerError as error:
+                await self._retry_inbox(run, binding, row, error.code)
+                return
+        else:
+            snapshot = RemoteTaskSnapshot.from_dict(tstore.loads(row["snapshot_json"], {}))
         if snapshot.space_id != binding.space:
             if link is not None:
                 await self._mark_gone(run, binding.id, link, "remote_moved", {"to_space": snapshot.space_id})
@@ -918,9 +933,19 @@ class SyncEngine:
         snapshot: RemoteTaskSnapshot,
         unit: UnitMapping,
     ) -> None:
-        ignored = await self._read(lambda c: tstore.is_ignored(c, binding.id, snapshot.remote_task_id))
+        ignored, uncertain = await self._read(
+            lambda c: (
+                tstore.is_ignored(c, binding.id, snapshot.remote_task_id),
+                tstore.uncertain_creates(c, binding.id),
+            )
+        )
         if ignored:
             await self._finish_inbox(run, row, "no_change", "ignored_not_selected")
+            return
+        if uncertain:
+            # an unlinked remote task may be OUR create whose answer was lost: importing it would duplicate the
+            # work. It waits until the uncertain create is reconciled (then it is re-evaluated).
+            await self._finish_inbox(run, row, "blocked", "held_uncertain_create")
             return
         if not (row["selected"] or binding.row["auto_import_new"]):
             await self._finish_inbox(run, row, "no_change", "import_not_enabled")

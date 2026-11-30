@@ -78,6 +78,9 @@ def test_t14_a_lost_create_acknowledgement_never_creates_twice(tmp_path: Path) -
     link = world.link(task_id, "conn-b")
     assert link["sync_state"] == "needs_reconciliation" and link["remote_task_id"] is None
     assert [c["kind"] for c in world.conflicts()] == ["remote_create_uncertain"]
+    assert count(world.svc, "work_tasks") == 1  # our own uncertain create was NOT imported back as a new task
+    held = rows(world.svc, "SELECT result_code FROM tracker_inbox WHERE state = 'blocked'")
+    assert [r[0] for r in held] == ["held_uncertain_create"]
 
 
 def test_t14_with_a_confirmed_operation_key_lookup_the_link_is_recovered(tmp_path: Path) -> None:
@@ -94,6 +97,9 @@ def test_t14_with_a_confirmed_operation_key_lookup_the_link_is_recovered(tmp_pat
     assert link["sync_state"] == "linked" and link["remote_task_id"] == remote["id"]
     assert fake.calls["create_task"] == 1 and world.conflicts() == []
     assert world.conflicts("resolved")[0]["kind"] == "remote_create_uncertain"
+    assert (
+        count(world.svc, "work_tasks") == 1
+    )  # the held import was re-evaluated as the linked task, no duplicate
 
 
 def test_owner_req2_lost_answer_after_a_successful_update_is_not_written_twice(tmp_path: Path) -> None:

@@ -327,6 +327,26 @@ def pending_inbox_for_remote(conn: sqlite3.Connection, connection_id: str, remot
     )
 
 
+def uncertain_creates(conn: sqlite3.Connection, binding_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM tracker_task_links WHERE binding_id = ? "
+        "AND sync_state IN ('create_pending', 'needs_reconciliation')",
+        (binding_id,),
+    ).fetchone()
+    return int(row[0])
+
+
+def release_held_imports(conn: sqlite3.Connection, binding_id: str, at: str) -> None:
+    """After a reconciliation: inbound events held back because of an uncertain create are evaluated again."""
+    if uncertain_creates(conn, binding_id):
+        return
+    conn.execute(
+        "UPDATE tracker_inbox SET state = 'pending', next_attempt_at = ? WHERE binding_id = ? AND state = 'blocked' "
+        "AND result_code = 'held_uncertain_create'",
+        (at, binding_id),
+    )
+
+
 def get_inbox(conn: sqlite3.Connection, inbox_id: str) -> Row | None:
     row: Row | None = conn.execute("SELECT * FROM tracker_inbox WHERE id = ?", (inbox_id,)).fetchone()
     return row

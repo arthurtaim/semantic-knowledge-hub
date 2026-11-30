@@ -281,3 +281,52 @@ class World:
 
     def conflicts(self, state: str = "open") -> list[sqlite3.Row]:
         return rows(self.svc, "SELECT * FROM tracker_conflicts WHERE state = ? ORDER BY created_at", state)
+
+
+class Admin:
+    """The operator flow through TrackerAdminService (no direct rows), over the same World."""
+
+    def __init__(self, world: World) -> None:
+        from app.tracker.service import FakeRegistry, TrackerAdminService
+
+        self.world = world
+        self.registry = FakeRegistry(None)
+        engine = world.engine()
+        engine.ports = self.registry.get
+        self.service = TrackerAdminService(world.svc, self.registry, engine, now=world.clock)
+
+    def run(self, coro: Any) -> Any:
+        import asyncio
+
+        return asyncio.run(coro)
+
+    def connect(
+        self, adapter: str, *, template: bool = True, direction: str = "bidirectional", **binding: Any
+    ) -> tuple[str, str]:
+        from app.tracker.service import BindingCreate, ConnectionCreate, ProfileCreate
+
+        svc = self.service
+        connection = svc.create_connection(P, ConnectionCreate(adapter_id=adapter))  # type: ignore[arg-type]
+        found = self.run(svc.discover(P, connection["id"]))
+        space = found["spaces"][0]
+        unit = space["unit_types"][0]["id"]
+        made = self.run(
+            svc.create_binding(
+                P,
+                BindingCreate(
+                    connection_id=connection["id"],
+                    project_id=self.world.project,
+                    remote_space_id=space["id"],
+                    direction=direction,
+                    create_unit_type_id=unit,
+                    **binding,  # type: ignore[arg-type]
+                ),
+            )
+        )
+        if template:
+            profile = self.run(
+                svc.propose_profile(P, made["id"], ProfileCreate(unit_type_id=unit, template=True))
+            )
+            self.run(svc.approve_profile(P, profile["id"]))
+        self.world.fakes[connection["id"]] = self.registry.fake(connection["id"], adapter)
+        return connection["id"], made["id"]
