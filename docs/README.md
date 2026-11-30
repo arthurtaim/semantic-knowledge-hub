@@ -64,6 +64,7 @@
 |---|---|
 | [WORK_MANAGEMENT.md](WORK_MANAGEMENT.md) | Модель данных, планирование, права, производительность |
 | [WORK_CHAT_SKILLS.md](WORK_CHAT_SKILLS.md) | Навыки «Работы» в чате и «Создать задачу» |
+| [M11_TRACKER_SYNC_ARCHITECTURE.md](M11_TRACKER_SYNC_ARCHITECTURE.md) | M11: синхронизация задач с внешним трекером — архитектура (проект A1, реальный трекер не подключён) |
 
 ## Интеграция в контур банка
 
