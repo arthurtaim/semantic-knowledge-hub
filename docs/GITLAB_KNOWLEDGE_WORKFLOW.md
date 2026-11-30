@@ -100,7 +100,9 @@ Markdown с YAML front matter по `docs/DOCUMENT_SCHEMA.md`. Обязатель
    GitLab» повторяет синхронизацию. Merge при этом не отменяется. Ревизия записывается в `merged_revision`, только
    если текст документа на ней совпадает с текстом предложения. Если файл успели изменить после merge (статус
    проверили позже другого коммита) или ревьюер дополнил MR в GitLab, ревизия не приписывается:
-   `source_document_state=changed_after_merge`, событие `knowledge_synced_revision_not_attributed`, повтора нет.
+   `source_document_state=changed_after_merge`, событие `knowledge_synced_revision_not_attributed`, повтора нет. Если
+   снимок базы знаний ещё не догнал свежую ревизию файла (сбой чтения GitLab во время синхронизации), это не вывод:
+   предложение остаётся `merged_pending_sync`, и следующая проверка статуса повторяет синхронизацию.
 6. **MR закрыт без merge** → предложение `rejected` с комментарием. Повторно MR не создаётся: закрытие — решение ревьюеров.
 
 ## 4a. Новый документ (`operation=create`)
