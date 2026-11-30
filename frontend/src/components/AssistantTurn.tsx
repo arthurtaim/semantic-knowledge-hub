@@ -27,6 +27,7 @@ import { ProvenanceLine } from "./Provenance";
 import { ErrorState, Notice } from "./Feedback";
 import { ChecksInsufficient, FailedChecks, SystemFacts } from "./SystemFacts";
 import { Chip } from "./ui/Chip";
+import { Icon } from "./ui/Icon";
 
 /*
  * One message of an assistant conversation and what became of it (docs/ui-v2/specs/02_ASSISTANT.md §2): the
@@ -173,6 +174,14 @@ const MODE_LABEL: Record<AskResponse["mode"], string> = {
   internal_api: "Внутренняя модель, цитаты сверены с источниками",
   claude_cli: "Claude Code CLI (личный тест), цитаты сверены с источниками",
 };
+// An answer that carries a task card (a task draft, a plan or a change proposal) cites nothing: no «supported» level and
+// no «цитаты сверены» — the card is a draft a person checks.
+const CARD_MODE_LABEL: Record<AskResponse["mode"], string> = {
+  mock: "Без языковой модели",
+  disabled: "Языковая модель отключена",
+  internal_api: "Внутренняя модель",
+  claude_cli: "Claude Code CLI (личный тест)",
+};
 
 /** Corporate scope the user asked for but which did not answer as a connected source. */
 function CorporateGap({ answer, asked }: { answer: AskResponse; asked: SearchScope[] }) {
@@ -274,7 +283,12 @@ export function AnswerView({
   const { text, notFound } = splitServerNotes(answer);
   const unsupported = notFound ?? (answer.unmatched_terms.length > 0 ? answer.unmatched_terms.map((term) => `«${term}»`).join(", ") : null);
   const Heading = compact ? "h3" : "h2";
-  const modeLabel = answer.mode === "mock" && answer.proposal ? "Без языковой модели: предложение по правилам" : (MODE_LABEL[answer.mode] ?? answer.mode);
+  const taskCard = answer.task_draft ? "Черновик задачи" : answer.work_proposal ? "Предложение" : null;
+  const modeLabel = taskCard
+    ? (CARD_MODE_LABEL[answer.mode] ?? answer.mode)
+    : answer.mode === "mock" && answer.proposal
+      ? "Без языковой модели: предложение по правилам"
+      : (MODE_LABEL[answer.mode] ?? answer.mode);
   return (
     <section
       className={`answer${insufficient ? " answer--insufficient" : ""}${compact ? " answer--compact" : ""}`}
@@ -284,14 +298,21 @@ export function AnswerView({
         <Heading id={`answer-title-${turnNo}`} className="answer__who">
           Ассистент
         </Heading>
-        <SupportBadge confidence={answer.confidence} />
+        {taskCard ? (
+          <span className="confidence confidence--card">
+            <Icon name="edit" size={14} strokeWidth={2} />
+            {taskCard}
+          </span>
+        ) : (
+          <SupportBadge confidence={answer.confidence} />
+        )}
         {answer.general_knowledge ? (
           <span className="answer__general" title="Объяснение модели из общих знаний: это не документы и не данные SKH">
             Общие знания, не данные SKH
           </span>
         ) : null}
         {generated ? (
-          <span className="ai-label" title="Текст сформирован языковой моделью; цитаты сверены сервером">
+          <span className="ai-label" title={taskCard ? "Текст сформирован языковой моделью; проверьте и подтвердите сами" : "Текст сформирован языковой моделью; цитаты сверены сервером"}>
             ИИ
           </span>
         ) : null}
