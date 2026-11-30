@@ -53,6 +53,9 @@ class Action(StrEnum):
     view_work_audit = "view_work_audit"  # task / project activity (who changed what)
     propose_work = "propose_work"  # AI work proposals (Step 5; nothing is written)
     apply_work_proposal = "apply_work_proposal"  # explicit Accept of an AI work proposal (Step 5)
+    manage_tracker_sync = (
+        "manage_tracker_sync"  # M11: external-tracker connections, bindings, profiles, conflicts
+    )
 
 
 class AuthorizationPolicy(Protocol):

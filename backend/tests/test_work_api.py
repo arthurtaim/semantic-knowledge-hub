@@ -91,6 +91,9 @@ WORK_ROUTES = {
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/apply"): Action.apply_work_proposal,
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/revise"): Action.propose_work,
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/reject"): Action.propose_work,
+    # M11: the task card's external-tracker labels (readable like the task) and the operator's sync history
+    ("GET", "/api/tasks/{task_id}/tracker"): Action.view_tasks,
+    ("GET", "/api/tasks/{task_id}/tracker/history"): Action.manage_tracker_sync,
 }
 
 

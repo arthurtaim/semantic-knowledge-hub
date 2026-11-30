@@ -64,6 +64,7 @@ from app.services.skills import AssistantSkillService
 from app.services.template_hub import TemplateHubService
 from app.services.template_studio import TemplateStudioService
 from app.services.work_skills import WorkChatSkills
+from app.tracker.module import TrackerModule
 from app.work.ai import WorkAiService
 from app.work.changes import WorkChangeService
 from app.work.db import WorkDatabase
@@ -121,6 +122,8 @@ class Container:
     instructions: RuntimeInstructions | None = None
     # Server-side identity provider (the SSO seam; tests install a fake-but-server-side one). None = local demo.
     identity: IdentityProvider | None = None
+    # M11 external-tracker sync (TRACKER_SYNC=fake); None when disabled — then nothing of M11 runs.
+    tracker: TrackerModule | None = None
 
     def demo_user(self) -> UserContext:
         return demo_operator()
@@ -379,6 +382,15 @@ def build_container(settings: Settings) -> Container:
     proposal_publisher = build_proposal_publisher(settings, repository)
     confluence_publisher = build_confluence_publisher(settings)
     work = build_work(settings)
+    tracker = (
+        TrackerModule(
+            work,
+            state_dir=settings.tracker_fake_state_path,
+            interval_seconds=settings.tracker_sync_interval_seconds,
+        )
+        if settings.tracker_sync == "fake" and work.gate.mode != WorkAccessMode.disabled
+        else None
+    )
     tasks: TaskSystemAdapter = (
         DisabledTaskSystem() if work.gate.mode == WorkAccessMode.disabled else NativeTaskSystem(work.gate)
     )
@@ -636,6 +648,7 @@ def build_container(settings: Settings) -> Container:
             proposal_publisher=proposal_publisher,
             confluence_publisher=confluence_publisher,
             tasks=tasks,
+            tracker=tracker,
         ),
         policy=policy,
         graph=graph_service,
@@ -657,4 +670,5 @@ def build_container(settings: Settings) -> Container:
         discovery=discovery,
         external=external,
         instructions=instructions,
+        tracker=tracker,
     )
