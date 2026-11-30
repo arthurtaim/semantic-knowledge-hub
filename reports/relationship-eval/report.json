@@ -136,12 +136,12 @@
     "denied_offered": 9,
     "denied_kept": 0,
     "true_offered": 63,
-    "true_kept": 57,
+    "true_kept": 56,
     "swapped_predicate_offered": 63,
     "swapped_predicate_kept": 0,
     "false_positives_from_model": 0
   },
-  "runtime_seconds": 0.008,
+  "runtime_seconds": 0.014,
   "review_time": "not measured (no reviewer study in this prototype)",
   "per_case": [
     {

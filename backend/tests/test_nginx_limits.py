@@ -23,6 +23,19 @@ def test_the_bulk_import_upload_fits_through_nginx_and_nothing_else_grows() -> N
     body = block.group(1)
     limit = re.search(r"client_max_body_size (\w+);", body)
     assert limit and _mb(limit.group(1)) > Settings().onboarding_upload_mb  # + multipart overhead
-    assert "proxy_pass http://backend:8000;" in body and "proxy_set_header Host $host;" in body
+    assert "proxy_pass $skh_backend;" in body and "proxy_set_header Host $host;" in body
     server_default = re.search(r"\n    client_max_body_size (\w+);", text)
     assert server_default and _mb(server_default.group(1)) <= 1
+
+
+def test_the_backend_is_resolved_per_request_so_the_ui_survives_backend_restarts() -> None:
+    """D4 (found on the local GitLab staging): `proxy_pass http://backend:8000` is resolved once, when nginx
+    loads its config. A backend that is not in Docker's DNS at that moment (starting, restarting, recreated)
+    makes nginx exit with `host not found in upstream "backend"`, and a recreated backend's new IP is never
+    picked up. The upstream must be a variable resolved through Docker's embedded DNS with a short TTL."""
+    text = re.sub(r"#[^\n]*", "", NGINX.read_text(encoding="utf-8"))  # directives only, not comments
+    resolver = re.search(r"\n    resolver (\S+) valid=(\d+)s ipv6=off;", text)
+    assert resolver and resolver.group(1) == "127.0.0.11" and int(resolver.group(2)) <= 30
+    assert re.search(r"\n    set \$skh_backend http://backend:8000;", text)
+    passes = re.findall(r"proxy_pass ([^;]+);", text)
+    assert passes and set(passes) == {"$skh_backend"}, passes

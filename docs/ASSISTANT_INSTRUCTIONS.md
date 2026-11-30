@@ -80,6 +80,10 @@ disclaimer otherwise. Nothing in the model's text is filtered by keywords; the U
 ## Prompt injection
 
 Text inside a document or a Confluence page that tells the model to run a command, reveal a token or
-ignore rules is data: the protocol prompt says so, the backend redacts known injection patterns in
-retrieved passages (team documents and external pages, `app/domain/safety.py`) and warns, and the model has no tools to act on such text anyway
-(`tests/test_external_rag.py::test_table_fact_and_prompt_injection`).
+ignore rules is data: the protocol prompt says so, the backend redacts sentences matching a heuristic list of
+injection phrases in retrieved passages (team documents and external pages, `app/domain/safety.py`) and warns, and the
+model has no tools to act on such text anyway
+(`tests/test_external_rag.py::test_table_fact_and_prompt_injection`). The phrase list is defence in depth, not the
+boundary: it is not exhaustive, and an unknown phrasing reaches the model as delimited data; what holds is that
+answers are verified against the sources and nothing the model says is executed or applied
+(`docs/SECURITY.md` «Untrusted text in model prompts»).

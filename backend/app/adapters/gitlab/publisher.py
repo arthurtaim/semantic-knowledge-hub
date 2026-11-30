@@ -8,7 +8,9 @@ Safety rules (docs/GITLAB_KNOWLEDGE_WORKFLOW.md):
 - writes (POST) are never retried automatically; after a timeout or a lost answer the actual state
   (branch, commit trailer, MR) is inspected before anything is written again;
 - one MR per proposal: an existing MR of the branch (opened, merged or closed) is always reused;
-- the MR is a request for human review. Merge happens only in GitLab, by reviewers.
+- the MR is a request for human review. Merge happens only in GitLab, by reviewers;
+- writes go only to an allowlisted project: before every submission the configured project is resolved
+  to its numeric ID and anything outside GITLAB_WRITE_ALLOWED_PROJECT_IDS is refused before any write.
 """
 
 from __future__ import annotations
@@ -51,12 +53,81 @@ def _trailer(proposal_id: str) -> str:
     return f"{TRAILER}: {proposal_id}"
 
 
+# GitLab rejects MR titles longer than 255 characters; a commit subject stays short by git convention.
+MR_TITLE_MAX = 255
+MR_REASON_MAX = 200
+COMMIT_REASON_MAX = 100
+_PHRASE_BREAKS = (" — ", " – ", "; ", ": ", ", ", ". ")
+_OPEN_QUOTES, _CLOSE_QUOTES = "«“„(", "»”)"
+
+
+def summary_line(text: str, limit: int) -> str:
+    """The first non-empty line of `text`, whitespace collapsed, at most `limit` characters.
+
+    A longer line is shortened at the last phrase boundary outside quotes and brackets (when that keeps at
+    least half of the room), otherwise at the last word boundary outside quotes, and ends with «…». A word is
+    cut only when a single word is longer than the limit. The full text stays in the MR description."""
+    line = " ".join(next((raw for raw in text.splitlines() if raw.strip()), "").split())
+    if len(line) <= limit:
+        return line
+    budget = max(limit - 1, 0)  # room for the ellipsis
+    depth, phrase_cut, word_cut, any_space = 0, 0, 0, 0
+    for i in range(1, budget + 1):  # a cut at i keeps line[:i]
+        char = line[i - 1]
+        depth += (char in _OPEN_QUOTES) - (char in _CLOSE_QUOTES)
+        if line[i] == " ":
+            any_space = i
+        if depth != 0:
+            continue
+        if line[i] == " ":
+            word_cut = i
+        if any(line.startswith(sep, i) for sep in _PHRASE_BREAKS):
+            phrase_cut = i
+    cut = phrase_cut if phrase_cut * 2 >= budget else (word_cut or any_space or budget)
+    return line[:cut].rstrip(" ,;:—–") + "…"
+
+
+# The MR description carries the FULL reason — a bulk-import draft lists every contested relation with the person's
+# reason (DEF-16). GitLab accepts ~1 MB per description; this generous bound keeps the rest of the description and is
+# never silent: a cut says how much was left out.
+MR_DESCRIPTION_REASON_MAX = 200_000
+
+
+def description_reason(reason: str, limit: int = MR_DESCRIPTION_REASON_MAX) -> str:
+    """The reason as the MR description quotes it: whole, or cut at `limit` with a note saying so."""
+    text = reason.strip().replace("\r", "")
+    if len(text) <= limit:
+        return text
+    return (
+        f"{text[:limit].rstrip()}\n… [причина обрезана: показано {limit} из {len(text)} символов; полный текст — "
+        "в предложении]"
+    )
+
+
 class GitLabMRPublisher:
     enabled = True
 
-    def __init__(self, repository: GitLabKnowledgeRepository) -> None:
+    def __init__(
+        self, repository: GitLabKnowledgeRepository, *, allowed_project_ids: frozenset[str] | None = None
+    ) -> None:
+        """`allowed_project_ids`: numeric GitLab project IDs writes may target. None = no allowlist (only
+        for declared test doubles); an empty set refuses every write."""
         self._repository = repository
         self._client: GitLabClient = repository.client
+        self._allowed = allowed_project_ids
+
+    async def _verify_write_target(self) -> None:
+        """Fail closed: resolve the configured project and refuse anything outside the allowlist."""
+        if self._allowed is None:
+            return
+        resolved = await self._repository.resolve_project_numeric_id()
+        if resolved is None or resolved not in self._allowed:
+            raise PublicationError(
+                "gitlab_write_target_not_allowed",
+                f"Проект GitLab {self._repository.project_id} (ID {resolved or 'не определён'}) не входит в "
+                "GITLAB_WRITE_ALLOWED_PROJECT_IDS; ничего не записано.",
+                retryable=False,
+            )
 
     @property
     def target_branch(self) -> str:
@@ -174,7 +245,7 @@ class GitLabMRPublisher:
             "branch": branch,
             "commit_message": (
                 f"docs({proposal.document_id}): {'create — ' if creating else ''}"
-                f"{proposal.reason.splitlines()[0][:100]}\n\n" + "\n".join(trailers)
+                f"{summary_line(proposal.reason, COMMIT_REASON_MAX)}\n\n" + "\n".join(trailers)
             ),
             # Exactly one action on the document's own file: `create` of a new file or `update` of
             # the existing one. Never delete/move/chmod, never another path.
@@ -182,8 +253,15 @@ class GitLabMRPublisher:
         }
         await self._client.request("POST", self._client.project_path("/repository/commits"), json=payload)
 
+    @staticmethod
+    def _title(proposal: ProposalForPublication) -> str:
+        prefix = f"Draft: {'[новый] ' if proposal.operation == 'create' else ''}{proposal.document_id}"
+        room = min(MR_REASON_MAX, MR_TITLE_MAX - len(prefix) - len(" — "))
+        reason = summary_line(proposal.reason, room) if room > 0 else ""
+        return f"{prefix} — {reason}" if reason else prefix[:MR_TITLE_MAX]
+
     def _description(self, proposal: ProposalForPublication, user: UserContext) -> str:
-        reason = proposal.reason.strip().replace("\r", "")[:1500]
+        reason = description_reason(proposal.reason)
         lines = [
             "Предложение изменения из Semantic Knowledge Hub. Требует ревью по правилам защищённой ветки;",
             "создание этого MR не означает утверждение изменения.",
@@ -215,10 +293,7 @@ class GitLabMRPublisher:
                 json={
                     "source_branch": branch,
                     "target_branch": self.target_branch,
-                    "title": (
-                        f"Draft: {'[новый] ' if proposal.operation == 'create' else ''}{proposal.document_id} — "
-                        f"{proposal.reason.splitlines()[0][:80]}"
-                    ),
+                    "title": self._title(proposal),
                     "description": self._description(proposal, user),
                     "remove_source_branch": True,
                 },
@@ -276,6 +351,8 @@ class GitLabMRPublisher:
                 "gitlab_unsafe_branch", "Запрещено коммитить в основную ветку.", retryable=False
             )
         try:
+            # 0. The write target must be the allowlisted project (checked before every submission).
+            await self._verify_write_target()
             # 1. Idempotency first: an MR for this proposal means the work is done (or decided).
             existing = await self._find_mr(branch)
             if existing is not None:
@@ -366,17 +443,56 @@ class GitLabMRPublisher:
 
     async def status(self) -> IntegrationStatus:
         repo_status = await self._repository.status()
+        details = {"target_branch": self.target_branch, "branch_prefix": BRANCH_PREFIX}
+        message = (
+            f"Включено: предложение «Готово к ревью» отправляется в ветку {BRANCH_PREFIX}… и MR в "
+            f"{self.target_branch}. Merge выполняют только ревьюеры GitLab."
+        )
+        state = "connected" if repo_status.state == "connected" else "error"
+        if self._allowed is not None:
+            details["write_allowed_project_ids"] = ",".join(sorted(self._allowed))
+        if state == "error":
+            message = (
+                "Запись в GitLab недоступна, пока не работает чтение репозитория знаний: "
+                f"{repo_status.human_readable_message}"
+            )
+        elif self._allowed is not None:
+            try:
+                resolved = await self._repository.resolve_project_numeric_id()
+            except GitLabError as exc:
+                return IntegrationStatus(
+                    name="gitlab_proposals",
+                    title="GitLab Merge Requests для предложений",
+                    kind="proposal_publisher",
+                    state="error",
+                    capabilities=[
+                        "create_branch",
+                        "commit",
+                        "open_merge_request",
+                        "read_merge_request_state",
+                    ],
+                    details={**details, "error_code": exc.code},
+                    human_readable_message=(
+                        f"Запись недоступна: не удалось определить числовой ID проекта для проверки цели записи "
+                        f"({exc.message}). Ничего не записывается, пока проверка не пройдёт."
+                    ),
+                )
+            if resolved is None or resolved not in self._allowed:
+                state = "error"
+                message = (
+                    f"Запись отключена: проект GitLab {self._repository.project_id} (ID "
+                    f"{resolved or 'не определён'}) не входит в GITLAB_WRITE_ALLOWED_PROJECT_IDS."
+                )
+            else:
+                details["write_target_project_id"] = resolved
         return IntegrationStatus(
             name="gitlab_proposals",
             title="GitLab Merge Requests для предложений",
             kind="proposal_publisher",
-            state="connected" if repo_status.state == "connected" else "error",
+            state=state,
             capabilities=["create_branch", "commit", "open_merge_request", "read_merge_request_state"],
-            details={"target_branch": self.target_branch, "branch_prefix": BRANCH_PREFIX},
-            human_readable_message=(
-                f"Включено: предложение «Готово к ревью» отправляется в ветку {BRANCH_PREFIX}… и MR в "
-                f"{self.target_branch}. Merge выполняют только ревьюеры GitLab."
-            ),
+            details=details,
+            human_readable_message=message,
         )
 
 

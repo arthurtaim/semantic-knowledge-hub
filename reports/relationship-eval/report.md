@@ -15,7 +15,7 @@ Mode: **SCRIPTED_ONLY** (no live language model). Extractor: rules (app/services
 - invented relations offered 70, kept **0**
 - denied relations offered as positive 9, kept **0**
 - true pairs with a predicate the text does not state offered 63, kept **0**
-- true relations offered 63, kept 57
+- true relations offered 63, kept 56
 
 ## False positives and misses
 
@@ -29,4 +29,4 @@ Mode: **SCRIPTED_ONLY** (no live language model). Extractor: rules (app/services
 - `RE-H2-12` (holdout2): FP —; FN ['int-aris-sync2|writes_to|ds-aris-models']
 - `RE-H2-16` (holdout2): FP ['rule-ledger-balance|applies_to|ds-erp-ledger2']; FN —
 
-Review time: not measured (no reviewer study in this prototype). Runtime: 0.008 s.
+Review time: not measured (no reviewer study in this prototype). Runtime: 0.014 s.

@@ -84,6 +84,25 @@ def review(client: TestClient, cand: dict[str, Any], action: str, **extra: Any) 
     )
 
 
+def preview_fingerprint(client: TestClient, ids: list[str]) -> str:
+    """«Проверить отправку»: the fingerprint the submit must send back (required since the post-audit DEF-33 fix)."""
+    response = client.post(f"{API}/candidates/preview-promotion", json={"candidate_ids": ids})
+    assert response.status_code == 200, response.text
+    return response.json()["fingerprint"]  # type: ignore[no-any-return]
+
+
+def submit_previewed(client: TestClient, ids: list[str], request_id: str) -> Any:
+    """«Проверить отправку» → «Создать черновики», as the page does it: preview, then submit with its fingerprint."""
+    return client.post(
+        f"{API}/candidates/submit",
+        json={
+            "candidate_ids": ids,
+            "client_request_id": request_id,
+            "preview_fingerprint": preview_fingerprint(client, ids),
+        },
+    )
+
+
 def entity_fingerprint(client: TestClient) -> str:
     return client.get("/api/entity-graph/entities", params={"status": "all"}).json()["fingerprint"]  # type: ignore[no-any-return]
 
@@ -201,7 +220,11 @@ def test_rd09_rd10_accept_and_submit_create_one_update_draft_and_nothing_verifie
         "ent:dataset:DATASET-ALPHA-DEMO",
     }
     before = entity_fingerprint(client)
-    body = {"candidate_ids": [cand["id"]], "client_request_id": "rd-submit-0001"}
+    body = {
+        "candidate_ids": [cand["id"]],
+        "client_request_id": "rd-submit-0001",
+        "preview_fingerprint": preview.json()["fingerprint"],
+    }
     submitted = client.post(f"{API}/candidates/submit", json=body)
     replay = client.post(f"{API}/candidates/submit", json=body)
     assert submitted.status_code == replay.status_code == 200, submitted.text
@@ -357,7 +380,7 @@ def test_the_candidate_store_migrates_additively_and_refuses_a_newer_schema(tmp_
         conn.execute("CREATE TABLE onboarding_batches (id TEXT PRIMARY KEY, payload TEXT)")
         conn.execute("INSERT INTO onboarding_batches VALUES ('b1', 'keep me')")
     store = DiscoveryCandidateStore(path)
-    assert store.schema_version() == SCHEMA_VERSION == 1
+    assert store.schema_version() == SCHEMA_VERSION == 2  # v2: additive audit-remediation step (DEF-31/45/47)
     DiscoveryCandidateStore(path)  # idempotent re-open
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT payload FROM onboarding_batches").fetchone() == ("keep me",)
@@ -387,7 +410,7 @@ def test_a_failed_migration_leaves_no_half_schema(tmp_path: Path, monkeypatch: p
     with sqlite3.connect(path) as conn:
         assert not {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name LIKE 'rd_%'")}
     monkeypatch.undo()
-    assert module.DiscoveryCandidateStore(path).schema_version() == 1
+    assert module.DiscoveryCandidateStore(path).schema_version() == module.SCHEMA_VERSION
 
 
 def test_a_run_interrupted_by_a_restart_is_reported_as_interrupted(tmp_path: Path) -> None:
@@ -411,9 +434,7 @@ def test_gate_b_an_accepted_candidate_is_verified_only_after_merge_and_sync(gitl
     run(client, mode="rules", document_ids=["SEM-ARCH-001"])
     cand = next(c for c in candidates(client) if c["subject"]["label"] == "INT-GAMMA-DEMO")
     assert review(client, cand, "accept").status_code == 200
-    proposal = client.post(
-        f"{API}/candidates/submit", json={"candidate_ids": [cand["id"]], "client_request_id": "rd-gate-b-01"}
-    ).json()["proposals"][0]
+    proposal = submit_previewed(client, [cand["id"]], "rd-gate-b-01").json()["proposals"][0]
     assert client.get("/api/entity-graph/entities").json()["items"] == []  # submitted ≠ verified
     gitlab.ready(proposal["id"])
     assert gitlab.submit(proposal["id"]).status_code == 200
@@ -458,7 +479,8 @@ def test_the_model_path_through_the_real_adapter_keeps_only_grounded_hypotheses(
     result = run(client, mode="model", document_ids=["DEMO-RD-M"])
     assert result["state"] == "completed" and result["model_calls"] == 1 and result["unsupported"] == 1
     assert (result["model_provider"], result["model_version"]) == ("internal_api", "scripted")
-    assert result["prompt_version"] == "skh-relations/1"
+    # v2: the user message wraps the document as untrusted data (masking + reminder, DEF-42)
+    assert result["prompt_version"] == "skh-relations/2"
     (cand,) = candidates(client, document_id="DEMO-RD-M")
     assert (cand["subject"]["label"], cand["predicate"], cand["object"]["label"]) == (
         "INT-MU-DEMO",

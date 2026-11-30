@@ -135,6 +135,7 @@ describe("Связи на проверке", () => {
           candidate_ids: [ACCEPTED.id],
         },
       ],
+      fingerprint: "f".repeat(64),
       note: "Связи станут фактами графа только после ревью, merge и синхронизации этих документов.",
     };
     const calls = mockApi([
@@ -151,6 +152,48 @@ describe("Связи на проверке", () => {
     expect(await screen.findByRole("link", { name: /черновик DEMO-RD-A/ })).toHaveAttribute("href", "/proposals/p1");
     const submits = calls.filter((c) => c.method === "POST" && c.url.endsWith("/submit"));
     expect(submits).toHaveLength(1);
-    expect(submits[0]?.body).toMatchObject({ candidate_ids: [ACCEPTED.id] });
+    expect(submits[0]?.body).toMatchObject({ candidate_ids: [ACCEPTED.id], preview_fingerprint: "f".repeat(64) });
+  });
+
+  it("a changed selection drops the preview: no draft for a diff nobody saw (DEF-33)", async () => {
+    const OTHER = cand({
+      id: "d".repeat(32),
+      review_state: "accepted_for_submission",
+      revision: 2,
+      triple_key: "label:rule-alpha-demo|applies_to|label:dataset-alpha-demo",
+      subject: { label: "RULE-ALPHA-DEMO", kind: "constraint", resolution: "new", entity_id: null, candidates: [], proposed_key: "RULE-ALPHA-DEMO" },
+      predicate: "applies_to",
+      predicate_label: "применяется к",
+      excerpt: "Constraint RULE-ALPHA-DEMO applies to DATASET-ALPHA-DEMO.",
+    });
+    const preview: PromotionPreview = {
+      documents: [
+        {
+          document_id: "DEMO-RD-A",
+          document_title: "Поток A",
+          base_revision: "sha256:aaa111",
+          valid: true,
+          issues: [],
+          diff: [{ kind: "add", old_no: null, new_no: 9, text: "entity_relations:" }],
+          impact: { new_entities: [], new_relations: [] },
+          candidate_ids: [ACCEPTED.id],
+        },
+      ],
+      fingerprint: "a".repeat(64),
+      note: "Проверка выбранного.",
+    };
+    const calls = mockApi([
+      ...base,
+      { path: /\/api\/relationship-discovery\/candidates/, body: page([ACCEPTED, OTHER]) },
+      { method: "POST", path: /preview-promotion$/, body: preview },
+    ]);
+    renderRoutes("/graph/discovery?state=accepted_for_submission", ROUTES);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Отправить: INT-ALPHA-DEMO/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Проверить отправку (1)" }));
+    expect(await screen.findByRole("button", { name: "Создать черновики (1)" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Отправить: RULE-ALPHA-DEMO/ }));
+    expect(screen.queryByRole("button", { name: /Создать черновики/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Проверить отправку (2)" })).toBeEnabled();
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/submit"))).toBe(false);
   });
 });

@@ -33,7 +33,7 @@ GitLab, Confluence Data Center через MCP (чтение) и Confluence Data 
 | `offline` (по умолчанию) | демо на синтетических фикстурах, mock AI, без сети | Ни одна интеграция не используется: `KNOWLEDGE_BACKEND=gitlab`, `CONFLUENCE_CONNECTOR=mcp`, `AI_PROVIDER=internal_api` или непустой `CONFLUENCE_REST_URL` → отказ запуска. `CONFLUENCE_CONNECTOR=mock` (встроенные синтетические страницы) допустим. `MOCK_SERVICE_HOSTS` должен быть пуст |
 | `integration_mock` | локальные stateful тестовые дубли GitLab, MCP и Confluence DC REST | Каждый настроенный адрес (`GITLAB_URL`, `CONFLUENCE_MCP_URL`, `AI_BASE_URL`, `CONFLUENCE_REST_URL`) должен указывать на тестовый дубль: loopback-адрес или хост из `MOCK_SERVICE_HOSTS`. Иначе — отказ. `http` допустим только для таких адресов и только с соответствующим `*_ALLOW_INSECURE_HTTP=true`. Запись (`GITLAB_PROPOSALS_ENABLED`, `CONFLUENCE_PUBLISH_ENABLED`) разрешена, потому что все цели — дубли |
 | `live_read_only` | тестовые GitLab/MCP/Confluence, только чтение (подготовлено, **не запускалось**) | Все настроенные адреса — `https`. `GITLAB_PROPOSALS_ENABLED=true` и `CONFLUENCE_PUBLISH_ENABLED=true` → отказ. `CONFLUENCE_REST_URL` допустим: публикация работает только как dry-run (чтение) |
-| `live_write_staging` | отдельный тестовый проект GitLab и `[TEST]`-пространство Confluence с явно разрешённой записью (подготовлено, **не запускалось**) | Все адреса — `https`. `CONFLUENCE_PUBLISH_ENABLED=true` требует `CONFLUENCE_PUBLISH_STAGING_ACK`, **дословно равный** `CONFLUENCE_TARGET_SPACE`, и корпоративный CA в `CONFLUENCE_REST_CA_BUNDLE` |
+| `live_write_staging` | отдельный тестовый проект GitLab и `[TEST]`-пространство Confluence с явно разрешённой записью (подготовлено, **не запускалось**) | Все адреса — `https`. `CONFLUENCE_PUBLISH_ENABLED=true` требует `CONFLUENCE_PUBLISH_STAGING_ACK`, **дословно равный** `CONFLUENCE_TARGET_SPACE`, и корпоративный CA в `CONFLUENCE_REST_CA_BUNDLE`. `GITLAB_PROPOSALS_ENABLED=true` требует `GITLAB_WRITE_ALLOWED_PROJECT_IDS` (числовые ID тестовых проектов); проект вне списка — отказ до записи |
 
 Общие правила для публикации (действуют при любом непустом `CONFLUENCE_REST_URL`):
 
@@ -226,6 +226,7 @@ Confluence-mock. **На реальном Confluence DC не проверялос
 | `PUBLICATION_STATE_PATH` | SQLite заданий и привязок публикации | `/data/workspace/publications.sqlite3` (в образе) | Оператор стенда | нет (но бэкап обязателен) |
 | `DOCUMENT_TEMPLATES_DIR` | Каталог шаблонов документов; пусто — встроенные | пусто | Команда | нет |
 | `GITLAB_PROPOSALS_ENABLED` | Запись: ветка + коммит + MR | `false` на этапе чтения | Решение владельца продукта | нет |
+| `GITLAB_WRITE_ALLOWED_PROJECT_IDS` | Числовые ID проектов, куда разрешена запись; обязателен в `live_write_staging` (без него — отказ старта; перед каждой отправкой проект сверяется с GitLab по числовому ID) | пусто на этапе чтения | Ответственный за staging-тест | нет |
 | `AI_*` | Внутренняя модель (отдельное согласование) | `AI_PROVIDER=mock` по умолчанию | Владельцы AI-платформы | ключ — да |
 | `SKH_SECRETS_DIR` | Каталог секретов на хосте (вне репозитория) | `~/.config/skh-secrets` | Оператор стенда | — |
 | `GITLAB_REFRESH_SECONDS` | Как часто проверять head ветки при обращении к данным | `60` | Команда | нет |

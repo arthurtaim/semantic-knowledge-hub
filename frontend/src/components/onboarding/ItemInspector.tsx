@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Link } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
 import type { DocType, OnboardingField, OnboardingItemDetail, OnboardingItemPatch } from "../../api/types";
 import { TYPE_LABEL } from "../../lib/labels";
@@ -12,7 +13,16 @@ import { Button } from "../ui/Button";
  * rendered), every suggestion with its origin and evidence, relation candidates (unchecked unless the author declared
  * them in YAML), and the person's decisions saved with the item revision (a stale edit is refused, nothing is lost).
  * Model suggestions are never applied by themselves: «Принять» turns one into the person's value.
+ * Accessibility (audit DEF-13): the panel takes focus when a file is opened (it stands after the whole table), Escape
+ * outside a form field closes it, and a busy action is aria-disabled — a disabled button would drop focus to <body>.
  */
+
+/** The kind of a relation conflict, as M10 names it (DEF-16 post-audit); an older response without `kind` says
+ * «Противоречит». */
+const CONFLICT_LABEL: Record<string, string> = {
+  negation: "Отрицается",
+  opposite_direction: "Обратное направление",
+};
 
 export const ORIGIN_LABEL: Record<string, string> = {
   frontmatter: "из YAML файла",
@@ -35,6 +45,7 @@ const KIND_LABEL: Record<string, string> = {
   similar: "похожий документ",
 };
 const EDITABLE = ["title", "type", "owner", "tags", "summary", "template_id"] as const;
+const MIN_REASON = 3;
 type Editable = (typeof EDITABLE)[number];
 const FIELD_LABEL: Record<Editable, string> = {
   title: "Название",
@@ -50,6 +61,27 @@ function asText(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/*
+ * DEF-14: the server renders the preview with raw HTML escaped and unsafe links dropped, so nothing runs — but the
+ * draft keeps the file text as is. The server checks the WHOLE text and reports `risky_markup` (field + diagnostic);
+ * only an older backend without that field gets this client-side scan of the preview text as a fallback.
+ */
+const RISKY: { label: string; pattern: RegExp }[] = [
+  { label: "скрипты (<script>)", pattern: /<\s*script\b/i },
+  { label: "обработчики событий (on…=)", pattern: /<[a-z][^>]*\son[a-z]+\s*=/i },
+  { label: "ссылки javascript: или data:", pattern: /\b(?:javascript|vbscript)\s*:|\bdata\s*:\s*text\/html/i },
+  { label: "встроенные фреймы и объекты (<iframe>, <object>, <embed>)", pattern: /<\s*(?:iframe|object|embed|frame|frameset)\b/i },
+  { label: "стили и формы (<style>, <form>)", pattern: /<\s*(?:style|form|link|meta|base)\b/i },
+];
+const RAW_TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
+const RISKY_CODES = new Set(["risky_markup", "unsafe_html", "raw_html"]);
+
+export function riskyMarkup(text: string): string[] {
+  const found = RISKY.filter((r) => r.pattern.test(text)).map((r) => r.label);
+  if (found.length === 0 && RAW_TAG.test(text)) found.push("HTML-теги");
+  return found;
+}
+
 function current(fields: OnboardingField[], name: string): OnboardingField | undefined {
   return fields.find((f) => f.field === name && f.origin === "user") ?? fields.find((f) => f.field === name && f.origin !== "model");
 }
@@ -57,19 +89,28 @@ function current(fields: OnboardingField[], name: string): OnboardingField | und
 interface Props {
   batchId: string;
   itemId: string;
+  /** The file's path from the batch table: names the panel while it loads. */
+  path?: string;
+  /** Bumped when the page changed this file itself (a bulk operation): the panel reloads it, focus stays put. */
+  version?: number;
+  /** DEF-15: «Повторить разбор» of this failed file (the page sends it with its revision); resolves to the outcome text. */
+  onRetry?: (item: { item_id: string; revision: number }) => Promise<string>;
   templates: { id: string; title: string }[];
   locked: boolean;
   onChanged: () => void;
   onClose: () => void;
 }
 
-export function ItemInspector({ batchId, itemId, templates, locked, onChanged, onClose }: Props) {
+export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, templates, locked, onChanged, onClose }: Props) {
   const id = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const refocus = useRef(false);
   const [detail, setDetail] = useState<OnboardingItemDetail | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Set<string>>(new Set());
   const [relations, setRelations] = useState<Set<string>>(new Set());
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -78,13 +119,14 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
     setDraft(Object.fromEntries(EDITABLE.map((name) => [name, asText(current(item.fields, name)?.value)])));
     setLinks(new Set(item.candidate_links.filter((l) => l.selected_by_user).map((l) => l.link_id)));
     setRelations(new Set((item.relation_candidates ?? []).filter((r) => r.selected_by_user).map((r) => r.relation_id)));
+    setReasons({ ...(item.decisions.relation_reasons ?? {}) });
   }
 
+  // A reload of the same file (`version`: a bulk change, «Повторить разбор») keeps the shown file until the new one
+  // arrives — the panel and its status message stay in place; another file starts from «Открываю файл…».
   useEffect(() => {
     let alive = true;
-    setDetail(null);
     setError(null);
-    setMessage(null);
     api
       .onboardingItem(batchId, itemId)
       .then((item) => alive && adopt(item))
@@ -92,7 +134,36 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
     return () => {
       alive = false;
     };
-  }, [batchId, itemId]);
+  }, [batchId, itemId, version]);
+  // DEF-13: an opened file takes focus (and scrolls into view) — the panel follows the whole table in the DOM.
+  useEffect(() => {
+    setDetail(null);
+    setMessage(null);
+    panelRef.current?.focus();
+  }, [itemId]);
+  // after «Повторить разбор» the button may be gone (the file parsed): focus stays in the panel, never on <body>
+  useEffect(() => {
+    if (!detail || !refocus.current) return;
+    refocus.current = false;
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
+  }, [detail]);
+
+  async function retry() {
+    if (!detail || saving || !onRetry) return;
+    setSaving(true);
+    setMessage(null);
+    const note = await onRetry({ item_id: detail.item_id, revision: detail.revision });
+    refocus.current = true;
+    setMessage(note || null);
+    setSaving(false);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    if (event.key !== "Escape" || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return; // never drop a typed value
+    event.preventDefault();
+    onClose();
+  }
 
   async function save(patch: Omit<OnboardingItemPatch, "expected_revision">, note: string) {
     if (!detail || saving) return;
@@ -112,7 +183,7 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
   }
 
   function saveFields() {
-    if (!detail) return;
+    if (!detail || saving) return;
     const fields: Record<string, unknown> = {};
     for (const name of EDITABLE) {
       const before = asText(current(detail.fields, name)?.value);
@@ -121,21 +192,44 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
       fields[name] = name === "tags" ? value.split(",").map((t) => t.trim()).filter(Boolean) : value || null;
     }
     const selected = [...links];
-    void save(
-      { fields, selected_links: selected, ...((detail.relation_candidates ?? []).length ? { selected_relations: [...relations] } : {}), reviewed: true },
-      "Решения сохранены, файл отмечен как проверенный.",
-    );
+    // A contradicted relation is chosen only with a reason (the same rule as «Связи на проверке»); the conflict and
+    // the reason go into the draft's description for the reviewer of the merge.
+    const contested = (detail.relation_candidates ?? []).filter((r) => relations.has(r.relation_id) && r.conflicts.length);
+    if (contested.some((r) => (reasons[r.relation_id] ?? "").trim().length < MIN_REASON)) {
+      setMessage("У отмеченной связи есть противоречащий файл: укажите, почему она всё же верна.");
+      return;
+    }
+    const relationPatch = (detail.relation_candidates ?? []).length
+      ? {
+          selected_relations: [...relations],
+          relation_reasons: Object.fromEntries(contested.map((r) => [r.relation_id, (reasons[r.relation_id] ?? "").trim()])),
+        }
+      : {};
+    void save({ fields, selected_links: selected, ...relationPatch, reviewed: true }, "Решения сохранены, файл отмечен как проверенный.");
   }
 
-  if (error) return <ErrorState error={error} title="Файл не открывается" />;
-  if (!detail) return <Loading label="Открываю файл…" />;
+  const label = `Файл ${detail?.path ?? path ?? ""}`.trim();
+  if (error || !detail)
+    return (
+      <section ref={panelRef} tabIndex={-1} className="onb-inspector" aria-label={label} onKeyDown={onKeyDown}>
+        <div className="onb-inspector__head">
+          {error ? <ErrorState error={error} title="Файл не открывается" /> : <Loading label="Открываю файл…" />}
+          <Button size="sm" onClick={onClose}>
+            Закрыть
+          </Button>
+        </div>
+      </section>
+    );
   const update = detail.proposed_operation === "update";
   const importable = detail.parse_status !== "invalid" && detail.parse_status !== "unsupported";
   const editable = importable && !locked && detail.outcome?.state !== "draft_created"; // a failed draft can be fixed and retried
   const modelFields = detail.fields.filter((f) => f.origin === "model");
+  const serverChecked = detail.risky_markup !== undefined || detail.diagnostics.some((d) => RISKY_CODES.has(d.code));
+  const risky = serverChecked ? [] : riskyMarkup(detail.body_preview);
+  const outcome = detail.outcome;
 
   return (
-    <section className="onb-inspector" aria-label={`Файл ${detail.path}`}>
+    <section ref={panelRef} tabIndex={-1} className="onb-inspector" aria-label={label} onKeyDown={onKeyDown}>
       <div className="onb-inspector__head">
         <h2 className="onb-inspector__title">{detail.display_name}</h2>
         <Button size="sm" onClick={onClose}>
@@ -154,6 +248,20 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
           ))}
         </ul>
       ) : null}
+      {detail.retryable && !locked && onRetry ? (
+        <div className="onb-inspector__actions onb-retry">
+          <Button onClick={() => void retry()} aria-disabled={saving || undefined}>
+            Повторить разбор
+          </Button>
+          <span className="muted">Ошибка может пройти при повторе: файл разберётся заново из сохранённой копии. Черновик не создаётся.</span>
+        </div>
+      ) : null}
+      {risky.length > 0 ? (
+        <div className="notice notice--warning" role="note" aria-label="Опасная разметка">
+          В файле есть HTML-разметка: {risky.join(", ")}. В предпросмотре она обезврежена и не выполняется, но в черновик текст файла
+          попадёт как есть — проверьте, нужна ли эта разметка, до создания черновика.
+        </div>
+      ) : null}
       {detail.duplicates.map((dup, n) => (
         <Notice key={`${dup.kind}-${n}`} tone="warning">
           {dup.message}
@@ -165,9 +273,21 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
           ревью изменения, документ не заменяется. Поля правятся в черновике после создания.
         </Notice>
       ) : null}
-      {detail.outcome ? (
-        <Notice tone={detail.outcome.state === "draft_created" ? "success" : "danger"}>
-          {detail.outcome.state === "draft_created" ? `Черновик создан: ${detail.outcome.document_id ?? ""}` : `Черновик не создан: ${detail.outcome.message ?? ""}`}
+      {outcome ? (
+        <Notice tone={outcome.state === "draft_created" ? "success" : "danger"}>
+          {outcome.state === "draft_created" ? (
+            <>
+              По файлу создан{" "}
+              {outcome.proposal_id ? (
+                <Link to={`/proposals/${outcome.proposal_id}`}>{`черновик ${outcome.document_id ?? ""}`.trim()}</Link>
+              ) : (
+                `черновик ${outcome.document_id ?? ""}`.trim()
+              )}
+              : он не утверждён — дальше ревью, merge request в GitLab и синхронизация.
+            </>
+          ) : (
+            `Черновик не создан: ${outcome.message ?? ""}`
+          )}
         </Notice>
       ) : null}
 
@@ -230,7 +350,13 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
                       {f.evidence[0]?.snippet ? ` · опора: «${f.evidence[0].snippet}»` : ""}
                     </span>
                     {editable && !update && (EDITABLE as readonly string[]).includes(f.field) ? (
-                      <Button size="sm" onClick={() => setDraft({ ...draft, [f.field]: asText(f.value) })}>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setDraft({ ...draft, [f.field]: asText(f.value) });
+                          setMessage(`Значение подставлено в поле «${FIELD_LABEL[f.field as Editable]}»: нажмите «Сохранить решения», чтобы записать его.`);
+                        }}
+                      >
                         Принять
                       </Button>
                     ) : null}
@@ -297,12 +423,30 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
                     </label>
                     <span className="onb-evidence">«{rel.excerpt}»</span>
                     {rel.unresolved_reason ? <span className="muted"> {rel.unresolved_reason}</span> : null}
-                    {rel.conflicts.map((c) => (
-                      <span key={c.path} className="candidate__conflict">
+                    {rel.conflicts.map((c, i) => (
+                      <span key={`${c.path}:${c.start_offset ?? ""}:${i}`} className="candidate__conflict">
                         {" "}
-                        Противоречит: {c.path} — «{c.excerpt}»
+                        {CONFLICT_LABEL[c.kind ?? ""] ?? "Противоречит"}:{" "}
+                        {c.source === "knowledge" && c.document_id ? (
+                          <Link to={`/documents/${encodeURIComponent(c.document_id)}`}>{c.document_id}</Link>
+                        ) : (
+                          c.path
+                        )}{" "}
+                        — «{c.excerpt}»
                       </span>
                     ))}
+                    {rel.conflicts.length > 0 && relations.has(rel.relation_id) ? (
+                      <label className="field onb-relation__reason">
+                        <span className="field__label">Почему связь всё же верна (обязательно)</span>
+                        <textarea
+                          value={reasons[rel.relation_id] ?? ""}
+                          maxLength={500}
+                          rows={2}
+                          disabled={!editable}
+                          onChange={(e) => setReasons({ ...reasons, [rel.relation_id]: e.target.value })}
+                        />
+                      </label>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -316,25 +460,32 @@ export function ItemInspector({ batchId, itemId, templates, locked, onChanged, o
           {editable ? (
             <div className="onb-inspector__actions">
               {!update ? (
-                <Button variant="primary" onClick={saveFields} disabled={saving}>
+                <Button variant="primary" onClick={saveFields} aria-disabled={saving || undefined}>
                   Сохранить решения
                 </Button>
               ) : (
-                <Button variant="primary" onClick={() => void save({ reviewed: true }, "Файл отмечен как проверенный.")} disabled={saving}>
+                <Button variant="primary" onClick={() => void save({ reviewed: true }, "Файл отмечен как проверенный.")} aria-disabled={saving || undefined}>
                   Отметить проверенным
                 </Button>
               )}
-              <Button onClick={() => void save({ excluded: !detail.excluded }, detail.excluded ? "Файл возвращён в импорт." : "Файл исключён из импорта.")} disabled={saving}>
+              <Button
+                onClick={() => void save({ excluded: !detail.excluded }, detail.excluded ? "Файл возвращён в импорт." : "Файл исключён из импорта.")}
+                aria-disabled={saving || undefined}
+              >
                 {detail.excluded ? "Вернуть в импорт" : "Исключить из импорта"}
               </Button>
             </div>
           ) : null}
-          {message ? (
-            <p className="onb-message" role="status">
-              {message}
-            </p>
-          ) : null}
-
+        </>
+      ) : null}
+      {/* one status slot for every state of the file (before and after «Повторить разбор») */}
+      {message ? (
+        <p className="onb-message" role="status">
+          {message}
+        </p>
+      ) : null}
+      {importable ? (
+        <>
           <h3 className="onb-inspector__sub">{update ? "Изменения относительно текущей версии" : "Предпросмотр"}</h3>
           {update && detail.diff ? (
             <DiffView

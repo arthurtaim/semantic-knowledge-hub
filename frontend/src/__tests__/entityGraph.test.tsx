@@ -120,9 +120,41 @@ describe("Предметные сущности", () => {
     expect(within(panel).getByText("Подтверждено")).toBeInTheDocument();
     const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
     expect(within(writes).getByText("Поток только читает ARIS и только пишет в каталог")).toBeInTheDocument();
-    expect(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ })).toHaveAttribute("href", "/documents/DEMO-INT-001");
+    // the evidence opens the document at the quote, not at its top (DEF-23)
+    const href = new URL(within(writes).getByRole("link", { name: /ARIS → Catalog: обзор потока/ }).getAttribute("href") ?? "", "http://x");
+    expect(href.pathname).toBe("/documents/DEMO-INT-001");
+    expect(href.searchParams.get("quote")).toBe("Поток только читает ARIS и только пишет в каталог");
+    expect(href.searchParams.get("section")).toBe("Источник и получатель");
+    expect(href.searchParams.get("at")).toBe("10");
     expect(within(writes).getByText(/ревизия 1a2b3c4d5e…/)).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: /Схема графа: 3 узла, 2 связи/ })).toBeInTheDocument();
+  });
+
+  it("names the approving merge request in the evidence only when the server matched it exactly (DEF-19)", async () => {
+    const approved = { ...EVIDENCE, merge_request_url: "https://gitlab.example.test/skh/knowledge/-/merge_requests/7", merge_proposal_id: "p-7" };
+    const unsafe = { ...EVIDENCE, document_title: "Другой документ", merge_request_url: "javascript:alert(1)", merge_proposal_id: null };
+    const detail: EntityDetail = {
+      ...DETAIL,
+      relations: [
+        { ...DETAIL.relations[0]!, evidence: [EVIDENCE] },
+        { ...DETAIL.relations[1]!, evidence: [approved, unsafe] },
+      ],
+    };
+    mockApi([
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT\/neighbors/, body: NEAR },
+      { path: /\/api\/entity-graph\/entities\/ent%3Aintegration%3AINT-ARIS-CAT(\?|$)/, body: detail },
+      { path: /\/api\/entity-graph\/entities/, body: page([ARIS, CAT, FLOW]) },
+    ]);
+    renderRoutes(`/graph/entities?entity=${encodeURIComponent(FLOW.id)}`, ROUTES);
+    const panel = await screen.findByRole("region", { name: "Сущность ARIS → Catalog" });
+    const writes = within(panel).getByRole("listitem", { name: /записывает в Data Catalog/ });
+    const mr = within(writes).getByRole("link", { name: "утверждено в MR" });
+    expect(mr).toHaveAttribute("href", "https://gitlab.example.test/skh/knowledge/-/merge_requests/7");
+    expect(mr).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(within(writes).getByRole("link", { name: "черновик" })).toHaveAttribute("href", "/drafts/p-7");
+    expect(within(writes).getAllByRole("link", { name: "утверждено в MR" })).toHaveLength(1);
+    const reads = within(panel).getByRole("listitem", { name: /читает из ARIS/ });
+    expect(within(reads).queryByText(/утверждено в MR/)).toBeNull();
   });
 
   it("hypotheses are an opt-in dashed overlay, never part of the verified neighbourhood", async () => {
@@ -147,7 +179,9 @@ describe("Предметные сущности", () => {
     expect(calls.some((c) => c.url.includes("relationship-discovery"))).toBe(false); // opt-in
     await userEvent.click(screen.getByRole("checkbox", { name: /Показать гипотезы/ }));
     expect(await screen.findByRole("group", { name: /Схема графа: 4 узла, 3 связи/ })).toBeInTheDocument();
-    expect(screen.getByText(/Пунктир — гипотеза/)).toBeInTheDocument();
+    // the bar's «Пунктир — гипотеза…» became the map's legend (DEF-21): a hypothesis has its own style there
+    expect(within(screen.getByRole("list", { name: "Условные обозначения карты" })).getByText(/Гипотеза из «Связей на проверке»/)).toBeInTheDocument();
+    expect(document.querySelector(`[data-edge-id="hyp:${"d".repeat(32)}"]`)).toHaveClass("graph-edge--hypothesis");
   });
 
   it("an unknown or hidden entity says so without details", async () => {

@@ -245,3 +245,45 @@ def test_a_draft_source_is_declared_not_verified() -> None:
     writes = graph.relation("ent:integration:INT-ARIS-DEMO", "writes_to", "ent:dataset:DATASET-ARIS-DEMO")
     assert writes is not None and writes.status == "declared"
     assert graph.entities["ent:integration:INT-ARIS-DEMO"].status == "declared"
+
+
+# DEF-01 (independent audit M8–M10): an unapproved KEY must not re-point a reference an approved alias resolves.
+HJ_APPROVED = (
+    "entities:\n"
+    "  - key: SYS-HJ-CORE\n    kind: system\n    name: Ядро HJ\n    aliases: [HJCORE]\n"
+    "  - key: INT-HJ-FLOW\n    kind: integration\n    name: Поток HJ\n"
+    "entity_relations:\n"
+    "  - subject: HJCORE\n    predicate: exposes\n    object: INT-HJ-FLOW\n"
+    '    quote: "Ядро HJ предоставляет поток HJ"\n'
+)
+HJ_BODY = "# HJ\n\nЯдро HJ предоставляет поток HJ для витрины.\n"
+HJ_DRAFT_KEY = "entities:\n  - key: HJCORE\n    kind: system\n    name: Черновая система\n"
+HJ_EDGE = ("ent:system:SYS-HJ-CORE", "exposes", "ent:integration:INT-HJ-FLOW")
+
+
+def test_def01_an_unapproved_key_never_rewires_an_approved_alias_reference() -> None:
+    approved = record("DEMO-HJ-A", HJ_APPROVED, HJ_BODY)
+    for status in ("draft", "in_review", "deprecated"):
+        other = record(
+            "DEMO-HJ-Z", HJ_DRAFT_KEY, "# Z\n\nЧерновик синтетического документа о системе.\n", status=status
+        )
+        graph = build_entity_graph(snapshot(approved, other), "g1")
+        edge = graph.relation(*HJ_EDGE)
+        assert edge is not None and edge.status == "verified", status
+        assert graph.relation("ent:system:HJCORE", "exposes", "ent:integration:INT-HJ-FLOW") is None, status
+        collision = [d for d in graph.diagnostics if d.code == "entity_key_alias_conflict"]
+        assert len(collision) == 1 and collision[0].document_id == "DEMO-HJ-Z", status
+        assert set(collision[0].candidates) == {"ent:system:HJCORE", "ent:system:SYS-HJ-CORE"}
+
+
+def test_def01_an_exact_key_of_the_same_status_still_wins_and_the_collision_is_reported() -> None:
+    approved = record("DEMO-HJ-A", HJ_APPROVED, HJ_BODY)
+    other = record(
+        "DEMO-HJ-Y",
+        "entities:\n  - key: HJCORE\n    kind: system\n    name: Другая система\n",
+        "# Y\n\nДругая система.\n",
+    )
+    graph = build_entity_graph(snapshot(approved, other), "g1")
+    assert graph.relation("ent:system:HJCORE", "exposes", "ent:integration:INT-HJ-FLOW") is not None
+    collision = [d for d in graph.diagnostics if d.code == "entity_key_alias_conflict"]
+    assert len(collision) == 1 and collision[0].document_id == "DEMO-HJ-Y"

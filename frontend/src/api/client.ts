@@ -663,14 +663,14 @@ export const api = {
 
   // --- M9 entity graph (read-only; computed from the reader's snapshot) ---
   entityOntology: () => request<EntityOntology>("/entity-graph/ontology"),
-  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number } = {}) =>
+  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number; ids?: string; predicate?: string } = {}) =>
     request<EntityPage>(`/entity-graph/entities${query({ ...params })}`),
   entity: (id: string, status?: string) =>
     request<EntityDetail>(`/entity-graph/entities/${encodeURIComponent(id)}${query({ status })}`),
   entityNeighbours: (id: string, params: { depth?: number; predicate?: string; status?: string; limit?: number; cursor?: number } = {}) =>
     request<EntitySubgraph>(`/entity-graph/entities/${encodeURIComponent(id)}/neighbors${query({ ...params })}`),
-  entityPath: (source: string, target: string, status?: string) =>
-    request<EntityPath>(`/entity-graph/path${query({ source, target, status })}`),
+  entityPath: (source: string, target: string, status?: string, predicate?: string) =>
+    request<EntityPath>(`/entity-graph/path${query({ source, target, status, predicate })}`),
   entityDiagnostics: () => request<EntityDiagnostics>("/entity-graph/diagnostics"),
 
   // --- M10 relationship discovery: candidates are hypotheses; nothing here changes the graph ---
@@ -686,10 +686,10 @@ export const api = {
     request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}/review`, { method: "POST", body: json(payload) }),
   discoveryPreview: (candidateIds: string[]) =>
     request<PromotionPreview>("/relationship-discovery/candidates/preview-promotion", { method: "POST", body: json({ candidate_ids: candidateIds }) }),
-  discoverySubmit: (candidateIds: string[], clientRequestId: string) =>
+  discoverySubmit: (candidateIds: string[], clientRequestId: string, previewFingerprint: string) =>
     request<PromotionResult>("/relationship-discovery/candidates/submit", {
       method: "POST",
-      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId }),
+      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId, preview_fingerprint: previewFingerprint }),
     }),
 
   // --- discovery memory: optional relevance feedback, erase, operator stats ---
@@ -787,6 +787,9 @@ export const api = {
     request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`),
   onboardingPatchItem: (batchId: string, itemId: string, payload: OnboardingItemPatch) =>
     request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`, { method: "PATCH", body: json(payload) }),
+  /** DEF-15: parse failed `retryable` files again from the bytes staging kept (≤ 200, each with its revision); never a draft. */
+  onboardingReparse: (batchId: string, payload: { item_ids: string[]; expected_revisions: Record<string, number> }) =>
+    request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/reparse`, { method: "POST", body: json(payload) }),
   onboardingSuggest: (batchId: string, itemIds: string[]) =>
     request<OnboardingSuggestResult>(`/onboarding/batches/${seg(batchId)}/suggest`, {
       method: "POST",

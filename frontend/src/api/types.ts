@@ -45,7 +45,9 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `new_document`: a `create` proposal whose document is not in the knowledge base yet (expected before merge);
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
- * (`merged_revision` is null; "refresh status" retries the sync).
+ * (`merged_revision` is null; "refresh status" retries the sync);
+ * `changed_after_merge`: merged and synced, but the document's current text is not this proposal's text (changed
+ * after the merge, or the MR was amended in GitLab) — no revision is attributed to the proposal (G-3b).
  */
 export type SourceDocumentState =
   | "unchanged"
@@ -54,7 +56,8 @@ export type SourceDocumentState =
   | "missing"
   | "new_document"
   | "id_taken"
-  | "merged_pending_sync";
+  | "merged_pending_sync"
+  | "changed_after_merge";
 /** `create`: a new file in the knowledge base; `update`: a change of an existing document. */
 export type ProposalOperation = "create" | "update";
 /**
@@ -908,6 +911,10 @@ export interface SessionResponse {
     confluence_publish: boolean;
     /** M6 Work Management mode (details: GET /api/work/capabilities). Optional for older backends. */
     work_management?: WorkAccessMode;
+    /** DEF-53 feature gates: false = the section is switched off on this stand (its API answers 503). */
+    onboarding?: boolean;
+    entity_graph?: boolean;
+    relationship_discovery?: boolean;
   };
 }
 
@@ -2851,6 +2858,10 @@ export interface OnboardingItem {
   warnings: number;
   links: number;
   relations?: number;
+  /** DEF-14: the whole staged text carries neutralised risky markup (diagnostic `risky_markup`); absent on older backends. */
+  risky_markup?: boolean;
+  /** DEF-15: a failed file whose bytes staging kept: `POST …/reparse` may parse it again; absent on older backends. */
+  retryable?: boolean;
   needs_review: boolean;
   excluded: boolean;
   ai_state: OnboardingAiState;
@@ -2863,6 +2874,9 @@ export interface OnboardingDecisions {
   operation: OnboardingOperation | null;
   fields: Record<string, unknown>;
   selected_links: string[] | null;
+  selected_relations?: string[] | null;
+  /** relation_id → why a contradicted relation is still right (required to select it). */
+  relation_reasons?: Record<string, string>;
   reviewed: boolean;
 }
 
@@ -2937,6 +2951,7 @@ export interface OnboardingItemPatch {
   fields?: Record<string, unknown>;
   selected_links?: string[];
   selected_relations?: string[];
+  relation_reasons?: Record<string, string>;
   reviewed?: boolean;
 }
 
@@ -3015,6 +3030,10 @@ export interface EntityEvidence {
   excerpt: string | null;
   snippet_hash: string | null;
   url: string;
+  /** The MR that approved THIS revision — only on an exact server-side match the reader may see; else null (DEF-19). */
+  merge_request_url?: string | null;
+  /** The SKH draft behind that MR (`/drafts/{id}`), set together with `merge_request_url`. */
+  merge_proposal_id?: string | null;
 }
 
 export interface EntityRelationView {
@@ -3110,7 +3129,33 @@ export type CandidateState =
   | "needs_more_evidence"
   | "stale"
   | "submitted"
-  | "materialized_verified";
+  | "materialized_verified"
+  /** The promotion draft ended without merge (rejected, MR closed, conflict, deleted): a new decision is needed (DEF-45). */
+  | "draft_rejected";
+
+/** An entity an ambiguous end may mean, named from the reader's graph. */
+export interface CandidateEntityChoice {
+  id: string;
+  name: string;
+  scope: string | null;
+  kind: EntityKind;
+}
+
+/** negation — another document denies it; opposite_direction — the flow the other way round; competing_constraint —
+ * another constraint on the same target (a warning). */
+export type CandidateConflictKind = "negation" | "opposite_direction" | "competing_constraint";
+
+export interface CandidateConflict {
+  kind?: CandidateConflictKind;
+  source_doc_id: string;
+  excerpt: string;
+  /** null: a declaration without a quote. */
+  start_offset: number | null;
+  end_offset: number | null;
+  /** Accepting the relation needs a reason (`conflict_reason_required`). */
+  requires_reason?: boolean;
+  message?: string | null;
+}
 
 export interface CandidateEndpoint {
   label: string;
@@ -3120,6 +3165,11 @@ export interface CandidateEndpoint {
   entity_id: string | null;
   candidates: string[];
   proposed_key: string | null;
+  /** A resolved end: the entity's name and scope in the reader's graph (DEF-34). */
+  entity_name?: string | null;
+  entity_scope?: string | null;
+  /** An ambiguous end: the entities to choose from, named (only those the reader may see). */
+  candidate_entities?: CandidateEntityChoice[];
 }
 
 export interface RelationCandidate {
@@ -3156,11 +3206,21 @@ export interface RelationCandidate {
   proposal_id: string | null;
   revision: number;
   created_at: number;
-  conflicts: { source_doc_id: string; excerpt: string; start_offset: number; end_offset: number }[];
+  conflicts: CandidateConflict[];
 }
 
 export interface RelationCandidateDetail extends RelationCandidate {
-  events: { action: string; actor: string; reason: string | null; request_id: string | null; source_revision: string; created_at: number }[];
+  events: {
+    action: string;
+    actor: string;
+    reason: string | null;
+    request_id: string | null;
+    source_revision: string;
+    created_at: number;
+    before?: Record<string, unknown>;
+    /** `draft_rejected`: `{review_state, draft_outcome: rejected | merge_request_closed | conflict | deleted, proposal_id}`. */
+    after?: Record<string, unknown>;
+  }[];
 }
 
 export interface CandidatePage {
@@ -3185,6 +3245,12 @@ export interface DiscoveryRun {
   suppressed: number;
   already_verified: number;
   model_calls: number;
+  /** DEF-31: every finished document was read by the model, by the rules only, or failed. */
+  documents_model?: number;
+  documents_rules_only?: number;
+  documents_failed?: number;
+  /** Hypotheses not created again because a person had corrected them in this revision (DEF-47). */
+  superseded?: number;
   model_provider: string | null;
   model_version: string | null;
   prompt_version: string | null;
@@ -3221,6 +3287,8 @@ export interface PromotionPreview {
     impact: { new_entities: { id: string; name: string; kind: string }[]; new_relations: { subject_id: string; predicate: string; object_id: string; status: string }[] };
     candidate_ids: string[];
   }[];
+  /** Send back with the submit: the drafts are exactly what this preview showed (DEF-33). */
+  fingerprint: string;
   note: string;
 }
 
@@ -3228,6 +3296,21 @@ export interface PromotionResult {
   proposals: { id: string; document_id: string; status: string }[];
   candidates: RelationCandidateDetail[];
   note: string;
+}
+
+/** A conflict of a bulk-import relation hypothesis (DEF-16): a staged file or an approved knowledge-base document of the
+ * reader's snapshot denies it (`negation`) or asserts the opposite direction (`opposite_direction`). The fields after
+ * `excerpt` are additive (post-audit). */
+export interface OnboardingRelationConflict {
+  path: string;
+  excerpt: string;
+  kind?: "negation" | "opposite_direction";
+  document_id?: string | null;
+  source?: "batch" | "knowledge";
+  start_offset?: number | null;
+  end_offset?: number | null;
+  requires_reason?: boolean;
+  message?: string;
 }
 
 export interface OnboardingRelation {
@@ -3245,7 +3328,7 @@ export interface OnboardingRelation {
   explanation: string;
   selectable: boolean;
   unresolved_reason: string | null;
-  conflicts: { path: string; excerpt: string }[];
+  conflicts: OnboardingRelationConflict[];
   selected_by_user: boolean;
   status: "candidate";
   bound_to_entity_graph: false;

@@ -106,6 +106,36 @@ def locate_quote(quote: str, body: str) -> tuple[int, int] | None:
     return (match.start(), match.end()) if match else None
 
 
+# Quotation marks a span may cut: (opening, closing) pairs and marks that open and close alike. «'» is left out — it is
+# an apostrophe far more often than a quotation mark.
+_PAIRED_MARKS = (("«", "»"), ("“", "”"), ("„", "“"), ("‘", "’"))
+_SYMMETRIC_MARKS = ('"', "`")
+
+
+def whole_quote_span(body: str, span: tuple[int, int]) -> tuple[int, int]:
+    """`span` (as `locate_quote` finds it: from the first to the last WORD) widened over the quotation marks right
+    next to it that it leaves unbalanced, so an evidence excerpt is shown whole: «в «Реестр Q»», not «в «Реестр Q»
+    (DEF-51). Balanced marks around the whole quote are not added. `locate_quote` itself is unchanged (M10 keeps the
+    offsets and hashes of its candidates)."""
+    start, end = span
+    while True:
+        text = body[start:end]
+        after = body[end] if end < len(body) else ""
+        before = body[start - 1] if start > 0 else ""
+        if after and (
+            any(after == c and text.count(o) > text.count(c) for o, c in _PAIRED_MARKS)
+            or (after in _SYMMETRIC_MARKS and text.count(after) % 2 == 1)
+        ):
+            end += 1
+        elif before and (
+            any(before == o and text.count(c) > text.count(o) for o, c in _PAIRED_MARKS)
+            or (before in _SYMMETRIC_MARKS and text.count(before) % 2 == 1)
+        ):
+            start -= 1
+        else:
+            return start, end
+
+
 class EntityDeclaration(BaseModel):
     """One `entities:` item of a document."""
 

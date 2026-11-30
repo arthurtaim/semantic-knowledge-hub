@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import time
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Sequence
@@ -46,6 +47,22 @@ POLICY_VERSION = "ext-v1"  # part of the page cache key: cached fragments do not
 MAX_QUERIES = 2
 FOCUSED_PAGE_FRAGMENTS = 3
 T = TypeVar("T")
+
+
+_TRAILING_WORD = re.compile(r"\s\S*\Z")
+
+
+def _clip(text: str, limit: int) -> str:
+    """Cut a fragment at a whitespace boundary. A token (no whitespace) straddling the cut is dropped whole: a prefix
+    shorter than its masking pattern (`glpat-` + 15 characters) would otherwise reach the prompt unmasked — the passage
+    is masked AFTER this cut (DEF-06, post-audit)."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if text[limit].isspace():
+        return cut.rstrip()
+    trailing = _TRAILING_WORD.search(cut)
+    return cut[: trailing.start()].rstrip() if trailing else ""
 
 
 @dataclass(frozen=True)
@@ -426,7 +443,9 @@ class ExternalEvidenceService:
             for count, frag in best[: FOCUSED_PAGE_FRAGMENTS if result.focused else 2]:
                 if len(selected) >= self.limits.fragments or budget <= 0:
                     break
-                text = frag.text[: min(1500, budget)]
+                text = _clip(frag.text, min(1500, budget))
+                if not text:
+                    continue
                 budget -= len(text)
                 selected.append(
                     ExternalFragment(

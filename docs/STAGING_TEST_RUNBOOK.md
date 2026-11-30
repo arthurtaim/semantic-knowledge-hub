@@ -99,7 +99,8 @@ SKH_LIVE_TESTS=1 make test-live      # read-only smoke: статус, списо
 | A4 | Изменить документ в GitLab (через MR), «Синхронизировать сейчас» | новая ревизия, поиск находит новый текст | — |
 | A5 | Удалить тестовый документ в GitLab | пропал из каталога и поиска | — |
 | A6 | Пагинация | при числе файлов больше 100 все документы видны (keyset или offset) | — |
-| A7 | Неверный токен | ошибка авторизации, документы не показываются (fail closed) | — |
+| A7 | Неверный токен | «Интеграции» открываются: GitLab — «Ошибка» `gitlab_auth_failed` и что сделать (GITLAB_TOKEN_FILE); остальные интеграции видны; документы не показываются (fail closed) | — |
+| A7b | Неверный `GITLAB_KNOWLEDGE_PATH` | GitLab — «Ошибка» `gitlab_knowledge_path_not_found` с именем каталога и ветки; синхронизация называет каталог; документы не показываются | `/api/integrations/status` |
 | A8 | Временно закрыть egress к GitLab | документы помечены «могут быть устаревшими», статус `stale` | — |
 | A9 | Confluence MCP | «Подключено», `target=real`, инструменты сопоставлены; поиск только по разрешённому пространству | — |
 | A10 | Несовпадение `CONFLUENCE_MCP_TOOL_MAP` | понятная ошибка «инструмент не объявлен сервером» (`mcp_tool_missing`) | — |
@@ -146,7 +147,10 @@ make readiness      # Confluence REST: чтение пространства и 
 
 ## 6. Этап B — запись в GitLab (MR), только по отдельному разрешению
 1. Выдать токен с scope `api` (роль Developer). Убедиться, что `main` защищена: push запрещён, merge только через MR.
-2. `INTEGRATION_PROFILE=live_write_staging`, `GITLAB_PROPOSALS_ENABLED=true`, `APP_PUBLIC_URL=http://127.0.0.1:5173`, перезапуск.
+2. `INTEGRATION_PROFILE=live_write_staging`, `GITLAB_PROPOSALS_ENABLED=true`,
+   `GITLAB_WRITE_ALLOWED_PROJECT_IDS=<числовой ID тестового проекта>`, `APP_PUBLIC_URL=http://127.0.0.1:5173`, перезапуск.
+   Без `GITLAB_WRITE_ALLOWED_PROJECT_IDS` backend не стартует; проект с другим ID — отказ до записи
+   (`403 gitlab_write_target_not_allowed`).
 3. Сценарий изменения: предложение → «Готово к ревью» → «Отправить в GitLab» → в GitLab появились ветка
    `kb/update/<ID>-…`, один коммит с `Proposal-Id`, `Operation: update`, `Base-Revision`, MR `Draft:` в `main`.
    Описание содержит документ, причину и базовую ревизию.

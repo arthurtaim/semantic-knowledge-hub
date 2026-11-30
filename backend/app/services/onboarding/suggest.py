@@ -14,6 +14,7 @@ from app.adapters.ai.onboarding_protocol import OnboardingReply, parse_reply
 from app.domain.models import DocType, UserContext
 from app.domain.onboarding import Evidence, FieldSuggestion
 from app.domain.ru_dates import normalize_quote, quote_in_text
+from app.services.onboarding.analysis import sensitive_kinds
 
 if TYPE_CHECKING:
     from app.services.onboarding.service import OnboardingService
@@ -105,12 +106,20 @@ class OnboardingSuggester:
         notes: list[str] = []
         for row in rows:
             ai = json.loads(row["ai_json"] or "{}")
+            if service.is_closed(batch_id):  # cancelled meanwhile: no more staged text leaves (DEF-03/05)
+                states[row["id"]] = "skipped"
+                continue
             if (
                 row["parse_status"] not in ("parsed", "conflict")
                 or row["content"] is None
                 or row["outcome_json"]
             ):
                 states[row["id"]] = "skipped"
+                continue
+            # DEF-06: a likely secret — in the text OR in the file name, both go into the prompt — never reaches a model
+            if sensitive_kinds(row["content"]) or sensitive_kinds(row["path"]):
+                states[row["id"]] = "skipped"
+                notes.append("Файлы с вероятными секретами или персональными данными модели не отправляются.")
                 continue
             if ai.get("state") == "done":  # already suggested: not called again
                 states[row["id"]] = "done"
@@ -123,6 +132,9 @@ class OnboardingSuggester:
             request = self._request(row["path"].rsplit("/", 1)[-1], row["content"], vocabulary)
             try:
                 reply = parse_reply(await provider.suggest_onboarding(request))
+                if service.is_closed(batch_id):  # cancelled while the model answered: its quotes are not kept
+                    states[row["id"]] = "skipped"
+                    continue
             except AIProviderError as exc:
                 states[row["id"]] = "failed"
                 service.store.set_ai(

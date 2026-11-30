@@ -35,6 +35,8 @@ LinkKind = Literal["wikilink", "related_id", "mention", "similar"]
 ResolveState = Literal["resolved", "in_batch", "missing", "ambiguous"]
 AiState = Literal["none", "done", "failed", "unavailable", "skipped"]
 EDITABLE_FIELDS = ("title", "type", "owner", "tags", "summary", "template_id", "related_ids")
+MAX_SELECTED_RELATIONS = 25
+MAX_RELATION_REASON = 500
 
 _ID_RE = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 
@@ -133,6 +135,8 @@ class ItemDecisions(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)  # EDITABLE_FIELDS only
     selected_links: list[str] | None = None  # CandidateLink.link_id; None = the defaults of the analysis
     selected_relations: list[str] | None = None  # RelationSuggestion.relation_id; None = none selected
+    # relation_id → why a CONTRADICTED relation is still right (required to select it, as in the M10 queue)
+    relation_reasons: dict[str, str] = Field(default_factory=dict)
     reviewed: bool = False
 
 
@@ -172,6 +176,8 @@ class ItemSummary(BaseModel):
     ai_state: AiState = "none"
     revision: int
     outcome: DraftOutcome | None = None
+    risky_markup: bool = False  # DEF-14: neutralised risky markup in the file (diagnostic `risky_markup`)
+    retryable: bool = False  # DEF-15: a failed parse whose bytes are kept — `POST …/reparse` can retry it
 
 
 class ItemDetail(ItemSummary):
@@ -245,7 +251,9 @@ class ItemPatch(BaseModel):
     operation: Operation | None = None
     fields: dict[str, Any] | None = None
     selected_links: list[str] | None = Field(default=None, max_length=200)
-    selected_relations: list[str] | None = Field(default=None, max_length=50)
+    # ≤ 25: every relation may bring two new entities, and a draft declares at most 50 (NewDocumentMetadata)
+    selected_relations: list[str] | None = Field(default=None, max_length=MAX_SELECTED_RELATIONS)
+    relation_reasons: dict[str, str] | None = Field(default=None, max_length=MAX_SELECTED_RELATIONS)
     reviewed: bool | None = None
 
     @field_validator("fields")
@@ -258,11 +266,29 @@ class ItemPatch(BaseModel):
             raise ValueError(f"not editable: {sorted(unknown)}")
         return value
 
+    @field_validator("relation_reasons")
+    @classmethod
+    def _reasons(cls, value: dict[str, str] | None) -> dict[str, str] | None:
+        if value is None:
+            return None
+        if any(len(k) > 64 or len(v) > MAX_RELATION_REASON for k, v in value.items()):
+            raise ValueError(f"relation reason longer than {MAX_RELATION_REASON} characters")
+        return value
+
 
 class SelectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item_ids: list[str] = Field(min_length=1, max_length=2000)
+
+
+class ReparseRequest(BaseModel):
+    """DEF-15: retry the parse of failed files whose bytes staging kept (`ItemSummary.retryable`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[str] = Field(min_length=1, max_length=200)
+    expected_revisions: dict[str, int] = Field(default_factory=dict, max_length=200)
 
 
 class PlannedItem(BaseModel):
@@ -322,6 +348,8 @@ class SuggestResult(BaseModel):
 
 __all__ = [
     "EDITABLE_FIELDS",
+    "MAX_RELATION_REASON",
+    "MAX_SELECTED_RELATIONS",
     "_ID_RE",
     "BatchCounts",
     "BatchListItem",
@@ -342,6 +370,7 @@ __all__ = [
     "ItemSummary",
     "OnboardingCapabilities",
     "PlannedItem",
+    "ReparseRequest",
     "SelectionRequest",
     "SuggestRequest",
     "SuggestResult",

@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections import deque
-from typing import Annotated, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,8 +32,15 @@ from app.domain.models import UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
 from app.errors import ApiError
 from app.services import entity_declarations as decl
-from app.services.entity_graph import Entity, EntityGraph, EntityRelation, EvidenceRef, GraphDiagnostic
-from app.services.proposals import compute_diff
+from app.services.entity_graph import (
+    DocRef,
+    Entity,
+    EntityGraph,
+    EntityRelation,
+    EvidenceRef,
+    GraphDiagnostic,
+)
+from app.services.proposals import MergedApproval, compute_diff
 
 router = APIRouter(prefix="/api/entity-graph", tags=["entity-graph"])
 
@@ -43,6 +52,11 @@ STATUS_LABELS = {"verified": "Подтверждено", "declared": "Объяв
 PAGE_DEFAULT, PAGE_MAX = 50, 200
 NEIGHBOURS_DEFAULT, NEIGHBOURS_MAX = 100, 200
 DEPTH_MAX, PATH_DEPTH_MAX = 2, 6
+IDS_MAX = 100  # `ids=` batch lookup of the entity list
+_ENTITY_ID_RE = re.compile(ENTITY_ID_PATTERN)
+# A NEW declaration proposed through this API meets the M10 bar for its quote (one sentence, audit O-12): an existing
+# document with such a quote keeps its relation (shown without the quote, with a warning), a new one is not accepted.
+PREVIEW_BLOCKING = frozenset({"entity_quote_crosses_sentence"})
 
 
 # --- DTOs ---------------------------------------------------------------------------------------------------------
@@ -60,7 +74,27 @@ class EntitySummaryOut(BaseModel):
     scope: str | None = None
 
 
-class EvidenceOut(BaseModel):
+class ProvenanceOut(BaseModel):
+    """Who owns the source document and when it was reviewed / changed — document facts of the reader's snapshot
+    only (null when the document does not say); nothing the snapshot does not hold is invented (DEF-19).
+
+    The approving merge request (R-7): set only on an EXACT match — the revision is the document's revision in the
+    reader's snapshot, exactly one merged draft recorded it as its merged revision, the text at that revision is the
+    draft's proposed text and the reader may read that draft. Otherwise all three are null — never guessed."""
+
+    owner: str | None = None
+    version: str | None = None
+    reviewed_at: date | None = None
+    metadata_updated_at: date | None = None  # front matter `updated_at`
+    updated_at: datetime | None = None  # time of the source revision (commit date / file mtime)
+    web_url: str | None = None  # this revision in GitLab, if configured
+    merge_request_url: str | None = None  # the MR that approved this revision
+    merge_proposal_id: str | None = None  # the SKH draft that carried it (`/drafts/{id}`)
+    # when SKH recorded this revision as the merge result (GitLab's own merge time is not stored)
+    merge_synced_at: datetime | None = None
+
+
+class EvidenceOut(ProvenanceOut):
     document_id: str
     document_title: str
     revision: str
@@ -96,7 +130,7 @@ class DiagnosticOut(BaseModel):
     candidates: list[str]
 
 
-class DocumentRefOut(BaseModel):
+class DocumentRefOut(ProvenanceOut):
     id: str
     title: str
     status: str
@@ -261,6 +295,21 @@ def _statuses(raw: str | None) -> frozenset[str]:
     return frozenset(STATUS_LABELS) if "all" in chosen else chosen
 
 
+def _ids(raw: str | None) -> frozenset[str] | None:
+    """`ids=` of the entity list: comma-separated entity ids, at most IDS_MAX. A malformed id is a 422 (it says
+    nothing about existence); an unknown or hidden one is just not in the result."""
+    if not raw:
+        return None
+    chosen = [i.strip() for i in raw.split(",") if i.strip()]
+    if not chosen or len(set(chosen)) > IDS_MAX or not all(_ENTITY_ID_RE.fullmatch(i) for i in chosen):
+        raise ApiError(
+            422,
+            "invalid_ids",
+            f"ids: до {IDS_MAX} идентификаторов сущностей вида ent:<вид>:<KEY> через запятую.",
+        )
+    return frozenset(chosen)
+
+
 def _predicates(raw: str | None) -> frozenset[str] | None:
     if not raw:
         return None
@@ -270,13 +319,22 @@ def _predicates(raw: str | None) -> frozenset[str] | None:
     return chosen
 
 
+Approvals = dict[tuple[str, str], MergedApproval]  # (document id, revision) → the MR that approved it (R-7)
+
+
 class _View:
-    """The reader's projection filtered by status (and predicate): what one request may show."""
+    """The reader's projection filtered by status (and predicate): what one request may show. `approvals` decorate
+    the provenance per request (R-7); they are never part of the cached projection."""
 
     def __init__(
-        self, graph: EntityGraph, statuses: frozenset[str], predicates: frozenset[str] | None = None
+        self,
+        graph: EntityGraph,
+        statuses: frozenset[str],
+        predicates: frozenset[str] | None = None,
+        approvals: Approvals | None = None,
     ) -> None:
         self.graph = graph
+        self.approvals: Approvals = approvals or {}
         self.entities = {k: e for k, e in graph.entities.items() if e.status in statuses}
         self.relations = [
             r
@@ -311,6 +369,7 @@ class _View:
     def evidence(self, ev: EvidenceRef) -> EvidenceOut:
         doc = self.graph.documents.get(ev.document_id)
         return EvidenceOut(
+            **_provenance(doc, self.approvals.get((ev.document_id, ev.revision))),
             document_id=ev.document_id,
             document_title=doc.title if doc else ev.document_id,
             revision=ev.revision,
@@ -356,6 +415,22 @@ class _View:
         return ent
 
 
+def _provenance(doc: DocRef | None, approval: MergedApproval | None = None) -> dict[str, Any]:
+    if doc is None:
+        return {}
+    return {
+        "owner": doc.owner,
+        "version": doc.version,
+        "reviewed_at": doc.reviewed_at,
+        "metadata_updated_at": doc.metadata_updated_at,
+        "updated_at": doc.updated_at,
+        "web_url": doc.web_url,
+        "merge_request_url": approval.merge_request_url if approval else None,
+        "merge_proposal_id": approval.proposal_id if approval else None,
+        "merge_synced_at": approval.synced_at if approval else None,
+    }
+
+
 def _sort_key(ent: Entity) -> tuple[int, str, str]:
     return (KIND_ORDER.get(ent.kind, 99), ent.canonical_name.casefold(), ent.id)
 
@@ -365,15 +440,33 @@ def _encode(key: tuple[int, str, str]) -> str:
 
 
 def _decode(cursor: str) -> tuple[int, str, str]:
+    """A cursor is exactly what `_encode` writes — `[kind order, name, id]` — or a 422: never coerced, so a float
+    overflow (`1e400`, `Infinity`), NaN, a bool or a string number cannot reach `int()` (DEF-18)."""
+    invalid = ApiError(422, "invalid_cursor", "Некорректный курсор страницы.")
     try:
         raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-        return int(raw[0]), str(raw[1]), str(raw[2])
-    except (ValueError, TypeError, IndexError, KeyError) as exc:
-        raise ApiError(422, "invalid_cursor", "Некорректный курсор страницы.") from exc
+    except ValueError as exc:  # bad base64 (binascii.Error), bad UTF-8, bad JSON
+        raise invalid from exc
+    if not (
+        isinstance(raw, list)
+        and len(raw) == 3
+        and type(raw[0]) is int
+        and isinstance(raw[1], str)
+        and isinstance(raw[2], str)
+    ):
+        raise invalid
+    return raw[0], raw[1], raw[2]
 
 
 async def _graph(container: Container, user: UserContext) -> EntityGraph:
     return await container.entity_graph.graph(user)
+
+
+async def _approvals(container: Container, user: UserContext, graph: EntityGraph) -> Approvals:
+    """The approving MRs of the projection's document revisions for THIS reader, looked up per request (R-7)."""
+    return await container.proposals.merged_approvals(
+        user, {(d.id, d.revision) for d in graph.documents.values()}
+    )
 
 
 # --- routes -------------------------------------------------------------------------------------------------------
@@ -410,15 +503,29 @@ async def entities(
     status: Annotated[str | None, Query(max_length=60)] = None,
     cursor: Annotated[str | None, Query(max_length=400)] = None,
     limit: Annotated[int, Query(ge=1)] = PAGE_DEFAULT,
+    ids: Annotated[str | None, Query(max_length=IDS_MAX * 101)] = None,
+    predicate: Annotated[str | None, Query(max_length=200)] = None,
 ) -> EntityPageOut:
+    """`ids` — a batch lookup (≤ 100 entity ids, comma-separated): ids the reader cannot see, or that do not exist,
+    are simply absent. `predicate` — only entities with at least one relation of that type (comma list: any of them)
+    visible to the reader under `status`. Both narrow the same sorted, cursor-paged list as the other filters."""
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status))
+    wanted = _ids(ids)
+    chosen = _predicates(predicate)
+    related = (
+        {end for r in view.relations if r.predicate in chosen for end in (r.subject_id, r.object_id)}
+        if chosen is not None
+        else None
+    )
     needle = normalize_label(q)
     rows = sorted(
         (
             e
             for e in view.entities.values()
             if (kind is None or e.kind == kind.value)
+            and (wanted is None or e.id in wanted)
+            and (related is None or e.id in related)
             and (
                 not needle or any(needle in normalize_label(x) for x in (e.canonical_name, e.key, *e.aliases))
             )
@@ -450,6 +557,7 @@ async def entity_detail(
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status))
     ent = view.get(entity)
+    view.approvals = await _approvals(container, user, graph)
     relations = [
         RelationOut(
             id=r.id,
@@ -470,6 +578,7 @@ async def entity_detail(
         relations=relations,
         documents=[
             DocumentRefOut(
+                **_provenance(graph.documents[d], view.approvals.get((d, graph.documents[d].revision))),
                 id=d,
                 title=graph.documents[d].title,
                 status=graph.documents[d].status,
@@ -500,6 +609,7 @@ async def neighbours(
     graph = await _graph(container, user)
     view = _View(graph, _statuses(status), _predicates(predicate))
     focus = view.get(entity)
+    view.approvals = await _approvals(container, user, graph)
     depth, limit = min(depth, DEPTH_MAX), min(limit, NEIGHBOURS_MAX)
     seen, order = {focus.id}, []
     frontier = deque([(focus.id, 0)])
@@ -514,11 +624,21 @@ async def neighbours(
                 order.append(other)
                 frontier.append((other, level + 1))
     page = order[cursor : cursor + limit]
-    ids = {focus.id, *page}
+    # A page carries every edge whose ends are the focus or nodes of this or an EARLIER page, with at least one end
+    # on this page: paging through the neighbourhood delivers each edge exactly once and none is lost between
+    # nodes of different pages (DEF-17). The first page is the focus plus its nodes, as before.
+    held = {focus.id, *order[: cursor + limit]}
+    fresh = set(page) if cursor else {focus.id, *page}
     next_cursor = cursor + limit if cursor + limit < len(order) else None
     return SubgraphOut(
         nodes=[view.summary(focus), *(view.summary(view.entities[i]) for i in page)],
-        edges=[view.edge(r) for r in view.relations if r.subject_id in ids and r.object_id in ids],
+        edges=[
+            view.edge(r)
+            for r in view.relations
+            if r.subject_id in held
+            and r.object_id in held
+            and (r.subject_id in fresh or r.object_id in fresh)
+        ],
         focus=focus.id,
         total_nodes=len(order) + 1,
         partial=next_cursor is not None,
@@ -557,6 +677,7 @@ async def path(
                 frontier.append((other, level + 1))
     if goal.id not in previous:
         return PathOut(found=False, nodes=[], edges=[], generation=graph.generation)
+    view.approvals = await _approvals(container, user, graph)
     chain: list[EntityRelation] = []
     nodes = [goal.id]
     node = goal.id
@@ -630,7 +751,8 @@ async def _prepare(
             issues += [
                 IssueOut(code=d.code, severity=d.severity, message=d.message, field=d.field)
                 for d in result.diagnostics
-                if d.severity == "error" and (d.code, d.field, d.label) not in before
+                if (d.severity == "error" or d.code in PREVIEW_BLOCKING)
+                and (d.code, d.field, d.label) not in before
             ]
             after = _View(result.after, frozenset(STATUS_LABELS))
             new_entities = [after.summary(result.after.entities[i]) for i in result.new_entities]

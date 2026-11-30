@@ -199,3 +199,85 @@ def test_the_model_reply_is_parsed_strictly() -> None:
             assert type(exc).__name__ == "AIProviderError"
         else:
             raise AssertionError(f"accepted {bad!r}")
+
+
+# --- release remediation (independent audit M8–M10): DEF-26 negation, DEF-27 sentence boundary ---------------------
+def _model_result(body: str, subject: str, predicate: str, obj: str, quote: str) -> object:
+    reply = {
+        "relations": [
+            {
+                "subject": subject,
+                "subject_kind": "integration" if subject.startswith("INT-") else "dataset",
+                "predicate": predicate,
+                "object": obj,
+                "object_kind": "attribute" if predicate == "has_attribute" else "dataset",
+                "confidence": 0.9,
+                "quote": quote,
+            }
+        ]
+    }
+    source = SourceText(document_id="DEMO-NEG-1", revision="rev-1", status="approved", title="Neg", body=body)
+    return asyncio.run(extract_model(source, Registry(), FakeModel(reply)))
+
+
+def test_def26_a_contraction_without_its_apostrophe_is_still_a_negation() -> None:
+    for body, quote in (
+        (
+            "# П\n\nINT-HR-FEED doesn't write to DATASET-LEDGER.\n",
+            "INT-HR-FEED doesn't write to DATASET-LEDGER",
+        ),
+        (
+            "# П\n\nINT-HR-FEED doesn’t write to DATASET-LEDGER.\n",
+            "INT-HR-FEED doesn’t write to DATASET-LEDGER",
+        ),
+        (
+            "# П\n\nINT-HR-FEED cannot write to DATASET-LEDGER.\n",
+            "INT-HR-FEED cannot write to DATASET-LEDGER",
+        ),
+    ):
+        result = _model_result(body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", quote)
+        assert not result.candidates, body  # type: ignore[attr-defined]
+        assert [u.reason for u in result.unsupported] == ["negated"], body  # type: ignore[attr-defined]
+
+
+def test_def26_a_negation_outside_the_models_quote_counts() -> None:
+    for body in (
+        "# П\n\nНеверно, что INT-HR-FEED записывает в DATASET-LEDGER.\n",
+        "# П\n\nIt is not true that INT-HR-FEED writes to DATASET-LEDGER.\n",
+    ):
+        quote = (
+            "INT-HR-FEED записывает в DATASET-LEDGER"
+            if "Неверно" in body
+            else "INT-HR-FEED writes to DATASET-LEDGER"
+        )
+        result = _model_result(body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", quote)
+        assert not result.candidates and [u.reason for u in result.unsupported] == ["negated"], body  # type: ignore[attr-defined]
+
+
+def test_def26_a_contrast_clause_keeps_the_positive_relation() -> None:
+    body = "# П\n\nINT-HR-FEED does not read from DATASET-OLD, but writes to DATASET-LEDGER.\n"
+    result = _model_result(body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", "writes to DATASET-LEDGER")
+    assert not result.candidates  # the quote does not name the subject: still not evidence  # type: ignore[attr-defined]
+    full = "INT-HR-FEED does not read from DATASET-OLD, but writes to DATASET-LEDGER"
+    result = _model_result(body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", full)
+    assert [(c.subject.label, c.predicate, c.object.label) for c in result.candidates] == [  # type: ignore[attr-defined]
+        ("INT-HR-FEED", "writes_to", "DATASET-LEDGER")
+    ]
+
+
+def test_def27_a_quote_glued_from_two_sentences_is_not_evidence() -> None:
+    body = "# П\n\nINT-HR-FEED записывает отчёты. DATASET-LEDGER ведёт другая команда.\n"
+    result = _model_result(
+        body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", "INT-HR-FEED записывает отчёты. DATASET-LEDGER"
+    )
+    assert not result.candidates  # type: ignore[attr-defined]
+    assert [u.reason for u in result.unsupported] == ["crosses_sentence"]  # type: ignore[attr-defined]
+
+
+def test_def27_a_longer_quote_is_narrowed_to_the_sentence_that_states_the_relation() -> None:
+    body = "# П\n\nПоток включён в ноябре. INT-HR-FEED записывает в DATASET-LEDGER каждую ночь.\n"
+    quote = "Поток включён в ноябре. INT-HR-FEED записывает в DATASET-LEDGER каждую ночь"
+    result = _model_result(body, "INT-HR-FEED", "writes_to", "DATASET-LEDGER", quote)
+    (cand,) = result.candidates  # type: ignore[attr-defined]
+    assert cand.excerpt == "INT-HR-FEED записывает в DATASET-LEDGER каждую ночь"  # the quote ∩ the sentence
+    assert body[cand.start_offset : cand.end_offset] == cand.excerpt
