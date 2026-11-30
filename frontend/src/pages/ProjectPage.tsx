@@ -19,8 +19,9 @@ import { BoardViewMenu, TaskBoard } from "../components/work/TaskBoard";
 import { TaskDetail } from "../components/work/TaskDetail";
 import { TaskFiltersBar } from "../components/work/TaskFiltersBar";
 import { TaskList } from "../components/work/TaskList";
-import { TrackerSheet } from "../components/work/TrackerPanel";
 import { WorkModeNote, workModeText } from "../components/work/WorkBits";
+import { ExtensionSlot } from "../extensions/ExtensionSlot";
+import { useExtensionSlot } from "../extensions/useExtensions";
 import { withParams } from "../lib/docsView";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { useWorkspace } from "../lib/useWorkspace";
@@ -71,8 +72,9 @@ import { useCompactRow } from "../lib/rowFit";
  * `capabilities.features.ai_proposals` (a planning-capable AI provider) AND the reader may write; the open proposal is
  * in the URL (`?proposal=WAP-…`). Without AI the button is simply absent — everything else works as before.
  *
- * «Внешний трекер» (M11-A, FAKE_ONLY) opens a sheet with the project's binding to a synthetic test tracker (or the
- * steps to connect one) for a reader who may write; while TRACKER_SYNC=disabled the sheet says so and nothing else.
+ * Optional extensions (src/extensions/registry.ts) add a toolbar button and its sheet through the `project_panel` slot,
+ * for a reader who may write — e.g. «Внешний трекер» of the Tracker Sync module (M11-A, FAKE_ONLY), which says so
+ * itself while TRACKER_SYNC=disabled. Without the module installed (GET /api/extensions) there is no button at all.
  */
 
 const PHONE = "(max-width: 719.98px)";
@@ -110,7 +112,9 @@ export function ProjectPage() {
   const changesParam = params.get("changes");
   const changesId = changesParam && /^WCP-[0-9a-f]{16}$/.test(changesParam) ? changesParam : null;
   const [planning, setPlanning] = useState(false);
-  const [tracker, setTracker] = useState(false);
+  // The open `project_panel` of an optional extension (its id), e.g. «Внешний трекер».
+  const [extensionPanel, setExtensionPanel] = useState<string | null>(null);
+  const extensionPanels = useExtensionSlot("project_panel");
   const phone = useMediaQuery(PHONE);
   const medium = useMediaQuery(MEDIUM);
   const smallPhone = useMediaQuery(SMALL_PHONE);
@@ -469,9 +473,11 @@ export function ProjectPage() {
                   <span className="button__label">План с ассистентом</span>
                 </Button>
               ) : null}
-              <Button icon="integrations" className="button--collapsible button--with-icon" onClick={() => setTracker(true)} aria-label="Внешний трекер">
-                <span className="button__label">Внешний трекер</span>
-              </Button>
+              {extensionPanels.map((panel) => (
+                <Button key={panel.id} icon={panel.icon} className="button--collapsible button--with-icon" onClick={() => setExtensionPanel(panel.id)} aria-label={panel.label}>
+                  <span className="button__label">{panel.label}</span>
+                </Button>
+              ))}
               <Button variant="primary" icon="plus" className="button--collapsible button--with-icon" onClick={() => setCreating({ parent: null })}>
                 <span className="button__label">Задача</span>
               </Button>
@@ -620,7 +626,17 @@ export function ProjectPage() {
           }}
         />
       ) : null}
-      {tracker ? <TrackerSheet project={project} onClose={() => setTracker(false)} onChanged={() => void ws.refresh()} /> : null}
+      {extensionPanel ? (
+        <ExtensionSlot
+          name="project_panel"
+          only={extensionPanel}
+          props={{ project, onClose: () => setExtensionPanel(null), onChanged: () => void ws.refresh() }}
+          onError={(id) => {
+            setExtensionPanel(null);
+            say("danger", `Модуль «${extensionPanels.find((panel) => panel.id === id)?.label ?? id}» не загрузился. Обновите страницу и попробуйте снова.`);
+          }}
+        />
+      ) : null}
       {creating ? (
         <TaskCreateSheet
           project={project}

@@ -31,6 +31,7 @@ import {
   LINK_RELATION_LABEL,
   shortRevision,
 } from "../../lib/work";
+import { ExtensionSlot } from "../../extensions/ExtensionSlot";
 import { AnswerMarkdown } from "../AnswerMarkdown";
 import { Notice } from "../Feedback";
 import { When } from "../When";
@@ -39,7 +40,6 @@ import { Icon } from "../ui/Icon";
 import { InlineDate, InlineText } from "./InlineEdit";
 import { SchedulePreviewInline, type ScheduleRequest } from "./SchedulePreviewDialog";
 import { TaskDocuments } from "./TaskDocuments";
-import { TaskTrackerBadges } from "./TrackerPanel";
 import { AssigneeName, AssigneeOptions, PriorityMark, TaskFlags, TaskStatusMark } from "./WorkBits";
 
 /*
@@ -108,7 +108,7 @@ export function TaskDetail(props: TaskDetailProps) {
           )}
         </Title>
         <TaskFlags task={task} keyOf={keyOf} today={today} />
-        <TaskTrackerBadges taskId={task.id} version={task.version} />
+        <ExtensionSlot name="task_badges" props={{ taskId: task.id, version: task.version }} />
       </header>
 
       <dl className="task-props">

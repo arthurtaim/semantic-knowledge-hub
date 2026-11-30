@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, api } from "../../api/client";
+import type { ApiError } from "../../api/client";
+import type { WorkProject } from "../../api/types";
+import { ErrorState, Notice } from "../../components/Feedback";
+import { SidePanel, useSidePanelMode } from "../../components/shell/SidePanel";
+import { When } from "../../components/When";
+import { Button } from "../../components/ui/Button";
+import { Icon } from "../../components/ui/Icon";
+import { toApiError } from "../../lib/useWorkspace";
+import { trackerApi } from "./api";
 import type {
   TaskTrackerBadge,
   TrackerAdapterId,
@@ -24,14 +32,8 @@ import type {
   TrackerStatus,
   TrackerSyncState,
   TrackerTickReport,
-  WorkProject,
-} from "../../api/types";
-import { toApiError } from "../../lib/useWorkspace";
-import { ErrorState, Notice } from "../Feedback";
-import { SidePanel, useSidePanelMode } from "../shell/SidePanel";
-import { When } from "../When";
-import { Button } from "../ui/Button";
-import { Icon } from "../ui/Icon";
+} from "./types";
+import "./tracker.css";
 
 /*
  * «Внешний трекер» (M11-A, FAKE_ONLY): the project's bindings to a SYNTHETIC test tracker — their state, a manual
@@ -150,7 +152,7 @@ export function TrackerPanel({ project, onChanged }: { project: ProjectRef; onCh
   const [round, setRound] = useState(0);
 
   const load = useCallback(() => {
-    api
+    trackerApi
       .trackerStatus()
       .then((next) => {
         setStatus(next);
@@ -260,7 +262,7 @@ function BindingCard({ connection, binding, canManage, round, onChanged }: Bindi
     setProblem(null);
     setNote(null);
     try {
-      setNote(tickText(await api.trackerSyncNow(connection.id)));
+      setNote(tickText(await trackerApi.trackerSyncNow(connection.id)));
       onChanged();
     } catch (err) {
       setProblem(toApiError(err));
@@ -274,7 +276,7 @@ function BindingCard({ connection, binding, canManage, round, onChanged }: Bindi
     setProblem(null);
     setNote(null);
     try {
-      await api.trackerSetBindingState(binding.id, next);
+      await trackerApi.trackerSetBindingState(binding.id, next);
       setNote(next === "paused" ? "Синхронизация привязки приостановлена." : "Синхронизация привязки возобновлена.");
       onChanged();
     } catch (err) {
@@ -404,9 +406,9 @@ function ConnectFlow({ project, onBound }: { project: ProjectRef; onBound: () =>
     setProblem(null);
     try {
       // A connection that exists already (the discovery failed before) is reused, never created twice.
-      const created = connection ?? (await api.trackerCreateConnection({ adapter_id: adapter }));
+      const created = connection ?? (await trackerApi.trackerCreateConnection({ adapter_id: adapter }));
       setConnection(created);
-      const found = await api.trackerDiscovery(created.id);
+      const found = await trackerApi.trackerDiscovery(created.id);
       setDiscovery(found);
       const first = found.spaces[0];
       setSpaceId(first?.id ?? "");
@@ -424,7 +426,7 @@ function ConnectFlow({ project, onBound }: { project: ProjectRef; onBound: () =>
     setBusy("bind");
     setProblem(null);
     try {
-      await api.trackerCreateBinding({
+      await trackerApi.trackerCreateBinding({
         connection_id: connection.id,
         project_id: project.id,
         remote_space_id: spaceId,
@@ -567,7 +569,7 @@ function ProfileStep({ binding, unitTypeId, step, onApproved }: ProfileStepProps
     setBusy("propose");
     setProblem(null);
     try {
-      setProfile(await api.trackerProposeProfile(binding.id, { unit_type_id: unitTypeId, template: true }));
+      setProfile(await trackerApi.trackerProposeProfile(binding.id, { unit_type_id: unitTypeId, template: true }));
     } catch (err) {
       setProblem(toApiError(err));
     } finally {
@@ -580,7 +582,7 @@ function ProfileStep({ binding, unitTypeId, step, onApproved }: ProfileStepProps
     setBusy("approve");
     setProblem(null);
     try {
-      await api.trackerApproveProfile(profile.id);
+      await trackerApi.trackerApproveProfile(profile.id);
       onApproved();
     } catch (err) {
       setProblem(toApiError(err));
@@ -657,7 +659,7 @@ function PreviewStep({ binding, onApplied }: { binding: TrackerBinding; onApplie
     setBusy("preview");
     setProblem(null);
     try {
-      const next = await api.trackerPreviewInitialSync(binding.id, {});
+      const next = await trackerApi.trackerPreviewInitialSync(binding.id, {});
       setPreview(next);
       setChosen(new Set()); // nothing is chosen by default
     } catch (err) {
@@ -682,7 +684,7 @@ function PreviewStep({ binding, onApplied }: { binding: TrackerBinding; onApplie
     setBusy("apply");
     setProblem(null);
     try {
-      const result = await api.trackerApplyInitialSync(binding.id, {
+      const result = await trackerApi.trackerApplyInitialSync(binding.id, {
         preview_id: preview.preview_id,
         fingerprint: preview.fingerprint,
         create_remote: picked.filter((r) => r.side === "local" && r.action === "create_remote" && r.task_id).map((r) => r.task_id as string),
@@ -806,7 +808,7 @@ function ConflictList({ bindingId, round, onResolved }: { bindingId: string; rou
   const [error, setError] = useState<ApiError | null>(null);
 
   const load = useCallback(() => {
-    api
+    trackerApi
       .trackerConflicts({ binding_id: bindingId, state: "open" })
       .then((next) => {
         setItems(next);
@@ -852,7 +854,7 @@ function ConflictItem({ conflict, onResolved }: { conflict: TrackerConflict; onR
     setBusy(action);
     setProblem(null);
     try {
-      await api.trackerResolveConflict(conflict.id, remoteTaskId ? { action, remote_task_id: remoteTaskId } : { action });
+      await trackerApi.trackerResolveConflict(conflict.id, remoteTaskId ? { action, remote_task_id: remoteTaskId } : { action });
       onResolved(); // the list is re-read with the status
     } catch (err) {
       setProblem(toApiError(err));
@@ -964,7 +966,7 @@ export function TaskTrackerBadges({ taskId, version }: { taskId: string; version
 
   useEffect(() => {
     let live = true;
-    api
+    trackerApi
       .taskTracker(taskId)
       .then((items) => {
         if (live) setLoaded({ taskId, items: Array.isArray(items) ? items : [] });

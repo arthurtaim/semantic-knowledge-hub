@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { forgetPanelConversations } from "./components/DocumentAssistant";
+import { forgetExtensions } from "./extensions/useExtensions";
 import { clearConversation } from "./lib/conversation";
 import { forgetDocumentTree } from "./lib/useDocumentTree";
 
@@ -13,6 +14,8 @@ afterEach(() => {
   forgetPanelConversations();
   // The documents tree is shared between views and pages; every test asks its own mocked API.
   forgetDocumentTree();
+  // GET /api/extensions is read once per page load; every test asks its own mocked API.
+  forgetExtensions();
 });
 
 // jsdom does not implement scrollIntoView.

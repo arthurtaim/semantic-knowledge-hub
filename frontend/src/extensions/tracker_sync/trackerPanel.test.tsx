@@ -1,6 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ExtensionInfo } from "../../api/types";
+import { mockApi, renderAt, renderRoutes, type MockRoute } from "../../__tests__/helpers";
+import { projectRoutes } from "../../__tests__/workFixtures";
+import { ProjectPage } from "../../pages/ProjectPage";
+import { TrackerPanel } from "./TrackerPanel";
 import type {
   TaskTrackerBadge,
   TrackerBinding,
@@ -10,11 +15,7 @@ import type {
   TrackerPreview,
   TrackerStatus,
   TrackerUnitType,
-} from "../api/types";
-import { TrackerPanel } from "../components/work/TrackerPanel";
-import { ProjectPage } from "../pages/ProjectPage";
-import { mockApi, renderAt, renderRoutes } from "./helpers";
-import { projectRoutes } from "./workFixtures";
+} from "./types";
 
 /* M11-A «Внешний трекер» (FAKE_ONLY): the sheet of the project page, the connect steps, the first-sync preview where
  * nothing is chosen by default, conflict decisions and the task card's labels. Synthetic data only. */
@@ -24,6 +25,21 @@ afterEach(() => {
 });
 
 const PROJECT = { id: "p1", key: "ARIS" };
+
+/** GET /api/extensions: the Tracker Sync module installed (TRACKER_SYNC=fake → enabled, disabled → disabled). */
+function installed(state: "enabled" | "disabled"): MockRoute {
+  const item: ExtensionInfo = {
+    id: "tracker_sync",
+    title: "Синхронизация с внешними трекерами",
+    installed: true,
+    enabled: state === "enabled",
+    state,
+    version: "0.1.0",
+    capabilities: ["project_panel", "task_badges"],
+    message: "",
+  };
+  return { path: "/api/extensions", body: { items: [item] } };
+}
 const ROUTES = { "/projects/:key": <ProjectPage /> };
 
 const DISABLED: TrackerStatus = {
@@ -188,7 +204,7 @@ async function openPreview(onApply?: () => void) {
 describe("«Внешний трекер» (M11-A, FAKE_ONLY)", () => {
   it("is reached from the project toolbar; while TRACKER_SYNC=disabled it says so and nothing else", async () => {
     const user = userEvent.setup();
-    mockApi([{ path: "/api/tracker/status", body: DISABLED }, ...projectRoutes()]);
+    mockApi([installed("disabled"), { path: "/api/tracker/status", body: DISABLED }, ...projectRoutes()]);
     renderRoutes("/projects/ARIS?view=list", ROUTES);
     await user.click(await screen.findByRole("button", { name: "Внешний трекер" }));
     const sheet = await screen.findByRole("dialog", { name: "Внешний трекер" });
@@ -363,7 +379,7 @@ describe("the task card's tracker label", () => {
   };
 
   async function openTask(badges: TaskTrackerBadge[]) {
-    const calls = mockApi([{ path: "/api/tasks/t5/tracker", body: badges }, ...projectRoutes()]);
+    const calls = mockApi([installed("enabled"), { path: "/api/tasks/t5/tracker", body: badges }, ...projectRoutes()]);
     renderRoutes("/projects/ARIS?view=list&task=ARIS-5", ROUTES);
     const panel = await screen.findByRole("complementary", { name: "ARIS-5: Загрузчик" });
     await waitFor(() => expect(calls.some((c) => c.url === "/api/tasks/t5/tracker")).toBe(true));
