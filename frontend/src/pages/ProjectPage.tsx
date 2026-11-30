@@ -19,6 +19,7 @@ import { BoardViewMenu, TaskBoard } from "../components/work/TaskBoard";
 import { TaskDetail } from "../components/work/TaskDetail";
 import { TaskFiltersBar } from "../components/work/TaskFiltersBar";
 import { TaskList } from "../components/work/TaskList";
+import { TrackerSheet } from "../components/work/TrackerPanel";
 import { WorkModeNote, workModeText } from "../components/work/WorkBits";
 import { withParams } from "../lib/docsView";
 import { useMediaQuery } from "../lib/useMediaQuery";
@@ -69,6 +70,9 @@ import { useCompactRow } from "../lib/rowFit";
  * «План с ассистентом» (was «AI план»; Step 5, typed AI task-plan proposals) sits next to «Задача» only when the server reports
  * `capabilities.features.ai_proposals` (a planning-capable AI provider) AND the reader may write; the open proposal is
  * in the URL (`?proposal=WAP-…`). Without AI the button is simply absent — everything else works as before.
+ *
+ * «Внешний трекер» (M11-A, FAKE_ONLY) opens a sheet with the project's binding to a synthetic test tracker (or the
+ * steps to connect one) for a reader who may write; while TRACKER_SYNC=disabled the sheet says so and nothing else.
  */
 
 const PHONE = "(max-width: 719.98px)";
@@ -106,6 +110,7 @@ export function ProjectPage() {
   const changesParam = params.get("changes");
   const changesId = changesParam && /^WCP-[0-9a-f]{16}$/.test(changesParam) ? changesParam : null;
   const [planning, setPlanning] = useState(false);
+  const [tracker, setTracker] = useState(false);
   const phone = useMediaQuery(PHONE);
   const medium = useMediaQuery(MEDIUM);
   const smallPhone = useMediaQuery(SMALL_PHONE);
@@ -464,6 +469,9 @@ export function ProjectPage() {
                   <span className="button__label">План с ассистентом</span>
                 </Button>
               ) : null}
+              <Button icon="integrations" className="button--collapsible button--with-icon" onClick={() => setTracker(true)} aria-label="Внешний трекер">
+                <span className="button__label">Внешний трекер</span>
+              </Button>
               <Button variant="primary" icon="plus" className="button--collapsible button--with-icon" onClick={() => setCreating({ parent: null })}>
                 <span className="button__label">Задача</span>
               </Button>
@@ -612,6 +620,7 @@ export function ProjectPage() {
           }}
         />
       ) : null}
+      {tracker ? <TrackerSheet project={project} onClose={() => setTracker(false)} onChanged={() => void ws.refresh()} /> : null}
       {creating ? (
         <TaskCreateSheet
           project={project}

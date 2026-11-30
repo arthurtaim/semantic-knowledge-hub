@@ -17,8 +17,13 @@ import { defineConfig, devices } from "@playwright/test";
  *   backend talks to the SCRIPTED MODEL double (backend/tests/support/scripted_model.py, docs/AI_NATIVE_TOOLS.md
  *   «Scripted model»). The double stands in for a model that chooses tools; it is not evidence about a real model.
  *   Without the variable these specs are not selected at all, so the ordinary suites stay as they are.
+ * - "tracker" (M11-A, only when E2E_TRACKER=1): e2e/tracker.spec.ts against a stack started here — an offline backend
+ *   with TRACKER_SYNC=fake (e2e/tracker-stack.sh, synthetic «Тестовый трекер A/B», FAKE_ONLY) on :8013 and a Vite
+ *   dev server on :5177. Passing here is NOT evidence about any real tracker.
  */
 const withGitLabStack = !process.env.E2E_SKIP_GITLAB_STACK;
+const withTrackerStack = Boolean(process.env.E2E_TRACKER);
+const TRACKER_SPEC = /tracker\.spec\.ts$/;
 const scriptedUrl = process.env.E2E_SCRIPTED_URL;
 const SCRIPTED_SPECS =
   /(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\.spec\.ts$/;
@@ -33,7 +38,25 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
     trace: "retain-on-failure",
   },
-  webServer: withGitLabStack
+  webServer: [
+    ...(withTrackerStack
+      ? [
+          {
+            command: "sh e2e/tracker-stack.sh",
+            url: "http://127.0.0.1:8013/api/health",
+            reuseExistingServer: false,
+            timeout: 90_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8013", FRONTEND_PORT: "5177" },
+            url: "http://127.0.0.1:5177",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
+    ...(withGitLabStack
     ? [
         {
           command: "cd ../backend && ../.venv/bin/python -m tests.support.gitlab_mock --port 8929",
@@ -68,15 +91,16 @@ export default defineConfig({
           timeout: 60_000,
         },
       ]
-    : undefined,
+    : []),
+  ],
   projects: [
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 } },
       grepInvert: /@mobile|@gitlab/,
-      testIgnore: SCRIPTED_SPECS,
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
     },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: SCRIPTED_SPECS },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC] },
     {
       name: "gitlab-mock",
       use: {
@@ -85,14 +109,27 @@ export default defineConfig({
         baseURL: "http://127.0.0.1:5175",
       },
       grep: /@gitlab(?!-mobile)/,
-      testIgnore: SCRIPTED_SPECS,
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
     },
     {
       name: "gitlab-mock-mobile",
       use: { ...devices["Pixel 7"], baseURL: "http://127.0.0.1:5175" },
       grep: /@gitlab-mobile/,
-      testIgnore: SCRIPTED_SPECS,
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
     },
+    ...(withTrackerStack
+      ? [
+          {
+            name: "tracker",
+            use: {
+              ...devices["Desktop Chrome"],
+              viewport: { width: 1360, height: 900 },
+              baseURL: "http://127.0.0.1:5177",
+            },
+            testMatch: TRACKER_SPEC,
+          },
+        ]
+      : []),
     ...(scriptedUrl
       ? [
           {

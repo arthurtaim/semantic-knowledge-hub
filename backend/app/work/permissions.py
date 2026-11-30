@@ -25,6 +25,13 @@ Two layers, both server-side:
    - `disabled`: TASK_SYSTEM=disabled.
 
 Neither layer ever reads a role, actor or user id from a request body, query or header.
+
+M11 (docs/M11_TRACKER_SYNC_ARCHITECTURE.md §2, owner decision 9.1): a third, MACHINE principal — the integration
+principal of ONE external-tracker connection — exists only when the sync worker builds it on the server
+(`WorkPrincipal.integration`); no HTTP dependency ever sets it. It may only `create_task` / `edit_task`, only in the
+`local_operator` and `membership` modes (never read-only, never the shared-login demo stand), and WorkService
+additionally requires an ACTIVE binding of that connection to the project (`TaskWriteObserver.authorize`). The rules
+for people are unchanged.
 """
 
 from __future__ import annotations
@@ -92,6 +99,20 @@ LABELS = {
 }
 
 
+# What the integration principal may ever do (and WorkService narrows the fields further).
+INTEGRATION_ACTIONS = frozenset({Action.create_task, Action.edit_task})
+INTEGRATION_MODES = frozenset({WorkAccessMode.local_operator, WorkAccessMode.membership})
+
+
+@dataclass(frozen=True)
+class IntegrationActor:
+    """The external-tracker connection a server-built principal acts for, plus the sync engine's bookkeeping for
+    the observer (`context`, opaque to the work module)."""
+
+    connection_id: str
+    context: object = None
+
+
 @dataclass(frozen=True)
 class WorkPrincipal:
     """Who acts, derived on the server: the resolved identity plus request facts (never client claims)."""
@@ -103,6 +124,8 @@ class WorkPrincipal:
     # The documents this identity may see NOW (its knowledge snapshot), resolved by the API layer for the request;
     # task ↔ document links are shown and counted only against it. None = not resolved (no document facts shown).
     documents: DocumentScope | None = None
+    # M11: set ONLY by the tracker sync worker (never from a request); see the module docstring.
+    integration: IntegrationActor | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +164,10 @@ class WorkAccessGate:
         mode = self.effective_mode(principal)
         if mode == WorkAccessMode.disabled:
             return False
+        if (
+            principal.integration is not None
+        ):  # M11 machine principal: narrow, and never on a public/read-only stand
+            return mode in INTEGRATION_MODES and action in INTEGRATION_ACTIONS
         if mode in (WorkAccessMode.local_operator, WorkAccessMode.shared_login):
             return principal.user.is_demo  # the server-defined operator only; never another actor
         if mode == WorkAccessMode.read_only:

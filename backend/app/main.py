@@ -30,6 +30,7 @@ from app.api import (
     template_apply,
     template_studio,
     templates,
+    tracker,
     work,
 )
 from app.api.features import feature_gate
@@ -83,7 +84,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.confluence_connector,
             counts,
         )
+        if container.tracker is not None:
+            container.tracker.start()  # M11 FAKE_ONLY background sync (TRACKER_SYNC=fake, interval > 0)
         yield
+        if container.tracker is not None:
+            await container.tracker.stop()
         container.close()
 
     app = FastAPI(
@@ -131,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         template_apply.router,
         ai.router,
         work.router,
+        tracker.router,
     ):
         app.include_router(router)
     # DEF-53: M8 / M9 / M10 can be switched off per stand; every route of a disabled feature answers 503.

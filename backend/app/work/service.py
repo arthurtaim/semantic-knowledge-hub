@@ -101,6 +101,7 @@ from app.work.models import (
     WorkLimits,
     WorkProposalApplyResult,
 )
+from app.work.observer import TaskWriteEvent, TaskWriteObserver
 from app.work.permissions import LABELS, WorkAccessGate, WorkAccessMode, WorkPrincipal
 
 logger = logging.getLogger("skh.work")
@@ -115,6 +116,35 @@ PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 # A database row or a plain mapping with the same column names.
 RowLike = sqlite3.Row | Mapping[str, Any]
 TASK_SORTS = ("key", "title", "status", "priority", "start_date", "due_date", "updated_at", "sort_order")
+# M11: the ONLY task fields an external-tracker integration principal may set (owner decision 9.1). Hierarchy, FS,
+# milestones, locks, estimates, ordering and archiving stay with people — imported data cannot widen this.
+INTEGRATION_TASK_FIELDS = frozenset(
+    {"title", "description", "status", "priority", "assignee_id", "start_date", "end_exclusive", "due_date"}
+)
+
+
+def _refuse_integration(principal: WorkPrincipal, what: str) -> None:
+    """Archive / restore never propagate automatically (owner decision 9.7, `flag_only`)."""
+    if principal.integration is not None:
+        raise ApiError(
+            403,
+            "forbidden",
+            "Синхронизация не архивирует и не восстанавливает задачи.",
+            {"reason": f"integration_{what}"},
+        )
+
+
+def _check_integration_fields(principal: WorkPrincipal, given: Iterable[str]) -> None:
+    if principal.integration is None:
+        return
+    extra = sorted(set(given) - INTEGRATION_TASK_FIELDS - {"expected_version"})
+    if extra:
+        raise ApiError(
+            403,
+            "forbidden",
+            "Синхронизация с внешним трекером не может менять эти поля задачи.",
+            {"reason": "integration_field_not_allowed", "fields": extra},
+        )
 
 
 # --- small helpers ---------------------------------------------------------------------------------------------
@@ -410,8 +440,11 @@ class WorkService:
         default_timezone: str = "Europe/Moscow",
         preview_ttl_seconds: int = 900,
         now: Callable[[], datetime] | None = None,
+        observer: TaskWriteObserver | None = None,
     ) -> None:
         self._database = db
+        # M11 seam (app/work/observer.py): None unless TRACKER_SYNC is enabled — then behaviour is unchanged.
+        self.observer = observer
         self.gate = gate
         self.directory = AssigneeDirectory(operator)
         self.default_timezone = default_timezone
@@ -489,6 +522,10 @@ class WorkService:
         project = self._lookup_project(conn, ref)
         if project is None:
             raise _not_found("Проект не найден.")
+        if principal.integration is not None:
+            self._authorize_integration(conn, principal, project["id"], "Проект не найден.")
+            self.gate.check(principal, action, None)
+            return project, None
         role = self._role(conn, principal, project["id"])
         if self.gate.role_based() and role is None:
             raise _not_found("Проект не найден.")  # not a member: the project is invisible, not «forbidden»
@@ -504,11 +541,23 @@ class WorkService:
         project = store.get_project(conn, task["project_id"])
         if project is None:
             raise _not_found("Задача не найдена.")
+        if principal.integration is not None:
+            self._authorize_integration(conn, principal, project["id"], "Задача не найдена.")
+            self.gate.check(principal, action, None)
+            return task, project, None
         role = self._role(conn, principal, project["id"])
         if self.gate.role_based() and role is None:
             raise _not_found("Задача не найдена.")
         self.gate.check(principal, action, role)
         return task, project, role
+
+    def _authorize_integration(
+        self, conn: sqlite3.Connection, principal: WorkPrincipal, project_id: str, hidden: str
+    ) -> None:
+        """M11: an integration principal sees ONLY projects its connection is actively bound to (else «not found»,
+        like any project a principal may not see)."""
+        if self.observer is None or not self.observer.authorize(conn, principal, project_id):
+            raise _not_found(hidden)
 
     def _check_global(self, principal: WorkPrincipal, action: Action) -> None:
         """Actions without a project (list, create project, capabilities): in membership mode any real identity the
@@ -686,9 +735,11 @@ class WorkService:
         correlation_id: str | None = None,
         at: str | None = None,
     ) -> None:
+        stamp = at or self._now_iso()
+        correlation = correlation_id or principal.request_id
         store.insert_audit(
             conn,
-            at=at or self._now_iso(),
+            at=stamp,
             actor_id=principal.user.user_id,
             operation=operation,
             entity_type=entity_type,
@@ -696,9 +747,23 @@ class WorkService:
             project_id=project_id,
             task_id=task_id,
             related_task_id=related_task_id,
-            correlation_id=correlation_id or principal.request_id,
+            correlation_id=correlation,
             changes=changes or {},
         )
+        if entity_type == "task" and task_id is not None and self.observer is not None:
+            # M11: the outbox / inbound bookkeeping joins THIS transaction (an error rolls the task change back).
+            self.observer.task_written(
+                conn,
+                TaskWriteEvent(
+                    principal,
+                    operation,
+                    task_id,
+                    project_id,
+                    correlation,
+                    stamp,
+                    grouped=correlation_id is not None,
+                ),
+            )
 
     @staticmethod
     def _replay(
@@ -1128,6 +1193,7 @@ class WorkService:
 
     def create_task(self, principal: WorkPrincipal, project_ref: str, body: TaskCreate) -> TaskOut:
         request_hash = _hash(body.model_dump(mode="json", exclude={"client_request_id"}))
+        _check_integration_fields(principal, body.model_fields_set)
         with self.db.write() as conn:
             project, _ = self._project_for(conn, principal, project_ref, Action.create_task)
             scope = f"task_create:{project['id']}"
@@ -1219,6 +1285,7 @@ class WorkService:
             return out
 
     def update_task(self, principal: WorkPrincipal, ref: str, body: TaskUpdate) -> TaskOut:
+        _check_integration_fields(principal, body.model_fields_set)
         with self.db.write() as conn:
             task, project, _ = self._task_for(conn, principal, ref, Action.edit_task)
             if int(task["version"]) != body.expected_version:
@@ -1395,6 +1462,7 @@ class WorkService:
     def archive_task(
         self, principal: WorkPrincipal, ref: str, expected_version: int, cascade: bool
     ) -> TaskArchiveResult:
+        _refuse_integration(principal, "archive")
         with self.db.write() as conn:
             task, project, _ = self._task_for(conn, principal, ref, Action.edit_task)
             if int(task["version"]) != expected_version:
@@ -1520,6 +1588,7 @@ class WorkService:
             )
 
     def restore_task(self, principal: WorkPrincipal, ref: str, expected_version: int) -> TaskOut:
+        _refuse_integration(principal, "restore")
         with self.db.write() as conn:
             task, project, _ = self._task_for(conn, principal, ref, Action.edit_task)
             if int(task["version"]) != expected_version:

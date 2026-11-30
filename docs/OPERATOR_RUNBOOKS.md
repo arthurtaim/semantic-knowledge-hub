@@ -82,3 +82,48 @@ The index is derived data — a "bad generation" is fixed by fixing its input, n
 `GET /api/links/diagnostics` lists unresolved WikiLinks: `missing` (target deleted or not visible),
 `title_link` / `ambiguous_title` (written by title, with candidates). Fix through a change proposal: replace
 with `[[ID|название]]` chosen from the candidates; never point a link at a lookalike document.
+
+## 8. External task-tracker sync (M11-A, FAKE_ONLY)
+
+Only the synthetic trackers exist («Тестовый трекер A/B»). No real tracker is connected; the questions for a real
+one are in `docs/M11_SBERTRACK_DISCOVERY.md`. Architecture: `docs/M11_TRACKER_SYNC_ARCHITECTURE.md`.
+
+**Enable locally (synthetic only).** `TRACKER_SYNC=fake` (optionally `TRACKER_SYNC_INTERVAL_SECONDS=0` for manual
+ticks). The application refuses to start with `TRACKER_SYNC=fake` and `WORK_PUBLIC_EXPOSURE=true`: never enable it on
+the public demo stand. With `TRACKER_SYNC=disabled` (default) every stand runs exactly as before.
+
+**Connect a project** (project page → «Внешний трекер», operator only): choose test tracker A or B → space, unit type,
+direction → «Использовать синтетический профиль» → read the report (errors block approval; lossiness and warnings are
+facts to accept) → approve → «Предпросмотр первой синхронизации» → tick ONLY the rows to export or import (nothing is
+pre-selected; demo tasks are flagged; a same-title row is a hint, link records only by explicit id pairs) → confirm.
+Nothing is copied before the confirmation.
+
+**Daily work.** «Синхронизировать сейчас» runs one tick. Everything that needs a person is in «Конфликты»:
+- *Изменено с обеих сторон* — «Оставить значение SKH» / «Взять значение трекера» / «Оставить как есть». Both values stay
+  until you decide; nothing is resolved by time.
+- *Неизвестен результат создания* — find the task in the tracker and «Связать с задачей трекера…» (by its id), or
+  «Подтвердить: не создано» only when you are sure it does not exist (a new create follows). While such a create is
+  open, unknown tracker tasks are not imported (they could be the same task).
+- *Схема трекера изменилась* — the binding is paused; prepare a new profile for the new schema, approve it, the queue
+  resumes. Nothing is applied with the old mapping.
+- *Нужно сопоставление / Потеря при преобразовании / Не проходит проверку / Переход запрещён процессом трекера* —
+  fix the cause (profile, task text, the step in the tracker), then «Повторить».
+- *Задача пропала в трекере / Перенесена / Задача SKH в архиве* — nothing is deleted or archived automatically;
+  «Отвязать» or «Оставить как есть».
+
+**Groups.** An AI plan, a Gantt apply, an M7 change-set and the first export are checked AS A WHOLE before anything is
+sent: if one task fails (too long a title, a status the tracker's process cannot reach, an open conflict…), nothing of
+the group goes out and the binding card says «задержана проверкой группы». Fix that task (or «Повторить» its conflict)
+and the whole group is checked again. A network failure while a passed group is being sent can leave it partial —
+the card shows «отправлено N из M» and the rest follows on the next ticks; there is no transaction across tasks.
+
+**Rollback.** (1) Functional: `TRACKER_SYNC=disabled` and restart — no observer, no worker, the tables stay unused.
+(2) Code: stop the backend, `python -m app.tools.work_db downgrade-tracker --yes` (backs up first, drops ONLY the v5
+tables, returns `work.sqlite3` to v4), start the previous version. (3) The synthetic trackers' own state is in
+`TRACKER_FAKE_STATE_DIR` (one JSON file per connection) and can simply be deleted.
+
+**Note for a stand rollback.** Migration v5 is applied by any M11-capable version, even with `TRACKER_SYNC=disabled`.
+A rollback of the demo stand to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`) must
+run `python -m app.tools.work_db downgrade-tracker --yes` against `work.sqlite3` first, or the previous version refuses
+the newer schema at start.
+

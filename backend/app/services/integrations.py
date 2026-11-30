@@ -12,6 +12,7 @@ from app.adapters.search.base import SearchProvider
 from app.adapters.tasks.base import TaskSystemAdapter
 from app.config import Settings
 from app.domain.models import IntegrationAccess, IntegrationsResponse, IntegrationStatus, IntegrationTarget
+from app.tracker.module import TrackerModule, disabled_status
 
 
 def gitlab_placeholder_status(settings: Settings) -> IntegrationStatus:
@@ -40,8 +41,10 @@ class IntegrationService:
         proposal_publisher: ProposalPublisher,
         confluence_publisher: ConfluencePublisher,
         tasks: TaskSystemAdapter,
+        tracker: TrackerModule | None = None,
     ) -> None:
         self._settings = settings
+        self._tracker = tracker
         self._repository = repository
         self._search = search
         self._ai = ai
@@ -76,6 +79,8 @@ class IntegrationService:
                 return s.target_kind(s.confluence_mcp_url), "read"
             case "task_system":
                 return "local", self._tasks.access  # the built-in M6 module, never an external service
+            case "task_tracker_sync":
+                return "mock", "read_write"  # FAKE_ONLY synthetic trackers; a real tracker is never claimed
             case "confluence_publisher":
                 pub = self._confluence_publisher
                 if not pub.enabled:
@@ -95,6 +100,7 @@ class IntegrationService:
                 await self._proposal_publisher.status(),
                 await self._confluence_publisher.status(),
                 await self._tasks.status(),
+                self._tracker.status() if self._tracker is not None else disabled_status(),
             ]
         )
         now = datetime.now(UTC)

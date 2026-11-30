@@ -6,16 +6,22 @@ migrated and seeded with demo projects at start-up, so a missing WORK_STATE_PATH
 from __future__ import annotations
 
 import re
+from pathlib import Path
+
+import pytest
 
 from app.config import Settings
 from tests.conftest import PROJECT_ROOT
 
 GITLAB_STACK = PROJECT_ROOT / "frontend" / "e2e" / "gitlab-stack.sh"
+TRACKER_STACK = (
+    PROJECT_ROOT / "frontend" / "e2e" / "tracker-stack.sh"
+)  # M11-A browser E2E (TRACKER_SYNC=fake)
 
 
-def _exported() -> dict[str, str]:
+def _exported(script: Path = GITLAB_STACK) -> dict[str, str]:
     values: dict[str, str] = {}
-    for line in GITLAB_STACK.read_text(encoding="utf-8").splitlines():
+    for line in script.read_text(encoding="utf-8").splitlines():
         if not line.startswith("export "):
             continue
         for name, value in re.findall(r"([A-Z][A-Z0-9_]*)=(\"[^\"]*\"|'[^']*'|\S+)", line):
@@ -23,8 +29,9 @@ def _exported() -> dict[str, str]:
     return values
 
 
-def test_gitlab_e2e_stack_keeps_every_state_file_in_its_own_directory() -> None:
-    exported = _exported()
+@pytest.mark.parametrize("script", [GITLAB_STACK, TRACKER_STACK], ids=["gitlab", "tracker"])
+def test_gitlab_e2e_stack_keeps_every_state_file_in_its_own_directory(script: Path) -> None:
+    exported = _exported(script)
     state_settings = sorted(
         name.upper()
         for name in Settings.model_fields
@@ -33,8 +40,11 @@ def test_gitlab_e2e_stack_keeps_every_state_file_in_its_own_directory() -> None:
     assert "WORK_STATE_PATH" in state_settings
     for name in state_settings:
         assert name in exported, (
-            f"{name} is not set in gitlab-stack.sh: it would use the developer's ./workspace"
+            f"{name} is not set in {script.name}: it would use the developer's ./workspace"
         )
         assert exported[name].startswith("$STATE/"), (
             f"{name}={exported[name]} is outside the E2E state directory"
         )
+    if script == TRACKER_STACK:  # the synthetic trackers' own state too
+        assert exported["TRACKER_FAKE_STATE_DIR"].startswith("$STATE/")
+        assert exported["TRACKER_SYNC"] == "fake" and exported["APP_HOST"] == "127.0.0.1"
