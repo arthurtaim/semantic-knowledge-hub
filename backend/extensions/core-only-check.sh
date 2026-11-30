@@ -17,4 +17,4 @@ import importlib.util, sys
 assert importlib.util.find_spec("skh_tracker_sync") is None, "the Tracker Sync package is importable here"
 print("skh_tracker_sync: not installed (as required)")
 PY
-"$VENV/bin/python" -m pytest tests -p no:cacheprovider -q
+"$VENV/bin/python" -m pytest tests -p no:cacheprovider -o addopts="" -q
