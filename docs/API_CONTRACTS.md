@@ -974,3 +974,39 @@ document id. A contested relation declared in a file's YAML `entity_relations` a
 knowledge document could not be checked). The draft reason lists every contested relation on its own line; a draft
 with `origin=import` accepts a reason up to 64 000 characters (any other draft: 2000 — on save the STORED origin
 decides), and the MR description quotes the reason line by line up to 200 000 characters, saying so when it cuts.
+
+## Implemented contract (v0.13, M11-A external task-tracker sync — `docs/M11_TRACKER_SYNC_ARCHITECTURE.md`)
+
+All changes are additive. **FAKE_ONLY:** the only trackers are the synthetic «Тестовый трекер A/B»; no response ever
+reports a real tracker as connected. `TRACKER_SYNC=disabled` (default): `GET /api/tracker/status` answers
+`{enabled:false, mode:"disabled", real_tracker_connected:false, …}`, `GET /api/tasks/{id}/tracker` answers `[]`, every
+other route below answers `503 feature_unavailable`; nothing else in the API changes.
+
+Rights: the status and the task labels need `view_tasks` (labels follow the task's own visibility); every other route
+needs the new global action `manage_tracker_sync` AND, in the work gate, the single local operator (or a project admin
+in the team mode). The read-only / shared-login public stand and the integration principal are refused (`403`). No
+route accepts or builds the integration principal; it exists only inside the sync worker.
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /tracker/status` | `{enabled, mode: fake, fake_only: true, label: "Тестовый трекер (FAKE_ONLY)", real_tracker_connected: false, message, can_manage, connections[{id, title, adapter_id, adapter_label, kind: fake, fake_only, mode, state: active\|paused\|paused_auth\|disabled, pause_reason, last_sync_at, queue_depth, open_conflicts, bindings[{id, project_id, project_key, remote_space_id, direction, state: draft\|active\|paused\|paused_schema_changed\|disabled, pause_reason, create_unit_type_id, auto_export_new, auto_import_new, activated_at, profiles[{unit_type_id, version, state}], links}]}]}` | — |
+| `POST /tracker/connections` `{adapter_id: fake_a\|fake_b, title?}` | `201 {id, title, adapter_id, fake_only: true}` | `403`, `422` |
+| `GET /tracker/connections/{id}/discovery` | `{connection_id, fake_only, capabilities{adapter, fake_only, schema_version, capabilities{name: {state: supported\|unsupported\|unknown\|requires_permission, evidence, limits}}}, spaces[{id, code, title, unit_types[{id, title, schema_version, required_on_create[], fields[{name, type, required_on_create, max_length, values[], read_only}], states[], initial_state, actions[{code, from, to, required_fields[]}], template_available}]}]}` | `404`, `502 tracker_error` (`details.code`) |
+| `POST /tracker/connections/{id}/state` `{state: active\|paused\|disabled}` | `{id, state}` | `403`, `404` |
+| `POST /tracker/connections/{id}/sync` | one worker tick: `{connection_id, acquired, stopped, outbound{created, updated, no_change, blocked, retry, dead, uncertain, …}, inbound{stored, created, applied, no_change, needs_mapping, conflict, …}}` | `403`, `404` |
+| `POST /tracker/bindings` `{connection_id, project_id (key or id), remote_space_id, direction: bidirectional\|inbound_only\|outbound_only, create_unit_type_id, auto_export_new?, auto_import_new?}` | `201 {id, state: draft, project_key}` — a draft copies nothing | `409 conflict` (`already_bound`, `space_already_bound`), `422 invalid_space\|invalid_unit_type` |
+| `POST /tracker/bindings/{id}/state` `{state}` | `{id, state}` — `active` only resumes an operator pause; the first activation is the initial-sync apply | `409`, `422` |
+| `POST /tracker/bindings/{id}/profiles` `{unit_type_id, profile?: MappingProfile, template?: bool}` | `201 {id, version, state: draft, unit_type_id, report{ok, errors[], warnings[], lossiness[]}, profile}` — validated against the CURRENT remote schema/workflow | `422 invalid_profile\|no_template` |
+| `POST /tracker/profiles/{id}/approve` | `{id, state: approved, binding_state, report}`; supersedes the previous approved version; resumes a `paused_schema_changed` binding | `409 stale_profile` (schema changed since validation), `422 profile_invalid` (`details.errors`) |
+| `POST /tracker/bindings/{id}/initial-sync/preview` `{link_pairs[{task_id, remote_task_id}]}` | `{preview_id, fingerprint, counts{create_local, create_remote, link_existing, skip, mapping_required, unsupported}, rows[{side: remote\|local\|link, action, reason, selectable?, demo?, same_title_as?, issues?, differing_fields?, …}], note}` — a full scan of the space; nothing is selected; a title match is only a hint | `409` (binding not draft, no approved profile) |
+| `POST /tracker/bindings/{id}/initial-sync/apply` `{preview_id, fingerprint, create_local[remote_task_id], create_remote[task_id], link[{task_id, remote_task_id}]}` | `{binding_id, state: active, create_remote, create_local, link_existing, ignored_remote}` — the preview is recomputed and must match; only selected rows are queued; unselected remote tasks are ignored for good | `404`, `409 stale_preview` (`already_applied\|expired\|fingerprint\|changed\|binding`), `422 invalid_selection` |
+| `GET /tracker/bindings/{id}/links` | `[{id, task_id, task_key, title, remote_task_id, remote_code, origin, sync_state, last_synced_at}]` | `403`, `404` |
+| `GET /tracker/conflicts?binding_id=&state=open\|resolved\|dismissed` | `[{id, kind, state, field, values[{field, last_common, local, remote, remote_as_local}], detail, task_id, task_key, task_title, remote_task_id, remote_code, binding_id, connection_id, created_at, resolved_by, resolved_at, resolution, actions[]}]` | `403` |
+| `POST /tracker/conflicts/{id}/resolve` `{action: keep_local\|keep_remote\|dismiss\|retry\|detach\|link_remote\|confirm_not_created, remote_task_id?}` | `{id, state: resolved\|dismissed, action}` — the next tick carries the decision out | `409` (closed), `422 invalid_action` (`details.allowed`) |
+| `GET /tasks/{id}/tracker` | `[{connection_title, adapter_label, fake_only: true, remote_code, remote_url, sync_state, last_synced_at, open_conflicts?, remote_state?, remote_fields?}]` (the last three only for someone who may manage) | the task's own `404` |
+| `GET /tasks/{id}/tracker/history` | `[{at, actor_id, operation, outcome, details}]` from the append-only `tracker_sync_events` | `403`, `404` |
+
+`GET /api/integrations/status` adds the item `task_tracker_sync`: `state` `disabled` (target `none`) or `mock` (target
+`mock`, `details.fake_only = "true"`, `details.real_tracker_connected = "false"`, queue depth, open conflicts) — never
+`connected`. Inbound task writes appear in the ordinary work audit with `actor_id = tracker:<connection_id>`.
+

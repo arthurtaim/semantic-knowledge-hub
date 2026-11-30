@@ -64,7 +64,8 @@
 |---|---|
 | [WORK_MANAGEMENT.md](WORK_MANAGEMENT.md) | Модель данных, планирование, права, производительность |
 | [WORK_CHAT_SKILLS.md](WORK_CHAT_SKILLS.md) | Навыки «Работы» в чате и «Создать задачу» |
-| [M11_TRACKER_SYNC_ARCHITECTURE.md](M11_TRACKER_SYNC_ARCHITECTURE.md) | M11: синхронизация задач с внешним трекером — архитектура (проект A1, реальный трекер не подключён) |
+| [M11_TRACKER_SYNC_ARCHITECTURE.md](M11_TRACKER_SYNC_ARCHITECTURE.md) | M11: синхронизация задач с внешним трекером — архитектура, реализация M11-A, проверки T01–T24 (только тестовые трекеры, реальный не подключён) |
+| [M11_SBERTRACK_DISCOVERY.md](M11_SBERTRACK_DISCOVERY.md) | M11-B: что выяснить о конкретной установке SberTrack и куда это ляжет в коде |
 
 ## Интеграция в контур банка
 
