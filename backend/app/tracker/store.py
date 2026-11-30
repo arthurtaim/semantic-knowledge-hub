@@ -1,0 +1,547 @@
+"""SQL of the M11 tracker tables in work.sqlite3 (migration v5). Plain functions over a connection the caller holds
+inside `WorkDatabase.read()` / `.write()` — so the observer, the engine and the admin service compose them into ONE
+transaction. Portable SQL only (no JSON1, no `INSERT OR REPLACE`); JSON is stored as TEXT and parsed in Python."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from typing import Any
+
+from app.tracker.profile import MappingProfile
+from app.work.store import new_id
+
+Row = sqlite3.Row
+
+
+class LeaseLost(RuntimeError):
+    """The worker's lease expired or was taken over: its writes must not commit (fencing)."""
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def loads(value: str | None, default: Any = None) -> Any:
+    return default if value is None else json.loads(value)
+
+
+def _insert(conn: sqlite3.Connection, table: str, row: Mapping[str, Any]) -> None:
+    columns = ", ".join(row)
+    placeholders = ", ".join(f":{k}" for k in row)
+    conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", dict(row))  # noqa: S608 - fixed names
+
+
+def _update(conn: sqlite3.Connection, table: str, key: str, value: str, fields: Mapping[str, Any]) -> int:
+    assignments = ", ".join(f"{name} = :{name}" for name in fields)
+    cursor = conn.execute(
+        f"UPDATE {table} SET {assignments} WHERE {key} = :_key",  # noqa: S608 - fixed names
+        {**fields, "_key": value},
+    )
+    return int(cursor.rowcount)
+
+
+# --- connections / bindings / profiles -------------------------------------------------------------------------
+def insert_connection(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "tracker_connections", row)
+
+
+def get_connection(conn: sqlite3.Connection, connection_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_connections WHERE id = ?", (connection_id,)
+    ).fetchone()
+    return row
+
+
+def list_connections(conn: sqlite3.Connection) -> list[Row]:
+    return list(conn.execute("SELECT * FROM tracker_connections ORDER BY created_at, id"))
+
+
+def update_connection(conn: sqlite3.Connection, connection_id: str, fields: Mapping[str, Any]) -> int:
+    return _update(conn, "tracker_connections", "id", connection_id, fields)
+
+
+def insert_binding(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "tracker_project_bindings", row)
+
+
+def get_binding(conn: sqlite3.Connection, binding_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_project_bindings WHERE id = ?", (binding_id,)
+    ).fetchone()
+    return row
+
+
+def bindings_for_project(conn: sqlite3.Connection, project_id: str, states: Iterable[str]) -> list[Row]:
+    wanted = list(states)
+    marks = ", ".join("?" for _ in wanted)
+    sql = (
+        "SELECT b.* FROM tracker_project_bindings b JOIN tracker_connections c ON c.id = b.connection_id "  # noqa: S608
+        f"WHERE b.project_id = ? AND b.state IN ({marks}) AND c.state <> 'disabled' "
+        "AND c.mode <> 'disabled' ORDER BY b.created_at, b.id"
+    )
+    return list(conn.execute(sql, (project_id, *wanted)))
+
+
+def bindings_for_connection(conn: sqlite3.Connection, connection_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_project_bindings WHERE connection_id = ? ORDER BY created_at, id",
+            (connection_id,),
+        )
+    )
+
+
+def binding_for(conn: sqlite3.Connection, connection_id: str, project_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_project_bindings WHERE connection_id = ? AND project_id = ?",
+        (connection_id, project_id),
+    ).fetchone()
+    return row
+
+
+def update_binding(conn: sqlite3.Connection, binding_id: str, fields: Mapping[str, Any]) -> int:
+    return _update(conn, "tracker_project_bindings", "id", binding_id, fields)
+
+
+def insert_profile(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "tracker_mapping_profiles", row)
+
+
+def get_profile_row(conn: sqlite3.Connection, profile_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_mapping_profiles WHERE id = ?", (profile_id,)
+    ).fetchone()
+    return row
+
+
+def approved_profile(
+    conn: sqlite3.Connection, binding_id: str, unit_type_id: str | None
+) -> tuple[Row, MappingProfile] | None:
+    if unit_type_id is None:
+        return None
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_mapping_profiles WHERE binding_id = ? AND unit_type_id = ? AND state = 'approved'",
+        (binding_id, unit_type_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return row, MappingProfile.model_validate_json(row["profile_json"])
+
+
+def profiles_for_binding(conn: sqlite3.Connection, binding_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_mapping_profiles WHERE binding_id = ? ORDER BY unit_type_id, version",
+            (binding_id,),
+        )
+    )
+
+
+def next_profile_version(conn: sqlite3.Connection, binding_id: str, unit_type_id: str) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(MAX(version), 0) FROM tracker_mapping_profiles WHERE binding_id = ? AND unit_type_id = ?",
+        (binding_id, unit_type_id),
+    ).fetchone()
+    return int(row[0]) + 1
+
+
+def update_profile(conn: sqlite3.Connection, profile_id: str, fields: Mapping[str, Any]) -> int:
+    return _update(conn, "tracker_mapping_profiles", "id", profile_id, fields)
+
+
+# --- links -----------------------------------------------------------------------------------------------------
+def insert_link(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "tracker_task_links", row)
+
+
+def get_link(conn: sqlite3.Connection, link_id: str) -> Row | None:
+    row: Row | None = conn.execute("SELECT * FROM tracker_task_links WHERE id = ?", (link_id,)).fetchone()
+    return row
+
+
+def link_for_task(conn: sqlite3.Connection, connection_id: str, task_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_task_links WHERE connection_id = ? AND task_id = ?", (connection_id, task_id)
+    ).fetchone()
+    return row
+
+
+def link_for_remote(
+    conn: sqlite3.Connection, connection_id: str, space_id: str, remote_task_id: str
+) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_task_links WHERE connection_id = ? AND remote_space_id = ? AND remote_task_id = ?",
+        (connection_id, space_id, remote_task_id),
+    ).fetchone()
+    return row
+
+
+def links_for_binding(conn: sqlite3.Connection, binding_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_task_links WHERE binding_id = ? ORDER BY created_at", (binding_id,)
+        )
+    )
+
+
+def links_for_task(conn: sqlite3.Connection, task_id: str) -> list[Row]:
+    return list(
+        conn.execute("SELECT * FROM tracker_task_links WHERE task_id = ? ORDER BY created_at", (task_id,))
+    )
+
+
+def update_link(conn: sqlite3.Connection, link_id: str, fields: Mapping[str, Any]) -> int:
+    return _update(conn, "tracker_task_links", "id", link_id, {**fields})
+
+
+def delete_link(conn: sqlite3.Connection, link_id: str) -> None:
+    conn.execute("DELETE FROM tracker_remote_snapshots WHERE link_id = ?", (link_id,))
+    conn.execute("DELETE FROM tracker_task_links WHERE id = ?", (link_id,))
+
+
+def baseline(link: Row) -> tuple[dict[str, Any], dict[str, Any]]:
+    return loads(link["last_common_local_json"], {}), loads(link["last_common_remote_json"], {})
+
+
+def merge_baseline(
+    link: Row, local: Mapping[str, Any], remote: Mapping[str, Any], fields: Iterable[str]
+) -> tuple[str, str]:
+    base_local, base_remote = baseline(link)
+    for name in fields:
+        base_local[name] = local.get(name)
+        base_remote[name] = remote.get(name)
+    return dumps(base_local), dumps(base_remote)
+
+
+def put_snapshot(
+    conn: sqlite3.Connection, link_id: str, snapshot_json: str, fingerprint: str, at: str
+) -> None:
+    conn.execute(
+        "INSERT INTO tracker_remote_snapshots (link_id, snapshot_json, fingerprint, fetched_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (link_id) DO UPDATE SET snapshot_json = excluded.snapshot_json, "
+        "fingerprint = excluded.fingerprint, fetched_at = excluded.fetched_at",
+        (link_id, snapshot_json, fingerprint, at),
+    )
+
+
+def get_snapshot(conn: sqlite3.Connection, link_id: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_remote_snapshots WHERE link_id = ?", (link_id,)
+    ).fetchone()
+    return row
+
+
+# --- outbox ----------------------------------------------------------------------------------------------------
+def insert_outbox(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "work_sync_outbox", {"id": new_id(), **row})
+
+
+def last_outbox_payload(conn: sqlite3.Connection, connection_id: str, task_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT payload_json FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? ORDER BY seq DESC LIMIT 1",
+        (connection_id, task_id),
+    ).fetchone()
+    return None if row is None else dict(loads(row["payload_json"], {}))
+
+
+def ready_outbox_tasks(conn: sqlite3.Connection, connection_id: str, now: str, limit: int) -> list[str]:
+    """Tasks with at least one pending item due now, oldest first."""
+    rows = conn.execute(
+        "SELECT task_id, MIN(seq) AS first FROM work_sync_outbox WHERE connection_id = ? AND state = 'pending' "
+        "AND next_attempt_at <= ? GROUP BY task_id ORDER BY first LIMIT ?",
+        (connection_id, now, limit),
+    )
+    return [str(r["task_id"]) for r in rows]
+
+
+def outbox_items(
+    conn: sqlite3.Connection, connection_id: str, task_id: str, states: Iterable[str]
+) -> list[Row]:
+    wanted = list(states)
+    marks = ", ".join("?" for _ in wanted)
+    return list(
+        conn.execute(
+            f"SELECT * FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? AND state IN ({marks}) "  # noqa: S608
+            "ORDER BY seq",
+            (connection_id, task_id, *wanted),
+        )
+    )
+
+
+def set_outbox(conn: sqlite3.Connection, ids: Iterable[str], fields: Mapping[str, Any]) -> None:
+    for item_id in ids:
+        _update(conn, "work_sync_outbox", "id", item_id, fields)
+
+
+def orphaned_in_flight(conn: sqlite3.Connection, connection_id: str, token: int) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM work_sync_outbox WHERE connection_id = ? AND state = 'in_flight' "
+            "AND (lease_token IS NULL OR lease_token <> ?) ORDER BY seq",
+            (connection_id, token),
+        )
+    )
+
+
+def outbox_depth(conn: sqlite3.Connection, connection_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM work_sync_outbox WHERE connection_id = ? AND state IN ('pending', 'in_flight')",
+        (connection_id,),
+    ).fetchone()
+    return int(row[0])
+
+
+# --- inbox / checkpoints / ignored -----------------------------------------------------------------------------
+def insert_inbox(conn: sqlite3.Connection, row: Mapping[str, Any]) -> bool:
+    """False when the same event (connection, identity) is already stored: a redelivery has no side effect."""
+    columns = {"id": new_id(), **row}
+    names = ", ".join(columns)
+    marks = ", ".join(f":{k}" for k in columns)
+    cursor = conn.execute(
+        f"INSERT INTO tracker_inbox ({names}) VALUES ({marks}) ON CONFLICT DO NOTHING",  # noqa: S608
+        columns,
+    )
+    return cursor.rowcount == 1
+
+
+def ready_inbox(conn: sqlite3.Connection, connection_id: str, now: str, limit: int) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_inbox WHERE connection_id = ? AND state = 'pending' AND next_attempt_at <= ? "
+            "ORDER BY seq LIMIT ?",
+            (connection_id, now, limit),
+        )
+    )
+
+
+def pending_inbox_for_remote(conn: sqlite3.Connection, connection_id: str, remote_task_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_inbox WHERE connection_id = ? AND remote_task_id = ? AND state = 'pending' "
+            "ORDER BY seq",
+            (connection_id, remote_task_id),
+        )
+    )
+
+
+def get_inbox(conn: sqlite3.Connection, inbox_id: str) -> Row | None:
+    row: Row | None = conn.execute("SELECT * FROM tracker_inbox WHERE id = ?", (inbox_id,)).fetchone()
+    return row
+
+
+def set_inbox(conn: sqlite3.Connection, inbox_id: str, fields: Mapping[str, Any]) -> int:
+    return _update(conn, "tracker_inbox", "id", inbox_id, fields)
+
+
+def get_checkpoint(conn: sqlite3.Connection, binding_id: str, scope_key: str) -> Row | None:
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_checkpoints WHERE binding_id = ? AND scope_key = ?", (binding_id, scope_key)
+    ).fetchone()
+    return row
+
+
+def put_checkpoint(
+    conn: sqlite3.Connection,
+    binding_id: str,
+    scope_key: str,
+    mode: str,
+    cursor: str | None,
+    generation: int,
+    at: str,
+) -> None:
+    conn.execute(
+        "INSERT INTO tracker_checkpoints (binding_id, scope_key, mode, cursor, scan_generation, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (binding_id, scope_key) DO UPDATE SET mode = excluded.mode, "
+        "cursor = excluded.cursor, scan_generation = excluded.scan_generation, updated_at = excluded.updated_at",
+        (binding_id, scope_key, mode, cursor, generation, at),
+    )
+
+
+def ignore_remote(
+    conn: sqlite3.Connection, binding_id: str, remote_task_id: str, reason: str, at: str
+) -> None:
+    conn.execute(
+        "INSERT INTO tracker_ignored_remote (binding_id, remote_task_id, reason, created_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT DO NOTHING",
+        (binding_id, remote_task_id, reason, at),
+    )
+
+
+def is_ignored(conn: sqlite3.Connection, binding_id: str, remote_task_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM tracker_ignored_remote WHERE binding_id = ? AND remote_task_id = ?",
+        (binding_id, remote_task_id),
+    ).fetchone()
+    return row is not None
+
+
+def unignore_remote(conn: sqlite3.Connection, binding_id: str, remote_task_id: str) -> None:
+    conn.execute(
+        "DELETE FROM tracker_ignored_remote WHERE binding_id = ? AND remote_task_id = ?",
+        (binding_id, remote_task_id),
+    )
+
+
+# --- conflicts (everything that needs a person) ----------------------------------------------------------------
+def open_conflict(conn: sqlite3.Connection, row: Mapping[str, Any]) -> bool:
+    """Opens an item unless the same one (binding, link/remote, kind, field) is already open."""
+    columns = {"id": new_id(), "state": "open", **row}
+    names = ", ".join(columns)
+    marks = ", ".join(f":{k}" for k in columns)
+    cursor = conn.execute(
+        f"INSERT INTO tracker_conflicts ({names}) VALUES ({marks}) ON CONFLICT DO NOTHING",  # noqa: S608
+        columns,
+    )
+    return cursor.rowcount == 1
+
+
+def open_conflicts_for_link(conn: sqlite3.Connection, link_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_conflicts WHERE link_id = ? AND state = 'open' ORDER BY created_at",
+            (link_id,),
+        )
+    )
+
+
+def get_conflict(conn: sqlite3.Connection, conflict_id: str) -> Row | None:
+    row: Row | None = conn.execute("SELECT * FROM tracker_conflicts WHERE id = ?", (conflict_id,)).fetchone()
+    return row
+
+
+def list_conflicts(conn: sqlite3.Connection, binding_ids: Iterable[str], state: str | None) -> list[Row]:
+    wanted = list(binding_ids)
+    if not wanted:
+        return []
+    marks = ", ".join("?" for _ in wanted)
+    sql = f"SELECT * FROM tracker_conflicts WHERE binding_id IN ({marks})"  # noqa: S608
+    params: list[Any] = list(wanted)
+    if state is not None:
+        sql += " AND state = ?"
+        params.append(state)
+    return list(conn.execute(sql + " ORDER BY created_at DESC, id LIMIT 500", params))
+
+
+def close_conflict(
+    conn: sqlite3.Connection, conflict_id: str, state: str, by: str, at: str, resolution: Any
+) -> bool:
+    cursor = conn.execute(
+        "UPDATE tracker_conflicts SET state = ?, resolved_by = ?, resolved_at = ?, resolution_json = ? "
+        "WHERE id = ? AND state = 'open'",
+        (state, by, at, dumps(resolution), conflict_id),
+    )
+    return cursor.rowcount == 1
+
+
+def count_open_conflicts(conn: sqlite3.Connection, connection_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM tracker_conflicts WHERE connection_id = ? AND state = 'open'", (connection_id,)
+    ).fetchone()
+    return int(row[0])
+
+
+# --- previews ---------------------------------------------------------------------------------------------------
+def insert_preview(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+    _insert(conn, "tracker_previews", row)
+
+
+def get_preview(conn: sqlite3.Connection, preview_id: str) -> Row | None:
+    row: Row | None = conn.execute("SELECT * FROM tracker_previews WHERE id = ?", (preview_id,)).fetchone()
+    return row
+
+
+def mark_preview_applied(conn: sqlite3.Connection, preview_id: str, at: str) -> bool:
+    cursor = conn.execute(
+        "UPDATE tracker_previews SET applied_at = ? WHERE id = ? AND applied_at IS NULL", (at, preview_id)
+    )
+    return cursor.rowcount == 1
+
+
+# --- leases (one active worker per connection, fencing token) --------------------------------------------------
+def acquire_lease(
+    conn: sqlite3.Connection, name: str, owner: str, now: datetime, ttl_seconds: float
+) -> int | None:
+    """The lease token when `owner` holds the lease now (renewed, or taken over after expiry); None when another
+    live owner holds it. A takeover increments the token, so the previous holder's writes are fenced off."""
+    from datetime import timedelta
+
+    stamp, expires = now.isoformat(), (now + timedelta(seconds=ttl_seconds)).isoformat()
+    conn.execute(
+        "INSERT INTO tracker_worker_leases (name, token) VALUES (?, 0) ON CONFLICT DO NOTHING", (name,)
+    )
+    row = conn.execute("SELECT * FROM tracker_worker_leases WHERE name = ?", (name,)).fetchone()
+    if row["owner"] == owner and row["expires_at"] is not None and row["expires_at"] > stamp:
+        conn.execute("UPDATE tracker_worker_leases SET expires_at = ? WHERE name = ?", (expires, name))
+        return int(row["token"])
+    if row["owner"] is not None and row["expires_at"] is not None and row["expires_at"] > stamp:
+        return None
+    conn.execute(
+        "UPDATE tracker_worker_leases SET owner = ?, token = token + 1, acquired_at = ?, expires_at = ? WHERE name = ?",
+        (owner, stamp, expires, name),
+    )
+    return int(conn.execute("SELECT token FROM tracker_worker_leases WHERE name = ?", (name,)).fetchone()[0])
+
+
+def assert_lease(conn: sqlite3.Connection, name: str, token: int, now: datetime) -> None:
+    row = conn.execute(
+        "SELECT token, expires_at FROM tracker_worker_leases WHERE name = ?", (name,)
+    ).fetchone()
+    if (
+        row is None
+        or int(row["token"]) != token
+        or row["expires_at"] is None
+        or row["expires_at"] <= now.isoformat()
+    ):
+        raise LeaseLost(name)
+
+
+def release_lease(conn: sqlite3.Connection, name: str, token: int) -> None:
+    conn.execute(
+        "UPDATE tracker_worker_leases SET owner = NULL, expires_at = NULL WHERE name = ? AND token = ?",
+        (name, token),
+    )
+
+
+# --- the append-only sync log ----------------------------------------------------------------------------------
+def log_event(
+    conn: sqlite3.Connection,
+    *,
+    at: str,
+    actor_id: str,
+    connection_id: str,
+    operation: str,
+    outcome: str,
+    binding_id: str | None = None,
+    task_id: str | None = None,
+    remote_task_id: str | None = None,
+    correlation_id: str | None = None,
+    details: Mapping[str, Any] | None = None,
+) -> None:
+    _insert(
+        conn,
+        "tracker_sync_events",
+        {
+            "id": new_id(),
+            "at": at,
+            "actor_id": actor_id,
+            "connection_id": connection_id,
+            "binding_id": binding_id,
+            "task_id": task_id,
+            "remote_task_id": remote_task_id,
+            "operation": operation,
+            "outcome": outcome,
+            "correlation_id": correlation_id,
+            "details_json": dumps(details or {}),
+        },
+    )
+
+
+def events_for_task(conn: sqlite3.Connection, task_id: str, limit: int = 50) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_sync_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?", (task_id, limit)
+        )
+    )

@@ -7,6 +7,7 @@ never fakes a remote change, and nothing is ever decided by «last write wins».
 
 from __future__ import annotations
 
+import sqlite3
 from collections import deque
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ TITLE_MAX = 200  # SKH limits (app/work/models.py)
 DESCRIPTION_MAX = 20_000
 
 Change = Literal["unchanged", "local", "remote", "both"]
+RowLike = sqlite3.Row | Mapping[str, Any]
 
 # Issue code → the kind of person-facing item it becomes (tracker_conflicts.kind).
 ISSUE_KIND = {
@@ -125,7 +127,7 @@ class InboundPlan:
 
 
 # --- projections -----------------------------------------------------------------------------------------------
-def local_values(task: Mapping[str, Any]) -> dict[str, Any]:
+def local_values(task: RowLike) -> dict[str, Any]:
     """The canonical SKH values of every syncable field (dates as ISO strings, plan as [start, end_exclusive])."""
     start, end = task["start_date"], task["end_exclusive"]
     return {
@@ -399,7 +401,7 @@ def plan_create(
 
 
 def plan_update(
-    task: Mapping[str, Any],
+    task: RowLike,
     last_local: Mapping[str, Any],
     last_remote: Mapping[str, Any],
     snapshot: RemoteTaskSnapshot,
@@ -482,7 +484,7 @@ def project_inbound(snapshot: RemoteTaskSnapshot, profile: MappingProfile, tz: s
 
 
 def plan_inbound(
-    task: Mapping[str, Any],
+    task: RowLike,
     last_local: Mapping[str, Any],
     last_remote: Mapping[str, Any],
     snapshot: RemoteTaskSnapshot,
@@ -530,7 +532,7 @@ def plan_inbound(
 
 
 def baseline_conflicts(
-    task: Mapping[str, Any], snapshot: RemoteTaskSnapshot, profile: MappingProfile, tz: str
+    task: RowLike, snapshot: RemoteTaskSnapshot, profile: MappingProfile, tz: str
 ) -> tuple[list[FieldConflict], dict[str, Any], dict[str, Any]]:
     """An operator's explicit link of two EXISTING records has no common history: equal fields become the baseline,
     every differing field is a conflict for a person (never resolved by either side's timestamp)."""

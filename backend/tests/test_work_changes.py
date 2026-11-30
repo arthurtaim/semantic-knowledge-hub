@@ -451,7 +451,8 @@ def _dump(path: Path) -> dict[str, list[tuple[Any, ...]]]:
             for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'work_%'"
             )
-            if r[0] not in ("work_schema_migrations", "work_task_change_proposals")
+            # tables of LATER migrations (v4 change proposals, the v5 M11 outbox) are new, not pre-existing data
+            if r[0] not in ("work_schema_migrations", "work_task_change_proposals", "work_sync_outbox")
         ]
         out: dict[str, list[tuple[Any, ...]]] = {}
         for table in sorted(tables):
@@ -506,7 +507,7 @@ def test_wcp22_v3_database_upgrades_to_v4_twice_without_loss(
     monkeypatch.setattr("app.work.db.MIGRATIONS", migrations.MIGRATIONS)
     monkeypatch.setattr("app.work.db.LATEST_VERSION", migrations.LATEST_VERSION)
     upgraded = WorkDatabase(path)
-    assert schema_version(path) == 4 == migrations.LATEST_VERSION
+    assert schema_version(path) == migrations.LATEST_VERSION  # v4 and every later additive migration
     assert len(upgraded.backups) == 1 and schema_version(upgraded.backups[0]) == 3
     assert verify_database(upgraded.backups[0]) == [] and verify_database(path) == []
     assert _dump(path) == before  # every pre-existing row, column and id kept
@@ -514,4 +515,4 @@ def test_wcp22_v3_database_upgrades_to_v4_twice_without_loss(
         assert conn.execute("SELECT COUNT(*) FROM work_task_change_proposals").fetchone()[0] == 0
         assert {r[0] for r in conn.execute("SELECT revised_from FROM work_ai_proposals")} == {None}
     again = WorkDatabase(path)  # restart: the migration is not re-run, no new backup
-    assert again.backups == [] and schema_version(path) == 4 and _dump(path) == before
+    assert again.backups == [] and schema_version(path) == migrations.LATEST_VERSION and _dump(path) == before
