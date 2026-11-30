@@ -74,9 +74,10 @@ const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 
 /**
  * The whole graph in view. `reserve` is the open legend in the bottom-left corner: the graph goes either above it
- * or to its right, whichever leaves it larger.
+ * or to its right, whichever leaves it larger. `controls` is the reset / zoom block in the bottom-right corner (DEF-52):
+ * the graph goes either above it or to its left, whichever leaves it larger, so no node label lies under a button.
  */
-function fitView(bounds: Bounds, size: Size, reserve: Size = { w: 0, h: 0 }): View {
+export function fitView(bounds: Bounds, size: Size, reserve: Size = { w: 0, h: 0 }, controls: Size = { w: 0, h: 0 }): View {
   const width = Math.max(1, bounds.maxX - bounds.minX);
   const height = Math.max(1, bounds.maxY - bounds.minY);
   const fit = (left: number, right: number, top: number, bottom: number): View => {
@@ -87,11 +88,26 @@ function fitView(bounds: Bounds, size: Size, reserve: Size = { w: 0, h: 0 }): Vi
     const cy = (bounds.minY + bounds.maxY) / 2;
     return { x: left + availableW / 2 - k * cx, y: top + availableH / 2 - k * cy, k };
   };
-  const plain = fit(FIT_MARGIN.x, FIT_MARGIN.x, FIT_MARGIN.top, FIT_MARGIN.bottom);
-  if (reserve.w <= 0 || reserve.h <= 0) return plain;
-  const above = fit(FIT_MARGIN.x, FIT_MARGIN.x, FIT_MARGIN.top, Math.max(FIT_MARGIN.bottom, reserve.h + 24));
-  const beside = fit(Math.max(FIT_MARGIN.x, reserve.w + 72), FIT_MARGIN.x, FIT_MARGIN.top, FIT_MARGIN.bottom);
-  return beside.k > above.k ? beside : above;
+  const hasControls = controls.w > 0 && controls.h > 0;
+  // Margins that keep the bottom-right controls clear: a taller bottom margin, or a wider right one.
+  const controlOptions = hasControls
+    ? [
+        { right: FIT_MARGIN.x, bottom: Math.max(FIT_MARGIN.bottom, controls.h + 16) },
+        { right: Math.max(FIT_MARGIN.x, controls.w + 16), bottom: FIT_MARGIN.bottom },
+      ]
+    : [{ right: FIT_MARGIN.x, bottom: FIT_MARGIN.bottom }];
+  const candidates: View[] = [];
+  for (const c of controlOptions) {
+    candidates.push(fit(FIT_MARGIN.x, c.right, FIT_MARGIN.top, c.bottom));
+    if (reserve.w > 0 && reserve.h > 0) {
+      candidates.push(fit(FIT_MARGIN.x, c.right, FIT_MARGIN.top, Math.max(c.bottom, reserve.h + 24)));
+      candidates.push(fit(Math.max(FIT_MARGIN.x, reserve.w + 72), c.right, FIT_MARGIN.top, c.bottom));
+    }
+  }
+  if (!(reserve.w > 0 && reserve.h > 0)) return candidates.reduce((a, b) => (b.k > a.k ? b : a));
+  // With a legend, the plain fit (first of each control option) is not allowed: the legend must stay clear too.
+  const legendSafe = candidates.filter((_, i) => i % 3 !== 0);
+  return legendSafe.reduce((a, b) => (b.k > a.k ? b : a));
 }
 
 const viewTransform = (v: View) => `translate(${v.x.toFixed(2)},${v.y.toFixed(2)}) scale(${v.k.toFixed(4)})`;
@@ -121,14 +137,16 @@ interface EdgeViewProps {
   faded: boolean;
   title: string;
   marker: string;
+  /** A view's own kind of edge (`graph-edge--<modifier>`), e.g. a hypothesis on the entity map. */
+  modifier: string | null;
 }
 
-const EdgeView = memo(function EdgeView({ edge, d, lit, faded, title, marker }: EdgeViewProps) {
+const EdgeView = memo(function EdgeView({ edge, d, lit, faded, title, marker, modifier }: EdgeViewProps) {
   return (
     <path
       data-edge-id={edge.id}
       d={d}
-      className={`graph-edge${isUnconfirmedEdge(edge) ? " graph-edge--unconfirmed" : ""}${lit ? " is-lit" : ""}${faded ? " is-faded" : ""}`}
+      className={`graph-edge${isUnconfirmedEdge(edge) ? " graph-edge--unconfirmed" : ""}${modifier ? ` graph-edge--${modifier}` : ""}${lit ? " is-lit" : ""}${faded ? " is-faded" : ""}`}
       markerEnd={`url(#${marker})`}
       vectorEffect="non-scaling-stroke"
     >
@@ -148,13 +166,16 @@ interface NodeViewProps {
   match: boolean;
   faded: boolean;
   lit: boolean;
+  /** A view's own kind of node (`graph-node--<modifier>`), e.g. an entity only a hypothesis names. */
+  modifier: string | null;
 }
 
-const NodeView = memo(function NodeView({ node, point, r, ext, name, selected, isCenter, match, faded, lit }: NodeViewProps) {
+const NodeView = memo(function NodeView({ node, point, r, ext, name, selected, isCenter, match, faded, lit, modifier }: NodeViewProps) {
   const classes = [
     "graph-node",
     `graph-node--${node.kind}`,
     `graph-node--status-${nodeStatusClass(node)}`,
+    modifier ? `graph-node--${modifier}` : "",
     isCenter ? "is-center" : "",
     selected ? "is-selected" : "",
     match ? "is-match" : "",
@@ -234,12 +255,29 @@ export interface GraphCanvasProps {
   /** The legend, drawn over the canvas in the bottom-left corner. */
   legend?: ReactNode;
   /**
+   * A view's own kinds of edge (the entity map: verified, declared, deprecated, hypothesis): a modifier class and the
+   * words of the tooltip after the relation. Without it the edge's origin is described. Keep it stable (memoised).
+   */
+  describeEdge?: (edge: GraphEdge) => EdgeDescription | null;
+  /** The same for nodes: a modifier class and the status spoken in the node's name. */
+  describeNode?: (node: GraphNode) => NodeDescription | null;
+  /**
    * The whole base («Вся база»): edges stay faint until one of their nodes is hovered or selected, and only the 15
    * most connected nodes, the selected and the hovered node and their neighbours are named. A neighbourhood or an
    * answer graph is small and always has its centre selected: its edges are drawn as before and, up to 40 nodes,
    * every node is named where there is room.
    */
   overview?: boolean;
+}
+
+export interface EdgeDescription {
+  modifier: string | null;
+  text: string;
+}
+
+export interface NodeDescription {
+  modifier: string | null;
+  status: string | null;
 }
 
 type Gesture =
@@ -301,6 +339,8 @@ export function GraphCanvas({
   onSelect,
   focusRequest,
   legend,
+  describeEdge,
+  describeNode,
   overview = false,
 }: GraphCanvasProps) {
   const uid = useId().replace(/:/g, "");
@@ -344,17 +384,22 @@ export function GraphCanvas({
     const rect = legendElement?.getBoundingClientRect();
     return rect ? { w: rect.width, h: rect.height } : { w: 0, h: 0 };
   }, []);
+  /** The reset / zoom block in the bottom-right corner (DEF-52): the fit keeps the graph clear of it. */
+  const controlsReserve = useCallback((): Size => {
+    const rect = containerRef.current?.querySelector(".graph-controls")?.getBoundingClientRect();
+    return rect ? { w: rect.width, h: rect.height } : { w: 0, h: 0 };
+  }, []);
   /** The view set by the last fit: while it is still the current view, the user has not panned or zoomed. */
   const fitted = useRef<View | null>(null);
   const sizeRef = useRef(size);
   sizeRef.current = size;
   const fitAll = useCallback(
     (at: Size) => {
-      const next = fitView(boundsOf(positionsRef.current, layout.extent), at, legendReserve());
+      const next = fitView(boundsOf(positionsRef.current, layout.extent), at, legendReserve(), controlsReserve());
       fitted.current = next;
       setView(next);
     },
-    [layout.extent, legendReserve],
+    [layout.extent, legendReserve, controlsReserve],
   );
 
   // A new layout (other data, a reset) or a resized canvas shows the whole graph; manual positions stay.
@@ -566,6 +611,7 @@ export function GraphCanvas({
           const lit = active !== null && (edge.source === active || edge.target === active);
           const source = byId.get(edge.source);
           const target = byId.get(edge.target);
+          const described = describeEdge?.(edge) ?? null;
           return (
             <EdgeView
               key={edge.id}
@@ -574,13 +620,14 @@ export function GraphCanvas({
               lit={lit}
               faded={active !== null && !lit}
               marker={lit ? markerLit : marker}
-              title={`${source?.label ?? edge.source} — ${labels.relation(edge.type)} — ${target?.label ?? edge.target}. ${labels.origin(edge.origin)}`}
+              title={`${source?.label ?? edge.source} — ${labels.relation(edge.type)} — ${target?.label ?? edge.target}. ${described?.text ?? labels.origin(edge.origin)}`}
+              modifier={described?.modifier ?? null}
             />
           );
         })}
       </g>
     ),
-    [edges, geometry, active, byId, labels, marker, markerLit, overview],
+    [edges, geometry, active, byId, labels, marker, markerLit, overview, describeEdge],
   );
 
   const edgeLabelLayer = useMemo(
@@ -619,7 +666,8 @@ export function GraphCanvas({
         {ordered.map((node) => {
           const point = positions.get(node.id);
           if (!point) return null;
-          const status = nodeStatusText(node);
+          const described = describeNode?.(node) ?? null;
+          const status = described ? described.status : nodeStatusText(node);
           const degree = localDegree.get(node.id) ?? 0;
           return (
             <NodeView
@@ -634,12 +682,13 @@ export function GraphCanvas({
               match={matches.has(node.id)}
               faded={isFaded(node.id)}
               lit={active !== null && !isFaded(node.id)}
+              modifier={described?.modifier ?? null}
             />
           );
         })}
       </g>
     ),
-    [ordered, positions, localDegree, layout.radius, extentOf, labels, selectedId, center, matches, isFaded, active],
+    [ordered, positions, localDegree, layout.radius, extentOf, labels, selectedId, center, matches, isFaded, active, describeNode],
   );
 
   const labelLayer = useMemo(

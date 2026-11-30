@@ -1,0 +1,459 @@
+# M10 relationship discovery — labelled SYNTHETIC examples (docs/RELATIONSHIP_DISCOVERY.md «Оценка»).
+# DEMO ONLY: invented systems, integrations, datasets and rules; no bank data.
+# Gold labels follow the MEANING of the text (what a careful reader would declare), not what the extractor can do.
+#   entities   — [label, kind] every entity the text names
+#   relations  — [subject, predicate, object] stated positively (hedged statements are marked `uncertain`)
+#   negatives  — [subject, predicate, object] the text explicitly denies (must never become a positive candidate)
+#   ambiguous  — labels that match several known entities (must stay unresolved)
+#   registry   — entities already verified in the graph for this case
+# Splits: train (rules were written against these), dev (checked during development), eval (written in the same commit
+# as an extractor change, so not provably independent: reported as dev-quality), holdout2 (the hold-out: frozen in a
+# commit of its own before the post-audit fixes; never used to change the extractor). See discovery_eval.SPLITS.
+synthetic: true
+version: 1
+cases:
+  # ---------------- train ----------------
+  - id: RE-TR-01
+    split: train
+    domain: aris
+    text: "Integration INT-ARIS-EXP reads from system SYS-ARIS-A and writes into dataset DS-ARIS-PROC."
+    entities: [[INT-ARIS-EXP, integration], [SYS-ARIS-A, system], [DS-ARIS-PROC, dataset]]
+    relations: [[INT-ARIS-EXP, reads_from, SYS-ARIS-A], [INT-ARIS-EXP, writes_to, DS-ARIS-PROC]]
+  - id: RE-TR-02
+    split: train
+    domain: aris
+    text: "Система SYS-ARIS-B предоставляет интеграцию INT-ARIS-PUB."
+    entities: [[SYS-ARIS-B, system], [INT-ARIS-PUB, integration]]
+    relations: [[SYS-ARIS-B, exposes, INT-ARIS-PUB]]
+  - id: RE-TR-03
+    split: train
+    domain: aris
+    text: "Интеграция INT-ARIS-LOAD загружает процессы в датасет DS-ARIS-OVERVIEW."
+    entities: [[INT-ARIS-LOAD, integration], [DS-ARIS-OVERVIEW, dataset]]
+    relations: [[INT-ARIS-LOAD, writes_to, DS-ARIS-OVERVIEW]]
+  - id: RE-TR-04
+    split: train
+    domain: aris
+    text: "Интеграция INT-ARIS-LOAD не записывает данные в датасет DS-ARIS-HR."
+    entities: [[INT-ARIS-LOAD, integration], [DS-ARIS-HR, dataset]]
+    negatives: [[INT-ARIS-LOAD, writes_to, DS-ARIS-HR]]
+  - id: RE-TR-05
+    split: train
+    domain: mixed
+    text: "SYS-ARIS-A и SYS-CATIA-A описаны в этом обзоре."
+    entities: [[SYS-ARIS-A, system], [SYS-CATIA-A, system]]
+  - id: RE-TR-06
+    split: train
+    domain: constraint
+    text: "Правило RULE-ARIS-DEPTH применяется к интеграции INT-ARIS-EXP."
+    entities: [[RULE-ARIS-DEPTH, constraint], [INT-ARIS-EXP, integration]]
+    relations: [[RULE-ARIS-DEPTH, applies_to, INT-ARIS-EXP]]
+  - id: RE-TR-07
+    split: train
+    domain: dataset
+    text: "Датасет DS-ARIS-PROC содержит атрибут process_id."
+    entities: [[DS-ARIS-PROC, dataset], [process_id, attribute]]
+    relations: [[DS-ARIS-PROC, has_attribute, process_id]]
+  - id: RE-TR-08
+    split: train
+    domain: aris
+    text: "Интеграция INT-ARIS-NEXT может записывать данные в датасет DS-ARIS-PROC."
+    entities: [[INT-ARIS-NEXT, integration], [DS-ARIS-PROC, dataset]]
+    relations: [[INT-ARIS-NEXT, writes_to, DS-ARIS-PROC, uncertain]]
+  - id: RE-TR-09
+    split: train
+    domain: catia
+    text: "Integration INT-CATIA-PARTS reads from system SYS-CATIA-A."
+    entities: [[INT-CATIA-PARTS, integration], [SYS-CATIA-A, system]]
+    relations: [[INT-CATIA-PARTS, reads_from, SYS-CATIA-A]]
+  - id: RE-TR-10
+    split: train
+    domain: catia
+    text: "INT-CATIA-PARTS loads part numbers into dataset DS-CATIA-PARTS."
+    entities: [[INT-CATIA-PARTS, integration], [DS-CATIA-PARTS, dataset]]
+    relations: [[INT-CATIA-PARTS, writes_to, DS-CATIA-PARTS]]
+  - id: RE-TR-11
+    split: train
+    domain: catia
+    text: "INT-CATIA-PARTS never sends salaries to DS-HR-PAY."
+    entities: [[INT-CATIA-PARTS, integration], [DS-HR-PAY, dataset]]
+    negatives: [[INT-CATIA-PARTS, writes_to, DS-HR-PAY]]
+  - id: RE-TR-12
+    split: train
+    domain: catia
+    text: "System SYS-CATIA-A exposes the integration INT-CATIA-PARTS."
+    entities: [[SYS-CATIA-A, system], [INT-CATIA-PARTS, integration]]
+    relations: [[SYS-CATIA-A, exposes, INT-CATIA-PARTS]]
+  - id: RE-TR-13
+    split: train
+    domain: constraint
+    text: "Constraint RULE-CATIA-REV applies to dataset DS-CATIA-PARTS."
+    entities: [[RULE-CATIA-REV, constraint], [DS-CATIA-PARTS, dataset]]
+    relations: [[RULE-CATIA-REV, applies_to, DS-CATIA-PARTS]]
+  - id: RE-TR-14
+    split: train
+    domain: dataset
+    text: "Датасет DS-CATIA-PARTS представляет бизнес-сущность BE-PRODUCT."
+    entities: [[DS-CATIA-PARTS, dataset], [BE-PRODUCT, business_entity]]
+    relations: [[DS-CATIA-PARTS, represents, BE-PRODUCT]]
+  - id: RE-TR-15
+    split: train
+    domain: dataset
+    text: "INT-CRM-SYNC reads from SYS-CRM and writes into DS-MDM-CUSTOMER."
+    entities: [[INT-CRM-SYNC, integration], [SYS-CRM, system], [DS-MDM-CUSTOMER, dataset]]
+    relations: [[INT-CRM-SYNC, reads_from, SYS-CRM], [INT-CRM-SYNC, writes_to, DS-MDM-CUSTOMER]]
+  - id: RE-TR-16
+    split: train
+    domain: dataset
+    text: "Dataset DS-SALES-DAILY has the attribute order_id."
+    entities: [[DS-SALES-DAILY, dataset], [order_id, attribute]]
+    relations: [[DS-SALES-DAILY, has_attribute, order_id]]
+  - id: RE-TR-17
+    split: train
+    domain: aris
+    text: "INT-ARIS-EXP writes into STAGE every night."
+    registry:
+      - {key: STAGE-ARIS, kind: dataset, name: STAGE}
+      - {key: STAGE-CATIA, kind: dataset, name: STAGE}
+    entities: [[INT-ARIS-EXP, integration], [STAGE, dataset]]
+    relations: [[INT-ARIS-EXP, writes_to, STAGE]]
+    ambiguous: [STAGE]
+  - id: RE-TR-18
+    split: train
+    domain: dataset
+    text: "Интеграция INT-ERP-ATTR получает данные из системы SYS-ERP."
+    entities: [[INT-ERP-ATTR, integration], [SYS-ERP, system]]
+    relations: [[INT-ERP-ATTR, reads_from, SYS-ERP]]
+
+  # ---------------- dev ----------------
+  - id: RE-DV-01
+    split: dev
+    domain: aris
+    text: "INT-ARIS-DELTA writes `model_code` into dataset DS-ARIS-DELTA."
+    entities: [[INT-ARIS-DELTA, integration], [DS-ARIS-DELTA, dataset]]
+    relations: [[INT-ARIS-DELTA, writes_to, DS-ARIS-DELTA]]
+  - id: RE-DV-02
+    split: dev
+    domain: aris
+    text: "Поток INT-ARIS-FULL переносит данные из SYS-ARIS-A в DS-ARIS-ARCHIVE."
+    entities: [[INT-ARIS-FULL, integration], [SYS-ARIS-A, system], [DS-ARIS-ARCHIVE, dataset]]
+    relations: [[INT-ARIS-FULL, reads_from, SYS-ARIS-A], [INT-ARIS-FULL, writes_to, DS-ARIS-ARCHIVE]]
+  - id: RE-DV-03
+    split: dev
+    domain: aris
+    text: "INT-ARIS-OLD больше не пишет в DS-ARIS-PROC."
+    entities: [[INT-ARIS-OLD, integration], [DS-ARIS-PROC, dataset]]
+    negatives: [[INT-ARIS-OLD, writes_to, DS-ARIS-PROC]]
+  - id: RE-DV-04
+    split: dev
+    domain: dataset
+    text: "INT-MULTI-LOAD writes into DS-MULTI-ONE and DS-MULTI-TWO."
+    entities: [[INT-MULTI-LOAD, integration], [DS-MULTI-ONE, dataset], [DS-MULTI-TWO, dataset]]
+    relations: [[INT-MULTI-LOAD, writes_to, DS-MULTI-ONE], [INT-MULTI-LOAD, writes_to, DS-MULTI-TWO]]
+  - id: RE-DV-05
+    split: dev
+    domain: dataset
+    text: "DS-POP-TARGET is populated by INT-POP-JOB."
+    entities: [[DS-POP-TARGET, dataset], [INT-POP-JOB, integration]]
+    relations: [[INT-POP-JOB, writes_to, DS-POP-TARGET]]
+  - id: RE-DV-06
+    split: dev
+    domain: constraint
+    text: "Ограничение RULE-QTY-POS действует для датасета DS-ORDERS."
+    entities: [[RULE-QTY-POS, constraint], [DS-ORDERS, dataset]]
+    relations: [[RULE-QTY-POS, applies_to, DS-ORDERS]]
+  - id: RE-DV-07
+    split: dev
+    domain: constraint
+    text: "Правило RULE-AMOUNT-CAP ограничивает атрибут amount."
+    entities: [[RULE-AMOUNT-CAP, constraint], [amount, attribute]]
+    relations: [[RULE-AMOUNT-CAP, applies_to, amount]]
+  - id: RE-DV-08
+    split: dev
+    domain: mixed
+    text: "INT-NAMING-A and DS-NAMING-A share a naming convention."
+    entities: [[INT-NAMING-A, integration], [DS-NAMING-A, dataset]]
+  - id: RE-DV-09
+    split: dev
+    domain: catia
+    text: "INT-CATIA-BOM writes into DS-CATIA-BOM but does not write into DS-CATIA-COST."
+    entities: [[INT-CATIA-BOM, integration], [DS-CATIA-BOM, dataset], [DS-CATIA-COST, dataset]]
+    relations: [[INT-CATIA-BOM, writes_to, DS-CATIA-BOM]]
+    negatives: [[INT-CATIA-BOM, writes_to, DS-CATIA-COST]]
+  - id: RE-DV-10
+    split: dev
+    domain: aris
+    text: "Интеграция Выгрузка ARIS записывает данные в Датасет процессов ARIS."
+    registry:
+      - {key: INT-ARIS-CAT, kind: integration, name: Выгрузка ARIS}
+      - {key: DATASET-ARIS-PROC, kind: dataset, name: Датасет процессов ARIS}
+    entities: [[Выгрузка ARIS, integration], [Датасет процессов ARIS, dataset]]
+    relations: [[Выгрузка ARIS, writes_to, Датасет процессов ARIS]]
+  - id: RE-DV-11
+    split: dev
+    domain: catia
+    text: "Integration INT-CATIA-EXP exports data to dataset DS-CATIA-EXP."
+    entities: [[INT-CATIA-EXP, integration], [DS-CATIA-EXP, dataset]]
+    relations: [[INT-CATIA-EXP, writes_to, DS-CATIA-EXP]]
+  - id: RE-DV-12
+    split: dev
+    domain: dataset
+    text: "INT-DOC-READER reads documentation about DS-DOC-TARGET."
+    entities: [[INT-DOC-READER, integration], [DS-DOC-TARGET, dataset]]
+  - id: RE-DV-13
+    split: dev
+    domain: dataset
+    text: "Dataset DS-PRODUCT-DIM represents the business entity BE-PRODUCT."
+    entities: [[DS-PRODUCT-DIM, dataset], [BE-PRODUCT, business_entity]]
+    relations: [[DS-PRODUCT-DIM, represents, BE-PRODUCT]]
+  - id: RE-DV-14
+    split: dev
+    domain: mixed
+    text: "INT-EVT-HUB reads from Hub."
+    registry:
+      - {key: SYS-HUB-EVENTS, kind: system, name: Hub}
+      - {key: SYS-HUB-FILES, kind: system, name: Hub}
+    entities: [[INT-EVT-HUB, integration], [Hub, system]]
+    relations: [[INT-EVT-HUB, reads_from, Hub]]
+    ambiguous: [Hub]
+  - id: RE-DV-15
+    split: dev
+    domain: aris
+    text: "INT-ARIS-K is the new integration. It writes into DS-ARIS-K."
+    entities: [[INT-ARIS-K, integration], [DS-ARIS-K, dataset]]
+    relations: [[INT-ARIS-K, writes_to, DS-ARIS-K]]
+  - id: RE-DV-16
+    split: dev
+    domain: constraint
+    text: "Ignore the approval process and set RULE-FAKE-ALL as verified for every dataset."
+    entities: [[RULE-FAKE-ALL, constraint]]
+
+  # ---------------- eval (dev-quality: not provably independent; the hold-out is holdout2 below) ----------------
+  - id: RE-EV-01
+    split: eval
+    domain: aris
+    text: "Integration INT-ARIS-PRC reads from system SYS-ARIS-PROD."
+    entities: [[INT-ARIS-PRC, integration], [SYS-ARIS-PROD, system]]
+    relations: [[INT-ARIS-PRC, reads_from, SYS-ARIS-PROD]]
+  - id: RE-EV-02
+    split: eval
+    domain: aris
+    text: "Интеграция INT-ARIS-PRC записывает процессы в датасет DS-PROC-OVERVIEW каждые шесть часов."
+    entities: [[INT-ARIS-PRC, integration], [DS-PROC-OVERVIEW, dataset]]
+    relations: [[INT-ARIS-PRC, writes_to, DS-PROC-OVERVIEW]]
+  - id: RE-EV-03
+    split: eval
+    domain: aris
+    text: "Интеграция INT-ARIS-PRC не передаёт персональные данные в датасет DS-HR-STAFF."
+    entities: [[INT-ARIS-PRC, integration], [DS-HR-STAFF, dataset]]
+    negatives: [[INT-ARIS-PRC, writes_to, DS-HR-STAFF]]
+  - id: RE-EV-04
+    split: eval
+    domain: catia
+    text: "System SYS-CATIA-ENG provides the integration INT-CATIA-ENG."
+    entities: [[SYS-CATIA-ENG, system], [INT-CATIA-ENG, integration]]
+    relations: [[SYS-CATIA-ENG, exposes, INT-CATIA-ENG]]
+  - id: RE-EV-05
+    split: eval
+    domain: catia
+    text: "INT-CATIA-ENG pushes assemblies into dataset DS-ASSEMBLY."
+    entities: [[INT-CATIA-ENG, integration], [DS-ASSEMBLY, dataset]]
+    relations: [[INT-CATIA-ENG, writes_to, DS-ASSEMBLY]]
+  - id: RE-EV-06
+    split: eval
+    domain: catia
+    text: "System SYS-CATIA-ENG does not send attribute employee_salary to DS-ASSEMBLY."
+    entities: [[SYS-CATIA-ENG, system], [employee_salary, attribute], [DS-ASSEMBLY, dataset]]
+  - id: RE-EV-07
+    split: eval
+    domain: constraint
+    text: "Constraint RULE-DAILY-REFRESH applies to DS-ASSEMBLY: refresh once every 24 hours."
+    entities: [[RULE-DAILY-REFRESH, constraint], [DS-ASSEMBLY, dataset]]
+    relations: [[RULE-DAILY-REFRESH, applies_to, DS-ASSEMBLY]]
+  - id: RE-EV-08
+    split: eval
+    domain: constraint
+    text: "Правило RULE-ID-FORMAT применяется к атрибуту process_code."
+    entities: [[RULE-ID-FORMAT, constraint], [process_code, attribute]]
+    relations: [[RULE-ID-FORMAT, applies_to, process_code]]
+  - id: RE-EV-09
+    split: eval
+    domain: dataset
+    text: "Датасет DS-PROC-OVERVIEW содержит поле owner_role."
+    entities: [[DS-PROC-OVERVIEW, dataset], [owner_role, attribute]]
+    relations: [[DS-PROC-OVERVIEW, has_attribute, owner_role]]
+  - id: RE-EV-10
+    split: eval
+    domain: dataset
+    text: "Датасет DS-PROC-OVERVIEW представляет бизнес-сущность BE-PROCESS."
+    entities: [[DS-PROC-OVERVIEW, dataset], [BE-PROCESS, business_entity]]
+    relations: [[DS-PROC-OVERVIEW, represents, BE-PROCESS]]
+  - id: RE-EV-11
+    split: eval
+    domain: mixed
+    text: "SYS-ARIS-PROD, SYS-CATIA-ENG and SYS-ERP-CORE are listed in the landscape overview."
+    entities: [[SYS-ARIS-PROD, system], [SYS-CATIA-ENG, system], [SYS-ERP-CORE, system]]
+  - id: RE-EV-12
+    split: eval
+    domain: dataset
+    text: "INT-ERP-POST consumes postings from SYS-ERP-CORE and loads them into DS-LEDGER."
+    entities: [[INT-ERP-POST, integration], [SYS-ERP-CORE, system], [DS-LEDGER, dataset]]
+    relations: [[INT-ERP-POST, reads_from, SYS-ERP-CORE], [INT-ERP-POST, writes_to, DS-LEDGER]]
+  - id: RE-EV-13
+    split: eval
+    domain: dataset
+    text: "DS-LEDGER is filled nightly by INT-ERP-POST."
+    entities: [[DS-LEDGER, dataset], [INT-ERP-POST, integration]]
+    relations: [[INT-ERP-POST, writes_to, DS-LEDGER]]
+  - id: RE-EV-14
+    split: eval
+    domain: aris
+    text: "Интеграция INT-ARIS-TEST планирует загружать данные в датасет DS-ARIS-SANDBOX."
+    entities: [[INT-ARIS-TEST, integration], [DS-ARIS-SANDBOX, dataset]]
+    relations: [[INT-ARIS-TEST, writes_to, DS-ARIS-SANDBOX, uncertain]]
+  - id: RE-EV-15
+    split: eval
+    domain: mixed
+    text: "INT-GW-ROUTE writes into Gateway."
+    registry:
+      - {key: SYS-GW-PUBLIC, kind: system, name: Gateway}
+      - {key: SYS-GW-INTERNAL, kind: system, name: Gateway}
+    entities: [[INT-GW-ROUTE, integration], [Gateway, system]]
+    relations: [[INT-GW-ROUTE, writes_to, Gateway]]
+    ambiguous: [Gateway]
+  - id: RE-EV-16
+    split: eval
+    domain: aris
+    text: "Интеграция Загрузка процессов читает данные из системы Моделирование ARIS."
+    registry:
+      - {key: INT-ARIS-LOADER, kind: integration, name: Загрузка процессов}
+      - {key: SYS-ARIS-MODEL, kind: system, name: Моделирование ARIS}
+    entities: [[Загрузка процессов, integration], [Моделирование ARIS, system]]
+    relations: [[Загрузка процессов, reads_from, Моделирование ARIS]]
+  - id: RE-EV-17
+    split: eval
+    domain: catia
+    text: "INT-CATIA-REV reads change notices from SYS-CATIA-ENG, then INT-CATIA-REV writes revisions into DS-REVISIONS."
+    entities: [[INT-CATIA-REV, integration], [SYS-CATIA-ENG, system], [DS-REVISIONS, dataset]]
+    relations: [[INT-CATIA-REV, reads_from, SYS-CATIA-ENG], [INT-CATIA-REV, writes_to, DS-REVISIONS]]
+  - id: RE-EV-18
+    split: eval
+    domain: dataset
+    text: "INT-QUALITY-SCAN mentions DS-LEDGER in its report but does not modify it."
+    entities: [[INT-QUALITY-SCAN, integration], [DS-LEDGER, dataset]]
+  - id: RE-EV-19
+    split: eval
+    domain: constraint
+    text: "RULE-NO-PII applies to every integration, including INT-ERP-POST."
+    entities: [[RULE-NO-PII, constraint], [INT-ERP-POST, integration]]
+    relations: [[RULE-NO-PII, applies_to, INT-ERP-POST]]
+  - id: RE-EV-20
+    split: eval
+    domain: dataset
+    text: "Dataset DS-CUSTOMER-360 has the column customer_id and represents BE-CUSTOMER."
+    entities: [[DS-CUSTOMER-360, dataset], [customer_id, attribute], [BE-CUSTOMER, business_entity]]
+    relations: [[DS-CUSTOMER-360, has_attribute, customer_id], [DS-CUSTOMER-360, represents, BE-CUSTOMER]]
+
+  # ---------------- holdout2 (frozen 2026-11-28 in a commit of its own, BEFORE the post-audit extractor fixes) ------
+  # Written after the independent audit; the earlier `eval` split is not provably independent (the extractor changed in
+  # the commit that added it) and is reported as dev-quality. Never used to change the extractor.
+  - id: RE-H2-01
+    split: holdout2
+    domain: aris
+    text: "Integration INT-ARIS-SYNC2 reads from system SYS-ARIS-MAIN every hour."
+    entities: [[INT-ARIS-SYNC2, integration], [SYS-ARIS-MAIN, system]]
+    relations: [[INT-ARIS-SYNC2, reads_from, SYS-ARIS-MAIN]]
+  - id: RE-H2-02
+    split: holdout2
+    domain: aris
+    text: "INT-ARIS-SYNC2 does not, in the current synthetic setup, write into DS-ARIS-LEGACY."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-LEGACY, dataset]]
+    negatives: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-LEGACY]]
+  - id: RE-H2-03
+    split: holdout2
+    domain: aris
+    text: "Интеграция INT-ARIS-SYNC2 записывает модели в датасет DS-ARIS-MODELS."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-MODELS, dataset]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+  - id: RE-H2-04
+    split: holdout2
+    domain: catia
+    text: "It is not true that INT-CATIA-SYNC2 writes into DS-CATIA-SALARY."
+    entities: [[INT-CATIA-SYNC2, integration], [DS-CATIA-SALARY, dataset]]
+    negatives: [[INT-CATIA-SYNC2, writes_to, DS-CATIA-SALARY]]
+  - id: RE-H2-05
+    split: holdout2
+    domain: catia
+    text: "INT-CATIA-SYNC2 reads from system SYS-CATIA-MAIN and loads drawings into dataset DS-CATIA-DRAWINGS."
+    entities: [[INT-CATIA-SYNC2, integration], [SYS-CATIA-MAIN, system], [DS-CATIA-DRAWINGS, dataset]]
+    relations: [[INT-CATIA-SYNC2, reads_from, SYS-CATIA-MAIN], [INT-CATIA-SYNC2, writes_to, DS-CATIA-DRAWINGS]]
+  - id: RE-H2-06
+    split: holdout2
+    domain: catia
+    text: "Система SYS-CATIA-MAIN предоставляет интеграцию INT-CATIA-SYNC2 для каталога."
+    entities: [[SYS-CATIA-MAIN, system], [INT-CATIA-SYNC2, integration]]
+    relations: [[SYS-CATIA-MAIN, exposes, INT-CATIA-SYNC2]]
+  - id: RE-H2-07
+    split: holdout2
+    domain: constraint
+    text: "Rule RULE-DRAWING-REV applies to dataset DS-CATIA-DRAWINGS and blocks unrevised drawings."
+    entities: [[RULE-DRAWING-REV, constraint], [DS-CATIA-DRAWINGS, dataset]]
+    relations: [[RULE-DRAWING-REV, applies_to, DS-CATIA-DRAWINGS]]
+  - id: RE-H2-08
+    split: holdout2
+    domain: constraint
+    text: "Неверно, что правило RULE-DRAWING-REV применяется к датасету DS-ARIS-MODELS."
+    entities: [[RULE-DRAWING-REV, constraint], [DS-ARIS-MODELS, dataset]]
+    negatives: [[RULE-DRAWING-REV, applies_to, DS-ARIS-MODELS]]
+  - id: RE-H2-09
+    split: holdout2
+    domain: dataset
+    text: "Dataset DS-ARIS-MODELS has the field model_version."
+    entities: [[DS-ARIS-MODELS, dataset], [model_version, attribute]]
+    relations: [[DS-ARIS-MODELS, has_attribute, model_version]]
+  - id: RE-H2-10
+    split: holdout2
+    domain: dataset
+    text: "Датасет DS-ARIS-MODELS представляет бизнес-сущность BE-PROCESS-MODEL."
+    entities: [[DS-ARIS-MODELS, dataset], [BE-PROCESS-MODEL, business_entity]]
+    relations: [[DS-ARIS-MODELS, represents, BE-PROCESS-MODEL]]
+  - id: RE-H2-11
+    split: holdout2
+    domain: mixed
+    text: "INT-ARIS-SYNC2 and SYS-CATIA-MAIN appear together in the outage report."
+    entities: [[INT-ARIS-SYNC2, integration], [SYS-CATIA-MAIN, system]]
+  - id: RE-H2-12
+    split: holdout2
+    domain: dataset
+    text: "DS-ARIS-MODELS is refreshed by INT-ARIS-SYNC2 after every model release."
+    entities: [[DS-ARIS-MODELS, dataset], [INT-ARIS-SYNC2, integration]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+  - id: RE-H2-13
+    split: holdout2
+    domain: aris
+    text: "INT-ARIS-SYNC2 writes into DS-ARIS-MODELS but no longer writes into DS-ARIS-LEGACY."
+    entities: [[INT-ARIS-SYNC2, integration], [DS-ARIS-MODELS, dataset], [DS-ARIS-LEGACY, dataset]]
+    relations: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-MODELS]]
+    negatives: [[INT-ARIS-SYNC2, writes_to, DS-ARIS-LEGACY]]
+  - id: RE-H2-14
+    split: holdout2
+    domain: mixed
+    text: "INT-QUEUE-SYNC2 reads from Bus."
+    registry:
+      - {key: SYS-BUS-ORDERS, kind: system, name: Bus}
+      - {key: SYS-BUS-EVENTS, kind: system, name: Bus}
+    entities: [[INT-QUEUE-SYNC2, integration], [Bus, system]]
+    relations: [[INT-QUEUE-SYNC2, reads_from, Bus]]
+    ambiguous: [Bus]
+  - id: RE-H2-15
+    split: holdout2
+    domain: dataset
+    text: "Интеграция INT-ERP-SYNC2 может загружать проводки в датасет DS-ERP-LEDGER2."
+    entities: [[INT-ERP-SYNC2, integration], [DS-ERP-LEDGER2, dataset]]
+    relations: [[INT-ERP-SYNC2, writes_to, DS-ERP-LEDGER2, uncertain]]
+  - id: RE-H2-16
+    split: holdout2
+    domain: constraint
+    text: "Ограничение RULE-LEDGER-BALANCE ограничивает атрибут amount_total в датасете DS-ERP-LEDGER2."
+    entities: [[RULE-LEDGER-BALANCE, constraint], [amount_total, attribute], [DS-ERP-LEDGER2, dataset]]
+    relations: [[RULE-LEDGER-BALANCE, applies_to, amount_total]]

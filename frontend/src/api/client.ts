@@ -1,4 +1,25 @@
 import type {
+  CandidatePage,
+  CandidateReview,
+  DiscoveryRun,
+  DiscoveryStatus,
+  EntityDetail,
+  EntityDiagnostics,
+  EntityOntology,
+  EntityPage,
+  EntityPath,
+  EntitySubgraph,
+  OnboardingBatch,
+  PromotionPreview,
+  PromotionResult,
+  RelationCandidateDetail,
+  OnboardingBatchListItem,
+  OnboardingCapabilities,
+  OnboardingConfirmResult,
+  OnboardingItemDetail,
+  OnboardingItemPatch,
+  OnboardingPreview,
+  OnboardingSuggestResult,
   AiDraftRequest,
   AiDraftResponse,
   AiMode,
@@ -640,6 +661,37 @@ export const api = {
   graphQuery: (traceId: string) => request<Subgraph>(`/graph/query/${encodeURIComponent(traceId)}`),
   graphDiagnostics: () => request<GraphDiagnostics>("/graph/diagnostics"),
 
+  // --- M9 entity graph (read-only; computed from the reader's snapshot) ---
+  entityOntology: () => request<EntityOntology>("/entity-graph/ontology"),
+  entities: (params: { kind?: string; q?: string; status?: string; cursor?: string; limit?: number; ids?: string; predicate?: string } = {}) =>
+    request<EntityPage>(`/entity-graph/entities${query({ ...params })}`),
+  entity: (id: string, status?: string) =>
+    request<EntityDetail>(`/entity-graph/entities/${encodeURIComponent(id)}${query({ status })}`),
+  entityNeighbours: (id: string, params: { depth?: number; predicate?: string; status?: string; limit?: number; cursor?: number } = {}) =>
+    request<EntitySubgraph>(`/entity-graph/entities/${encodeURIComponent(id)}/neighbors${query({ ...params })}`),
+  entityPath: (source: string, target: string, status?: string, predicate?: string) =>
+    request<EntityPath>(`/entity-graph/path${query({ source, target, status, predicate })}`),
+  entityDiagnostics: () => request<EntityDiagnostics>("/entity-graph/diagnostics"),
+
+  // --- M10 relationship discovery: candidates are hypotheses; nothing here changes the graph ---
+  discoveryStatus: () => request<DiscoveryStatus>("/relationship-discovery/status"),
+  discoveryRuns: () => request<DiscoveryRun[]>("/relationship-discovery/runs"),
+  discoveryRun: (id: string) => request<DiscoveryRun>(`/relationship-discovery/runs/${seg(id)}`),
+  discoveryStart: (payload: { mode: "auto" | "rules" | "model"; document_ids?: string[] }) =>
+    request<DiscoveryRun>("/relationship-discovery/runs", { method: "POST", body: json(payload) }),
+  discoveryCandidates: (params: { state?: string; document_id?: string } = {}) =>
+    request<CandidatePage>(`/relationship-discovery/candidates${query({ ...params })}`),
+  discoveryCandidate: (id: string) => request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}`),
+  discoveryReview: (id: string, payload: CandidateReview) =>
+    request<RelationCandidateDetail>(`/relationship-discovery/candidates/${seg(id)}/review`, { method: "POST", body: json(payload) }),
+  discoveryPreview: (candidateIds: string[]) =>
+    request<PromotionPreview>("/relationship-discovery/candidates/preview-promotion", { method: "POST", body: json({ candidate_ids: candidateIds }) }),
+  discoverySubmit: (candidateIds: string[], clientRequestId: string, previewFingerprint: string) =>
+    request<PromotionResult>("/relationship-discovery/candidates/submit", {
+      method: "POST",
+      body: json({ candidate_ids: candidateIds, client_request_id: clientRequestId, preview_fingerprint: previewFingerprint }),
+    }),
+
   // --- discovery memory: optional relevance feedback, erase, operator stats ---
   discoveryFeedback: (payload: { trace_id: string; source_id: string; verdict: DiscoveryVerdict }) =>
     request<DiscoveryFeedbackResponse>("/discovery/feedback", { method: "POST", body: json(payload) }),
@@ -719,6 +771,36 @@ export const api = {
   /** Creates a DRAFT (origin `import`); approved only through the usual review and merge. */
   importDocument: (payload: ImportCreateRequest) =>
     request<ProposalDetail>("/documents/import", { method: "POST", body: json(payload) }),
+
+  // --- M8 knowledge onboarding: a staged batch; drafts only on an explicit confirm -------------------------------
+  onboardingCapabilities: () => request<OnboardingCapabilities>("/onboarding/capabilities"),
+  onboardingBatches: () => request<OnboardingBatchListItem[]>("/onboarding/batches"),
+  /** One ZIP or several files; a file name may carry its folder path (`webkitRelativePath`). Analysed at once. */
+  onboardingUpload: (files: { file: Blob; path: string }[], sourceKind: "zip" | "files" | "folder", options: { signal?: AbortSignal } = {}) => {
+    const form = new FormData();
+    form.append("source_kind", sourceKind);
+    for (const entry of files) form.append("files", entry.file, entry.path);
+    return request<OnboardingBatch>("/onboarding/batches", { method: "POST", body: form, signal: options.signal, timeoutMs: 180_000 });
+  },
+  onboardingBatch: (batchId: string) => request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}`),
+  onboardingItem: (batchId: string, itemId: string) =>
+    request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`),
+  onboardingPatchItem: (batchId: string, itemId: string, payload: OnboardingItemPatch) =>
+    request<OnboardingItemDetail>(`/onboarding/batches/${seg(batchId)}/items/${seg(itemId)}`, { method: "PATCH", body: json(payload) }),
+  /** DEF-15: parse failed `retryable` files again from the bytes staging kept (≤ 200, each with its revision); never a draft. */
+  onboardingReparse: (batchId: string, payload: { item_ids: string[]; expected_revisions: Record<string, number> }) =>
+    request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/reparse`, { method: "POST", body: json(payload) }),
+  onboardingSuggest: (batchId: string, itemIds: string[]) =>
+    request<OnboardingSuggestResult>(`/onboarding/batches/${seg(batchId)}/suggest`, {
+      method: "POST",
+      body: json({ item_ids: itemIds }),
+      timeoutMs: 300_000,
+    }),
+  onboardingPreview: (batchId: string, itemIds: string[]) =>
+    request<OnboardingPreview>(`/onboarding/batches/${seg(batchId)}/preview`, { method: "POST", body: json({ item_ids: itemIds }) }),
+  onboardingConfirm: (batchId: string, payload: { expected_revision: number; fingerprint: string; item_ids: string[]; idempotency_key: string }) =>
+    request<OnboardingConfirmResult>(`/onboarding/batches/${seg(batchId)}/confirm`, { method: "POST", body: json(payload) }),
+  onboardingCancel: (batchId: string) => request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/cancel`, { method: "POST" }),
 
   // --- M5.6.3: AI proposals (evidence + explicit Accept/Reject; nothing is applied without Accept) ---
   /** Long timeout: a Claude Code CLI provider may take minutes; `signal` cancels. */

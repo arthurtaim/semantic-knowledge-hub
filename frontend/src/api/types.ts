@@ -45,7 +45,9 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `new_document`: a `create` proposal whose document is not in the knowledge base yet (expected before merge);
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
- * (`merged_revision` is null; "refresh status" retries the sync).
+ * (`merged_revision` is null; "refresh status" retries the sync);
+ * `changed_after_merge`: merged and synced, but the document's current text is not this proposal's text (changed
+ * after the merge, or the MR was amended in GitLab) — no revision is attributed to the proposal (G-3b).
  */
 export type SourceDocumentState =
   | "unchanged"
@@ -54,7 +56,8 @@ export type SourceDocumentState =
   | "missing"
   | "new_document"
   | "id_taken"
-  | "merged_pending_sync";
+  | "merged_pending_sync"
+  | "changed_after_merge";
 /** `create`: a new file in the knowledge base; `update`: a change of an existing document. */
 export type ProposalOperation = "create" | "update";
 /**
@@ -908,6 +911,10 @@ export interface SessionResponse {
     confluence_publish: boolean;
     /** M6 Work Management mode (details: GET /api/work/capabilities). Optional for older backends. */
     work_management?: WorkAccessMode;
+    /** DEF-53 feature gates: false = the section is switched off on this stand (its API answers 503). */
+    onboarding?: boolean;
+    entity_graph?: boolean;
+    relationship_discovery?: boolean;
   };
 }
 
@@ -1390,7 +1397,10 @@ export type GraphNodeKind =
   | "dataset"
   | "template"
   | "external_page"
-  | "query_context";
+  | "query_context"
+  // M9 entity view only (`lib/entityGraph.ts`): systems, integrations, datasets and business entities reuse the kinds above
+  | "attribute"
+  | "constraint";
 export type GraphSourceKind = "local_markdown" | "gitlab_approved" | "template_registry" | "confluence_mcp" | "query_trace";
 export type GraphRelation =
   | "references"
@@ -1404,7 +1414,14 @@ export type GraphRelation =
   | "supersedes"
   | "uses_template"
   | "retrieved_for"
-  | "cited_in";
+  | "cited_in"
+  // M9 entity predicates (entity view only)
+  | "exposes"
+  | "reads_from"
+  | "writes_to"
+  | "represents"
+  | "has_attribute"
+  | "applies_to";
 /** Where an edge comes from; only `canonical_metadata` and `verified_registry` are confirmed knowledge. */
 export type GraphOrigin = "canonical_metadata" | "verified_registry" | "external_discovery" | "query_trace" | "ai_suggestion";
 export type GraphFeedback = "relevant" | "irrelevant" | "unsure" | "unrated";
@@ -2751,4 +2768,568 @@ export interface WorkChangeApplyResult {
   applied_operations: number;
   updated_tasks: WorkTask[];
   replayed: boolean;
+}
+
+// --- M8 knowledge onboarding (docs/KNOWLEDGE_ONBOARDING.md) -----------------------------------------------------
+export type OnboardingBatchState = "uploaded" | "parsed" | "review" | "confirmed" | "partially_confirmed" | "rejected" | "expired";
+export type OnboardingParseStatus = "pending" | "parsed" | "invalid" | "unsupported" | "duplicate" | "conflict";
+export type OnboardingItemStatus = OnboardingParseStatus | "reviewed" | "skipped" | "draft_created" | "draft_failed";
+export type OnboardingOperation = "create" | "update" | "skip";
+export type OnboardingFieldOrigin = "frontmatter" | "parser" | "heuristic" | "model" | "user" | "system";
+export type OnboardingAiState = "none" | "done" | "failed" | "unavailable" | "skipped";
+
+export interface OnboardingEvidence {
+  file: string;
+  line: number | null;
+  snippet: string;
+  document_id: string | null;
+}
+
+export interface OnboardingField {
+  field: string;
+  value: unknown;
+  origin: OnboardingFieldOrigin;
+  confidence: number | null;
+  evidence: OnboardingEvidence[];
+  needs_review: boolean;
+  note: string;
+}
+
+export interface OnboardingLink {
+  link_id: string;
+  link_kind: "wikilink" | "related_id" | "mention" | "similar";
+  target_document_id: string;
+  target_title: string | null;
+  target_item_id: string | null;
+  resolve_state: "resolved" | "in_batch" | "missing" | "ambiguous";
+  evidence: OnboardingEvidence;
+  selected_by_user: boolean;
+  status: "candidate";
+  bound_to_entity_graph: false;
+}
+
+export interface OnboardingDiagnostic {
+  severity: "error" | "warning" | "info";
+  code: string;
+  message: string;
+  field: string | null;
+}
+
+export interface OnboardingDuplicate {
+  kind: "exact_hash" | "same_id" | "same_path" | "existing_content" | "similar_title" | "open_draft";
+  item_id: string | null;
+  document_id: string | null;
+  message: string;
+}
+
+export interface OnboardingOutcome {
+  state: "draft_created" | "draft_failed";
+  proposal_id: string | null;
+  document_id: string | null;
+  operation: "create" | "update" | null;
+  code: string | null;
+  message: string | null;
+}
+
+export interface OnboardingExistingDoc {
+  document_id: string;
+  title: string;
+  revision: string;
+  status: string;
+}
+
+export interface OnboardingItem {
+  item_id: string;
+  path: string;
+  display_name: string;
+  size: number;
+  media_type: string;
+  parser: string;
+  parse_status: OnboardingParseStatus;
+  status: OnboardingItemStatus;
+  proposed_operation: OnboardingOperation;
+  document_id: string | null;
+  title: string;
+  template_id: string | null;
+  doc_type: string | null;
+  existing_doc: OnboardingExistingDoc | null;
+  duplicates: OnboardingDuplicate[];
+  errors: number;
+  warnings: number;
+  links: number;
+  relations?: number;
+  /** DEF-14: the whole staged text carries neutralised risky markup (diagnostic `risky_markup`); absent on older backends. */
+  risky_markup?: boolean;
+  /** DEF-15: a failed file whose bytes staging kept: `POST …/reparse` may parse it again; absent on older backends. */
+  retryable?: boolean;
+  needs_review: boolean;
+  excluded: boolean;
+  ai_state: OnboardingAiState;
+  revision: number;
+  outcome: OnboardingOutcome | null;
+}
+
+export interface OnboardingDecisions {
+  excluded: boolean;
+  operation: OnboardingOperation | null;
+  fields: Record<string, unknown>;
+  selected_links: string[] | null;
+  selected_relations?: string[] | null;
+  /** relation_id → why a contradicted relation is still right (required to select it). */
+  relation_reasons?: Record<string, string>;
+  reviewed: boolean;
+}
+
+export interface OnboardingItemDetail extends OnboardingItem {
+  checksum_sha256: string;
+  diagnostics: OnboardingDiagnostic[];
+  fields: OnboardingField[];
+  candidate_links: OnboardingLink[];
+  /** M10: entity relation hypotheses across the batch (unchecked; a chosen one becomes a declaration of the draft). */
+  relation_candidates?: OnboardingRelation[];
+  decisions: OnboardingDecisions;
+  body_preview: string;
+  preview_html: string;
+  diff: DiffLine[] | null;
+  diff_stats: { additions: number; deletions: number } | null;
+  ai_note: string | null;
+}
+
+export interface OnboardingCounts {
+  total: number;
+  parsed: number;
+  invalid: number;
+  unsupported: number;
+  duplicate: number;
+  conflict: number;
+  updates: number;
+  excluded: number;
+  draft_created: number;
+  draft_failed: number;
+}
+
+export interface OnboardingBatch {
+  batch_id: string;
+  state: OnboardingBatchState;
+  source_kind: "zip" | "files" | "folder";
+  created_at: string;
+  expires_at: string;
+  file_count: number;
+  bytes_total: number;
+  revision: number;
+  counts: OnboardingCounts;
+  items: OnboardingItem[];
+  ai_available: boolean;
+  index_unchanged: boolean;
+}
+
+export interface OnboardingBatchListItem {
+  batch_id: string;
+  state: OnboardingBatchState;
+  created_at: string;
+  expires_at: string;
+  file_count: number;
+  counts: OnboardingCounts;
+}
+
+export interface OnboardingCapabilities {
+  formats: string[];
+  parsers: Record<string, "available" | "unavailable">;
+  upload_mb: number;
+  expanded_mb: number;
+  max_files: number;
+  file_mb: number;
+  ttl_hours: number;
+  ai_available: boolean;
+  ai_items_per_batch: number;
+}
+
+export interface OnboardingItemPatch {
+  expected_revision: number;
+  excluded?: boolean;
+  operation?: OnboardingOperation;
+  fields?: Record<string, unknown>;
+  selected_links?: string[];
+  selected_relations?: string[];
+  relation_reasons?: Record<string, string>;
+  reviewed?: boolean;
+}
+
+export interface OnboardingPlanned {
+  item_id: string;
+  path: string;
+  operation: "create" | "update";
+  document_id: string | null;
+  title: string;
+  template_id: string | null;
+  related_ids: string[];
+  errors: OnboardingDiagnostic[];
+}
+
+export interface OnboardingPreview {
+  batch_id: string;
+  revision: number;
+  fingerprint: string;
+  planned: OnboardingPlanned[];
+  blocked: OnboardingPlanned[];
+  skipped: OnboardingItem[];
+  creates: number;
+  updates: number;
+  index_unchanged: boolean;
+}
+
+export interface OnboardingConfirmResult {
+  batch_id: string;
+  state: OnboardingBatchState;
+  outcomes: Record<string, OnboardingOutcome>;
+  created: number;
+  failed: number;
+  replayed: boolean;
+}
+
+export interface OnboardingSuggestResult {
+  batch_id: string;
+  revision: number;
+  states: Record<string, OnboardingAiState>;
+  note: string | null;
+}
+
+
+// --- M9 entity knowledge graph (docs/ENTITY_GRAPH.md, API v0.12) -------------------------------------------------
+export type EntityKind = "system" | "integration" | "dataset" | "business_entity" | "attribute" | "constraint";
+export type EntityPredicate = "exposes" | "reads_from" | "writes_to" | "represents" | "has_attribute" | "applies_to";
+export type EntityStatus = "verified" | "declared" | "deprecated";
+
+export interface EntitySummary {
+  id: string;
+  kind: EntityKind;
+  kind_label: string;
+  key: string;
+  name: string;
+  aliases: string[];
+  status: EntityStatus;
+  /** Relations shown under the current status filter (hidden documents never count). */
+  degree: number;
+  sources: number;
+  synthetic: boolean;
+  scope: string | null;
+}
+
+export interface EntityEvidence {
+  document_id: string;
+  document_title: string;
+  revision: string;
+  status: string;
+  /** "entities[0]" | "entity_relations[2]" — the frontmatter field that declares it. */
+  field: string;
+  path: string;
+  section: string | null;
+  start_offset: number | null;
+  end_offset: number | null;
+  /** The exact excerpt of the document body; null when the declaration has no quote. */
+  excerpt: string | null;
+  snippet_hash: string | null;
+  url: string;
+  /** The MR that approved THIS revision — only on an exact server-side match the reader may see; else null (DEF-19). */
+  merge_request_url?: string | null;
+  /** The SKH draft behind that MR (`/drafts/{id}`), set together with `merge_request_url`. */
+  merge_proposal_id?: string | null;
+}
+
+export interface EntityRelationView {
+  id: string;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  direction: "out" | "in";
+  other: EntitySummary;
+  status: EntityStatus;
+  evidence: EntityEvidence[];
+}
+
+export interface EntityDiagnostic {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  document_id: string | null;
+  document_title: string | null;
+  field: string | null;
+  label: string | null;
+  candidates: string[];
+}
+
+export interface EntityDetail extends EntitySummary {
+  description: string | null;
+  provenance: EntityEvidence[];
+  relations: EntityRelationView[];
+  documents: { id: string; title: string; status: string; revision: string; url: string }[];
+  diagnostics: EntityDiagnostic[];
+  generation: string;
+  stale: boolean;
+  ontology_version: string;
+}
+
+export interface EntityPage {
+  items: EntitySummary[];
+  total: number;
+  next_cursor: string | null;
+  generation: string;
+  stale: boolean;
+  fingerprint: string;
+  ontology_version: string;
+}
+
+export interface EntityEdge {
+  id: string;
+  source: string;
+  target: string;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  status: EntityStatus;
+  evidence: EntityEvidence[];
+}
+
+export interface EntitySubgraph {
+  nodes: EntitySummary[];
+  edges: EntityEdge[];
+  focus: string | null;
+  total_nodes: number;
+  partial: boolean;
+  next_cursor: number | null;
+  generation: string;
+  stale: boolean;
+}
+
+export interface EntityPath {
+  found: boolean;
+  nodes: EntitySummary[];
+  edges: EntityEdge[];
+  generation: string;
+}
+
+export interface EntityOntology {
+  version: string;
+  kinds: { id: EntityKind; label: string }[];
+  predicates: { id: EntityPredicate; label: string; domain: EntityKind[]; range: EntityKind[] }[];
+  statuses: { id: EntityStatus; label: string }[];
+  limits: Record<string, number>;
+}
+
+export interface EntityDiagnostics {
+  items: EntityDiagnostic[];
+  counts: Record<string, number>;
+  generation: string;
+  stale: boolean;
+}
+
+// --- M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md, API v0.12) ---------------------------------------
+export type CandidateState =
+  | "pending_review"
+  | "accepted_for_submission"
+  | "rejected"
+  | "needs_more_evidence"
+  | "stale"
+  | "submitted"
+  | "materialized_verified"
+  /** The promotion draft ended without merge (rejected, MR closed, conflict, deleted): a new decision is needed (DEF-45). */
+  | "draft_rejected";
+
+/** An entity an ambiguous end may mean, named from the reader's graph. */
+export interface CandidateEntityChoice {
+  id: string;
+  name: string;
+  scope: string | null;
+  kind: EntityKind;
+}
+
+/** negation — another document denies it; opposite_direction — the flow the other way round; competing_constraint —
+ * another constraint on the same target (a warning). */
+export type CandidateConflictKind = "negation" | "opposite_direction" | "competing_constraint";
+
+export interface CandidateConflict {
+  kind?: CandidateConflictKind;
+  source_doc_id: string;
+  excerpt: string;
+  /** null: a declaration without a quote. */
+  start_offset: number | null;
+  end_offset: number | null;
+  /** Accepting the relation needs a reason (`conflict_reason_required`). */
+  requires_reason?: boolean;
+  message?: string | null;
+}
+
+export interface CandidateEndpoint {
+  label: string;
+  kind: EntityKind | null;
+  /** resolved — a known entity; ambiguous — several match (choose one); new — not in the graph yet (needs a key). */
+  resolution: "resolved" | "ambiguous" | "new" | "unknown";
+  entity_id: string | null;
+  candidates: string[];
+  proposed_key: string | null;
+  /** A resolved end: the entity's name and scope in the reader's graph (DEF-34). */
+  entity_name?: string | null;
+  entity_scope?: string | null;
+  /** An ambiguous end: the entities to choose from, named (only those the reader may see). */
+  candidate_entities?: CandidateEntityChoice[];
+}
+
+export interface RelationCandidate {
+  id: string;
+  extraction_run_id: string;
+  source_doc_id: string;
+  source_title: string;
+  source_revision: string;
+  current_source_revision: string | null;
+  source_status: string;
+  triple_key: string;
+  supporting_documents: number;
+  subject: CandidateEndpoint;
+  predicate: EntityPredicate;
+  predicate_label: string;
+  object: CandidateEndpoint;
+  section: string | null;
+  start_offset: number;
+  end_offset: number;
+  excerpt: string;
+  excerpt_hash: string;
+  confidence: number | null;
+  method: "rule" | "model";
+  certainty: "explicit" | "uncertain";
+  explanation: string;
+  model_provider: string | null;
+  model_version: string | null;
+  prompt_version: string | null;
+  review_state: CandidateState;
+  reviewer: string | null;
+  reviewed_at: number | null;
+  rejection_reason: string | null;
+  supersedes_candidate: string | null;
+  proposal_id: string | null;
+  revision: number;
+  created_at: number;
+  conflicts: CandidateConflict[];
+}
+
+export interface RelationCandidateDetail extends RelationCandidate {
+  events: {
+    action: string;
+    actor: string;
+    reason: string | null;
+    request_id: string | null;
+    source_revision: string;
+    created_at: number;
+    before?: Record<string, unknown>;
+    /** `draft_rejected`: `{review_state, draft_outcome: rejected | merge_request_closed | conflict | deleted, proposal_id}`. */
+    after?: Record<string, unknown>;
+  }[];
+}
+
+export interface CandidatePage {
+  items: RelationCandidate[];
+  total: number;
+  counts: Record<string, number>;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  actor: string;
+  mode: "auto" | "rules" | "model";
+  state: "queued" | "running" | "completed" | "completed_rules_only" | "failed" | "interrupted";
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  documents_total: number;
+  documents_done: number;
+  candidates: number;
+  negatives: number;
+  unsupported: number;
+  suppressed: number;
+  already_verified: number;
+  model_calls: number;
+  /** DEF-31: every finished document was read by the model, by the rules only, or failed. */
+  documents_model?: number;
+  documents_rules_only?: number;
+  documents_failed?: number;
+  /** Hypotheses not created again because a person had corrected them in this revision (DEF-47). */
+  superseded?: number;
+  model_provider: string | null;
+  model_version: string | null;
+  prompt_version: string | null;
+  note: string | null;
+}
+
+export interface DiscoveryStatus {
+  model_available: boolean;
+  schema_version: number;
+  limits: Record<string, number>;
+  note: string | null;
+}
+
+export interface CandidateReview {
+  action: "accept" | "reject" | "edit" | "needs_more_evidence";
+  expected_source_revision: string;
+  expected_revision: number;
+  reason?: string;
+  edit?: {
+    predicate?: EntityPredicate;
+    subject?: { entity_id?: string; key?: string; kind?: EntityKind; name?: string };
+    object?: { entity_id?: string; key?: string; kind?: EntityKind; name?: string };
+  };
+}
+
+export interface PromotionPreview {
+  documents: {
+    document_id: string;
+    document_title: string;
+    base_revision: string;
+    valid: boolean;
+    issues: { code: string; message: string }[];
+    diff: DiffLine[];
+    impact: { new_entities: { id: string; name: string; kind: string }[]; new_relations: { subject_id: string; predicate: string; object_id: string; status: string }[] };
+    candidate_ids: string[];
+  }[];
+  /** Send back with the submit: the drafts are exactly what this preview showed (DEF-33). */
+  fingerprint: string;
+  note: string;
+}
+
+export interface PromotionResult {
+  proposals: { id: string; document_id: string; status: string }[];
+  candidates: RelationCandidateDetail[];
+  note: string;
+}
+
+/** A conflict of a bulk-import relation hypothesis (DEF-16): a staged file or an approved knowledge-base document of the
+ * reader's snapshot denies it (`negation`) or asserts the opposite direction (`opposite_direction`). The fields after
+ * `excerpt` are additive (post-audit). */
+export interface OnboardingRelationConflict {
+  path: string;
+  excerpt: string;
+  kind?: "negation" | "opposite_direction";
+  document_id?: string | null;
+  source?: "batch" | "knowledge";
+  start_offset?: number | null;
+  end_offset?: number | null;
+  requires_reason?: boolean;
+  message?: string;
+}
+
+export interface OnboardingRelation {
+  relation_id: string;
+  subject: CandidateEndpoint | (Omit<CandidateEndpoint, "resolution"> & { resolution: "in_batch" });
+  predicate: EntityPredicate;
+  predicate_label: string;
+  object: CandidateEndpoint | (Omit<CandidateEndpoint, "resolution"> & { resolution: "in_batch" });
+  excerpt: string;
+  section: string | null;
+  start_offset: number;
+  end_offset: number;
+  method: string;
+  certainty: string;
+  explanation: string;
+  selectable: boolean;
+  unresolved_reason: string | null;
+  conflicts: OnboardingRelationConflict[];
+  selected_by_user: boolean;
+  status: "candidate";
+  bound_to_entity_graph: false;
 }

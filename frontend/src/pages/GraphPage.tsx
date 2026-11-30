@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type { DocStatus, GraphNode, Subgraph } from "../api/types";
 import { GraphCanvas } from "../components/GraphCanvas";
+import { GraphViewsNav } from "../components/GraphViewsNav";
 import { GraphLegendView, GraphListView, NodeDetails } from "../components/GraphDetails";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { PageToolbar } from "../components/shell/PageToolbar";
@@ -378,6 +379,7 @@ export function GraphPage() {
         actions={narrow ? undefined : listToggle}
       />
       <h1 className="visually-hidden">{mode.kind === "trace" ? "Граф ответа" : "Карта знаний"}</h1>
+      <GraphViewsNav current="/graph" />
 
       <div className="graph-bar">
         <SegmentedControl

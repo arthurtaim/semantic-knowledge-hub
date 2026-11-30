@@ -11,6 +11,22 @@ import yaml
 from yaml.constructor import ConstructorError
 from yaml.nodes import MappingNode, Node
 
+from app.domain.entities import (
+    ENTITY_KEY_RE,
+    MAX_ALIAS_CHARS,
+    MAX_DESCRIPTION_CHARS,
+    MAX_ENTITIES,
+    MAX_ENTITY_ALIASES,
+    MAX_ENTITY_RELATIONS,
+    MAX_NAME_CHARS,
+    MAX_QUOTE_CHARS,
+    MAX_REF_CHARS,
+    EntityKind,
+    EntityPredicate,
+    locate_quote,
+    normalize_label,
+    predicate_allows,
+)
 from app.domain.markdown import ParsedMarkdown, parse_markdown
 from app.domain.models import DocStatus, DocType, RelationType, ValidationIssue
 from app.domain.safety import find_personal_identifiers, find_secrets
@@ -34,6 +50,8 @@ OPTIONAL_FIELDS = (
     "source_refs",
     "summary",
     "confluence_page_id",
+    "entities",
+    "entity_relations",
 )
 VERSION_RE = re.compile(r"^\d{1,4}(?:\.\d{1,4}){0,2}$")
 TEMPLATE_REF_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
@@ -230,6 +248,223 @@ def _parse_date(value: Any, issues: list[ValidationIssue]) -> date | None:
     return parsed
 
 
+_ENTITY_FIELDS = {"key", "kind", "name", "aliases", "scope", "description"}
+_RELATION_FIELDS = {"subject", "predicate", "object", "quote"}
+
+
+def _parse_entities(value: Any, issues: list[ValidationIssue]) -> list[dict[str, Any]]:
+    """`entities: [{key, kind, name, aliases?, scope?, description?}]` (M9 ontology, docs/ENTITY_GRAPH.md)."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        issues.append(
+            _err("invalid_entities", "Поле `entities` — список сущностей {key, kind, name}.", "entities")
+        )
+        return []
+    if len(value) > MAX_ENTITIES:
+        issues.append(
+            _err("too_many_entities", f"В `entities` не более {MAX_ENTITIES} сущностей.", "entities")
+        )
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        where = f"entities[{index}]"
+        extra = {str(k) for k in item} - _ENTITY_FIELDS
+        if extra:
+            issues.append(_err("invalid_entity", f"{where}: неизвестные поля {sorted(extra)}.", "entities"))
+            continue
+        key, kind, name = item.get("key"), item.get("kind"), item.get("name")
+        if not isinstance(key, str) or not ENTITY_KEY_RE.fullmatch(key):
+            issues.append(
+                _err(
+                    "invalid_entity_key",
+                    f"{where}: `key` — заглавные латинские буквы, цифры, «-», «_», «.».",
+                    "entities",
+                )
+            )
+            continue
+        if kind not in {k.value for k in EntityKind}:
+            issues.append(
+                _err("unknown_entity_kind", f"{where}: неизвестный вид сущности `{kind}`.", "entities")
+            )
+            continue
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME_CHARS:
+            issues.append(
+                _err(
+                    "invalid_entity_name",
+                    f"{where}: нужно название до {MAX_NAME_CHARS} символов.",
+                    "entities",
+                )
+            )
+            continue
+        if key in seen:
+            issues.append(_err("duplicate_entity", f"Сущность `{key}` объявлена дважды.", "entities"))
+            continue
+        seen.add(key)
+        aliases = _string_list(item.get("aliases"), f"{where}.aliases", issues)
+        if len(aliases) > MAX_ENTITY_ALIASES or any(len(a) > MAX_ALIAS_CHARS for a in aliases):
+            issues.append(
+                _err(
+                    "invalid_entity_aliases",
+                    f"{where}: не более {MAX_ENTITY_ALIASES} псевдонимов.",
+                    "entities",
+                )
+            )
+            continue
+        scope = item.get("scope")
+        if scope is not None and (not isinstance(scope, str) or not ENTITY_KEY_RE.fullmatch(scope)):
+            issues.append(_err("invalid_entity_scope", f"{where}: `scope` — ключ сущности.", "entities"))
+            continue
+        description = item.get("description")
+        if description is not None and (
+            not isinstance(description, str) or len(description) > MAX_DESCRIPTION_CHARS
+        ):
+            issues.append(
+                _err(
+                    "invalid_entity_description",
+                    f"{where}: описание до {MAX_DESCRIPTION_CHARS} символов.",
+                    "entities",
+                )
+            )
+            continue
+        out.append(
+            {
+                "key": key,
+                "kind": kind,
+                "name": name.strip(),
+                "aliases": list(dict.fromkeys(aliases)),
+                "scope": scope,
+                "description": description.strip() if isinstance(description, str) else None,
+                "index": index,
+            }
+        )
+    return out
+
+
+def _parse_entity_relations(
+    value: Any, entities: list[dict[str, Any]], body: str, issues: list[ValidationIssue]
+) -> list[dict[str, Any]]:
+    """`entity_relations: [{subject, predicate, object, quote?}]`. A quote must be an excerpt of the body; when both
+    endpoints are declared in this document their kinds must fit the predicate (cross-document checks happen when
+    the entity graph is projected)."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        issues.append(
+            _err(
+                "invalid_entity_relations",
+                "Поле `entity_relations` — список {subject, predicate, object, quote}.",
+                "entity_relations",
+            )
+        )
+        return []
+    if len(value) > MAX_ENTITY_RELATIONS:
+        issues.append(
+            _err(
+                "too_many_entity_relations",
+                f"Не более {MAX_ENTITY_RELATIONS} связей сущностей.",
+                "entity_relations",
+            )
+        )
+        return []
+    local: dict[str, dict[str, Any]] = {}
+    for entity in entities:
+        for label in (entity["key"], entity["name"], *entity["aliases"]):
+            local.setdefault(normalize_label(label), entity)
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for index, item in enumerate(value):
+        where = f"entity_relations[{index}]"
+        extra = {str(k) for k in item} - _RELATION_FIELDS
+        if extra:
+            issues.append(
+                _err(
+                    "invalid_entity_relation",
+                    f"{where}: неизвестные поля {sorted(extra)}.",
+                    "entity_relations",
+                )
+            )
+            continue
+        subject, predicate, obj, quote = (
+            item.get("subject"),
+            item.get("predicate"),
+            item.get("object"),
+            item.get("quote"),
+        )
+        if not all(isinstance(v, str) and v.strip() and len(v) <= MAX_REF_CHARS for v in (subject, obj)):
+            issues.append(
+                _err("invalid_entity_relation", f"{where}: нужны `subject` и `object`.", "entity_relations")
+            )
+            continue
+        assert isinstance(subject, str) and isinstance(obj, str)
+        if predicate not in {p.value for p in EntityPredicate}:
+            issues.append(
+                _err(
+                    "unknown_predicate", f"{where}: неизвестный тип связи `{predicate}`.", "entity_relations"
+                )
+            )
+            continue
+        if normalize_label(subject) == normalize_label(obj) or (
+            local.get(normalize_label(subject)) is not None
+            and local.get(normalize_label(subject)) is local.get(normalize_label(obj))
+        ):
+            issues.append(
+                _err(
+                    "self_entity_relation",
+                    f"{where}: сущность не может быть связана сама с собой.",
+                    "entity_relations",
+                )
+            )
+            continue
+        if quote is not None and (
+            not isinstance(quote, str) or len(quote) > MAX_QUOTE_CHARS or locate_quote(quote, body) is None
+        ):
+            issues.append(
+                _err(
+                    "entity_quote_not_found",
+                    f"{where}: цитаты нет в тексте документа — связь без опоры.",
+                    "entity_relations",
+                )
+            )
+            continue
+        subject_entity, object_entity = local.get(normalize_label(subject)), local.get(normalize_label(obj))
+        if (
+            subject_entity is not None
+            and object_entity is not None
+            and not predicate_allows(
+                EntityPredicate(predicate),
+                EntityKind(subject_entity["kind"]),
+                EntityKind(object_entity["kind"]),
+            )
+        ):
+            issues.append(
+                _err(
+                    "domain_range_violation",
+                    f"{where}: связь `{predicate}` недопустима между «{subject_entity['kind']}» и «{object_entity['kind']}».",
+                    "entity_relations",
+                )
+            )
+            continue
+        triple = (normalize_label(subject), str(predicate), normalize_label(obj))
+        if triple in seen:
+            issues.append(
+                _err("duplicate_entity_relation", f"{where}: такая связь уже объявлена.", "entity_relations")
+            )
+            continue
+        seen.add(triple)
+        out.append(
+            {
+                "subject": subject.strip(),
+                "predicate": predicate,
+                "object": obj.strip(),
+                "quote": quote.strip() if isinstance(quote, str) else None,
+                "index": index,
+            }
+        )
+    return out
+
+
 def parse_document(text: str, *, expected_id: str | None = None) -> ParsedDocument:
     """Parse and validate a knowledge document. Never raises for content problems."""
     result = ParsedDocument()
@@ -312,6 +547,10 @@ def parse_document(text: str, *, expected_id: str | None = None) -> ParsedDocume
         issues.append(
             _err("self_relation", "Документ не может ссылаться сам на себя в `relations`.", "relations")
         )
+    meta["entities"] = _parse_entities(raw_meta.get("entities"), issues)
+    meta["entity_relations"] = _parse_entity_relations(
+        raw_meta.get("entity_relations"), meta["entities"], body, issues
+    )
     aliases = _string_list(raw_meta.get("aliases"), "aliases", issues)
     if len(aliases) > MAX_ALIASES or any(len(a) > 120 for a in aliases):
         issues.append(_err("invalid_aliases", "Не более 20 псевдонимов длиной до 120 символов.", "aliases"))

@@ -4,13 +4,23 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.models import DocStatus, DocType, SourceType, ValidationIssue
 
 MAX_PROPOSED_CHARS = 512 * 1024
+MAX_REASON_CHARS = 2000  # a reason a person types
+# A bulk-import draft's reason lists EVERY contested relation of its file with the person's reason (≤ 25 relations ×
+# ≤ ~2.4 KB, DEF-16 post-audit); it reaches the MR description in full.
+MAX_IMPORT_REASON_CHARS = 64_000
+
+
+def _check_reason(reason: str | None, origin: str | None) -> None:
+    """Only an import draft (origin `import`) carries a reason longer than a typed one."""
+    if reason is not None and origin is not None and origin != "import" and len(reason) > MAX_REASON_CHARS:
+        raise ValueError(f"reason longer than {MAX_REASON_CHARS} characters")
 
 
 class ProposalStatus(StrEnum):
@@ -39,6 +49,9 @@ SourceDocumentState = Literal[
     "changed_since_base",
     "updated_by_this_proposal",
     "merged_pending_sync",
+    # merged, the knowledge base is synced, but the document's current text is not the draft's (changed after the
+    # merge, or the MR was amended in GitLab): no revision is attributed to this draft
+    "changed_after_merge",
     "missing",
     "new_document",
     "id_taken",
@@ -93,8 +106,15 @@ class DraftCreate(BaseModel):
     document_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
     proposed_content: str = Field(min_length=1, max_length=MAX_PROPOSED_CHARS)
-    reason: str = Field(min_length=3, max_length=2000)
+    reason: str = Field(min_length=3, max_length=MAX_IMPORT_REASON_CHARS)
     origin: ProposalOrigin = "manual"
+    # Idempotency (M8, additive): a repeated request with the same key (same author) returns the draft created.
+    client_request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+    @model_validator(mode="after")
+    def _reason_bound(self) -> DraftCreate:
+        _check_reason(self.reason, self.origin)
+        return self
 
 
 class NewDocumentMetadata(BaseModel):
@@ -112,6 +132,10 @@ class NewDocumentMetadata(BaseModel):
     related_ids: list[str] = Field(default_factory=list, max_length=50)
     source_refs: list[str] = Field(default_factory=list, max_length=50)
     summary: str | None = Field(default=None, max_length=1000)
+    # M9/M10 (docs/ENTITY_GRAPH.md): entity declarations written into the generated frontmatter as they are; the
+    # document check validates them like a hand-written file. Empty: none (a stored draft keeps its own).
+    entities: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    entity_relations: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     # The catalogue section. A document of a template takes the template's type (another value is
     # `422 template_type_mismatch`); a blank document takes this one — on creation `guide` when it is empty,
     # on a save the type it already has. Only the existing `DocType` values (never invented).
@@ -129,10 +153,15 @@ class NewDocumentDraftCreate(BaseModel):
     metadata: NewDocumentMetadata
     body: str = Field(min_length=1, max_length=MAX_PROPOSED_CHARS)
     path: str | None = Field(default=None, max_length=400)
-    reason: str = Field(min_length=3, max_length=2000)
+    reason: str = Field(min_length=3, max_length=MAX_IMPORT_REASON_CHARS)
     origin: ProposalOrigin = "manual"
     # Idempotency: a repeated request with the same key (same author) returns the draft already created.
     client_request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+    @model_validator(mode="after")
+    def _reason_bound(self) -> NewDocumentDraftCreate:
+        _check_reason(self.reason, self.origin)
+        return self
 
 
 class DraftUpdate(BaseModel):
@@ -142,12 +171,19 @@ class DraftUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_version: int = Field(ge=1)
-    reason: str | None = Field(default=None, min_length=3, max_length=2000)
+    # the editor sends an import draft's (long) reason back with every save: the import bound, unless `origin` says
+    # the draft is typed
+    reason: str | None = Field(default=None, min_length=3, max_length=MAX_IMPORT_REASON_CHARS)
     proposed_content: str | None = Field(default=None, min_length=1, max_length=MAX_PROPOSED_CHARS)  # update
     metadata: NewDocumentMetadata | None = None  # create
     body: str | None = Field(default=None, min_length=1, max_length=MAX_PROPOSED_CHARS)  # create
     path: str | None = Field(default=None, max_length=400)  # create
     origin: ProposalOrigin | None = None
+
+    @model_validator(mode="after")
+    def _reason_bound(self) -> DraftUpdate:
+        _check_reason(self.reason, self.origin)
+        return self
 
 
 class AuthoringCheckRequest(BaseModel):

@@ -26,7 +26,8 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -36,6 +37,7 @@ from app.adapters.knowledge.base import (
     DocumentNotFoundError,
     DuplicateDocumentIdError,
     KnowledgeRepository,
+    KnowledgeSnapshot,
     RepositoryUnavailableError,
 )
 from app.adapters.publishers.base import (
@@ -44,9 +46,11 @@ from app.adapters.publishers.base import (
     ProposalPublisher,
     PublicationError,
 )
+from app.authz import may_read_draft
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
+    MAX_REASON_CHARS,
     OPEN_STATUSES,
     DiffLine,
     DiffResult,
@@ -253,6 +257,14 @@ _DRAFT_FIELDS = frozenset(
 _OPEN = tuple(sorted(s.value for s in OPEN_STATUSES))
 
 
+class DuplicateClientRequest(Exception):  # a signal carrying the winning row, not a failure
+    """Another request with the same (author, client_request_id) already created its draft."""
+
+    def __init__(self, row: sqlite3.Row) -> None:
+        super().__init__(row["id"])
+        self.row = row
+
+
 class ProposalStore:
     """SQLite store for proposal records and a content-free audit trail."""
 
@@ -285,12 +297,51 @@ class ProposalStore:
             for old, new in LEGACY_STATUS_MAP.items():
                 self._conn.execute("UPDATE proposals SET status = ? WHERE status = ?", (new, old))
                 self._conn.execute("UPDATE audit_events SET status = ? WHERE status = ?", (new, old))
+        self.client_request_unique = self._unique_client_requests()
+
+    def _unique_client_requests(self) -> bool:
+        """One draft per (author, client_request_id) also across processes (DEF-25, M8 R1). A store that already
+        holds duplicates keeps working: the index is skipped (logged) and `insert` still checks in-process."""
+        try:
+            with self._conn:
+                self._conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS proposals_client_request "
+                    "ON proposals(author, client_request_id) WHERE client_request_id IS NOT NULL"
+                )
+            return True
+        except sqlite3.IntegrityError:
+            logger.warning("proposals: duplicate client_request_id rows exist; unique index not created")
+            return False
 
     def insert(self, row: dict[str, Any]) -> None:
+        """Atomic per (author, client_request_id): a concurrent request that got there first wins and this one
+        raises `DuplicateClientRequest` with its row — the caller answers with that draft (DEF-25)."""
         columns = ", ".join(row)
         placeholders = ", ".join(f":{k}" for k in row)
-        with self._lock, self._conn:
-            self._conn.execute(f"INSERT INTO proposals ({columns}) VALUES ({placeholders})", row)
+        request = row.get("client_request_id")
+        with self._lock:
+            if request:
+                existing = self._conn.execute(
+                    "SELECT * FROM proposals WHERE author = ? AND client_request_id = ?",
+                    (row["author"], request),
+                ).fetchone()
+                if existing is not None:
+                    raise DuplicateClientRequest(existing)
+            try:
+                with self._conn:
+                    self._conn.execute(f"INSERT INTO proposals ({columns}) VALUES ({placeholders})", row)
+            except sqlite3.IntegrityError:
+                existing = (
+                    self._conn.execute(
+                        "SELECT * FROM proposals WHERE author = ? AND client_request_id = ?",
+                        (row["author"], request),
+                    ).fetchone()
+                    if request
+                    else None
+                )
+                if existing is None:
+                    raise
+                raise DuplicateClientRequest(existing) from None
 
     def get(self, proposal_id: str) -> sqlite3.Row | None:
         with self._lock:
@@ -480,6 +531,17 @@ class ProposalStore:
                 ).fetchall()
             )
 
+    def merged_rows(self) -> list[sqlite3.Row]:
+        """Merged drafts with a recorded merged revision — the metadata only (no texts), read-only (R-7)."""
+        with self._lock:
+            return list(
+                self._conn.execute(
+                    "SELECT id, document_id, author, operation, status, merged_revision, external_url, synced_at "
+                    "FROM proposals WHERE status = ? AND merged_revision IS NOT NULL AND merged_revision != ''",
+                    (ProposalStatus.merged.value,),
+                ).fetchall()
+            )
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
@@ -491,6 +553,17 @@ def _status(value: str) -> ProposalStatus:
 
 def _dt(value: Any) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+@dataclass(frozen=True)
+class MergedApproval:
+    """The merge request that approved one document revision (R-7 / DEF-19): a merged draft whose recorded
+    `merged_revision` IS that revision of the reader's snapshot. `synced_at` is when SKH recorded the merged revision
+    (GitLab's own merge time is not stored and is not shown)."""
+
+    proposal_id: str
+    merge_request_url: str
+    synced_at: datetime | None
 
 
 class ProposalService:
@@ -516,7 +589,7 @@ class ProposalService:
         self._prefix = knowledge_prefix
         self._app_url = app_public_url.rstrip("/")
         # on_merged: re-sync the knowledge base + index; after_sync(user, document_id, revision,
-        # proposal_id): next lifecycle (publication job), called only with a confirmed revision.
+        # proposal_id): next lifecycle (publication job), called after the post-merge sync with the document's current revision (also when it is not attributed to the proposal: the job concerns the current approved document).
         self._on_merged = on_merged
         self._authoring = authoring
         self._after_sync = after_sync
@@ -569,6 +642,74 @@ class ProposalService:
         if row is None:
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
+
+    # --- reader isolation (DEF-36): every read of a draft is decided for THIS reader ----------------------------
+    async def _reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:
+        """The reader's own snapshot; None while the source is unreachable (fail closed: only their own drafts)."""
+        try:
+            return await self._repository.snapshot(user)
+        except RepositoryUnavailableError:
+            return None
+
+    @staticmethod
+    def _may_read(user: UserContext, row: Any, snapshot: KnowledgeSnapshot | None) -> bool:
+        concerns_existing = (row["operation"] or "update") != "create" or _status(row["status"]) == S.merged
+        return may_read_draft(
+            user,
+            author=row["author"],
+            concerns_existing_document=concerns_existing,
+            document_readable=snapshot is not None and snapshot.get(row["document_id"]) is not None,
+        )
+
+    async def readable_row(self, user: UserContext, proposal_id: str) -> Any:
+        """The proposal row if `user` may read it; otherwise exactly the 404 of an unknown id (`_row`), so a hidden
+        draft is indistinguishable from a missing one. Every route that takes a draft id calls this first."""
+        row = self._row(proposal_id)
+        if row["author"] != user.user_id and not self._may_read(user, row, await self._reader_snapshot(user)):
+            raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
+        return row
+
+    async def merged_approvals(
+        self, user: UserContext, wanted: Iterable[tuple[str, str]]
+    ) -> dict[tuple[str, str], MergedApproval]:
+        """Read-only, no GitLab call (R-7 / DEF-19): for each (document id, revision) the merge request that approved
+        exactly that revision, or nothing. A revision gets an approval only when ALL of this holds:
+        - it is the document's revision in the READER's snapshot;
+        - exactly one merged draft of that document recorded it as its `merged_revision` (two drafts recording the
+          same revision — a late status refresh after another merge — cannot be told apart: nothing is guessed);
+        - the document text at that revision is exactly the draft's proposed text (a refresh that ran after another
+          commit landed records that commit; its text is not the draft's);
+        - the draft has an MR url and the reader may read the draft (`may_read_draft`, DEF-36).
+        Computed per request from the store, so a later status refresh is never hidden by a cached projection."""
+        keys = {(doc_id, revision) for doc_id, revision in wanted if doc_id and revision}
+        if not keys:
+            return {}
+        by_revision: dict[tuple[str, str], list[Any]] = {}
+        for row in self._store.merged_rows():
+            key = (str(row["document_id"]).lower(), str(row["merged_revision"]))
+            by_revision.setdefault(key, []).append(row)
+        candidates = {key: by_revision.get((key[0].lower(), key[1]), []) for key in keys}
+        if not any(candidates.values()):
+            return {}
+        snapshot = await self._reader_snapshot(user)
+        if snapshot is None:  # the source is unreachable: fail closed
+            return {}
+        found: dict[tuple[str, str], MergedApproval] = {}
+        for (doc_id, revision), matches in candidates.items():
+            if len(matches) != 1:
+                continue
+            row, doc = matches[0], snapshot.get(doc_id)
+            if doc is None or doc.revision != revision or not row["external_url"]:
+                continue
+            if not self._may_read(user, row, snapshot):
+                continue
+            full = self._store.get(row["id"])
+            if full is None or _normalize_newlines(full["proposed_content"]) != _normalize_newlines(doc.raw):
+                continue
+            found[(doc_id, revision)] = MergedApproval(
+                row["id"], str(row["external_url"]), _dt(row["synced_at"])
+            )
+        return found
 
     @staticmethod
     def _issues(row: Any) -> list[ValidationIssue]:
@@ -648,7 +789,12 @@ class ProposalService:
             )
         source_state: SourceDocumentState
         if status == S.merged:
-            source_state = "updated_by_this_proposal" if row["merged_revision"] else "merged_pending_sync"
+            if row["merged_revision"]:
+                source_state = "updated_by_this_proposal"
+            elif row["synced_at"]:
+                source_state = "changed_after_merge"
+            else:
+                source_state = "merged_pending_sync"
         elif creating:
             source_state = "id_taken" if current is not None else "new_document"
         elif current is None:
@@ -687,7 +833,9 @@ class ProposalService:
             and (
                 status == S.submitted_to_gitlab
                 or (status == S.submission_failed and uncertain)
-                or (status == S.merged and not row["merged_revision"])  # retry the post-merge sync
+                or (
+                    status == S.merged and not row["merged_revision"] and not row["synced_at"]
+                )  # retry the sync
             ),
             publication=publication,
             source_document_state=source_state,
@@ -756,6 +904,10 @@ class ProposalService:
 
     # --- commands ----------------------------------------------------------------------------------
     async def create(self, user: UserContext, payload: DraftCreate) -> ProposalDetail:
+        if payload.client_request_id:
+            existing = self._store.find_client_request(user.user_id, payload.client_request_id)
+            if existing is not None:  # a retried request: the same draft, never a second one
+                return await self._detail(existing, user)
         doc = await self._document(payload.document_id, user)
         if payload.base_revision != doc.revision:
             raise ApiError(
@@ -771,6 +923,30 @@ class ProposalService:
         diff = compute_diff(doc.raw, proposed, doc.path)
         proposal_id = uuid.uuid4().hex
         now = _now().isoformat()
+        try:
+            self._insert_update(proposal_id, now, doc, proposed, payload, user, issues, diff)
+        except DuplicateClientRequest as dup:  # a concurrent retry of the same request created it first
+            return await self._detail(dup.row, user)
+        self._store.audit(user.user_id, "created", proposal_id, doc.id, doc.revision, S.draft.value)
+        logger.info(
+            "proposal created id=%s document=%s errors=%d",
+            proposal_id,
+            doc.id,
+            sum(1 for i in issues if i.severity == "error"),
+        )
+        return await self._detail(self._row(proposal_id), user)
+
+    def _insert_update(
+        self,
+        proposal_id: str,
+        now: str,
+        doc: Any,
+        proposed: str,
+        payload: DraftCreate,
+        user: UserContext,
+        issues: list[Any],
+        diff: Any,
+    ) -> None:
         self._store.insert(
             {
                 "id": proposal_id,
@@ -792,16 +968,9 @@ class ProposalService:
                 "created_at": now,
                 "updated_at": now,
                 "branch_name": self._publisher.branch_for(proposal_id, doc.id),
+                "client_request_id": payload.client_request_id,
             }
         )
-        self._store.audit(user.user_id, "created", proposal_id, doc.id, doc.revision, S.draft.value)
-        logger.info(
-            "proposal created id=%s document=%s errors=%d",
-            proposal_id,
-            doc.id,
-            sum(1 for i in issues if i.severity == "error"),
-        )
-        return await self._detail(self._row(proposal_id), user)
 
     # --- new documents (operation=create) --------------------------------------------------------
     @staticmethod
@@ -834,18 +1003,21 @@ class ProposalService:
             self._raise_taken(check)
             document_id = metadata.id.strip()
             proposal_id = uuid.uuid4().hex
-            self._insert_create(
-                user,
-                proposal_id,
-                template_id=template.id if template else None,
-                template_version=template.version if template else None,
-                document_id=document_id,
-                title=metadata.title.strip(),
-                check=check,
-                reason=payload.reason,
-                origin=payload.origin,
-                client_request_id=payload.client_request_id,
-            )
+            try:
+                self._insert_create(
+                    user,
+                    proposal_id,
+                    template_id=template.id if template else None,
+                    template_version=template.version if template else None,
+                    document_id=document_id,
+                    title=metadata.title.strip(),
+                    check=check,
+                    reason=payload.reason,
+                    origin=payload.origin,
+                    client_request_id=payload.client_request_id,
+                )
+            except DuplicateClientRequest as dup:
+                return await self._detail(dup.row, user)
         self._store.audit(user.user_id, "created_new_document", proposal_id, document_id, None, S.draft.value)
         logger.info("new-document draft created id=%s errors=%d", proposal_id, len(check.errors))
         return await self._detail(self._row(proposal_id), user)
@@ -932,18 +1104,21 @@ class ProposalService:
             )
             self._raise_taken(check)
             proposal_id = uuid.uuid4().hex
-            self._insert_create(
-                user,
-                proposal_id,
-                template_id=template.id if template else None,
-                template_version=template.version if template else None,
-                document_id=document_id,
-                title=str(parsed.metadata["title"]),
-                check=check,
-                reason=reason,
-                origin="import",
-                client_request_id=client_request_id,
-            )
+            try:
+                self._insert_create(
+                    user,
+                    proposal_id,
+                    template_id=template.id if template else None,
+                    template_version=template.version if template else None,
+                    document_id=document_id,
+                    title=str(parsed.metadata["title"]),
+                    check=check,
+                    reason=reason,
+                    origin="import",
+                    client_request_id=client_request_id,
+                )
+            except DuplicateClientRequest as dup:
+                return await self._detail(dup.row, user)
         self._store.audit(user.user_id, "imported_document", proposal_id, document_id, None, S.draft.value)
         return await self._detail(self._row(proposal_id), user)
 
@@ -961,6 +1136,19 @@ class ProposalService:
                 "Черновик изменён в другом окне или другим пользователем. Ваш текст не потерян: "
                 "скопируйте его и обновите страницу.",
                 {"current_version": str(row["edit_version"] or 1)},
+            )
+        # The STORED origin decides the reason bound: only a draft the bulk import created carries its long reason
+        # (every contested relation, DEF-16 post-audit); a request cannot lift the bound by saying `origin: import`.
+        if (
+            payload.reason is not None
+            and len(payload.reason) > MAX_REASON_CHARS
+            and row["origin"] != "import"
+        ):
+            raise ApiError(
+                422,
+                "validation_failed",
+                f"Причина черновика длиннее {MAX_REASON_CHARS} символов.",
+                {"field": "reason"},
             )
         fields: dict[str, Any] = {}
         origin = payload.origin or row["origin"]
@@ -1064,7 +1252,7 @@ class ProposalService:
         )
 
     async def get(self, user: UserContext, proposal_id: str) -> ProposalDetail:
-        return await self._detail(self._row(proposal_id), user)
+        return await self._detail(await self.readable_row(user, proposal_id), user)
 
     async def list_proposals(
         self,
@@ -1076,14 +1264,17 @@ class ProposalService:
         open_only: bool = False,
     ) -> ProposalList:
         """`exclude_own`: leave out the caller's own proposals (nobody reviews their own change — the «Ревью»
-        list). `open_only`: only `OPEN_STATUSES` (the work still in progress — the «Предложения» count)."""
+        list). `open_only`: only `OPEN_STATUSES` (the work still in progress — the «Предложения» count).
+        Only drafts this reader may read are listed (DEF-36, `may_read_draft`); `total` counts what is listed."""
         rows = self._store.list_rows(
             status.value if status else None,
             document_id,
             exclude_author=user.user_id if exclude_own else None,
             open_only=open_only,
         )
-        items = [self._summary(r) for r in rows]
+        others = any(r["author"] != user.user_id for r in rows)
+        snapshot = await self._reader_snapshot(user) if others else None
+        items = [self._summary(r) for r in rows if self._may_read(user, r, snapshot)]
         return ProposalList(items=items, total=len(items))
 
     async def reject(self, user: UserContext, proposal_id: str, comment: str | None) -> ProposalDetail:
@@ -1233,7 +1424,12 @@ class ProposalService:
             result = await self._publisher.publish_proposal(publication, user)
         except PublicationError as exc:
             self._fail(user, row, exc.code, exc.message, uncertain=exc.uncertain)
-            status_code = 409 if exc.code == "gitlab_branch_conflict" else (503 if not exc.retryable else 502)
+            if exc.code == "gitlab_write_target_not_allowed":
+                status_code = 403
+            elif exc.code == "gitlab_branch_conflict":
+                status_code = 409
+            else:
+                status_code = 503 if not exc.retryable else 502
             raise ApiError(
                 status_code,
                 exc.code,
@@ -1349,7 +1545,7 @@ class ProposalService:
                     S.merged.value,
                 )
                 await self._sync_after_merge(user, proposal_id)
-        elif status == S.merged and not row["merged_revision"]:
+        elif status == S.merged and not row["merged_revision"] and not row["synced_at"]:
             await self._sync_after_merge(user, proposal_id)  # an earlier sync failed: try again
         elif status == S.submitted_to_gitlab and mr.state == "closed":
             if self._store.transition(
@@ -1386,16 +1582,48 @@ class ProposalService:
             if self._on_merged is not None:
                 await self._on_merged()
             revision = await self._repository.current_revision(row["document_id"], user)
+            record = await self._repository.get_document(row["document_id"], user) if revision else None
+        except (DocumentNotFoundError, DuplicateDocumentIdError):
+            revision, record = None, None
         except RepositoryUnavailableError:
             logger.warning("knowledge sync after merge failed for %s; next status check retries", proposal_id)
             return
         if revision is None:
             logger.warning("merged document of %s is not visible on the knowledge branch yet", proposal_id)
             return
-        self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
-        self._store.audit(
-            user.user_id, "knowledge_synced", proposal_id, row["document_id"], revision, S.merged.value
-        )
+        if record is None or record.revision != revision:
+            # The snapshot has not caught up with the file's fresh revision (a sync read failed or is behind): the
+            # text cannot be compared yet. Not a verdict — the next status check retries, as after an unavailable
+            # GitLab (independent verification of 0193ffc, F1).
+            logger.warning(
+                "knowledge snapshot of %s is behind the merged revision; next status check retries",
+                proposal_id,
+            )
+            return
+        # The revision the document has NOW is this draft's merged revision only when its text is the draft's text.
+        # A status refresh that runs after another commit changed the file would otherwise record THAT commit as
+        # this draft's merge (G-3b on real GitLab, d905d42). Then nothing is attributed: the sync is done, the merged
+        # revision stays unknown and is never guessed later.
+        attributable = _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
+        if attributable:
+            self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
+            self._store.audit(
+                user.user_id, "knowledge_synced", proposal_id, row["document_id"], revision, S.merged.value
+            )
+        else:
+            self._store.update(proposal_id, synced_at=_now().isoformat())
+            self._store.audit(
+                user.user_id,
+                "knowledge_synced_revision_not_attributed",
+                proposal_id,
+                row["document_id"],
+                revision,
+                S.merged.value,
+            )
+            logger.info(
+                "merged document of %s changed after the merge; its current revision is not attributed",
+                proposal_id,
+            )
         if self._after_sync is not None:
             try:
                 await self._after_sync(user, row["document_id"], revision, proposal_id)

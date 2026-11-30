@@ -12,6 +12,19 @@ tags: [aris, устаревший, deprecated, полная-выгрузка, fu
 aliases: ["ночной экспорт ARIS", "nightly ARIS export", "полный экспорт ARIS"]
 summary: "УСТАРЕЛ: прежний поток ежедневной ночной полной выгрузки ARIS в каталог в 03:00. Заменён инкрементальным потоком DEMO-INT-001 и не должен использоваться."
 related_ids: [DEMO-INT-001]
+entities:
+  - key: INT-ARIS-NIGHTLY
+    kind: integration
+    name: Ночная полная выгрузка ARIS
+entity_relations:
+  - subject: INT-ARIS-NIGHTLY
+    predicate: reads_from
+    object: SYS-ARIS
+    quote: "Источник — ARIS (SYS-ARIS), получатель — каталог (SYS-CAT)"
+  - subject: INT-ARIS-NIGHTLY
+    predicate: writes_to
+    object: SYS-CAT
+    quote: "Источник — ARIS (SYS-ARIS), получатель — каталог (SYS-CAT)"
 ---
 
 # Ночная полная выгрузка ARIS (устаревший поток)

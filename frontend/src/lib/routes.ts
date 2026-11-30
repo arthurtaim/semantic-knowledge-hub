@@ -130,8 +130,11 @@ export function defaultCrumbs(pathname: string, askAvailable: boolean): Crumb[] 
   if (pathname === "/documents") return [{ label: "Документы" }];
   if (pathname === "/documents/new") return [DOCS, { label: "Новый документ" }];
   if (pathname === "/documents/import") return [DOCS, { label: "Новый документ", to: "/documents/new" }, { label: "Импорт Markdown" }];
+  if (pathname === "/documents/onboarding") return [DOCS, { label: "Массовый импорт" }];
   if (pathname.startsWith("/documents/")) return [DOCS, { label: "Документ" }];
   if (pathname === "/graph") return [{ label: "Карта знаний" }];
+  if (pathname === "/graph/entities") return [{ label: "Карта знаний", to: "/graph" }, { label: "Предметные сущности" }];
+  if (pathname === "/graph/discovery") return [{ label: "Карта знаний", to: "/graph" }, { label: "Связи на проверке" }];
   if (pathname === "/templates") return [{ label: "Шаблоны" }];
   if (pathname === "/templates/new") return [{ label: "Шаблоны", to: "/templates" }, { label: "Новый шаблон" }];
   if (/^\/templates\/[^/]+\/edit$/.test(pathname)) return [{ label: "Шаблоны", to: "/templates" }, { label: "Редактор шаблона" }];
@@ -157,7 +160,12 @@ export function documentTitle(pathname: string, askAvailable: boolean): string {
 
 /** A document page (not «Новый документ» or the import): it centres its own text column and docks a right panel. */
 function isDocumentPage(pathname: string): boolean {
-  return /^\/documents\/[^/]+$/.test(pathname) && pathname !== "/documents/new" && pathname !== "/documents/import";
+  return (
+    /^\/documents\/[^/]+$/.test(pathname) &&
+    pathname !== "/documents/new" &&
+    pathname !== "/documents/import" &&
+    pathname !== "/documents/onboarding"
+  );
 }
 
 /**
@@ -167,6 +175,8 @@ function isDocumentPage(pathname: string): boolean {
 export function contentWidth(pathname: string): "wide" | "text" | "default" {
   if (
     pathname === "/graph" ||
+    pathname === "/graph/entities" ||
+    pathname === "/graph/discovery" ||
     pathname === "/documents" ||
     pathname === "/proposals" ||
     pathname === "/publications" ||

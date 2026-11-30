@@ -1,0 +1,885 @@
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError, api } from "../api/client";
+import type {
+  OnboardingBatch,
+  OnboardingBatchListItem,
+  OnboardingCapabilities,
+  OnboardingConfirmResult,
+  OnboardingItem,
+  OnboardingOutcome,
+  OnboardingPreview,
+} from "../api/types";
+import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { ItemInspector } from "../components/onboarding/ItemInspector";
+import { PageToolbar } from "../components/shell/PageToolbar";
+import { Button } from "../components/ui/Button";
+import { pluralRu } from "../lib/labels";
+import { newRequestId } from "../lib/requestId";
+
+/*
+ * M8 «Массовый импорт» (docs/KNOWLEDGE_ONBOARDING.md): 1 Загрузка → 2 Анализ → 3 Проверка → 4 Создание черновиков.
+ * A ZIP, a folder or several files become a STAGED batch (nothing in the knowledge base, the index or the graph).
+ * The person reviews each file, selects files explicitly (nothing is preselected) and creates DRAFTS with a separate
+ * action; drafts then go through the ordinary review → GitLab merge request → merge → sync. The batch is in the URL
+ * (`?batch=`), so a reload resumes it; a repeated confirm returns the same drafts, and the links to created drafts come
+ * from the outcomes the server stores per file (DEF-12), not only from the last confirm of this tab.
+ * Bulk template / exclude (DEF-15) are the ordinary per-file PATCH with each file's revision, one file after another —
+ * they never create a draft; «Повторить разбор» sends failed `retryable` files to POST …/reparse with their revisions
+ * (a failed file can be selected only for that, never for drafts); focus follows the inspector and every action (DEF-13).
+ */
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: "Ожидает",
+  parsed: "Разобран",
+  invalid: "Ошибка",
+  unsupported: "Не поддерживается",
+  duplicate: "Дубликат",
+  conflict: "Конфликт",
+  reviewed: "Проверен",
+  skipped: "Исключён",
+  draft_created: "Черновик создан",
+  draft_failed: "Черновик не создан",
+};
+const OPERATION_LABEL: Record<string, string> = { create: "Новый документ", update: "Изменение существующего", skip: "—" };
+/** The state as a short label of the «Недавние пакеты» list. */
+const STATE_LABEL: Record<string, string> = {
+  uploaded: "загружен",
+  parsed: "разобран",
+  review: "на проверке",
+  confirmed: "черновики созданы",
+  partially_confirmed: "черновики созданы частично",
+  rejected: "отменён",
+  expired: "срок хранения истёк",
+};
+/** The state as a sentence of the batch summary (DEF-51: never «Пакет черновики созданы»). */
+const STATE_SENTENCE: Record<string, string> = {
+  uploaded: "Пакет загружен",
+  parsed: "Пакет разобран",
+  review: "Пакет на проверке",
+  confirmed: "Черновики по пакету созданы",
+  partially_confirmed: "Черновики по пакету созданы частично",
+};
+/** Why a closed batch cannot change. */
+const CLOSED_SENTENCE: Record<string, string> = { rejected: "Пакет отменён", expired: "Пакет закрыт — срок хранения истёк" };
+const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков"];
+const NO_TEMPLATE = "__none__";
+
+const files = (n: number) => `${n} ${pluralRu(n, "файл", "файла", "файлов")}`;
+/** «до 21 файла», «до 200 файлов» (genitive after «до»). */
+const upToFiles = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "файла" : "файлов"}`;
+
+function remarks(item: OnboardingItem): string {
+  const parts = [
+    item.errors ? `${item.errors} ${pluralRu(item.errors, "ошибка", "ошибки", "ошибок")}` : "",
+    item.warnings ? `${item.warnings} ${pluralRu(item.warnings, "предупреждение", "предупреждения", "предупреждений")}` : "",
+  ];
+  return parts.filter(Boolean).join(", ");
+}
+
+function lifecycle(batch: OnboardingBatch): string {
+  if (batch.state === "expired") return `Срок хранения пакета истёк ${fmtDate(batch.expires_at)}.`;
+  if (batch.state === "rejected") return "Пакет отменён.";
+  return `${STATE_SENTENCE[batch.state] ?? batch.state}. Пакет хранится до ${fmtDate(batch.expires_at)}.`;
+}
+
+/** A confirm interrupted half-way (500 confirm_interrupted / 503 storage_busy): exactly what exists and what to do. */
+function interruptedText(err: ApiError): string {
+  const { created, pending } = err.details;
+  if (typeof created === "number" && typeof pending === "number") {
+    return (
+      `Подтверждение прервано: создано черновиков ${created} из ${created + pending}, остальные ${pending} не созданы. ` +
+      "Повторите «Создать черновики» — уже созданные черновики не продублируются."
+    );
+  }
+  return `${err.message} Повторите «Создать черновики» — повтор не создаст дублей.`;
+}
+
+function draftLabel(outcome: OnboardingOutcome): string {
+  return `черновик ${outcome.document_id ?? ""}`.trim();
+}
+
+/** A failed file the server can parse again from the bytes it kept (DEF-15). */
+function retryable(item: OnboardingItem): boolean {
+  return item.retryable === true && (item.parse_status === "invalid" || item.parse_status === "unsupported");
+}
+
+const isFailed = (item: OnboardingItem) => item.parse_status === "invalid" || item.parse_status === "unsupported";
+
+function eligible(item: OnboardingItem): boolean {
+  return (
+    (item.parse_status === "parsed" || item.parse_status === "conflict") &&
+    !item.excluded &&
+    item.outcome?.state !== "draft_created" &&
+    item.proposed_operation !== "skip"
+  );
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+
+function Stepper({ step }: { step: number }) {
+  return (
+    <ol className="onb-steps" aria-label="Шаги импорта">
+      {STEPS.map((label, index) => (
+        <li key={label} className={`onb-step${index === step ? " onb-step--current" : index < step ? " onb-step--done" : ""}`} aria-current={index === step ? "step" : undefined}>
+          <span className="onb-step__no">{index + 1}</span> {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Stage-2 staging errors get their own title; the server's message already says what is used and what to do. */
+const UPLOAD_ERROR_TITLE: Record<string, string> = {
+  staging_quota_exceeded: "Лимит ваших пакетов во временном хранилище исчерпан",
+  staging_full: "Временное хранилище импорта заполнено",
+  onboarding_busy: "Сервер занят разбором других пакетов",
+  storage_busy: "Хранилище занято",
+};
+
+function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) {
+  const [caps, setCaps] = useState<OnboardingCapabilities | null>(null);
+  const [recent, setRecent] = useState<OnboardingBatchListItem[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const lastUpload = useRef<{ files: File[]; kind: "zip" | "files" | "folder" } | null>(null);
+
+  useEffect(() => {
+    api.onboardingCapabilities().then(setCaps).catch(() => setCaps(null));
+    api.onboardingBatches().then(setRecent).catch(() => setRecent([]));
+  }, []);
+  useEffect(() => {
+    folderRef.current?.setAttribute("webkitdirectory", "");  // folder selection (Chromium, Safari, Firefox)
+  }, []);
+
+  async function send(files: File[], kind: "zip" | "files" | "folder") {
+    if (files.length === 0 || pending) return;
+    lastUpload.current = { files, kind };
+    setPending(true);
+    setError(null);
+    const sourceKind = kind === "files" && files.length === 1 && files[0]?.name.toLowerCase().endsWith(".zip") ? "zip" : kind;
+    try {
+      const batch = await api.onboardingUpload(
+        files.map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name })),
+        sourceKind,
+      );
+      onBatch(batch);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError(0, "network_error", "Нет связи с сервером.", null));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function pick(event: ChangeEvent<HTMLInputElement>, kind: "files" | "folder") {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void send(files, kind);
+  }
+
+  function drop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragging(false);
+    void send(Array.from(event.dataTransfer.files), "files");
+  }
+
+  return (
+    <section className="onb-upload" aria-labelledby="onb-upload-title">
+      <h2 id="onb-upload-title" className="onb-section-title">
+        Загрузка
+      </h2>
+      <div
+        className={`onb-drop${dragging ? " onb-drop--over" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={drop}
+      >
+        <p>Перетащите сюда ZIP-архив или файлы — или выберите их:</p>
+        <div className="onb-drop__actions">
+          {/* DEF-11: each hidden input precedes its visible label, which shows the input's keyboard focus */}
+          <input
+            id="onb-files"
+            className="visually-hidden onb-pick"
+            type="file"
+            multiple
+            accept=".zip,.md,.markdown,.txt,.pdf,.docx"
+            disabled={pending}
+            onChange={(e) => pick(e, "files")}
+          />
+          <label className="button button--primary" htmlFor="onb-files">
+            Выбрать файлы или ZIP
+          </label>
+          <input id="onb-folder" ref={folderRef} className="visually-hidden onb-pick" type="file" multiple disabled={pending} onChange={(e) => pick(e, "folder")} />
+          <label className="button" htmlFor="onb-folder">
+            Выбрать папку
+          </label>
+        </div>
+        {caps ? (
+          <p className="muted onb-drop__limits">
+            Форматы: {caps.formats.join(", ")}. До {upToFiles(caps.max_files)} и {caps.upload_mb} МБ за загрузку, файл до {caps.file_mb} МБ. Пакет
+            хранится {caps.ttl_hours} ч. {caps.ai_available ? "Подсказки ИИ доступны." : "Языковая модель не подключена: подсказки только по правилам."}
+          </p>
+        ) : null}
+        <p className="muted">Ничего не попадёт в базу знаний на этом шаге: файлы только разбираются и ждут вашей проверки.</p>
+      </div>
+      {pending ? <Loading label="Загружаю и разбираю файлы…" /> : null}
+      {error ? (
+        <ErrorState
+          error={error}
+          title={UPLOAD_ERROR_TITLE[error.code] ?? "Пакет не загружен"}
+          // a busy or full staging passes: the same files can be sent again (a quota needs space freed first)
+          onRetry={error.details.retryable === true && lastUpload.current ? () => void send(lastUpload.current?.files ?? [], lastUpload.current?.kind ?? "files") : undefined}
+          retryLabel="Повторить загрузку"
+        />
+      ) : null}
+      {recent.length > 0 ? (
+        <div className="onb-recent">
+          <h3 className="onb-section-title">Недавние пакеты</h3>
+          <ul>
+            {recent.map((b) => (
+              <li key={b.batch_id}>
+                <Link to={`?batch=${b.batch_id}`}>
+                  {fmtDate(b.created_at)} — {files(b.file_count)}, {STATE_LABEL[b.state] ?? b.state}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function KnowledgeOnboardingPage() {
+  const [params, setParams] = useSearchParams();
+  const batchId = params.get("batch");
+  const [batch, setBatch] = useState<OnboardingBatch | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<{ id: string; title: string }[]>([]);
+  const [plan, setPlan] = useState<OnboardingPreview | null>(null);
+  const [planKey, setPlanKey] = useState<string>(newRequestId);
+  const [result, setResult] = useState<OnboardingConfirmResult | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
+  const [bulkTemplate, setBulkTemplate] = useState("");
+  const [inspectorVersion, setInspectorVersion] = useState(0);
+  const bulkTemplateId = useId();
+  const cancelQuestionId = useId();
+
+  // DEF-13: where focus goes after the next render (an action replaced or disabled the control that had it).
+  const focusNext = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const selectReadyRef = useRef<HTMLButtonElement>(null);
+  const checkRef = useRef<HTMLButtonElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const closedRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    next()?.focus();
+  });
+  const focusAfter = (target: () => HTMLElement | null | undefined) => {
+    focusNext.current = target;
+  };
+
+  const load = useCallback(async () => {
+    if (!batchId) return;
+    try {
+      setBatch(await api.onboardingBatch(batchId));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError(0, "network_error", "Нет связи с сервером.", null));
+    }
+  }, [batchId]);
+
+  useEffect(() => {
+    setBatch(null);
+    setPlan(null);
+    setResult(null);
+    setSelected(new Set());
+    setOpen(null);
+    void load();
+  }, [load]);
+  useEffect(() => {
+    api
+      .templates()
+      .then((list) => setTemplates(list.map((t) => ({ id: t.id, title: t.title }))))
+      .catch(() => setTemplates([]));
+  }, []);
+  // A file that stopped being eligible (excluded, draft created) or retryable leaves the selection.
+  useEffect(() => {
+    if (!batch) return;
+    const ok = new Set(batch.items.filter((i) => eligible(i) || retryable(i)).map((i) => i.item_id));
+    setSelected((prev) => ([...prev].every((id) => ok.has(id)) ? prev : new Set([...prev].filter((id) => ok.has(id)))));
+  }, [batch]);
+
+  const closed = batch ? batch.state === "rejected" || batch.state === "expired" : false;
+  const items = batch?.items ?? [];
+  const ready = items.filter(eligible);
+  const failedRetryable = items.filter(retryable);
+  // the selection may hold failed files ticked for «Повторить разбор»; drafts, hints and bulk edits use only ready ones
+  const selectedReady = ready.filter((i) => selected.has(i.item_id));
+  const selectedRetry = failedRetryable.filter((i) => selected.has(i.item_id));
+  const step = !batchId ? 0 : !batch ? 1 : result || batch.state === "confirmed" || batch.state === "partially_confirmed" ? 3 : 2;
+
+  function toggle(itemId: string, on: boolean) {
+    const next = new Set(selected);
+    if (on) next.add(itemId);
+    else next.delete(itemId);
+    setSelected(next);
+    setPlan(null);
+  }
+
+  function rowButton(itemId: string): HTMLButtonElement | null | undefined {
+    return Array.from(tableRef.current?.querySelectorAll<HTMLTableRowElement>("tr[data-item]") ?? [])
+      .find((row) => row.dataset.item === itemId)
+      ?.querySelector<HTMLButtonElement>(".onb-file");
+  }
+
+  function closeInspector() {
+    const itemId = open;
+    setOpen(null);
+    if (itemId) focusAfter(() => rowButton(itemId));
+  }
+
+  async function suggest() {
+    if (!batch || closed || selectedReady.length === 0 || busy !== null || !batch.ai_available) return;
+    const ids = selectedReady.map((i) => i.item_id);
+    setBusy("suggest");
+    setStatus(null);
+    try {
+      let note: string | null = null;
+      for (let i = 0; i < ids.length; i += 10) {
+        setStatus(`Подсказки ИИ: ${Math.min(i + 10, ids.length)} из ${ids.length}…`);
+        const res = await api.onboardingSuggest(batch.batch_id, ids.slice(i, i + 10));
+        note = res.note ?? note;
+      }
+      setStatus(note ?? "Подсказки ИИ готовы: откройте файл, чтобы принять нужные.");
+      await load();
+    } catch (err) {
+      setStatus(err instanceof ApiError ? err.message : "Подсказки ИИ не получены.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /*
+   * DEF-15: a template for the group / exclude the group — the same PATCH the inspector sends, file by file with each
+   * file's revision (a stale file is refused by the server and reported, never overwritten). Nothing is marked
+   * reviewed and no draft is created; an UPDATE keeps its fields (the server locks them), so a template skips it.
+   */
+  async function applyToSelected(kind: "template" | "exclude") {
+    if (!batch || closed || selectedReady.length === 0 || busy !== null) return;
+    if (kind === "template" && !bulkTemplate) {
+      setStatus("Выберите шаблон для выбранных файлов.");
+      return;
+    }
+    const templateId = bulkTemplate === NO_TEMPLATE ? null : bulkTemplate;
+    const templateTitle = templates.find((t) => t.id === templateId)?.title ?? templateId;
+    const chosen = selectedReady;
+    const targets = kind === "template" ? chosen.filter((i) => i.proposed_operation !== "update") : chosen;
+    const skipped = chosen.length - targets.length;
+    const verb = kind === "template" ? "Шаблон" : "Исключение";
+    setBusy(kind);
+    setPlan(null);
+    const failures: string[] = [];
+    let done = 0;
+    for (const [n, target] of targets.entries()) {
+      if (n % 10 === 0) setStatus(`${verb}: ${Math.min(n + 10, targets.length)} из ${targets.length}…`);
+      try {
+        await api.onboardingPatchItem(
+          batch.batch_id,
+          target.item_id,
+          kind === "template" ? { expected_revision: target.revision, fields: { template_id: templateId } } : { expected_revision: target.revision, excluded: true },
+        );
+        done += 1;
+      } catch (err) {
+        failures.push(`${target.display_name}: ${err instanceof ApiError ? err.message : "нет связи с сервером."}`);
+        if (!(err instanceof ApiError) || err.status === 0) break; // the server is unreachable: stop, report the rest as not changed
+      }
+    }
+    if (open && targets.some((t) => t.item_id === open)) setInspectorVersion((v) => v + 1); // its revision changed
+    const notChanged = targets.length - done;
+    const head =
+      kind === "exclude"
+        ? `Исключено из импорта: ${files(done)}`
+        : templateId
+          ? `Шаблон «${templateTitle}» назначен: ${done} ${pluralRu(done, "файлу", "файлам", "файлам")}`
+          : `Шаблон снят у ${done} ${pluralRu(done, "файла", "файлов", "файлов")}`;
+    const parts = [head];
+    if (skipped) parts.push(`пропущено (изменение существующего документа): ${skipped}`);
+    if (notChanged) parts.push(`не изменено: ${notChanged} — ${failures.slice(0, 3).join(" ")}${failures.length > 3 ? " …" : ""}`.trim());
+    const text = parts.join("; ");
+    const tail = kind === "exclude" ? " Вернуть файл можно в его карточке." : " Проверку каждого файла это не заменяет.";
+    setStatus(`${/[.…]$/.test(text) ? text : `${text}.`}${tail}`);
+    await load();
+    setBusy(null);
+  }
+
+  /*
+   * DEF-15: «Повторить разбор» — the failed files go to POST …/reparse (≤ 200 per request) with the revision each was
+   * shown at. The server refuses the whole request for a stale or not-retryable file (named here); a file failing the
+   * same way again is left as it was. A re-parsed file leaves the selection: nothing is preselected for drafts.
+   */
+  function reparseError(err: unknown, name: (id: string) => string): string {
+    if (!(err instanceof ApiError)) return "Разбор не повторён: нет связи с сервером.";
+    const details = err.details;
+    const ids = typeof details.item_id === "string" ? [details.item_id] : Array.isArray(details.item_ids) ? details.item_ids.map(String) : [];
+    const who = ids.map(name).join(", ");
+    switch (err.code) {
+      case "stale_revision":
+        return `Разбор не повторён: ${who || "файл"} уже изменили (в другой вкладке или другим действием). Список обновлён — повторите.`;
+      case "item_not_retryable":
+        return `Повторить разбор ${who || "файла"} нельзя: ошибка не исправится повтором или копия файла не сохранена. Исправьте файл и загрузите его заново.`;
+      case "batch_closed":
+        return "Разбор не повторён: пакет отменён или срок его хранения истёк.";
+      case "onboarding_busy":
+        return "Сервер сейчас разбирает другие пакеты: повторите разбор через минуту. Ничего не изменено.";
+      case "storage_busy":
+        return "Хранилище занято другой операцией: повторите разбор через несколько секунд.";
+      default:
+        return `Разбор не повторён: ${err.message}`;
+    }
+  }
+
+  async function reparse(targets: Pick<OnboardingItem, "item_id" | "revision">[]): Promise<string> {
+    if (!batch || closed || busy !== null || targets.length === 0) return "";
+    setBusy("reparse");
+    setPlan(null);
+    const ids = new Set(targets.map((t) => t.item_id));
+    const name = (id: string) => `«${items.find((i) => i.item_id === id)?.display_name ?? id}»`;
+    let latest: OnboardingBatch | null = null;
+    let failure: string | null = null;
+    try {
+      for (let i = 0; i < targets.length; i += 200) {
+        const chunk = targets.slice(i, i + 200);
+        latest = await api.onboardingReparse(batch.batch_id, {
+          item_ids: chunk.map((t) => t.item_id),
+          expected_revisions: Object.fromEntries(chunk.map((t) => [t.item_id, t.revision])),
+        });
+      }
+    } catch (err) {
+      failure = reparseError(err, name);
+      latest = await api.onboardingBatch(batch.batch_id).catch(() => null); // show what is there now
+    }
+    if (latest) setBatch(latest);
+    setSelected((prev) => new Set([...prev].filter((id) => !ids.has(id))));
+    if (open && ids.has(open)) setInspectorVersion((v) => v + 1);
+    setBusy(null);
+    const after = (latest?.items ?? []).filter((i) => ids.has(i.item_id));
+    const parsed = after.filter((i) => !isFailed(i));
+    if (failure) return parsed.length ? `${failure} Разобрано заново: ${parsed.length} из ${targets.length}.` : failure;
+    const still = after.filter(isFailed);
+    const list = still.slice(0, 5).map((i) => `«${i.display_name}»`).join(", ") + (still.length > 5 ? " …" : "");
+    return (
+      `Разбор повторён: разобрано ${parsed.length} из ${targets.length}` +
+      (still.length ? `; снова с ошибкой: ${list} — см. диагностику файла` : "") +
+      ". Черновики не созданы: отметьте разобранные файлы и проверьте выбор."
+    );
+  }
+
+  async function retrySelected() {
+    if (!batch || closed || busy !== null || selectedRetry.length === 0) return;
+    setStatus(`Повтор разбора: ${files(selectedRetry.length)}…`);
+    const text = await reparse(selectedRetry);
+    setStatus(text);
+    focusAfter(() => (retryRef.current?.isConnected ? retryRef.current : statusRef.current));
+  }
+
+  async function review() {
+    if (!batch) return;
+    setBusy("preview");
+    setStatus(null);
+    try {
+      setPlan(await api.onboardingPreview(batch.batch_id, selectedReady.map((i) => i.item_id)));
+      setPlanKey(newRequestId());
+      setInterrupted(false);
+      focusAfter(() => planRef.current);
+    } catch (err) {
+      setStatus(err instanceof ApiError ? err.message : "Проверка выбора не удалась.");
+      focusAfter(() => checkRef.current);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function confirm() {
+    if (!batch || !plan || busy) return;
+    setBusy("confirm");
+    setStatus(null);
+    try {
+      const res = await api.onboardingConfirm(batch.batch_id, {
+        expected_revision: plan.revision,
+        fingerprint: plan.fingerprint,
+        item_ids: [...plan.planned.map((p) => p.item_id)],
+        idempotency_key: planKey,
+      });
+      setResult(res);
+      setSelected(new Set());
+      setPlan(null);
+      setInterrupted(false);
+      focusAfter(() => resultRef.current);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === "confirm_interrupted" || err.code === "storage_busy")) {
+        // DEF-39: drafts created so far stay; the SAME request (key, fingerprint, files) resumes without doubles
+        setStatus(interruptedText(err));
+        setInterrupted(true);
+        focusAfter(() => createRef.current);
+        await load(); // the drafts that exist get their links (stored per file)
+        return;
+      }
+      setStatus(
+        err instanceof ApiError && err.status === 409 ? "План устарел: проверьте выбор заново." : err instanceof ApiError ? err.message : "Черновики не созданы.",
+      );
+      setPlan(null);
+      focusAfter(() => checkRef.current);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancel() {
+    if (!batch) return;
+    setBusy("cancel");
+    try {
+      setBatch(await api.onboardingCancel(batch.batch_id));
+      setConfirmCancel(false);
+      focusAfter(() => closedRef.current);
+    } catch (err) {
+      setStatus(err instanceof ApiError ? err.message : "Пакет не отменён.");
+      focusAfter(() => keepRef.current);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // DEF-12: the stored per-file outcomes (they survive a reload) plus this tab's last confirm, one entry per file
+  const outcomes: [string, OnboardingOutcome][] = items.filter((i) => i.outcome).map((i) => [i.item_id, i.outcome as OnboardingOutcome]);
+  for (const [itemId, outcome] of Object.entries(result?.outcomes ?? {})) if (!outcomes.some(([id]) => id === itemId)) outcomes.push([itemId, outcome]);
+  const createdCount = outcomes.filter(([, o]) => o.state === "draft_created").length;
+  const failedCount = outcomes.length - createdCount;
+  const bulkOff = closed || selectedReady.length === 0 || busy !== null;
+  return (
+    <div className="onboarding">
+      <PageToolbar
+        crumbs={[{ label: "Документы", to: "/documents" }, { label: "Массовый импорт" }]}
+        actions={
+          batchId ? (
+            <Button size="sm" onClick={() => setParams({})}>
+              Новый пакет
+            </Button>
+          ) : null
+        }
+      />
+      <h1 className="onb-title">Массовый импорт</h1>
+      <Stepper step={step} />
+      {!batchId ? <UploadStep onBatch={(b) => setParams({ batch: b.batch_id })} /> : null}
+      {batchId && error ? <ErrorState error={error} title="Пакет не открывается" onRetry={() => void load()} /> : null}
+      {batchId && !batch && !error ? <Loading label="Открываю пакет…" /> : null}
+      {batch ? (
+        <>
+          <section className="onb-summary" aria-label="Сводка пакета">
+            <p>
+              Файлов: <strong>{batch.counts.total}</strong> · разобрано {batch.counts.parsed} · ошибок {batch.counts.invalid} · не поддерживается{" "}
+              {batch.counts.unsupported} · дубликатов {batch.counts.duplicate} · конфликтов {batch.counts.conflict} · изменений существующих{" "}
+              {batch.counts.updates} · черновиков создано {batch.counts.draft_created}
+            </p>
+            <p className="muted">
+              {lifecycle(batch)} База знаний, поиск и граф не меняются: черновики пройдут обычное ревью и merge в GitLab.
+            </p>
+          </section>
+          {closed ? (
+            <div ref={closedRef} tabIndex={-1} className="onb-closed">
+              <Notice tone="warning">{CLOSED_SENTENCE[batch.state] ?? batch.state}: изменить его нельзя.</Notice>
+            </div>
+          ) : null}
+          <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
+            <Button
+              ref={selectReadyRef}
+              size="sm"
+              disabled={closed || ready.length === 0}
+              onClick={() => setSelected(new Set([...selected, ...ready.map((i) => i.item_id)]))}
+            >
+              Выбрать готовые ({ready.length})
+            </Button>
+            <Button
+              size="sm"
+              disabled={selected.size === 0}
+              onClick={() => {
+                setSelected(new Set());
+                setPlan(null);
+                focusAfter(() => selectReadyRef.current);
+              }}
+            >
+              Снять выбор
+            </Button>
+            <Button
+              size="sm"
+              aria-disabled={bulkOff || !batch.ai_available || undefined}
+              title={batch.ai_available ? undefined : "Языковая модель не подключена"}
+              onClick={() => void suggest()}
+            >
+              Подсказки ИИ для выбранных
+            </Button>
+            <span className="onb-bulk__template">
+              <label htmlFor={bulkTemplateId}>Шаблон для выбранных</label>
+              <select id={bulkTemplateId} value={bulkTemplate} disabled={closed} onChange={(e) => setBulkTemplate(e.target.value)}>
+                <option value="">— выберите —</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+                <option value={NO_TEMPLATE}>Без шаблона</option>
+              </select>
+              <Button size="sm" aria-disabled={bulkOff || !bulkTemplate || undefined} onClick={() => void applyToSelected("template")}>
+                Назначить шаблон ({selectedReady.length})
+              </Button>
+            </span>
+            <Button size="sm" aria-disabled={bulkOff || undefined} onClick={() => void applyToSelected("exclude")}>
+              Исключить выбранные ({selectedReady.length})
+            </Button>
+            {failedRetryable.length > 0 ? (
+              <span className="onb-bulk__retry">
+                <Button
+                  size="sm"
+                  disabled={closed}
+                  onClick={() => setSelected(new Set([...selected, ...failedRetryable.map((i) => i.item_id)]))}
+                >
+                  Выбрать для повтора разбора ({failedRetryable.length})
+                </Button>
+                <Button ref={retryRef} size="sm" aria-disabled={closed || selectedRetry.length === 0 || busy !== null || undefined} onClick={() => void retrySelected()}>
+                  Повторить разбор ({selectedRetry.length})
+                </Button>
+              </span>
+            ) : null}
+            <span className="muted">
+              Выбрано: {selected.size}
+              {selectedRetry.length ? ` (к повтору разбора: ${selectedRetry.length})` : ""}
+            </span>
+          </div>
+          {status ? (
+            <p ref={statusRef} tabIndex={-1} className="onb-message" role="status">
+              {status}
+            </p>
+          ) : null}
+          <div className={`onb-layout${open ? " onb-layout--open" : ""}`}>
+            <div className="onb-table-wrap">
+              <table className="onb-table" ref={tableRef}>
+                <caption className="visually-hidden">Файлы пакета</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <span className="visually-hidden">Выбор</span>
+                    </th>
+                    <th scope="col" className="onb-col-file">
+                      Файл
+                    </th>
+                    <th scope="col">Состояние</th>
+                    <th scope="col">Операция</th>
+                    <th scope="col" className="onb-col-id">
+                      Тип / шаблон
+                    </th>
+                    <th scope="col" className="onb-col-id">
+                      ID
+                    </th>
+                    <th scope="col">Связи</th>
+                    <th scope="col">Замечания</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.item_id} data-item={item.item_id} className={open === item.item_id ? "onb-row--open" : undefined}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Выбрать «${item.display_name}»`}
+                          checked={selected.has(item.item_id)}
+                          disabled={closed || !(eligible(item) || retryable(item))}
+                          onChange={(e) => toggle(item.item_id, e.target.checked)}
+                        />
+                      </td>
+                      <td className="onb-col-file">
+                        <button type="button" className="link-button onb-file" onClick={() => setOpen(item.item_id)}>
+                          {item.display_name}
+                        </button>
+                        {item.path !== item.display_name ? <span className="muted onb-file__path">{item.path}</span> : null}
+                      </td>
+                      <td>
+                        <span className={`onb-status onb-status--${item.status}`}>{STATUS_LABEL[item.status] ?? item.status}</span>
+                        {item.outcome?.state === "draft_created" && item.outcome.proposal_id ? (
+                          <Link className="onb-draft-link" to={`/proposals/${item.outcome.proposal_id}`}>
+                            {draftLabel(item.outcome)}
+                          </Link>
+                        ) : null}
+                        {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
+                      </td>
+                      <td>{OPERATION_LABEL[item.proposed_operation]}</td>
+                      <td className="onb-col-id">{[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}</td>
+                      <td className="onb-col-id">{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
+                      <td>{item.links}</td>
+                      <td>
+                        {remarks(item)}
+                        {item.risky_markup ? <span className="onb-risky">опасная разметка</span> : null}
+                        {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
+                        {!item.errors && !item.warnings && !item.duplicates.length && !item.risky_markup ? "—" : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {open ? (
+              <ItemInspector
+                batchId={batch.batch_id}
+                itemId={open}
+                path={items.find((i) => i.item_id === open)?.path}
+                version={inspectorVersion}
+                onRetry={(target) => reparse([target])}
+                templates={templates}
+                locked={closed}
+                onChanged={() => void load()}
+                onClose={closeInspector}
+              />
+            ) : null}
+          </div>
+
+          <section className="onb-confirm" aria-labelledby="onb-confirm-title">
+            <h2 id="onb-confirm-title" className="onb-section-title">
+              Создание черновиков
+            </h2>
+            {!plan ? (
+              <Button ref={checkRef} variant="secondary" disabled={closed || selectedReady.length === 0 || busy !== null} onClick={() => void review()}>
+                Проверить выбор ({selectedReady.length})
+              </Button>
+            ) : (
+              <div ref={planRef} tabIndex={-1} className="onb-plan" role="region" aria-label="План создания черновиков">
+                <p>
+                  Будет создано черновиков: <strong>{plan.planned.length}</strong> (новых документов {plan.creates}, изменений существующих {plan.updates}).
+                  Не выбрано: {plan.skipped.length}.
+                </p>
+                {plan.blocked.length > 0 ? (
+                  <Notice tone="danger">
+                    Нельзя создать как есть:
+                    <ul>
+                      {plan.blocked.map((b) => (
+                        <li key={b.item_id}>
+                          {b.path}: {b.errors.map((e) => e.message).join(" ")}
+                        </li>
+                      ))}
+                    </ul>
+                  </Notice>
+                ) : null}
+                <p className="muted">Черновики не утверждаются и не попадают в поиск: дальше — обычное ревью, merge request в GitLab и синхронизация.</p>
+                <div className="onb-plan__actions">
+                  <Button
+                    ref={createRef}
+                    variant="primary"
+                    disabled={plan.blocked.length > 0 || plan.planned.length === 0 || busy !== null}
+                    onClick={() => void confirm()}
+                  >
+                    {interrupted ? "Повторить создание черновиков" : "Создать черновики"} ({plan.planned.length})
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setPlan(null);
+                      focusAfter(() => checkRef.current);
+                    }}
+                  >
+                    Изменить выбор
+                  </Button>
+                </div>
+              </div>
+            )}
+            {outcomes.length > 0 ? (
+              <div ref={resultRef} tabIndex={-1} className="onb-result" role="region" aria-label="Результат создания черновиков">
+                {result ? (
+                  <p role="status">
+                    Создано черновиков: <strong>{result.created}</strong>
+                    {result.failed ? `, не создано: ${result.failed}` : ""}.
+                  </p>
+                ) : (
+                  <p>
+                    Черновики по этому пакету: создано <strong>{createdCount}</strong>
+                    {failedCount ? `, не создано: ${failedCount}` : ""}.
+                  </p>
+                )}
+                <ul>
+                  {outcomes.map(([itemId, outcome]) => {
+                    const item = items.find((i) => i.item_id === itemId);
+                    return (
+                      <li key={itemId}>
+                        <span className="onb-result__file">{item?.display_name ?? itemId}</span>:{" "}
+                        {outcome.state === "draft_created" && outcome.proposal_id ? (
+                          <Link to={`/proposals/${outcome.proposal_id}`}>{draftLabel(outcome)}</Link>
+                        ) : outcome.state === "draft_created" ? (
+                          draftLabel(outcome)
+                        ) : (
+                          <span className="onb-fail">не создан — {outcome.message}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="muted">
+                  Черновики — в разделе <Link to="/proposals">Предложения</Link>: отправьте их на ревью; в базе знаний они появятся после merge и синхронизации.
+                </p>
+              </div>
+            ) : null}
+            {!closed ? (
+              confirmCancel ? (
+                <div className="onb-cancel" role="group" aria-labelledby={cancelQuestionId}>
+                  <span id={cancelQuestionId}>Отменить пакет? Загруженный текст будет удалён; созданные черновики останутся.</span>
+                  <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => void cancel()}>
+                    Отменить пакет
+                  </Button>
+                  <Button
+                    ref={keepRef}
+                    size="sm"
+                    onClick={() => {
+                      setConfirmCancel(false);
+                      focusAfter(() => cancelRef.current);
+                    }}
+                  >
+                    Не отменять
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  ref={cancelRef}
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    setConfirmCancel(true);
+                    focusAfter(() => keepRef.current);
+                  }}
+                >
+                  Отменить пакет…
+                </Button>
+              )
+            ) : null}
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}

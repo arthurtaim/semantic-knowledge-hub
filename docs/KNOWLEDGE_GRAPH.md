@@ -66,6 +66,14 @@ every node where there is room. The legend is one line by default (the swatches 
 expands on demand; the choice is kept in `localStorage`. The graph generation is shown in «Сведения об узле»
 while nothing is selected and in the tooltip of «N узлов, M связей».
 
+## Entity graph (M9)
+
+Domain entities (systems, integrations, datasets, business entities, attributes, constraints) and typed relations
+between them are a SEPARATE projection of the same snapshot and generation — `docs/ENTITY_GRAPH.md`,
+`/api/entity-graph/*`, the «Предметные сущности» view. This document graph and its API are unchanged; a WikiLink stays
+a `references` edge and never becomes an entity relation. Relationship hypotheses (M10) are never edges of either graph
+— `docs/RELATIONSHIP_DISCOVERY.md`.
+
 ## Checks
 
 ```bash

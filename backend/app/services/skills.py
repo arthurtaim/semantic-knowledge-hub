@@ -16,7 +16,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +37,7 @@ from app.domain.models import (
     UserContext,
 )
 from app.domain.provenance import apply_provenance
+from app.domain.safety import SENSITIVE_PLACEHOLDER, mask_sensitive
 from app.domain.skills import (
     CREATE_TASK_SKILL,
     DEFAULT_SKILL,
@@ -58,6 +59,7 @@ from app.services.assistant import (
     AskExtras,
     AssistantService,
     excerpt_display,
+    mask_label,
     prepare_passage_text,
     quote_is_verbatim,
 )
@@ -129,6 +131,24 @@ class AskPlan:
     def skill_ref(self) -> SkillRef | None:
         s = self.skill
         return SkillRef(id=s.id, name=s.name, access=s.access) if self.explicit_skill else None
+
+
+def masked_attachment(attachment: StoredAttachment) -> StoredAttachment:
+    """The file text masked as ONE text before any fragment is chosen (DEF-06 post-audit): a private-key body after
+    its BEGIN line or a password on the line after `password:` spans lines, and a window around a matching line can
+    start inside a key. Masking keeps the line count, so every unit keeps its own locator; a line that only continued a
+    masked block is dropped (the placeholder stands on the block's first line). A clean file is returned as is."""
+    lines = [" ".join(u.text.split()) for u in attachment.units]  # a unit is one line of the stored text
+    masked, kinds = mask_sensitive("\n".join(lines))
+    if not kinds:
+        return attachment
+    texts = masked.split("\n")
+    if len(texts) != len(
+        lines
+    ):  # never (mask_sensitive keeps lines); fail closed: nothing of the file is shown
+        texts = [SENSITIVE_PLACEHOLDER] * len(lines)
+    units = tuple(replace(u, text=t) for u, t in zip(attachment.units, texts, strict=True) if t.strip())
+    return replace(attachment, units=units)
 
 
 def _section_of(document: DocumentRecord, text: str) -> Section | None:
@@ -353,7 +373,7 @@ class AssistantSkillService:
             if budget <= 0:
                 break
             fragments = select_fragments(
-                attachment,
+                masked_attachment(attachment),
                 terms,
                 max_passages=limits.passages_per_file,
                 max_chars=min(per_file, budget),
@@ -371,7 +391,7 @@ class AssistantSkillService:
                     ContextPassage(
                         cid="",
                         document_id=attachment.id,
-                        title=attachment.name,
+                        title=mask_label(attachment.name),
                         section=None,
                         section_anchor=None,
                         status=None,
@@ -399,13 +419,13 @@ class AssistantSkillService:
             subject = "\n".join(p for p in parts if p) or (plan.subject.title if plan.subject else "")
             question = f"Объясни: {subject[:1500]}"
         elif plan.skill.id == "compare_with_file":
-            names = ", ".join(f"«{a.name}»" for a in plan.attachments)
+            names = ", ".join(f"«{mask_label(a.name)}»" for a in plan.attachments)
             if len(req.question.strip()) < 3:
                 question = (
                     f"Сверь вложение {names} с утверждёнными документами базы знаний: что совпадает и чего в "
                     "документах нет."
                 )
-            heads = " ".join(head_text(a) for a in plan.attachments)
+            heads = " ".join(head_text(masked_attachment(a)) for a in plan.attachments)
             retrieval_text = f"{req.question.strip()} {heads}".strip()[:2000]
         terms = self._knowledge.retrieval.analyze(retrieval_text or question).terms
         extras = AskExtras(

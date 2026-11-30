@@ -104,6 +104,10 @@ class Settings(BaseSettings):
     # PEM bundle with the corporate CA for TLS to GitLab (empty = system trust store).
     gitlab_ca_bundle: str = ""
     gitlab_proposals_enabled: bool = False
+    # Numeric IDs of the only GitLab projects SKH may write to (branches, commits, MRs). Required for a real
+    # GitLab (live_write_staging): GITLAB_PROPOSALS_ENABLED alone never authorises writes. The publisher
+    # resolves GITLAB_PROJECT_ID to its numeric ID before every submission and refuses anything else.
+    gitlab_write_allowed_project_ids: str = ""
     gitlab_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
     gitlab_knowledge_path: str = ""
     gitlab_allow_insecure_http: bool = False
@@ -148,6 +152,36 @@ class Settings(BaseSettings):
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)
+    # DEF-53 feature gates: switch a feature off on a stand without a release. A disabled feature answers
+    # 503 `feature_disabled` naming its flag; the document graph (/api/graph) is not affected. M10 needs M9.
+    onboarding_enabled: bool = True  # M8 «Массовый импорт»
+    entity_graph_enabled: bool = True  # M9 «Предметные сущности»
+    relationship_discovery_enabled: bool = True  # M10 «Связи на проверке»
+    # M8 knowledge onboarding (docs/KNOWLEDGE_ONBOARDING.md): bounded batch upload of a ZIP / folder / files, staged
+    # as extracted TEXT in the app-state SQLite until the person confirms drafts or the TTL ends.
+    onboarding_upload_mb: int = Field(
+        default=20, ge=1, le=200
+    )  # the whole request (ZIP or files), compressed
+    onboarding_expanded_mb: int = Field(default=100, ge=1, le=1000)  # all files after unpacking
+    onboarding_max_files: int = Field(default=200, ge=1, le=2000)
+    onboarding_file_mb: int = Field(default=10, ge=1, le=100)  # one file
+    onboarding_max_ratio: int = Field(default=50, ge=2, le=1000)  # compression ratio of one ZIP entry
+    onboarding_ttl_hours: int = Field(default=72, ge=1, le=24 * 30)
+    onboarding_ai_items: int = Field(default=20, ge=0, le=200)
+    # DEF-07: worker threads that unpack / parse / analyse uploads (= uploads analysed at once; the next one waits up
+    # to 10 s, then 503 onboarding_busy) and the per-file analysis deadline in seconds (a slower file is refused).
+    onboarding_analysis_workers: int = Field(default=2, ge=1, le=16)
+    onboarding_file_seconds: float = Field(default=20.0, ge=0.1, le=600)
+    # DEF-08: staged bytes (text + analysis) of open batches per person and for everyone (MB), and the days a closed
+    # (cancelled / expired) batch's row is kept after its TTL before it is deleted.
+    onboarding_user_quota_mb: int = Field(default=300, ge=1, le=100_000)
+    onboarding_total_quota_mb: int = Field(default=1000, ge=1, le=1_000_000)
+    onboarding_retention_days: int = Field(default=30, ge=1, le=3650)
+    # M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md): documents per run, model calls per run (bounded)
+    relationship_discovery_max_documents: int = Field(default=200, ge=1, le=1000)
+    relationship_discovery_model_calls: int = Field(
+        default=40, ge=0, le=500
+    )  # model suggestions per batch (bounded calls)
     # Assistant chat history (docs/API_CONTRACTS.md v0.7, docs/SECURITY.md «Chat history»): completed turns of a
     # conversation per user AND browser (`X-SKH-Browser`) in the app-state SQLite. A convenience scope, not
     # authentication. Oldest conversations / turns are pruned beyond the limits; nothing older than the retention.
@@ -337,6 +371,10 @@ class Settings(BaseSettings):
         return [h.lower() for h in _split_csv(self.ai_allowed_hosts)]
 
     @property
+    def gitlab_write_allowed_project_id_list(self) -> list[str]:
+        return _split_csv(self.gitlab_write_allowed_project_ids)
+
+    @property
     def confluence_space_list(self) -> list[str]:
         return _split_csv(self.confluence_allowlisted_spaces)
 
@@ -409,6 +447,11 @@ def security_violations(settings: Settings, *, in_container: bool | None = None)
     """Return human-readable reasons why this configuration must not start (fail closed)."""
     problems: list[str] = []
     container = running_in_container() if in_container is None else in_container
+    if settings.relationship_discovery_enabled and not settings.entity_graph_enabled:
+        problems.append(
+            "RELATIONSHIP_DISCOVERY_ENABLED=true требует ENTITY_GRAPH_ENABLED=true: кандидаты связей разрешаются в "
+            "сущности графа. Включите граф или выключите и поиск связей (RELATIONSHIP_DISCOVERY_ENABLED=false)."
+        )
     if settings.auth_mode == "local_demo":
         if settings.app_env in ("staging", "production"):
             problems.append(f"AUTH_MODE=local_demo is not allowed with APP_ENV={settings.app_env}.")
@@ -479,6 +522,7 @@ def security_violations(settings: Settings, *, in_container: bool | None = None)
             )
     problems.extend(_profile_violations(settings))
     problems.extend(_publisher_violations(settings))
+    problems.extend(_gitlab_write_violations(settings))
     problems.extend(_claude_cli_violations(settings))
     # TLS is never switched off for real hosts: plain http is accepted only for declared test doubles.
     for name, url, enabled in (
@@ -638,6 +682,31 @@ def _publisher_violations(settings: Settings) -> list[str]:
                 f"CONFLUENCE_PUBLISH_ENABLED=true недопустим при INTEGRATION_PROFILE={profile}: запись разрешена "
                 "только в локальный mock (integration_mock) или в согласованный staging (live_write_staging)."
             )
+    return problems
+
+
+def _gitlab_write_violations(settings: Settings) -> list[str]:
+    """Writes to a real GitLab need an explicit project allowlist (fail closed; integration_mock only
+    addresses declared test doubles, live_read_only refuses writes altogether)."""
+    allowed = settings.gitlab_write_allowed_project_id_list
+    problems: list[str] = []
+    if any(not re.fullmatch(r"\d{1,20}", item) for item in allowed):
+        problems.append(
+            "GITLAB_WRITE_ALLOWED_PROJECT_IDS — список числовых ID проектов GitLab через запятую."
+        )
+        return problems
+    if not settings.gitlab_proposals_enabled or settings.integration_profile != "live_write_staging":
+        return problems
+    if not allowed:
+        problems.append(
+            "Запись в реальный GitLab: GITLAB_PROPOSALS_ENABLED=true требует GITLAB_WRITE_ALLOWED_PROJECT_IDS — "
+            "числовой ID тестового проекта, в который разрешено создавать ветки, коммиты и MR."
+        )
+    elif settings.gitlab_project_id.isdigit() and settings.gitlab_project_id not in allowed:
+        problems.append(
+            f"GITLAB_PROJECT_ID={settings.gitlab_project_id} не входит в GITLAB_WRITE_ALLOWED_PROJECT_IDS: "
+            "запись в этот проект не разрешена."
+        )
     return problems
 
 

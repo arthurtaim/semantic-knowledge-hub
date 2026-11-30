@@ -160,4 +160,36 @@ describe("Discovery memory and the external source", () => {
       "добавлено 1, обновлено 2, переименовано 0, удалено 0, без изменений 80",
     );
   });
+
+  it("does not promise last-synchronised documents when GitLab was never read (D2)", async () => {
+    const message =
+      "GitLab недоступен: Каталог знаний «no-such-dir» не найден в ветке main проекта skh-staging/knowledge.";
+    mockApi([
+      {
+        path: "/api/integrations/status",
+        body: {
+          ...integrations,
+          items: [
+            {
+              ...integrations.items[0],
+              name: "gitlab_knowledge",
+              title: "GitLab (каноническая база знаний)",
+              state: "error" as const,
+              human_readable_message: `GitLab настроен, но проверка не прошла. Что сделать: проверьте GITLAB_KNOWLEDGE_PATH.`,
+              details: { error_code: "gitlab_knowledge_path_not_found", action: "проверьте GITLAB_KNOWLEDGE_PATH" },
+            },
+            ...integrations.items.slice(1),
+          ],
+        },
+      },
+      { path: "/api/knowledge/issues", body: [] },
+      { path: "/api/index/status", body: { ...freshSync, state: "error", message, documents: 0, last_success_at: null } },
+    ]);
+    renderAt("/integrations", "/integrations", <IntegrationsPage />);
+    expect(await screen.findByText(/Что сделать: проверьте GITLAB_KNOWLEDGE_PATH/)).toBeInTheDocument();
+    const section = (await screen.findByRole("heading", { name: "Синхронизация и поисковый индекс" })).closest("section") as HTMLElement;
+    expect(await within(section).findByText(message)).toBeInTheDocument();
+    expect(within(section).getByText(/Успешной синхронизации ещё не было/)).toBeInTheDocument();
+    expect(within(section).queryByText(/версии последней успешной синхронизации/)).not.toBeInTheDocument();
+  });
 });

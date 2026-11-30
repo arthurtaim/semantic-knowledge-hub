@@ -224,9 +224,11 @@ function SyncSection() {
           {data.message ? <p>{data.message}</p> : null}
           {data.state === "stale" || data.state === "error" ? (
             <Notice tone={data.state === "error" ? "danger" : "warning"}>
-              Показанные в базе знаний документы — версии последней успешной синхронизации
-              {data.last_success_at ? ` (${formatDateTime(data.last_success_at)})` : ""}. Они могут не совпадать с
-              текущим состоянием источника.
+              {data.last_success_at
+                ? `Показанные в базе знаний документы — версии последней успешной синхронизации (${formatDateTime(
+                    data.last_success_at,
+                  )}). Они могут не совпадать с текущим состоянием источника.`
+                : "Успешной синхронизации ещё не было: документов из источника нет. Исправьте причину, указанную выше, и нажмите «Синхронизировать сейчас»."}
             </Notice>
           ) : null}
           <SyncFacts status={data} />

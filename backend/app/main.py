@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -18,17 +18,21 @@ from app.api import (
     authoring,
     discovery,
     drafts,
+    entity_graph,
     graph,
     knowledge,
     links,
     metadata,
+    onboarding,
     publications,
+    relationship_discovery,
     system,
     template_apply,
     template_studio,
     templates,
     work,
 )
+from app.api.features import feature_gate
 from app.config import InsecureConfigurationError, Settings, get_settings, security_violations
 from app.container import build_container, seed_work_links
 from app.errors import error_body, install_error_handlers, request_id_of
@@ -129,4 +133,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         work.router,
     ):
         app.include_router(router)
+    # DEF-53: M8 / M9 / M10 can be switched off per stand; every route of a disabled feature answers 503.
+    for router, feature in (
+        (onboarding.router, "onboarding"),
+        (entity_graph.router, "entity_graph"),
+        (relationship_discovery.router, "relationship_discovery"),
+    ):
+        app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app

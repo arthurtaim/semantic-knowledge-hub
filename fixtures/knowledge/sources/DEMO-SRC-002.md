@@ -14,6 +14,11 @@ summary: "Профиль условной системы SYS-ARIS: процес�
 related_ids: [DEMO-INT-001, DEMO-SEM-002, DEMO-INT-003]
 relations:
   depends_on: [DEMO-SRC-012]
+entities:
+  - key: SYS-ARIS
+    kind: system
+    name: ARIS
+    aliases: ["ARIS (условная модель)"]
 ---
 
 # ARIS: условная модель процессных метаданных

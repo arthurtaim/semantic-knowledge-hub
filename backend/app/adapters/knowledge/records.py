@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.entities import EntityDeclaration, EntityRelationDeclaration
 from app.domain.markdown import first_meaningful_paragraph
 from app.domain.models import (
     DeclaredRelation,
@@ -90,6 +91,8 @@ def build_record(
         tags=tuple(tags),
         related_ids=tuple(meta.get("related_ids", [])),
         relations=tuple(relations),
+        entities=tuple(EntityDeclaration(**e) for e in meta.get("entities", [])),
+        entity_relations=tuple(EntityRelationDeclaration(**r) for r in meta.get("entity_relations", [])),
         wikilinks=wikilinks,
         aliases=tuple(meta.get("aliases", [])),
         version=meta.get("version"),

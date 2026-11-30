@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.domain.entities import EntityDeclaration, EntityRelationDeclaration
 from app.domain.skills import SKILL_BY_ID
 
 
@@ -127,6 +128,9 @@ class DocumentRecord(BaseModel):
     tags: tuple[str, ...]
     related_ids: tuple[str, ...] = ()
     relations: tuple[DeclaredRelation, ...] = ()
+    # M9: entities and typed entity relations the document declares (docs/ENTITY_GRAPH.md)
+    entities: tuple[EntityDeclaration, ...] = ()
+    entity_relations: tuple[EntityRelationDeclaration, ...] = ()
     wikilinks: tuple[WikiLinkRef, ...] = ()
     aliases: tuple[str, ...] = ()
     version: str | None = None  # human document version (e.g. "1.2"); `revision` is the content revision

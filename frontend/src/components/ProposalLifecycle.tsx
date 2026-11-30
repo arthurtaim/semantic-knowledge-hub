@@ -58,7 +58,7 @@ export function lifecycleSteps(p: ProposalDetail): LifecycleStep[] {
       note = "ожидает ревью и merge в GitLab";
       break;
     case "merged":
-      if (p.source_document_state === "updated_by_this_proposal") {
+      if (p.source_document_state === "updated_by_this_proposal" || p.source_document_state === "changed_after_merge") {
         at = STEP_TITLES.length;
       } else {
         at = 4;

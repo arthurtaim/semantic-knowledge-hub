@@ -291,6 +291,50 @@ class TaskDraftAIProvider(Protocol):
 
 
 @dataclass(frozen=True)
+class OnboardingSuggestRequest:
+    """M8 onboarding (docs/KNOWLEDGE_ONBOARDING.md): suggestions for ONE uploaded file. The text is DATA; the reply is
+    parsed strictly by app/adapters/ai/onboarding_protocol.py and every value is verified by the server (a title,
+    a summary or an owner only with a verbatim quote of the file; a type / template only from the given lists)."""
+
+    filename: str
+    text: str
+    doc_types: tuple[str, ...]
+    templates: tuple[tuple[str, str], ...]  # (id, title) of active templates
+    tags: tuple[str, ...]  # existing tags of the reader's base
+
+
+@dataclass(frozen=True)
+class RelationDiscoveryRequest:
+    """M10 relationship discovery (docs/RELATIONSHIP_DISCOVERY.md): hypotheses for ONE document text. The text is DATA;
+    the reply is parsed strictly by app/adapters/ai/discovery_protocol.py and every relation is verified by the server
+    (an exact quote of the text that names both endpoints, a predicate of the ontology, kinds within domain / range)."""
+
+    document_id: str
+    text: str
+    kinds: tuple[str, ...]
+    predicates: tuple[tuple[str, str, str], ...]  # (predicate, domain kinds, range kinds) as readable strings
+    known_entities: tuple[
+        tuple[str, str, str], ...
+    ]  # (key, kind, name) of the reader's verified registry (bounded)
+
+
+class RelationDiscoveryProvider(Protocol):
+    """Optional capability: without it (mock, disabled) discovery runs the deterministic rules and says so."""
+
+    supports_relationship_discovery: bool
+
+    async def discover_relations(self, request: RelationDiscoveryRequest) -> str: ...
+
+
+class OnboardingAIProvider(Protocol):
+    """Optional capability: without it (mock, disabled) onboarding stays deterministic and says so."""
+
+    supports_onboarding_suggestions: bool
+
+    async def suggest_onboarding(self, request: OnboardingSuggestRequest) -> str: ...
+
+
+@dataclass(frozen=True)
 class EvidenceCard:
     """One authorized team passage, shortened for the evidence-gap check. `eid` (E1, E2, …) is the only handle the
     model may name; the server maps it back to the passage it built the card from."""

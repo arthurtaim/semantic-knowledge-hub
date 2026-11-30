@@ -7989,6 +7989,15 @@ a.fact-item__title:hover {
   --node-color: var(--graph-query-context);
 }
 
+/* M9 entity view: attributes and constraints (systems, integrations, datasets, business entities reuse the kinds above). */
+.graph-node--attribute {
+  --node-color: var(--graph-template);
+}
+
+.graph-node--constraint {
+  --node-color: var(--graph-external-page);
+}
+
 .graph-node__shape {
   fill: var(--node-color);
   stroke: var(--graph-node-stroke);
@@ -15563,4 +15572,803 @@ input.plan-task__title {
   margin: var(--space-1) 0 0;
   font-size: var(--fs-small);
   color: var(--accent-text);
+}
+
+/* M8 «Массовый импорт» (docs/KNOWLEDGE_ONBOARDING.md) */
+.onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  max-width: 1400px;
+}
+
+.onb-title {
+  margin: 0;
+}
+
+.onb-section-title {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.onb-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.onb-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+.onb-step__no {
+  font-weight: 600;
+}
+
+.onb-step--current {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.onb-step--done {
+  background: var(--accent-wash);
+}
+
+.onb-drop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-block);
+}
+
+.onb-drop--over {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+/* DEF-11: the file inputs are visually hidden; the visible label after each one shows its keyboard focus. */
+.onb-pick:focus-visible + .button {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.onb-pick:disabled + .button {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.onb-drop:focus-within {
+  border-color: var(--accent);
+}
+
+.onb-drop__actions,
+.onb-bulk,
+.onb-plan__actions,
+.onb-inspector__actions,
+.onb-cancel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onb-drop__limits,
+.onb-file__path,
+.onb-origin,
+.onb-evidence,
+.onb-links__note {
+  font-size: var(--fs-small);
+}
+
+.onb-file__path {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* DEF-10: a long name (or ID) without spaces wraps inside its column instead of widening the table. */
+.onb-col-file {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
+}
+
+.onb-col-id {
+  overflow-wrap: anywhere;
+}
+
+.onb-file {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.onb-draft-link {
+  display: block;
+}
+
+.onb-bulk__template {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.onb-bulk__template select {
+  max-width: 16rem;
+}
+
+/* DEF-15: «Повторить разбор» for failed files the server can parse again */
+.onb-bulk__retry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.onb-layout--open {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.onb-table-wrap {
+  overflow-x: auto;
+}
+
+.onb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.onb-table th,
+.onb-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.onb-row--open {
+  background: var(--accent-wash);
+}
+
+.onb-status {
+  font-weight: 600;
+}
+
+.onb-status--invalid,
+.onb-status--draft_failed,
+.onb-fail {
+  color: var(--danger);
+}
+
+.onb-status--draft_created {
+  color: var(--accent-text);
+}
+
+.onb-needs,
+.onb-dup {
+  display: block;
+  color: var(--text-secondary);
+}
+
+/* DEF-14: the server found risky markup in the file (neutralised in the preview, kept in the draft's text) */
+.onb-risky {
+  display: block;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.onb-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  min-width: 0;
+}
+
+.onb-inspector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.onb-inspector__title {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.onb-inspector__sub {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+}
+
+.onb-inspector__path {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.onb-diagnostics,
+.onb-links,
+.onb-model ul {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+.onb-diag--error {
+  color: var(--danger);
+}
+
+.onb-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.onb-field:has(textarea) {
+  grid-column: 1 / -1;
+}
+
+.onb-field input,
+.onb-field select,
+.onb-field textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.onb-origin {
+  color: var(--text-secondary);
+}
+
+.onb-origin--missing {
+  color: var(--accent-text);
+}
+
+.onb-model li,
+.onb-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: 4px;
+}
+
+.onb-evidence {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.onb-preview {
+  max-height: 420px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+}
+
+.onb-preview--plain {
+  white-space: pre-wrap;
+  font-family: inherit;
+}
+
+.onb-summary p,
+.onb-plan p,
+.onb-result p {
+  margin: 0 0 var(--space-1);
+}
+
+.onb-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  .onboarding {
+    padding: var(--space-3);
+  }
+
+  .onb-layout--open,
+  .onb-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- M9 «Предметные сущности» (/graph/entities) and the views of the knowledge map ------------------------------ */
+.graph-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.graph-views__link {
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-nav);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.graph-views__link:hover {
+  background: var(--bg-hover);
+}
+
+.graph-views__link--current {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.entity-graph__head {
+  padding: var(--space-3) var(--space-5) 0;
+}
+
+.entity-graph__head p {
+  max-width: 72ch;
+}
+
+/* DEF-52: three columns left the map ≈ 260 px at 1360 px (legend clipped, controls over the nodes). The list and a
+   wide map share the first row, the inspector sits under the map; three columns only on a wide window. */
+.entity-graph__layout {
+  display: grid;
+  grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+  grid-template-areas: "list map" "list inspector";
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5) var(--space-5);
+  align-items: start;
+}
+
+.entity-graph__list {
+  grid-area: list;
+  min-width: 0;
+}
+
+.entity-graph__layout > .entity-inspector {
+  grid-area: inspector;
+  min-width: 0;
+}
+
+@media (min-width: 1680px) {
+  .entity-graph__layout {
+    grid-template-columns: minmax(16rem, 20rem) minmax(32rem, 1fr) minmax(20rem, 26rem);
+    grid-template-areas: "list map inspector";
+  }
+}
+
+.entity-graph__filters {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.entity-graph__filters input:not([type="checkbox"]),
+.entity-graph__filters select {
+  width: 100%;
+}
+
+.entity-graph__toggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.entity-graph__scope {
+  margin: var(--space-2) 0;
+}
+
+.entity-graph__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.entity-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entity-item:hover {
+  background: var(--bg-hover);
+}
+
+.entity-item--current {
+  background: var(--bg-selected);
+}
+
+.entity-item__name {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+
+.entity-kind {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-status {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-status--declared {
+  color: var(--accent);
+}
+
+.entity-status--deprecated {
+  color: var(--danger);
+}
+
+.entity-graph__map {
+  grid-area: map;
+  min-width: 0;
+  min-height: 28rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.entity-graph__map .graph-canvas {
+  flex: 1;
+  min-height: 30rem;
+}
+
+.entity-graph__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+/* DEF-21: the four kinds of entity-map edge differ by dash, colour and words (the legend names them). Declared
+   (unapproved document): the former dash; deprecated: long grey dashes; a hypothesis: violet dots — «на проверке». */
+.graph-edge--declared {
+  stroke-dasharray: 4 3;
+}
+
+.graph-edge--deprecated {
+  stroke: var(--status-deprecated);
+  stroke-dasharray: 9 4;
+  opacity: 0.75;
+}
+
+.graph-edge--hypothesis {
+  stroke: var(--status-review);
+  stroke-width: 1.6;
+  stroke-dasharray: 1 3.5;
+  stroke-linecap: round;
+}
+
+.graph-edge--hypothesis.is-lit {
+  stroke: var(--status-review);
+  stroke-width: 2;
+}
+
+.graph-node--hypothesis .graph-node__shape {
+  fill: var(--bg-surface);
+  stroke: var(--status-review);
+  stroke-width: 2;
+  stroke-dasharray: 0.5 3;
+  stroke-linecap: round;
+}
+
+.entity-legend {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.entity-legend__sample {
+  flex: none;
+  overflow: visible;
+}
+
+/* DEF-23: the quoted passage a link opened (entity evidence, a relation candidate) — lib/quoteLink.ts */
+::highlight(skh-doc-quote) {
+  background-color: var(--mark-bg);
+}
+
+.entity-inspector {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  padding: var(--space-3) var(--space-4);
+}
+
+.entity-inspector h2 {
+  margin: 0.125rem 0 var(--space-2);
+}
+
+.entity-inspector h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.entity-relations,
+.entity-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.entity-relation__head {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+}
+
+.entity-relation__contradicted,
+.entity-remark--warning {
+  color: var(--status-draft-text);
+}
+
+.entity-relation__contradicted {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--status-draft-bg);
+}
+
+.entity-remark--error {
+  color: var(--danger-text);
+}
+
+.entity-evidence__quote {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--line);
+  color: var(--text);
+}
+
+.entity-evidence__source {
+  margin: var(--space-1) 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.entity-path {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.entity-path select {
+  flex: 1;
+  min-width: 0;
+}
+
+.entity-path__label {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+
+.entity-path__search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.entity-path__found {
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: 0.8125rem;
+}
+
+.entity-inspector__generation {
+  margin-top: var(--space-4);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 1100px) {
+  .entity-graph__layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "list" "map" "inspector";
+  }
+}
+
+/* --- M10 «Связи на проверке» (/graph/discovery) -------------------------------------------------------------- */
+.discovery {
+  padding-bottom: var(--space-5);
+}
+
+.discovery__runs,
+.discovery__states,
+.discovery__group,
+.discovery__submit {
+  margin: var(--space-3) var(--space-5) 0;
+}
+
+.discovery__runs h2,
+.discovery__submit h2,
+.discovery__group h2 {
+  font-size: 1rem;
+  margin: 0 0 var(--space-2);
+}
+
+.discovery__run-bar,
+.candidate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.discovery__run p {
+  margin: var(--space-1) 0 0;
+}
+
+.discovery__run-counts {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.discovery__run-failed {
+  color: var(--danger-text);
+}
+
+.discovery__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.discovery__states button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.candidate {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-2);
+  max-width: 72rem;
+}
+
+.candidate__head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.candidate__triple {
+  margin: 0;
+  flex: 1;
+}
+
+.candidate__predicate {
+  color: var(--text-secondary);
+}
+
+.candidate__endpoint {
+  margin: var(--space-1) 0;
+  color: var(--accent);
+}
+
+.candidate__stale {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+}
+
+.candidate__draft-rejected {
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.candidate__endpoint--resolved {
+  color: var(--text-secondary);
+}
+
+.candidate__conflicts {
+  list-style: none;
+  margin: var(--space-1) 0;
+  padding: 0;
+}
+
+.candidate__conflict {
+  margin: var(--space-1) 0;
+  color: var(--danger);
+}
+
+.candidate__conflict--warning {
+  color: var(--status-draft-text);
+}
+
+.candidate__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.candidate__fix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.candidate__actions input:not([type="checkbox"]) {
+  min-width: 16rem;
+  flex: 1;
+}
+
+.discovery__diff {
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--space-2);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+}
+
+/* DEF-16: the reason a contradicted relation is still chosen (bulk import inspector) */
+.onb-relation__reason {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.onb-relation__reason textarea {
+  width: 100%;
+  box-sizing: border-box;
 }

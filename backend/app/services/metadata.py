@@ -64,12 +64,16 @@ class TemplateSuggestion(BaseModel):
     reasons: list[str]
 
 
+# = onboarding MAX_PATH_CHARS: every path the bulk import accepts is a valid file name here (DEF-02)
+MAX_FILENAME_CHARS = 255
+
+
 class ImportPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: str | None = Field(default=None, max_length=MAX_PROPOSED_CHARS)
     path: str | None = Field(default=None, max_length=400)  # a staged file of the knowledge root
-    filename: str | None = Field(default=None, max_length=200)
+    filename: str | None = Field(default=None, max_length=MAX_FILENAME_CHARS)
 
 
 class ImportPreview(BaseModel):

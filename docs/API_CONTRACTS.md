@@ -2,11 +2,11 @@
 
 These are proposed MVP HTTP contracts. Claude Code may refine field details but must document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.5 (v0.4 + M5.7 system facts and tool steps)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
+**Current implemented contract: v0.12 (… + M8 bulk import, M9 entity graph, M10 relationship discovery)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
 
 ## 1. Health and integrations
 - `GET /api/health` -> `{ "status": "ok", "mode": "local_demo" }` (no secrets).
-- `GET /api/integrations/status` -> provider status list with `name`, `state` (`connected|disabled|mock|error`), `capabilities`, `human_readable_message`. Never report `connected` solely because an environment variable is set; probe if enabled.
+- `GET /api/integrations/status` -> provider status list with `name`, `state` (`connected|disabled|mock|error`), `capabilities`, `human_readable_message`. Never report `connected` solely because an environment variable is set; probe if enabled. Always answers 200: a knowledge repository that fails closed (invalid token, no access, missing knowledge path) does not fail the endpoint — its item is `error` with `details.error_code` (e.g. `gitlab_auth_failed`, `gitlab_knowledge_path_not_found`) and `details.action` (what to check; settings are named, values never shown), while knowledge endpoints themselves stay `503`.
 
 ## 2. Knowledge
 - `GET /api/documents?query=&type=&status=&owner=&source=&page=1&size=20` -> `{items:[DocumentSummary],total,page,size}`.
@@ -135,6 +135,7 @@ In actual `internal_api` mode, model synthesis must use only retrieved authorize
 ## 4. Drafts and proposals
 - `POST /api/drafts` -> `{document_id, base_revision, proposed_content, reason}` creates local proposal, never overwrites source.
 - `GET /api/drafts/{draft_id}` -> metadata, validation errors and diff.
+  **Reader-scoped (DEF-36):** `GET /api/drafts` lists, and every `/api/drafts/{id}` route serves, only drafts the reader may read — the author's own, or an UPDATE (or merged CREATE) of a document in the reader's snapshot. An unreadable draft answers exactly like an unknown id: `404 proposal_not_found`, no content.
 - `POST /api/drafts/{draft_id}/reject` -> rejected state.
 - `POST /api/drafts/{draft_id}/mark-ready` -> ready-for-review state; source remains unchanged.
 - `POST /api/drafts/{draft_id}/submit` -> GitLab branch + commit + MR (feature flag `GITLAB_PROPOSALS_ENABLED`); `refresh-status` reads the MR state. See "Implemented contract (v0.2)".
@@ -199,7 +200,7 @@ Changes on top of v0.1 (OpenAPI checked by `tests/test_knowledge_rules.py::test_
 - **Synchronisation.** `GET /api/index/status` and `POST /api/index/sync` (full re-sync; `X-SKH-Client` required) → `SyncStatus {source, state: fresh|stale|error|never_synced, message, documents, issues, failed_paths[], last_attempt_at, last_success_at, source_version, branch, head_commit, indexed_documents, indexed_version, indexed_at}`. `POST` returns `503` with the source error code when the source cannot be read.
 - **Proposal lifecycle.** `ProposalStatus = draft | ready_for_review | submitting | submitted_to_gitlab | merged | rejected | conflict | submission_failed` (stores from v0.1 are migrated: `open→draft`, `submitted→submitted_to_gitlab`). The GitLab MR state is separate: `merge_request {iid, url, state: opened|merged|closed|locked|unknown, source_branch, target_branch, checked_at}`. `ProposalDetail` adds `can_submit`, `can_refresh_status`, `source_document_state` (`unchanged|changed_since_base|updated_by_this_proposal|missing`), `branch_name`, `submission {attempts, last_attempt_at, error_code, error_message, uncertain}`; `ProposalSummary` adds `merge_request_url`, `merge_request_state`.
   - `POST /api/drafts/{id}/mark-ready`: re-checks the revision at the source; stale → `409 revision_conflict` and status `conflict`.
-  - `POST /api/drafts/{id}/submit` (alias `open-mr`, deprecated): allowed from `ready_for_review`, `submission_failed` or an interrupted `submitting` (> 5 min). Re-validates, re-checks the revision, then branch `kb/update/<ID>-<8 hex>` → commit → MR. Idempotent: an existing MR of the branch is reused. Errors: `409 revision_conflict` (→ `conflict`), `409 gitlab_branch_conflict` (foreign branch, untouched), `409 submission_in_progress`, `422 validation_failed`, `502` (retryable GitLab failure, incl. `gitlab_write_uncertain`), `503` (`gitlab_proposals_disabled`, auth/permission errors). On 502/503 the proposal becomes `submission_failed`; `details.proposal_preserved = "true"`.
+  - `POST /api/drafts/{id}/submit` (alias `open-mr`, deprecated): allowed from `ready_for_review`, `submission_failed` or an interrupted `submitting` (> 5 min). Re-validates, re-checks the revision, then branch `kb/update/<ID>-<8 hex>` → commit → MR. Idempotent: an existing MR of the branch is reused. Errors: `409 revision_conflict` (→ `conflict`), `409 gitlab_branch_conflict` (foreign branch, untouched), `409 submission_in_progress`, `403 gitlab_write_target_not_allowed` (the configured project resolves to a numeric ID outside `GITLAB_WRITE_ALLOWED_PROJECT_IDS`; nothing written), `422 validation_failed`, `502` (retryable GitLab failure, incl. `gitlab_write_uncertain`), `503` (`gitlab_proposals_disabled`, auth/permission errors). On 403/502/503 the proposal becomes `submission_failed`; `details.proposal_preserved = "true"`.
   - `POST /api/drafts/{id}/refresh-status`: reads the MR from GitLab. `merged` (only when GitLab reports it; then the knowledge source is re-synchronised) or `rejected` (MR closed). For an `uncertain` failed submission it adopts an MR that was created although the answer was lost, or clears the flag.
   - `POST /api/drafts/{id}/reject`: allowed from `draft`, `ready_for_review`, `submission_failed` (not while `uncertain` → `409 submission_uncertain`).
   - History actions: `created, marked_ready_for_review, rejected, conflict_detected, submission_started, submission_failed, merge_request_opened, merge_request_found, merge_request_checked, merged_in_gitlab, merge_request_closed`.
@@ -278,7 +279,11 @@ lines of the YAML (the ID never changes).
 - `source_document_state` adds `new_document` (create: the document does not exist yet — expected before
   merge), `id_taken` (create: a document with this ID appeared before the merge) and `merged_pending_sync`
   (GitLab confirmed the merge, the knowledge base has not been re-synced yet). `can_refresh_status` is also
-  `true` for `merged` proposals without `merged_revision` (retries the post-merge sync).
+  `true` for `merged` proposals without `merged_revision` and without `synced_at` (retries the post-merge sync).
+  `changed_after_merge` (G-3b fix): merged and synced, but the document's current text is not the proposal's text —
+  it changed after the merge, or the MR was amended in GitLab. `merged_revision` stays `null` (the current revision
+  is never attributed to the proposal), `synced_at` is set, nothing is retried; event
+  `knowledge_synced_revision_not_attributed`.
 - `create` proposals: the diff is a single hunk `@@ -0,0 +1,N @@` adding every line; `mark-ready` and
   `submit` re-check ID/path against a fresh read of the source — taken → `409 document_exists`, status
   `conflict`, nothing written; the GitLab commit uses one `create` action without `last_commit_id`, trailers
@@ -826,3 +831,146 @@ All changes are additive.
   `date_unverified`, `date_past`, `date_weekend`, `date_conflict`, `start_needs_estimate`. The model protocol returns
   only verbatim quotes (`due_quote`, `start_quote`, `end_quote`, `plan_start_quote`); bare date values stay ignored
   (`dates_ignored`).
+
+## Implemented contract (v0.11, M8 bulk import «Массовый импорт» — `docs/KNOWLEDGE_ONBOARDING.md`)
+
+All changes are additive; the single-file import (`/api/metadata/import-preview`, `/api/drafts/import`) is unchanged.
+Every route requires `create_proposal` (a reader gets `403`); a batch belongs to its author — another user's batch is
+`404 batch_not_found`. `batch_id` is 32 hex characters, `item_id` 16. Nothing here changes the catalog, the FTS index,
+the graph or GitLab: drafts are created through the existing `ProposalService` and become knowledge only after review,
+merge and sync (`BatchOut.index_unchanged = true`).
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/onboarding/capabilities` | — | `{formats[], parsers{markdown,text,pdf,docx: available\|unavailable}, upload_mb, expanded_mb, max_files, file_mb, ttl_hours, ai_available, ai_items_per_batch}` | — |
+| `POST /api/onboarding/batches` | multipart: `files` parts (filename = relative path; one `.zip` part = an archive), `source_kind` = `zip\|folder\|files` | `201 BatchOut` | `413 upload_too_large\|too_many_files\|archive_too_large\|archive_ratio_exceeded`, `422 upload_empty\|archive_corrupt\|archive_encrypted` (no batch stored) |
+| `GET /api/onboarding/batches` | — | `[BatchListItem {batch_id, state, created_at, expires_at, file_count, counts}]` (own, newest first) | — |
+| `GET /api/onboarding/batches/{batch_id}` | — | `BatchOut` | `404` |
+| `GET /api/onboarding/batches/{batch_id}/items/{item_id}` | — | `ItemDetail` | `404 item_not_found` |
+| `PATCH /api/onboarding/batches/{batch_id}/items/{item_id}` | `ItemPatch {expected_revision, excluded?, operation?, fields?, selected_links?, selected_relations? (≤ 25), relation_reasons? {relation_id: reason ≤ 500}, reviewed?}`; text limits = the draft's (`title` 300, `owner` 100, `summary` 1000). Waits for a running confirm of the batch | `200 ItemDetail` (revision + 1) | `409 stale_revision\|item_confirmed\|batch_closed`, `410 staging_expired`, `422 item_not_importable\|operation_invalid\|update_fields_locked\|field_not_editable\|field_invalid {field, max_length}\|link_unknown\|link_unresolved\|relation_unknown\|relation_unresolved\|conflict_reason_required {relation_id}` |
+| `POST /api/onboarding/batches/{batch_id}/suggest` | `{item_ids (1–10)}` | `SuggestResult {batch_id, revision, states{item_id: done\|failed\|skipped\|unavailable}, note}` (no model → every file `unavailable`) | `422 item_unknown`, `409`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/preview` | `{item_ids}` | `BatchPreview {batch_id, revision, fingerprint, planned[PlannedItem], blocked[PlannedItem with errors], skipped[ItemSummary], creates, updates, index_unchanged}` — no side effects | `422 item_unknown`, `409`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/confirm` | `{expected_revision, fingerprint, item_ids, idempotency_key (8–64)}` | `ConfirmResult {batch_id, state, outcomes{item_id: DraftOutcome{state, proposal_id, document_id, operation, code, message}}, created, failed, replayed}`. Drafts are made from the rows the plan was built from. A file's own failure is its outcome (`draft_failed` with `code`: an API code, `draft_invalid`, `staging_missing`, `batch_closed` when the batch was cancelled/expired during the confirm — then `state` stays `rejected`/`expired`) | `409 stale_revision\|fingerprint_mismatch\|idempotency_key_reused`, `422 selection_invalid` (blocked items carry `secret_detected`, `conflict_reason_required`, `field_invalid`, …), `410` |
+| `POST /api/onboarding/batches/{batch_id}/cancel` | — | `BatchOut` (`state = rejected`, staged text and every quote dropped in one transaction; created drafts stay). Does not wait for a running confirm or model call: they stop before their next file | `409 batch_closed` |
+
+- `BatchOut`: `{batch_id, state: uploaded|parsed|review|confirmed|partially_confirmed|rejected|expired, source_kind,
+  created_at, expires_at, file_count, bytes_total, revision, counts{total, parsed, invalid, unsupported, duplicate,
+  conflict, updates, excluded, draft_created, draft_failed}, items[ItemSummary], ai_available, index_unchanged}`.
+- `ItemSummary`: `{item_id, path, display_name, size, media_type, parser, parse_status: parsed|invalid|unsupported|
+  duplicate|conflict, status (+ reviewed|skipped|draft_created|draft_failed), proposed_operation: create|update|skip,
+  document_id, title, template_id, doc_type, existing_doc{document_id, title, revision, status}|null,
+  duplicates[DuplicateRef{kind: exact_hash|existing_content|same_id|open_draft|similar_title, ...}], errors, warnings,
+  links, needs_review, excluded, ai_state, revision, outcome}`.
+- `ItemDetail` adds `checksum_sha256, diagnostics[{severity, code, field, message}], fields[FieldSuggestion{field,
+  value, origin: frontmatter|parser|heuristic|model|user|system, confidence, evidence[{file, line, snippet,
+  document_id}], needs_review, note}], candidate_links[CandidateLink], decisions, body_preview, preview_html, diff,
+  diff_stats, ai_note`. Model suggestions are listed with `origin: model` and never fill a field by themselves.
+- `CandidateLink`: `{link_id, link_kind: wikilink|related_id|mention|similar, target_document_id, target_title,
+  target_item_id, resolve_state: resolved|in_batch|missing|ambiguous, evidence, selected_by_user, status: "candidate",
+  bound_to_entity_graph: false}`. Selected links become the draft's `related_ids`.
+- Drafts: `DraftCreate.client_request_id` (optional, `^[A-Za-z0-9_-]{8,64}$`) makes `POST /api/drafts` (operation
+  `update`) idempotent like the create paths; the import uses `onb-<batch16>-<item16>` per file, `origin = import`.
+- Diagnostic codes (per file, never a request error): `unsafe_path`, `path_collision`, `special_file`,
+  `nested_archive`, `file_too_large`, `unsupported_format`, `parser_unavailable`, `parse_failed`, `binary_content`,
+  `executable_content`, `empty_file`, `encoding_guessed`, `extracted_text`, `invalid_yaml`, `yaml_repair`,
+  `existing_document`, `declared_id_not_used`, `template_section_missing`.
+
+## Implemented contract (v0.12, M9 entity graph + M10 relationship discovery — `docs/ENTITY_GRAPH.md`, `docs/RELATIONSHIP_DISCOVERY.md`)
+
+All changes are additive; `/api/graph/*` is unchanged.
+
+**Documents.** Optional frontmatter `entities: [{key, kind, name, aliases?, scope?, description?}]` and
+`entity_relations: [{subject, predicate, object, quote?}]` (ontology `skh-entities/1`; validated like `relations`).
+`NewDocumentMetadata` adds optional `entities`, `entity_relations` (written into the generated frontmatter).
+
+**M9 `/api/entity-graph`** (`read_knowledge`; `proposals` needs `create_proposal`). Every response is computed from the
+reader's snapshot: a hidden document contributes no entity, relation, evidence, count or diagnostic; an unknown and a
+hidden entity are both `404 entity_not_found`. `status` = comma list of `verified|declared|deprecated` or `all`
+(default `verified`).
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /ontology` | `{version, kinds[{id,label}], predicates[{id,label,domain[],range[]}], statuses[], limits}` | — |
+| `GET /entities?kind=&q=&status=&cursor=&limit≤200` | `{items[EntitySummary], total, next_cursor (opaque keyset), generation, stale, fingerprint, ontology_version}` | `422 invalid_status\|invalid_cursor` |
+| `GET /entities/{ent:kind:KEY}?status=` | `EntityDetail` = summary + `{description, provenance[Evidence], relations[{id, predicate, predicate_label, direction: out\|in, other: EntitySummary, status, evidence[Evidence]}], documents[], diagnostics[], generation, stale, ontology_version}` | `404` |
+| `GET /entities/{id}/neighbors?depth≤2&predicate=&status=&limit≤200&cursor=` | `{nodes[EntitySummary], edges[{id, source, target, predicate, predicate_label, status, evidence[]}], focus, total_nodes, partial, next_cursor, generation, stale}` | `404`, `422 invalid_predicate` |
+| `GET /path?source=&target=&predicate=&max_depth≤6&directed=&status=` | `{found, nodes[], edges[], generation}` | `404` (either end unknown or hidden) |
+| `GET /diagnostics` | `{items[{code, severity, message, document_id, document_title, field, label, candidates[]}], counts, generation, stale}` — codes `unresolved_reference`, `ambiguous_reference`, `domain_range_violation`, `self_entity_relation`, `entity_name_conflict`, `entity_key_kind_conflict`, `entity_key_alias_conflict`, `projection_failed`, `entity_relation_contradicted` (warning, DEF-16: a verified relation denied by another approved document — `document_id` = the denying one, `label` = the relation id, `candidates` = both ends; never auto-resolved) | — |
+| `POST /preview` `{document_id, base_revision, expected_generation?, add_entities[], add_relations[], remove_relations[]}` | `{document_id, base_revision, generation, valid, issues[], diff[], additions, deletions, impact{new_entities[], new_relations[], removed_relations[]}, note}` — no writes | `404 document_not_found`, `409 revision_conflict\|generation_changed` |
+| `POST /proposals` (preview body + `reason`, `client_request_id?`) | `201 ProposalDetail` (operation `update`, status `draft`) | preview errors + `422 declaration_invalid` (`details.issues`), `409 declaration_no_change` |
+
+`EntitySummary`: `{id, kind, kind_label, key, name, aliases[], status, degree, sources, synthetic, scope}`.
+`Evidence`: `{document_id, document_title, revision, status, field, path, section, start_offset, end_offset, excerpt,
+snippet_hash, url}` + provenance `{owner, version, reviewed_at, metadata_updated_at, updated_at, web_url,
+merge_request_url, merge_proposal_id, merge_synced_at}` (also on `documents[]`). The three `merge_*` fields (post-audit,
+DEF-19) name the MR that approved THIS revision and are set together only on an exact match: the revision is the
+document's revision in the reader's snapshot, exactly one merged draft recorded it as `merged_revision`, the text at
+that revision equals the draft's proposed text, and the reader may read that draft; otherwise all three are `null`.
+No GitLab call is made for them; squash merges are untested.
+
+**M10 `/api/relationship-discovery`** (reading `read_knowledge`; runs, review, preview and submit `create_proposal` —
+a reader gets `403` for any candidate id; a candidate from a hidden document is `404 candidate_not_found` like a
+missing one).
+
+| Route | Success | Errors |
+|---|---|---|
+| `GET /status` | `{model_available, schema_version, limits{max_documents, model_calls, model_calls_per_document}, note}` | — |
+| `POST /runs` `{mode: auto\|rules\|model, document_ids?}` | `202 Run` — a bounded background job | `422 too_many_documents` |
+| `GET /runs`, `GET /runs/{id}` | `Run {id, actor, mode, state: queued\|running\|completed\|completed_rules_only\|failed\|interrupted, documents_total, documents_done, documents_model, documents_rules_only, documents_failed, candidates, negatives, unsupported, suppressed, superseded, already_verified, model_calls, model_provider, model_version, prompt_version, note, …}` — every finished document is read by the model or by rules only (`documents_model` + `documents_rules_only`), a failed one by neither; the note names an exhausted model budget, a model failure and failed documents (DEF-31); `completed_rules_only` = a `model` run in which the model read no document; `failed` = every document failed; `prompt_version` `skh-relations/2` | `404 run_not_found` (another actor's run) |
+| `GET /candidates?state=open\|all\|<state>&document_id=` | `{items[Candidate], total, counts}` | — |
+| `GET /candidates/{id}` | `Candidate` + `events[{action, actor, reason, request_id, source_revision, created_at, before, after}]` | `404` |
+| `POST /candidates/{id}/review` `{action: accept\|reject\|edit\|needs_more_evidence, expected_source_revision, expected_revision, reason? (required for reject), edit?{predicate?, subject?{entity_id?\|key,kind,name}, object?{…}}}` | `200 Candidate` (a replayed decision adds no event). Leaving `rejected` lifts the rejection's suppression (DEF-46); an edit supersedes the original triple for that source revision (DEF-47) | `409 candidate_stale\|stale_revision\|candidate_closed`, `422 rejection_reason_required\|endpoint_unresolved\|conflict_reason_required\|endpoint_not_in_quote\|domain_range_violation\|invalid_entity\|entity_unknown` (stale answers come before `rejection_reason_required`) |
+| `POST /candidates/preview-promotion` `{candidate_ids}` | `{documents[{document_id, document_title, base_revision, valid, issues[], diff[], impact, candidate_ids}], fingerprint, note}` — no writes; declarations follow the text order (the order of `candidate_ids` does not matter); `valid: false` = the document's own validation fails or the change would ADD an error to the reader's entity graph. `fingerprint` (64 hex) binds, from what THIS reader may see only: per target document its id, base revision and resulting content (so its `diff`), the reader's entity graph (`issues`, `impact`), and every candidate as the reader sees it (ends, predicate, quote, source revision) | `404`, `409 candidate_stale\|candidate_not_accepted`, `422 endpoint_unresolved` |
+| `POST /candidates/submit` `{candidate_ids, client_request_id, preview_fingerprint}` — **`preview_fingerprint` is required** (post-audit DEF-33) | `{proposals[ProposalDetail], candidates[], note}` — one UPDATE draft per source document, exactly the previewed `diff`; idempotent also under concurrency within ONE backend process (submits are serialized in-process; two processes
+on one database with overlapping selections can duplicate a decision — R-9; the proposal store keeps one draft per `(author, request key)`, the key derived from the document, the candidate ids and their earlier drafts — the body's `client_request_id` is validated, not used for idempotency). An exact replay (same selection, nothing changed) returns the same drafts | `422 invalid_request` (`details.fields[{loc: ["body","preview_fingerprint"], type: "missing"\|"string_pattern_mismatch"}]`) — fingerprint missing or malformed; preview errors (`404`, `409 candidate_stale\|candidate_not_accepted`); `409 preview_mismatch` — the fingerprint differs from the preview recomputed now: another selection, an edited candidate, a changed target document or reader's entity graph, or part of one document's selection already went into another draft; `422 declaration_invalid` (`details.document_id`, `details.issues`) — the preview showed `valid: false`. None of these errors creates a draft |
+
+`Candidate`: `{id, extraction_run_id, source_doc_id, source_title, source_revision, current_source_revision,
+source_status, triple_key, supporting_documents, subject{label, kind, resolution: resolved|ambiguous|new (`unknown` is no longer returned; kept in the schema),
+entity_id, candidates[], proposed_key, entity_name, entity_scope, candidate_entities[{id, name, scope, kind}]},
+predicate, predicate_label, object{…}, section, start_offset, end_offset, excerpt, excerpt_hash, confidence, method:
+rule|model, certainty: explicit|uncertain, explanation, model_provider, model_version, prompt_version, review_state:
+pending_review|accepted_for_submission|rejected|needs_more_evidence|stale|submitted|draft_rejected|
+materialized_verified, reviewer, reviewed_at, rejection_reason, supersedes_candidate, proposal_id, revision,
+created_at, conflicts[{kind: negation|opposite_direction|competing_constraint, source_doc_id, excerpt, start_offset?,
+end_offset?, requires_reason, message}]}`.
+
+- **Reader-scoped (DEF-48, post-audit R-6).** Endpoints, `triple_key`, `supporting_documents`, `conflicts`,
+  `review_state`, review (`accept` / `edit`), preview, `fingerprint` and submit use the endpoints as THIS reader may
+  see them. An end stored with an entity of a document they cannot read (resolved to it, or ambiguous between it and
+  others) is named the way the reader's own extraction names that label: a key → `resolution: new` with that
+  `proposed_key` and the kind of its prefix / cue word / typed mention; a name no entity of theirs carries →
+  `new` without key or kind; a name only one of their entities carries → `resolved` to it. A hidden entity and one that
+  exists nowhere give the same answers (apart from the key text itself); nothing of the hidden declaration (id, kind,
+  name, ambiguity candidate) is returned or hashed. Submitting such a key declares it as a new entity in the source
+  document's draft — the same as for a nonexistent key; a collision with the hidden declaration shows up only for
+  those who see both documents, after merge and sync (same kind → one entity, `entity_name_conflict` if the names
+  differ; another kind → `entity_key_kind_conflict` and an `ambiguous_reference` error on the new relation) and in
+  the MR review.
+  `entity_name` / `entity_scope` (resolved end) and `candidate_entities` (ambiguous end) come from the reader's graph
+  (additive; `candidates: list[str]` is kept).
+- **Conflicts (DEF-30).** From OTHER documents only: `negation` (the same relation denied), `opposite_direction`
+  (`reads_from` ↔ `writes_to` on the same pair, from a live candidate or a verified relation), `competing_constraint`
+  (another constraint `applies_to` the same target — a warning). `requires_reason: true` → accept needs a `reason`
+  (`422 conflict_reason_required`). Offsets are `null` for a declaration without a quote.
+- **`draft_rejected` (DEF-45, computed, in the open queue).** The promotion draft ended without merge (rejected,
+  MR closed in GitLab, conflict, deleted); the journal gets one `draft_rejected` event per (candidate, draft) with the
+  draft decision's actor, time, comment and `after.draft_outcome: rejected|merge_request_closed|conflict|deleted`. A
+  new decision is required (`accept` → a NEW draft on submit; submit before that is `409 candidate_not_accepted`).
+
+**M8 (additive).** `ItemSummary.relations`, `ItemDetail.relation_candidates[{relation_id, subject, predicate,
+predicate_label, object, excerpt, section, start_offset, end_offset, method, certainty, explanation, selectable,
+unresolved_reason, conflicts[{path, excerpt}], selected_by_user, status: "candidate", bound_to_entity_graph: false}]`
+(endpoint `resolution` may be `in_batch`); `ItemPatch.selected_relations` (`422 relation_unknown|relation_unresolved`);
+`PlannedItem.entity_relations`. A selected relation is written into the file's draft as an `entity_relations`
+declaration with its quote.
+
+**M8 conflicts (post-audit, DEF-16, additive).** A conflict is `{kind: negation|opposite_direction, path, document_id,
+source: batch|knowledge, excerpt, start_offset, end_offset, requires_reason, message}`, computed with the same rule set
+as M10 (`relationship_discovery/conflicts.py`) over the staged files, the approved documents of the READER's snapshot
+and the reader's verified graph (`competing_constraint` is not shown in M8). `path` is the staged file or the knowledge
+document id. A contested relation declared in a file's YAML `entity_relations` appears as a candidate with
+`method: "declared"`, `selectable: false`, `selected_by_user: true` and needs `relation_reasons[id]`. New errors:
+`422 too_many_contested_relations` (more than 25 reasons in one file); warning `relation_conflicts_incomplete` (a
+knowledge document could not be checked). The draft reason lists every contested relation on its own line; a draft
+with `origin=import` accepts a reason up to 64 000 characters (any other draft: 2000 — on save the STORED origin
+decides), and the MR description quotes the reason line by line up to 200 000 characters, saying so when it cuts.

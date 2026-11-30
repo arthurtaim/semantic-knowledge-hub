@@ -42,6 +42,7 @@ from app.services.attachments import AttachmentService, AttachmentStore
 from app.services.authoring import AuthoringService
 from app.services.conversations import ConversationLimits, ConversationService, ConversationStore
 from app.services.discovery import DiscoveryStore
+from app.services.entity_graph import EntityGraphService
 from app.services.evidence_gate import EvidenceGate, GateSettings
 from app.services.external import ExternalEvidenceService, ExternalLimits
 from app.services.graph import GraphService
@@ -49,9 +50,15 @@ from app.services.integrations import IntegrationService
 from app.services.knowledge import KnowledgeService
 from app.services.links import LinkService
 from app.services.metadata import MetadataService
+from app.services.onboarding.ingest import IngestLimits
+from app.services.onboarding.service import OnboardingService
+from app.services.onboarding.store import OnboardingStore
+from app.services.onboarding.suggest import OnboardingSuggester
 from app.services.proposals import ProposalService, ProposalStore
 from app.services.publications import PublicationService, PublicationStore
 from app.services.query_rewrite import QueryRewriter, RewriteSettings
+from app.services.relationship_discovery.service import DiscoveryLimits, RelationshipDiscoveryService
+from app.services.relationship_discovery.store import DiscoveryCandidateStore
 from app.services.search import SearchService
 from app.services.skills import AssistantSkillService
 from app.services.template_hub import TemplateHubService
@@ -105,6 +112,9 @@ class Container:
     work_ai: WorkAiService
     work_changes: WorkChangeService
     work_drafts: TaskDraftService
+    onboarding: OnboardingService
+    entity_graph: EntityGraphService
+    relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
     discovery: DiscoveryStore | None = None
     external: ExternalEvidenceService | None = None
@@ -300,7 +310,10 @@ def build_proposal_publisher(settings: Settings, repository: KnowledgeRepository
         return DisabledProposalPublisher()
     if not isinstance(repository, GitLabKnowledgeRepository):
         raise ConfigurationError("GITLAB_PROPOSALS_ENABLED=true требует KNOWLEDGE_BACKEND=gitlab.")
-    return GitLabMRPublisher(repository)
+    allowed = settings.gitlab_write_allowed_project_id_list
+    if not allowed and settings.integration_profile == "integration_mock":
+        return GitLabMRPublisher(repository)  # declared test doubles only (enforced by the profile rules)
+    return GitLabMRPublisher(repository, allowed_project_ids=frozenset(allowed))
 
 
 def build_confluence_publisher(settings: Settings) -> ConfluencePublisher:
@@ -482,8 +495,44 @@ def build_container(settings: Settings) -> Container:
         after_sync=publications.on_document_merged,
     )
     graph_service = GraphService(knowledge, templates.graph_entries)
+    entity_graph = EntityGraphService(knowledge)
     link_service = LinkService(knowledge)
     metadata_service = MetadataService(knowledge, authoring, repository)
+    onboarding = OnboardingService(
+        OnboardingStore(settings.app_state_file),
+        knowledge=knowledge,
+        metadata=metadata_service,
+        proposals=proposal_service,
+        limits=IngestLimits(
+            upload_bytes=settings.onboarding_upload_mb * 1024 * 1024,
+            expanded_bytes=settings.onboarding_expanded_mb * 1024 * 1024,
+            max_files=settings.onboarding_max_files,
+            file_bytes=settings.onboarding_file_mb * 1024 * 1024,
+            max_ratio=settings.onboarding_max_ratio,
+        ),
+        ttl_hours=settings.onboarding_ttl_hours,
+        ai_items=settings.onboarding_ai_items,
+        workers=settings.onboarding_analysis_workers,
+        file_seconds=settings.onboarding_file_seconds,
+        user_quota_mb=settings.onboarding_user_quota_mb,
+        total_quota_mb=settings.onboarding_total_quota_mb,
+        retention_days=settings.onboarding_retention_days,
+    )
+    onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
+    # DEF-53: the import's relation hypotheses are M10 rule extraction and follow its feature gate
+    onboarding.relation_hypotheses = settings.relationship_discovery_enabled and settings.entity_graph_enabled
+    onboarding.entity_graph = entity_graph  # M10: relation hypotheses across the staged files
+    relationship_discovery = RelationshipDiscoveryService(
+        DiscoveryCandidateStore(settings.app_state_file),
+        knowledge=knowledge,
+        entity_graph=entity_graph,
+        proposals=proposal_service,
+        provider=ai,
+        limits=DiscoveryLimits(
+            max_documents=settings.relationship_discovery_max_documents,
+            model_calls=settings.relationship_discovery_model_calls,
+        ),
+    )
     ai_workflows = AiWorkflowService(
         store=AiProposalStore(settings.app_state_file),
         ai=ai,
@@ -601,6 +650,9 @@ def build_container(settings: Settings) -> Container:
         work_ai=work_ai,
         work_changes=work_changes,
         work_drafts=work_drafts,
+        onboarding=onboarding,
+        entity_graph=entity_graph,
+        relationship_discovery=relationship_discovery,
         conversations=conversations,
         discovery=discovery,
         external=external,
