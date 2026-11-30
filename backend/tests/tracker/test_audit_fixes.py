@@ -374,8 +374,12 @@ _ = (WorkDatabase, WorkService, json)
 
 # --- audit round 2 ---------------------------------------------------------------------------------------------------
 def _gantt_pair_with_conflicts(world: World, fake: FakeTrackerB) -> tuple[str, str, str, dict[str, str]]:
-    ids = [world.svc.create_task(P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7),
-                                                             duration_workdays=2)).id for i in (2, 3)]
+    ids = [
+        world.svc.create_task(
+            P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7), duration_workdays=2)
+        ).id
+        for i in (2, 3)
+    ]
     world.settle("conn-b")
     remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
     for t in ids:  # a title conflict on BOTH members
@@ -397,8 +401,10 @@ def test_n1_dismissing_an_unrelated_conflict_never_sends_a_held_members_group_ch
     asyncio.run(_admin(world, "conn-b").resolve_conflict(P, c2["id"], ResolveRequest(action="dismiss")))
     world.settle("conn-b")
     assert fake.state["tasks"][remote[t2]]["fields"]["planned_start"] == before  # T3 still fails: zero writes
-    states = {r["task_id"]: (r["state"], r["last_error_code"]) for r in
-              rows(world.svc, "SELECT * FROM work_sync_outbox WHERE group_key = ?", group)}
+    states = {
+        r["task_id"]: (r["state"], r["last_error_code"])
+        for r in rows(world.svc, "SELECT * FROM work_sync_outbox WHERE group_key = ?", group)
+    }
     assert states == {t2: ("blocked", "group_preflight_failed"), t3: ("blocked", "group_preflight_failed")}
 
 
@@ -457,7 +463,9 @@ def test_n4_n5_a_local_edit_racing_the_decision_is_not_overwritten(tmp_path: Pat
     with pytest.raises(ApiError):
         asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_remote")))
     [shown] = admin.conflicts(P, None, "open")
-    assert shown["values"][0]["remote"] == shown["values"][0]["remote_as_local"] == "R2"  # N5: consistent values
+    assert (
+        shown["values"][0]["remote"] == shown["values"][0]["remote_as_local"] == "R2"
+    )  # N5: consistent values
     original = admin._ensure_fresh
 
     async def racing(*args: Any, **kwargs: Any) -> Any:
@@ -517,8 +525,12 @@ def test_m3_an_edited_refused_member_does_not_go_out_alone(tmp_path: Path) -> No
     world = World(tmp_path)
     fake = FakeTrackerB()
     world.connect("conn-b", fake, _b_with_plan())
-    ids = [world.svc.create_task(P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7),
-                                                             duration_workdays=2)).id for i in (1, 2, 3)]
+    ids = [
+        world.svc.create_task(
+            P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7), duration_workdays=2)
+        ).id
+        for i in (1, 2, 3)
+    ]
     world.settle("conn-b")
     remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
     fake.faults.inject("update_fields", errors.RemoteValidationError("refused"))  # the first member's write
@@ -529,3 +541,82 @@ def test_m3_an_edited_refused_member_does_not_go_out_alone(tmp_path: Path) -> No
     world.settle("conn-b")
     assert {t: fake.state["tasks"][remote[t]]["fields"]["planned_start"] for t in ids} == starts
     assert fake.state["tasks"][remote[ids[0]]]["fields"]["summary"] == "T1"  # nothing of it went out alone
+
+
+# --- audit round 4 ---------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("definite", [False, True], ids=["retryable", "definite"])
+def test_p1_a_failed_status_step_after_a_create_is_retried_or_flagged_never_lost(
+    tmp_path: Path, definite: bool
+) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    error = (
+        errors.RemoteValidationError("no")
+        if definite
+        else errors.TemporarilyUnavailable("503", applied=False)
+    )
+    fake.faults.inject("transition", error)
+    task_id = world.svc.create_task(
+        P, world.project, TaskCreate(title="Сразу в работе", status="in_progress")
+    ).id
+    for _ in range(4):
+        report = world.tick("conn-a")
+        assert report.stopped is None  # the tick never crashes
+        world.clock.advance(3600)
+    remote = fake.state["tasks"][world.link(task_id, "conn-a")["remote_task_id"]]
+    if definite:
+        assert remote["state"] == "QUEUED" and [c["kind"] for c in world.conflicts()] == ["validation_error"]
+    else:
+        assert remote["state"] == "ACTIVE" and world.conflicts() == []
+
+
+@pytest.mark.parametrize("recorded_ids", [True, False], ids=["current", "old_item_without_outbox_ids"])
+def test_p2_p3_dismissing_a_dead_letter_of_a_linked_member_releases_the_unit(
+    tmp_path: Path, recorded_ids: bool
+) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, _b_with_plan())
+    ids = [
+        world.svc.create_task(
+            P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7), duration_workdays=2)
+        ).id
+        for i in (1, 2, 3)
+    ]
+    world.settle("conn-b")
+    remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
+    world.engine("worker-1", max_attempts=2)
+    fake.faults.inject("update_fields", errors.TemporarilyUnavailable("503", applied=False), times=99)
+    _gantt(world, [(t, date(2026, 12, 21)) for t in ids], "gantt-apply-p2")
+    for _ in range(4):
+        world.tick("conn-b")
+        world.clock.advance(3600)
+    [dead] = [c for c in world.conflicts() if c["kind"] == "dead_letter"]
+    if not recorded_ids:  # P3: an item opened before its outbox ids were stored in the detail
+        with world.svc.db.write() as conn:
+            detail = json.loads(dead["detail_json"])
+            detail.pop("outbox_ids", None)
+            conn.execute(
+                "UPDATE tracker_conflicts SET detail_json = ? WHERE id = ?", (json.dumps(detail), dead["id"])
+            )
+    fake.faults.clear()
+    asyncio.run(_admin(world, "conn-b").resolve_conflict(P, dead["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-b")
+    moved = {t for t in ids if fake.state["tasks"][remote[t]]["fields"]["planned_start"] == "2026-12-21"}
+    assert (
+        len(moved) == 2 and dead["task_id"] not in moved
+    )  # the rest went out, the dismissed member stays as is
+
+
+def test_p4_a_group_preflight_item_closes_itself_once_the_member_passes(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, FAKE_B_PROFILE)
+    _, ids = _plan(world, ["Первая", "Я" * 111, "Третья"])
+    world.settle("conn-b")
+    assert len(world.conflicts()) == 1
+    _edit(world, ids[1], title="Короткое")
+    world.settle("conn-b")
+    assert fake.task_count() == 3 and world.conflicts() == []
+    assert world.conflicts("resolved")[0]["resolved_by"] == "system:tracker-sync"

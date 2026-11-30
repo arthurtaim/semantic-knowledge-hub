@@ -1262,6 +1262,8 @@ class TrackerAdminService:
             if task_id:
                 # a decision acts on THIS item only (its own refused outbox items and fields), never on another item
                 own_ids = list(tstore.loads(row["detail_json"], {}).get("outbox_ids") or [])
+                if not own_ids and row["source_outbox_id"]:  # an item recorded before its ids were stored
+                    own_ids = [str(row["source_outbox_id"])]
                 if body.action == "dismiss" and link is not None:
                     self._accept_as_is(conn, binding, link, row, own_ids, stamp)
                 # a decision never leaves the member's groups stuck; only a task that never reached the tracker leaves

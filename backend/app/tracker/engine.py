@@ -207,8 +207,16 @@ def _summaries(conn: sqlite3.Connection, *, cid: str, groups: list[str]) -> list
     return [g for g in tstore.group_summaries(conn, cid) if g["group_key"] in groups]
 
 
-def _open_items(conn: sqlite3.Connection, link: sqlite3.Row | None) -> list[sqlite3.Row]:
-    return tstore.open_conflicts_for_link(conn, link["id"]) if link is not None else []
+def _from_preflight_of(item: sqlite3.Row, groups: list[str]) -> bool:
+    """An item this unit's own earlier preflight opened: the current preflight re-checks it rather than stopping on it."""
+    detail = tstore.loads(item["detail_json"], {})
+    return detail.get("group") in groups or bool(set(detail.get("groups") or []) & set(groups))
+
+
+def _open_items(conn: sqlite3.Connection, link: sqlite3.Row | None, groups: list[str]) -> list[sqlite3.Row]:
+    if link is None:
+        return []
+    return [c for c in tstore.open_conflicts_for_link(conn, link["id"]) if not _from_preflight_of(c, groups)]
 
 
 class SyncEngine:
@@ -1394,7 +1402,7 @@ class SyncEngine:
                 ),
                 "tasks": {t: work_store.get_task(conn, t) for t in members},
                 "links": links,
-                "open": {t: _open_items(conn, links.get(t)) for t in members},
+                "open": {t: _open_items(conn, links.get(t), groups) for t in members},
                 "total": len({i["task_id"] for i in items}),
                 "binding_active": binding is not None and binding["state"] == "active",
                 # a member the tracker REFUSED (or that died after retries) holds the whole unit until a person
@@ -1461,6 +1469,17 @@ class SyncEngine:
             tstore.set_outbox(
                 conn, held, {"state": "pending", "next_attempt_at": stamp, "last_error_code": None}
             )
+            for member in members:  # the unit passes now: the items its earlier preflight opened are settled
+                for item in tstore.open_conflicts_for_task(conn, member):
+                    if _from_preflight_of(item, groups):
+                        tstore.close_conflict(
+                            conn,
+                            item["id"],
+                            "resolved",
+                            "system:tracker-sync",
+                            stamp,
+                            {"by": "group_preflight_passed"},
+                        )
             tstore.log_event(
                 conn,
                 at=stamp,
@@ -1694,11 +1713,15 @@ class SyncEngine:
                 run, lambda c: tstore.set_outbox(c, ids, {"state": "pending", "lease_token": None})
             )
             await self._connection_error(run, error)
+        if not ids:
+            return
         rows = await self._read(
             lambda c: [
-                c.execute("SELECT attempts FROM work_sync_outbox WHERE id = ?", (i,)).fetchone() for i in ids
+                c.execute("SELECT attempts, task_id FROM work_sync_outbox WHERE id = ?", (i,)).fetchone()
+                for i in ids
             ]
         )
+        task_id = str(rows[0]["task_id"])
         attempts = max(int(r["attempts"]) for r in rows) + 1
         stamp = self._stamp()
         if attempts >= self.max_attempts:
@@ -1720,7 +1743,8 @@ class SyncEngine:
                     binding.id,
                     kind="dead_letter",
                     link=link,
-                    detail={"last_error": error.code},
+                    task_id=task_id,
+                    detail={"last_error": error.code, "outbox_ids": ids},
                     outbox_id=ids[-1],
                 )
 
@@ -1916,12 +1940,31 @@ class SyncEngine:
         await self._settle_create(run, binding, unit, task, link_id, final, plan.sent, ids)
         run.report.outbound["created"] += 1
         if plan.action is not None or any(i.field == "status" for i in plan.issues):
-            # created in the initial state; the status step (or the reason it is impossible) is planned against the
-            # remote's real state by the ordinary update path — never assumed to be in sync
-            link = await self._read(lambda c: tstore.get_link(c, link_id))
-            fresh = await self._read(lambda c: work_store.get_task(c, task["id"]))
-            if link is not None and fresh is not None:
-                await self._update(run, binding, fresh, link, [])
+            # created in the initial state: the status step (or the reason it is impossible) is a separate outbox
+            # item, planned against the remote's real state by the ordinary update path — retried, refused or
+            # dead-lettered like any other write, never assumed to be in sync and never lost
+            stamp = self._stamp()
+            await self._tx(
+                run,
+                lambda c: tstore.insert_outbox(
+                    c,
+                    {
+                        "created_at": stamp,
+                        "connection_id": run.cid,
+                        "binding_id": binding.id,
+                        "project_id": task["project_id"],
+                        "task_id": task["id"],
+                        "task_version": int(task["version"]),
+                        "operation": "update",
+                        "fields_json": tstore.dumps(["status"]),
+                        "payload_json": "{}",
+                        "correlation_id": run.correlation,
+                        "actor_id": "system:tracker-sync",
+                        "state": "pending",
+                        "next_attempt_at": stamp,
+                    },
+                ),
+            )
 
     async def _read_after_write(self, run: _Run, written: RemoteTaskSnapshot) -> RemoteTaskSnapshot:
         """Workflows and post-functions may change more than was written (T07): trust only a fresh read."""

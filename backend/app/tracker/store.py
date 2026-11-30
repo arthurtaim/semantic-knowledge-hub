@@ -646,6 +646,15 @@ def open_conflicts_for_link(conn: sqlite3.Connection, link_id: str) -> list[Row]
     )
 
 
+def open_conflicts_for_task(conn: sqlite3.Connection, task_id: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM tracker_conflicts WHERE task_id = ? AND state = 'open' ORDER BY created_at",
+            (task_id,),
+        )
+    )
+
+
 def get_conflict(conn: sqlite3.Connection, conflict_id: str) -> Row | None:
     row: Row | None = conn.execute("SELECT * FROM tracker_conflicts WHERE id = ?", (conflict_id,)).fetchone()
     return row
