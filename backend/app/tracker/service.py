@@ -1260,17 +1260,20 @@ class TrackerAdminService:
             self._apply_resolution(conn, binding, row, link, body, verified, stamp)
             task_id = link["task_id"] if link is not None else row["task_id"]
             if task_id:
+                # a decision acts on THIS item only (its own refused outbox items and fields), never on another item
+                own_ids = list(tstore.loads(row["detail_json"], {}).get("outbox_ids") or [])
                 if body.action == "dismiss" and link is not None:
-                    self._accept_as_is(conn, binding, link, row, stamp)
-                # a decision never leaves the member's groups stuck; only a task that never reached the tracker (or
-                # a detached one) leaves its groups — a linked member stays in, so its group change never goes alone
+                    self._accept_as_is(conn, binding, link, row, own_ids, stamp)
+                # a decision never leaves the member's groups stuck; only a task that never reached the tracker leaves
+                # its groups (and is sent alone once edited) — a linked member stays in, its group change never alone
                 tstore.release_groups_of_task(
                     conn,
                     binding["connection_id"],
                     task_id,
                     stamp,
-                    skip_refused=body.action in ("dismiss", "detach"),
-                    drop_member=body.action == "detach" or (body.action == "dismiss" and link is None),
+                    skip_ids=own_ids if body.action == "dismiss" and link is not None else (),
+                    exclude_create=body.action == "dismiss" and link is None,
+                    detach=body.action == "detach",
                 )
             tstore.close_conflict(
                 conn,
@@ -1368,7 +1371,13 @@ class TrackerAdminService:
         )
 
     def _accept_as_is(
-        self, conn: sqlite3.Connection, binding: sqlite3.Row, link: sqlite3.Row, row: sqlite3.Row, stamp: str
+        self,
+        conn: sqlite3.Connection,
+        binding: sqlite3.Row,
+        link: sqlite3.Row,
+        row: sqlite3.Row,
+        own_ids: list[str],
+        stamp: str,
     ) -> None:
         """«Оставить как есть» on a linked task: the refused / conflicting fields are accepted as they are now (the
         last common SKH value = the current one), and the current version counts as synced — nothing is re-sent until
@@ -1377,7 +1386,8 @@ class TrackerAdminService:
         if task is None:
             return
         local = local_values(task)
-        fields = tstore.refused_fields(conn, binding["connection_id"], task["id"])
+        # only this item's own refused fields (a field conflict: only its field) — never another item's refusal
+        fields = tstore.item_fields(conn, own_ids) if row["kind"] != "field_conflict" else set()
         if row["field"]:
             fields.add(str(row["field"]))
         fresh = tstore.get_link(conn, link["id"])

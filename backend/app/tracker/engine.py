@@ -1773,7 +1773,7 @@ class SyncEngine:
                 link=link,
                 task_id=task_id,
                 field="status" if kind == "workflow_blocked" else None,
-                detail={"code": error.code, "detail": error.safe_detail[:200]},
+                detail={"code": error.code, "detail": error.safe_detail[:200], "outbox_ids": ids},
                 outbox_id=ids[-1],
             )
 

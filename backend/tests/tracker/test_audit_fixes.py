@@ -471,3 +471,61 @@ def test_n4_n5_a_local_edit_racing_the_decision_is_not_overwritten(tmp_path: Pat
     assert stale.value.code == "stale_conflict"
     world.settle("conn-a")
     assert world.task(task_id).title == "L2"
+
+
+# --- audit round 3 ---------------------------------------------------------------------------------------------------
+def test_m1_dismissing_one_item_leaves_another_refusal_and_its_retry_sends(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="A")).id
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    _edit(world, task_id, priority="low")
+    fake.remote_edit(remote_id, fields={"priority": "H"})
+    world.settle("conn-a")  # a field conflict on priority (held)
+    fake.faults.inject("update_fields", errors.RemoteValidationError("rule on titles"))
+    _edit(world, task_id, title="B")
+    world.settle("conn-a")  # the tracker refuses the title
+    by_kind = {c["kind"]: c for c in world.conflicts()}
+    assert set(by_kind) == {"field_conflict", "validation_error"}
+    admin = _admin(world, "conn-a")
+    asyncio.run(admin.resolve_conflict(P, by_kind["field_conflict"]["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-a")
+    assert [c["kind"] for c in world.conflicts()] == ["validation_error"]  # the other item is untouched
+    asyncio.run(admin.resolve_conflict(P, by_kind["validation_error"]["id"], ResolveRequest(action="retry")))
+    world.settle("conn-a")
+    assert fake.state["tasks"][remote_id]["fields"]["name"] == world.task(task_id).title == "B"
+
+
+def test_m2_a_dismissed_new_member_is_exported_once_it_is_fixed(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, FAKE_B_PROFILE)
+    _, ids = _plan(world, ["Первая", "Я" * 111, "Третья"])
+    world.settle("conn-b")
+    [conflict] = world.conflicts()
+    asyncio.run(_admin(world, "conn-b").resolve_conflict(P, conflict["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-b")
+    assert fake.task_count() == 2  # excluded from the group, the others went out
+    _edit(world, ids[1], title="Исправленное короткое название")
+    world.settle("conn-b")
+    assert fake.task_count() == 3 and world.link(ids[1], "conn-b")["sync_state"] == "linked"
+
+
+def test_m3_an_edited_refused_member_does_not_go_out_alone(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, _b_with_plan())
+    ids = [world.svc.create_task(P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7),
+                                                             duration_workdays=2)).id for i in (1, 2, 3)]
+    world.settle("conn-b")
+    remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
+    fake.faults.inject("update_fields", errors.RemoteValidationError("refused"))  # the first member's write
+    _gantt(world, [(t, date(2026, 12, 21)) for t in ids], "gantt-apply-m3")
+    world.settle("conn-b")
+    starts = {t: fake.state["tasks"][remote[t]]["fields"]["planned_start"] for t in ids}
+    _edit(world, ids[0], title="T1 правка")  # the refused member is edited
+    world.settle("conn-b")
+    assert {t: fake.state["tasks"][remote[t]]["fields"]["planned_start"] for t in ids} == starts
+    assert fake.state["tasks"][remote[ids[0]]]["fields"]["summary"] == "T1"  # nothing of it went out alone

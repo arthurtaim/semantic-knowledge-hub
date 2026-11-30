@@ -119,6 +119,12 @@ class TrackerObserver:
             if binding["direction"] == "inbound_only":
                 continue
             link = tstore.link_for_task(conn, binding["connection_id"], task["id"])
+            if (
+                link is None
+                and operation == "update"
+                and tstore.revive_excluded_create(conn, binding["connection_id"], task["id"], event.at)
+            ):
+                continue  # excluded from its group earlier, edited now: its create goes out on its own
             create_waiting = link is None and tstore.has_waiting_create(
                 conn, binding["connection_id"], task["id"]
             )
