@@ -111,6 +111,12 @@ Nothing is copied before the confirmation.
 - *Задача пропала в трекере / Перенесена / Задача SKH в архиве* — nothing is deleted or archived automatically;
   «Отвязать» or «Оставить как есть».
 
+**Groups.** An AI plan, a Gantt apply, an M7 change-set and the first export are checked AS A WHOLE before anything is
+sent: if one task fails (too long a title, a status the tracker's process cannot reach, an open conflict…), nothing of
+the group goes out and the binding card says «задержана проверкой группы». Fix that task (or «Повторить» its conflict)
+and the whole group is checked again. A network failure while a passed group is being sent can leave it partial —
+the card shows «отправлено N из M» and the rest follows on the next ticks; there is no transaction across tasks.
+
 **Rollback.** (1) Functional: `TRACKER_SYNC=disabled` and restart — no observer, no worker, the tables stay unused.
 (2) Code: stop the backend, `python -m app.tools.work_db downgrade-tracker --yes` (backs up first, drops ONLY the v5
 tables, returns `work.sqlite3` to v4), start the previous version. (3) The synthetic trackers' own state is in

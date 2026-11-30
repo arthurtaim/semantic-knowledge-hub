@@ -30,7 +30,7 @@ PYTHON = HERE.parents[2] / ".venv" / "bin" / "python"
 
 def run(backend: Path, code: str, env: dict[str, str]) -> dict[str, object]:
     full = {**os.environ, **env, "PYTHONPATH": str(backend)}
-    result = subprocess.run(  # noqa: S603 - fixed interpreter, code from this file
+    result = subprocess.run(
         [str(PYTHON), "-c", textwrap.dedent(code)],
         cwd=backend,
         env=full,
@@ -176,7 +176,7 @@ print(json.dumps({"step": "3 previous revision on the v5 file WITHOUT downgrade"
     print(json.dumps(step3, ensure_ascii=False))
     assert "newer" in str(step3["outcome"])
 
-    tool = subprocess.run(  # noqa: S603
+    tool = subprocess.run(
         [
             str(PYTHON),
             "-m",
