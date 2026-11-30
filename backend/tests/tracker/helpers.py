@@ -97,6 +97,10 @@ def add_binding(
     profile: MappingProfile = EVERYTHING,
     direction: str = "bidirectional",
     state: str = "active",
+    schema_fp: str = "test",
+    workflow_fp: str = "test",
+    auto_import: bool = True,
+    auto_export: bool = True,
 ) -> str:
     at = svc.now().isoformat()
     binding_id = work_store.new_id()
@@ -111,6 +115,8 @@ def add_binding(
                 "direction": direction,
                 "state": state,
                 "create_unit_type_id": unit,
+                "auto_import_new": int(auto_import),
+                "auto_export_new": int(auto_export),
                 "created_by": OPERATOR.user_id,
                 "created_at": at,
                 "updated_by": OPERATOR.user_id,
@@ -127,8 +133,8 @@ def add_binding(
                 "state": "approved",
                 "profile_json": profile.canonical_json(),
                 "profile_hash": profile.hash,
-                "schema_fingerprint": "test",
-                "workflow_fingerprint": "test",
+                "schema_fingerprint": schema_fp,
+                "workflow_fingerprint": workflow_fp,
                 "created_by": OPERATOR.user_id,
                 "created_at": at,
                 "approved_by": OPERATOR.user_id,
@@ -199,3 +205,79 @@ def outbox(svc: WorkService) -> list[sqlite3.Row]:
 
 def count(svc: WorkService, table: str) -> int:
     return int(rows(svc, f"SELECT COUNT(*) FROM {table}")[0][0])  # noqa: S608 - test helper, fixed names
+
+
+class World:
+    """One SKH project, real WorkService + work.sqlite3, synthetic trackers and SyncEngines over them."""
+
+    def __init__(self, tmp_path: Path, key: str = "SYN") -> None:
+        from app.work.models import ProjectCreate
+
+        self.clock = Clock()
+        self.svc = make_service(tmp_path, self.clock)
+        self.fakes: dict[str, Any] = {}
+        self.project = self.svc.create_project(P, ProjectCreate(key=key, title="Проект синхронизации")).id
+        self._engines: dict[str, Any] = {}
+
+    def connect(self, connection_id: str, fake: Any, profile: MappingProfile, **binding: Any) -> str:
+        import asyncio
+
+        self.fakes[connection_id] = fake
+        add_connection(self.svc, connection_id, fake.adapter_id)
+        space = asyncio.run(fake.list_spaces())[0].id
+        schema = asyncio.run(fake.schema(space, profile.unit_type_id))
+        workflow = asyncio.run(fake.workflow(space, profile.unit_type_id))
+        return add_binding(
+            self.svc,
+            self.project,
+            connection_id=connection_id,
+            space=space,
+            unit=profile.unit_type_id,
+            profile=profile,
+            schema_fp=schema.fingerprint,
+            workflow_fp=workflow.fingerprint,
+            **binding,
+        )
+
+    def engine(self, owner: str = "worker-1", **options: Any) -> Any:
+        from app.tracker.engine import SyncEngine
+
+        if owner not in self._engines or options:
+            self._engines[owner] = SyncEngine(
+                self.svc,
+                lambda row: self.fakes[row["id"]],
+                now=self.clock,
+                owner=owner,
+                base_backoff=1.0,
+                **options,
+            )
+        return self._engines[owner]
+
+    def tick(self, connection_id: str, owner: str = "worker-1") -> Any:
+        import asyncio
+
+        return asyncio.run(self.engine(owner).tick(connection_id))
+
+    def settle(self, *connection_ids: str, max_rounds: int = 8) -> int:
+        """Tick every connection until a whole round does nothing; returns the rounds used (bounded: no loops)."""
+        for round_no in range(1, max_rounds + 1):
+            reports = [self.tick(cid) for cid in connection_ids]
+            self.clock.advance(1)
+            if not any(r.busy for r in reports):
+                return round_no
+        raise AssertionError(f"sync did not settle in {max_rounds} rounds")
+
+    def task(self, ref: str) -> Any:
+        return self.svc.get_task(P, ref)
+
+    def link(self, task_id: str, connection_id: str) -> sqlite3.Row:
+        [row] = rows(
+            self.svc,
+            "SELECT * FROM tracker_task_links WHERE task_id = ? AND connection_id = ?",
+            task_id,
+            connection_id,
+        )
+        return row
+
+    def conflicts(self, state: str = "open") -> list[sqlite3.Row]:
+        return rows(self.svc, "SELECT * FROM tracker_conflicts WHERE state = ? ORDER BY created_at", state)

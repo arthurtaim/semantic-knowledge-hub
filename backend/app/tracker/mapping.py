@@ -357,7 +357,7 @@ def _put(fields: dict[str, Any], name: str, rule: FieldRule, raw: Any) -> None:
 
 # --- plans -----------------------------------------------------------------------------------------------------
 def plan_create(
-    task: Mapping[str, Any],
+    task: RowLike,
     profile: MappingProfile,
     schema: RemoteSchema,
     workflow: WorkflowDescriptor,
