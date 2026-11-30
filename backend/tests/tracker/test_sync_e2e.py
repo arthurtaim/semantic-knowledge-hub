@@ -257,3 +257,42 @@ def test_owner_req1_a_skh_b_relay_converges_without_a_loop(tmp_path: Path) -> No
         r[0] for r in rows(world.svc, "SELECT actor_id FROM work_audit_events WHERE task_id = ?", task.id)
     }
     assert actors == {"tracker:conn-a", "tracker:conn-b"}  # every inbound change audited with its origin
+
+
+def test_t09_t10_t11_texts_dates_and_hierarchy_on_the_real_path(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, FAKE_B_PROFILE)
+    too_long = _create(world, title="Я" * 111)  # T09: over the remote limit of 110
+    table = _create(world, title="Таблица", description="| a | b |\n|---|---|\n| 1 | 2 |")
+    dated = _create(
+        world, title="С дедлайном", due_date=date(2027, 2, 4), description="Абзац с **важным** словом."
+    )
+    world.settle("conn-b")
+    assert fake.task_count() == 1  # only the representable task went out; nothing was truncated or dropped
+    blocked = {(c["task_id"], json.loads(c["detail_json"])["code"]) for c in world.conflicts()}
+    assert {(too_long, "title_too_long"), (table, "loss_requires_decision")} <= blocked
+    remote = fake.state["tasks"][world.link(dated, "conn-b")["remote_task_id"]]
+    assert (
+        remote["fields"]["deadline"] == "2027-02-04T23:59:59+03:00"
+    )  # T10: the inclusive local day, no shift
+    assert remote["fields"]["details"] == "<p>Абзац с <strong>важным</strong> словом.</p>"
+    fake.remote_edit(
+        remote["id"],
+        fields={
+            "planned_start": "2027-02-01",
+            "planned_finish": "2027-02-05",
+            "decomposition_parent": "unit-999",
+        },
+    )
+    world.settle("conn-b")
+    task = world.task(dated)
+    assert (str(task.start_date), str(task.end_exclusive), task.last_day.isoformat()) == (
+        "2027-02-01",
+        "2027-02-06",
+        "2027-02-05",
+    )  # T10: inclusive remote finish ↔ exclusive SKH end
+    assert str(task.due_date) == "2027-02-04"  # the plan never moves the deadline
+    assert (
+        task.parent_task_id is None and count(world.svc, "work_dependencies") == 0
+    )  # T11: no hierarchy/FS import
