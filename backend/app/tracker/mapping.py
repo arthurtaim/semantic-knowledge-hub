@@ -39,6 +39,7 @@ ISSUE_KIND = {
     "unknown_user": "mapping_required",
     "ambiguous_mapping": "mapping_required",
     "unknown_unit_type": "mapping_required",
+    "unit_type_changed": "mapping_required",
     "workflow_blocked": "workflow_blocked",
 }
 
@@ -400,6 +401,32 @@ def plan_create(
     return plan
 
 
+def _first_contact(
+    plan: UpdatePlan | InboundPlan,
+    profile: MappingProfile,
+    last_local: Mapping[str, Any],
+    last_remote: Mapping[str, Any],
+    local: Mapping[str, Any],
+    remote: Mapping[str, Any],
+    held: Collection[str],
+    tz: str,
+) -> None:
+    """A synced field WITHOUT a common baseline (e.g. added by a new profile version): equal values become the
+    baseline, different ones are a conflict for a person — never skipped silently, never decided by a side."""
+    for name in profile.synced(INBOUND | OUTBOUND):
+        if name in held or (name in last_local and name in last_remote):
+            continue
+        value, issue = _inbound(name, profile.rule(name), remote.get(name), tz)
+        if issue is None and value == local[name]:
+            plan.converged.append(name)
+            if isinstance(plan, InboundPlan):
+                plan.raw[name] = remote.get(name)
+        else:
+            plan.conflicts.append(
+                FieldConflict(name, None, local[name], remote.get(name), None if issue else value)
+            )
+
+
 def plan_update(
     task: RowLike,
     last_local: Mapping[str, Any],
@@ -421,6 +448,7 @@ def plan_update(
         if n in last_local and n in last_remote and n not in held
     ]
     plan = UpdatePlan()
+    _first_contact(plan, profile, last_local, last_remote, local, remote, held, tz)
     for name, change in diff3(last_local, last_remote, local, remote, names).items():
         rule = profile.rule(name)  # type: ignore[arg-type]
         if change == "unchanged":
@@ -502,6 +530,7 @@ def plan_inbound(
         if n in last_local and n in last_remote and n not in held
     ]
     plan = InboundPlan()
+    _first_contact(plan, profile, last_local, last_remote, local, remote, held, tz)
     for name, change in diff3(last_local, last_remote, local, remote, names).items():
         rule = profile.rule(name)  # type: ignore[arg-type]
         if change in ("unchanged", "local") or rule.policy not in INBOUND:

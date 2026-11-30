@@ -21,14 +21,14 @@ from pydantic import BaseModel, Field
 from app.errors import ApiError
 from app.tracker import errors as terr
 from app.tracker import store as tstore
-from app.tracker.engine import SyncEngine, TickReport, event_identity
+from app.tracker.engine import SyncEngine, TickReport
 from app.tracker.fakes import FAKE_ADAPTERS, FakeTracker
 from app.tracker.fakes.profiles import FAKE_PROFILES
 from app.tracker.mapping import baseline_conflicts, local_values, plan_create, project_inbound, remote_raw
 from app.tracker.models import RemoteScope, RemoteTaskSnapshot, fingerprint
 from app.tracker.observer import bounded_snapshot
 from app.tracker.port import TrackerPort
-from app.tracker.profile import INBOUND, OUTBOUND, MappingProfile, validate_profile
+from app.tracker.profile import INBOUND, OUTBOUND, MappingProfile, referenced_remote_fields, validate_profile
 from app.work import store as work_store
 from app.work.permissions import WorkAccessMode, WorkPrincipal
 from app.work.service import WorkService
@@ -198,9 +198,16 @@ class TrackerAdminService:
     def status(self, principal: WorkPrincipal) -> dict[str, Any]:
         def load(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             out = []
+            visible = (
+                set(work_store.member_project_ids(conn, principal.user.user_id))
+                if self.work.gate.role_based()
+                else None
+            )
             for c in tstore.list_connections(conn):
                 bindings = []
                 for b in tstore.bindings_for_connection(conn, c["id"]):
+                    if visible is not None and b["project_id"] not in visible:
+                        continue  # another team's project: not even its key is shown
                     project = work_store.get_project(conn, b["project_id"])
                     profiles = [
                         {"unit_type_id": p["unit_type_id"], "version": p["version"], "state": p["state"]}
@@ -223,6 +230,8 @@ class TrackerAdminService:
                             "links": len(tstore.links_for_binding(conn, b["id"])),
                         }
                     )
+                if visible is not None and not bindings:
+                    continue
                 cls = FAKE_ADAPTERS.get(c["adapter_id"])
                 out.append(
                     {
@@ -254,12 +263,16 @@ class TrackerAdminService:
             "connections": self._read(load),
         }
 
-    def _can_manage(self, principal: WorkPrincipal) -> bool:
+    def _can_manage(self, principal: WorkPrincipal, project_id: str | None = None) -> bool:
+        if principal.integration is not None:
+            return False
         mode = self.work.gate.effective_mode(principal)
-        return principal.integration is None and (
-            (mode == WorkAccessMode.local_operator and principal.user.is_demo)
-            or mode == WorkAccessMode.membership
-        )
+        if mode == WorkAccessMode.local_operator and principal.user.is_demo:
+            return True
+        if mode == WorkAccessMode.membership and project_id is not None and not principal.user.is_demo:
+            role = self._read(lambda c: work_store.member_role(c, project_id, principal.user.user_id))
+            return bool(role == "admin")
+        return False
 
     # --- connections ----------------------------------------------------------------------------------------
     def create_connection(self, principal: WorkPrincipal, body: ConnectionCreate) -> dict[str, Any]:
@@ -311,7 +324,14 @@ class TrackerAdminService:
 
         def change(conn: sqlite3.Connection) -> None:
             self._manage(conn, principal)
-            self._connection(conn, connection_id)
+            current = self._connection(conn, connection_id)
+            if current["state"] == "disabled":  # terminal: local edits were not queued meanwhile
+                raise ApiError(
+                    409,
+                    "conflict",
+                    "Выключенное подключение не включается снова — создайте новое.",
+                    {"reason": "disabled"},
+                )
             tstore.update_connection(
                 conn,
                 connection_id,
@@ -611,7 +631,15 @@ class TrackerAdminService:
             )
             return str(state)
 
-        state = await asyncio.to_thread(self._write, approve)
+        try:
+            state = await asyncio.to_thread(self._write, approve)
+        except sqlite3.IntegrityError as exc:  # a concurrent approval of another version won
+            raise ApiError(
+                409,
+                "conflict",
+                "Профиль уже одобрен параллельно — обновите данные.",
+                {"reason": "concurrent_approval"},
+            ) from exc
         return {
             "id": profile_id,
             "state": "approved",
@@ -627,13 +655,20 @@ class TrackerAdminService:
         def change(conn: sqlite3.Connection) -> None:
             binding = self._binding(conn, binding_id)
             self._manage(conn, principal, binding["project_id"])
-            if state == "active" and binding["state"] not in ("paused",):
+            allowed = {
+                "paused": binding["state"] == "active",
+                # only an operator pause resumes here; the FIRST activation is the confirmed initial-sync preview
+                "active": binding["state"] == "paused" and binding["activated_at"] is not None,
+                "disabled": binding["state"]
+                != "disabled",  # disabled is terminal: re-bind with a new preview
+            }[state]
+            if not allowed:
                 raise ApiError(
                     409,
                     "conflict",
-                    "Возобновить можно только приостановленную оператором привязку "
-                    "(первое включение — через предпросмотр).",
-                    {"reason": binding["state"]},
+                    "Такой переход привязки недопустим: первое включение — только через предпросмотр, "
+                    "выключенная привязка не включается снова.",
+                    {"reason": binding["state"], "requested": state},
                 )
             tstore.update_binding(
                 conn,
@@ -660,15 +695,23 @@ class TrackerAdminService:
 
     # --- initial sync: preview and confirmation --------------------------------------------------------------
     async def _scan(self, port: TrackerPort, space: str, types: tuple[str, ...]) -> list[RemoteTaskSnapshot]:
+        """The WHOLE scope or a refusal: a silently truncated preview would leave the tail to implicit import."""
         items: list[RemoteTaskSnapshot] = []
         cursor: str | None = None
         for _ in range(500):
             page = await self._remote(port.scan_scope(RemoteScope(space, types), cursor))
             items.extend(page.items)
             cursor = page.cursor
-            if cursor is None or len(items) >= MAX_PREVIEW_ROWS:
+            if len(items) > MAX_PREVIEW_ROWS:
                 break
-        return items
+            if cursor is None:
+                return items
+        raise ApiError(
+            409,
+            "scope_too_large",
+            "В пространстве больше задач, чем помещается в предпросмотр первой синхронизации — сузьте область.",
+            {"limit": MAX_PREVIEW_ROWS},
+        )
 
     async def _compute_preview(
         self, principal: WorkPrincipal, binding_id: str, pairs: list[LinkPair]
@@ -913,6 +956,13 @@ class TrackerAdminService:
             + [("create_remote", tid) for tid in body.create_remote]
             + [("link_existing", f"{p.task_id}|{p.remote_task_id}") for p in body.link]
         )
+        if len(set(wanted)) != len(wanted):
+            raise ApiError(
+                422,
+                "invalid_selection",
+                "Одна и та же строка выбрана несколько раз.",
+                {"reason": "duplicate"},
+            )
         refused = [w for w in wanted if w not in selectable]
         if refused:
             raise ApiError(
@@ -945,6 +995,9 @@ class TrackerAdminService:
                 if p["state"] == "approved"
             }
             create_profile = approved[binding["create_unit_type_id"]]
+            stored_fields = frozenset(
+                f for _, prof in approved.values() for f in referenced_remote_fields(prof)
+            )
             for task_id in body.create_remote:
                 task = work_store.get_task(conn, task_id)
                 assert task is not None
@@ -979,12 +1032,12 @@ class TrackerAdminService:
                         "remote_space_id": snap.space_id,
                         "remote_task_id": snap.remote_task_id,
                         "remote_revision": snap.revision,
-                        "snapshot_fingerprint": snap.fingerprint,
-                        "event_identity": f"{event_identity(snap)}@initial:{body.preview_id}",
+                        "snapshot_fingerprint": snap.redacted(stored_fields).fingerprint,
+                        "event_identity": f"{binding_id}:{snap.remote_task_id}@initial:{body.preview_id}",
                         "source": "initial_import",
                         "kind": "snapshot",
                         "selected": 1,
-                        "snapshot_json": bounded_snapshot(snap),
+                        "snapshot_json": bounded_snapshot(snap.redacted(stored_fields)),
                         "state": "pending",
                         "next_attempt_at": stamp,
                         "received_at": stamp,
@@ -1082,7 +1135,8 @@ class TrackerAdminService:
                 "updated_at": stamp,
             },
         )
-        tstore.put_snapshot(conn, link_id, bounded_snapshot(snap), snap.fingerprint, stamp)
+        allowed = frozenset(f for _, prof in approved.values() for f in referenced_remote_fields(prof))
+        tstore.put_snapshot(conn, link_id, bounded_snapshot(snap.redacted(allowed)), snap.fingerprint, stamp)
         for c in conflicts:
             tstore.open_conflict(
                 conn,
@@ -1155,6 +1209,15 @@ class TrackerAdminService:
             if row is None:
                 raise ApiError(404, "not_found", "Конфликт не найден.")
             binding, connection = self._binding_ctx(conn, principal, row["binding_id"])
+            if row["link_id"]:
+                link = tstore.get_link(conn, row["link_id"])
+                if link is not None and link["binding_id"] != row["binding_id"]:
+                    raise ApiError(
+                        409,
+                        "conflict",
+                        "Конфликт относится к другой привязке.",
+                        {"reason": "binding_mismatch"},
+                    )
             return row, binding, connection
 
         row, binding, connection = await asyncio.to_thread(self._read, load)
@@ -1266,7 +1329,7 @@ class TrackerAdminService:
                     tstore.set_inbox(
                         conn, item["id"], {"state": "pending", "attempts": 0, "next_attempt_at": stamp}
                     )
-                if body.action == "keep_remote" or link is not None:
+                if True:  # always re-read: a retried / kept remote value must be the CURRENT one
                     tstore.insert_inbox(
                         conn,
                         {
@@ -1286,22 +1349,50 @@ class TrackerAdminService:
         if body.action == "detach" and link is not None:
             tstore.update_link(conn, link["id"], {"sync_state": "detached", "updated_at": stamp})
         if body.action == "link_remote" and link is not None and verified is not None:
-            if tstore.link_for_remote(
-                conn, binding["connection_id"], verified.space_id, verified.remote_task_id
-            ):
+            if tstore.link_for_remote_any(conn, binding["connection_id"], verified.remote_task_id):
                 raise ApiError(409, "conflict", "Эта задача трекера уже связана с другой задачей SKH.")
+            found = tstore.approved_profile(conn, binding["id"], verified.unit_type_id)
+            task = work_store.get_task(conn, link["task_id"])
+            project = work_store.get_project(conn, binding["project_id"])
+            if found is None or task is None:
+                raise ApiError(422, "invalid_action", "Для типа этой задачи трекера нет одобренного профиля.")
+            conflicts, base_local, base_remote = baseline_conflicts(
+                task, verified, found[1], project["timezone"] if project else "UTC"
+            )
             tstore.update_link(
                 conn,
                 link["id"],
                 {
                     "remote_task_id": verified.remote_task_id,
                     "remote_code": verified.remote_code,
-                    "sync_state": "linked",
+                    "unit_type_id": verified.unit_type_id,
+                    "sync_state": "conflict" if conflicts else "linked",
                     "last_remote_revision": verified.revision,
+                    "last_common_local_json": tstore.dumps(base_local),
+                    "last_common_remote_json": tstore.dumps(base_remote),
                     "updated_at": stamp,
                 },
             )
-            tstore.put_snapshot(conn, link["id"], bounded_snapshot(verified), verified.fingerprint, stamp)
+            allowed = frozenset(referenced_remote_fields(found[1]))
+            tstore.put_snapshot(
+                conn, link["id"], bounded_snapshot(verified.redacted(allowed)), verified.fingerprint, stamp
+            )
+            for c in conflicts:
+                tstore.open_conflict(
+                    conn,
+                    {
+                        "connection_id": binding["connection_id"],
+                        "binding_id": binding["id"],
+                        "link_id": link["id"],
+                        "task_id": link["task_id"],
+                        "remote_task_id": verified.remote_task_id,
+                        "kind": "field_conflict",
+                        "field": c.field,
+                        "fields_json": tstore.dumps([c.to_dict()]),
+                        "detail_json": tstore.dumps({"reason": "operator_link_no_common_history"}),
+                        "created_at": stamp,
+                    },
+                )
             self._requeue_outbound(conn, binding, link, stamp, None)
         if body.action == "confirm_not_created" and link is not None:
             # the operator asserts the remote object does not exist: a NEW create (new operation key) is allowed
@@ -1369,8 +1460,10 @@ class TrackerAdminService:
     # --- links, badges, manual sync ------------------------------------------------------------------------------
     def task_badges(self, principal: WorkPrincipal, task_id: str) -> list[dict[str, Any]]:
         """For the task card: the remote code and a generic state; details only for someone who may manage."""
-        can_manage = self._can_manage(principal)
         task = self.work.get_task(principal, task_id)  # the reader's own visibility check
+        can_manage = self._can_manage(
+            principal, task.project_id
+        )  # raw remote fields: managers of THIS project
 
         def load(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             out = []

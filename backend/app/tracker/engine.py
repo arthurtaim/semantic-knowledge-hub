@@ -50,16 +50,18 @@ from app.tracker.models import (
 )
 from app.tracker.observer import InboundContext, bounded_snapshot
 from app.tracker.port import TrackerPort
-from app.tracker.profile import INBOUND, OUTBOUND, MappingProfile
+from app.tracker.profile import INBOUND, OUTBOUND, MappingProfile, referenced_remote_fields
 from app.work import store as work_store
 from app.work.models import TaskCreate, TaskUpdate
 from app.work.permissions import IntegrationActor, WorkPrincipal
 from app.work.service import WorkService
 
 logger = logging.getLogger("skh.tracker.engine")
+RESOLUTION_MARK = "__resolution__"  # a last-common value that differs from anything real: «this side changed»
 
 T = TypeVar("T")
 MAX_FEED_PAGES = 20
+RETENTION_DAYS = 7  # sent outbox items and processed inbox snapshots are kept this long
 MAX_SCAN_PAGES = 200
 SCOPE_KEY = "main"
 HELD_KINDS = (
@@ -73,12 +75,12 @@ HELD_KINDS = (
 # Fields with an open item are held in BOTH directions until a person decides.
 
 
-def event_identity(snapshot: RemoteTaskSnapshot) -> str:
-    return (
-        f"{snapshot.remote_task_id}@{snapshot.revision}"
-        if snapshot.revision
-        else (f"{snapshot.remote_task_id}@fp:{snapshot.fingerprint}")
-    )
+def event_identity(binding_id: str, snapshot: RemoteTaskSnapshot) -> str | None:
+    """A revisioned snapshot: binding + remote id + revision. Without revisions there is NO stable identity across
+    time (a task may return to an earlier state): the caller deduplicates against the LAST observed fingerprint."""
+    if snapshot.revision:
+        return f"{binding_id}:{snapshot.remote_task_id}@{snapshot.revision}"
+    return None
 
 
 def task_fields(values: Mapping[str, Any]) -> dict[str, Any]:
@@ -112,6 +114,11 @@ class BindingRun:
     units: dict[str, UnitMapping]
     # every unit type of the space: unmapped ones are polled too, so they are STAGED (T04), never silently ignored
     scope_types: tuple[str, ...] = ()
+    # the remote fields the approved profiles reference: nothing else of a remote task is ever stored
+    allowed: frozenset[str] = frozenset()
+
+    def redact(self, snapshot: RemoteTaskSnapshot) -> RemoteTaskSnapshot:
+        return snapshot.redacted(self.allowed)
 
     @property
     def id(self) -> str:
@@ -192,6 +199,9 @@ class SyncEngine:
         self.base_backoff = base_backoff
         self.max_backoff = max_backoff
         self.batch = batch
+        self._running: set[str] = (
+            set()
+        )  # connections ticking in THIS process (a manual sync during the loop's tick)
 
     # --- db plumbing ------------------------------------------------------------------------------------------
     def _stamp(self) -> str:
@@ -207,10 +217,14 @@ class SyncEngine:
     async def _tx(self, run: _Run, fn: Callable[[sqlite3.Connection], T]) -> T:
         def go() -> T:
             with self.work.db.write() as conn:
-                tstore.assert_lease(conn, run.lease_name, run.token, self.now())
+                tstore.assert_lease(conn, run.lease_name, run.token, self.now(), self.lease_ttl)
                 return fn(conn)
 
         return await asyncio.to_thread(go)
+
+    async def _fence(self, run: _Run) -> None:
+        """Right before a remote write: still our lease (renewed)? A stalled worker stops HERE, not after writing."""
+        await self._tx(run, lambda conn: None)
 
     def _robot(self, run: _Run, context: InboundContext) -> WorkPrincipal:
         user = UserContext(
@@ -237,6 +251,16 @@ class SyncEngine:
 
     async def tick(self, connection_id: str) -> TickReport:
         report = TickReport(connection_id)
+        if connection_id in self._running:
+            report.stopped = "busy"  # the same worker is already ticking this connection: never nest
+            return report
+        self._running.add(connection_id)
+        try:
+            return await self._tick(connection_id, report)
+        finally:
+            self._running.discard(connection_id)
+
+    async def _tick(self, connection_id: str, report: TickReport) -> TickReport:
         name = f"sync:{connection_id}"
 
         def acquire() -> int | None:
@@ -262,6 +286,8 @@ class SyncEngine:
                     await self._poll(run, binding)
             await self._process_inbox(run)
             await self._process_outbox(run)
+            cutoff = (self.now() - timedelta(days=RETENTION_DAYS)).isoformat()
+            await self._tx(run, lambda c: tstore.purge_processed(c, connection_id, cutoff))
             stamp = self._stamp()
             await self._tx(
                 run,
@@ -427,7 +453,11 @@ class SyncEngine:
                 except terr.TrackerError:
                     types = tuple(units)
                 run.bindings[row["id"]] = BindingRun(
-                    row, timezone, units, tuple(sorted(set(types) | set(units)))
+                    row,
+                    timezone,
+                    units,
+                    tuple(sorted(set(types) | set(units))),
+                    frozenset(f for u in units.values() for f in referenced_remote_fields(u.profile)),
                 )
 
     async def _pause_binding(
@@ -527,7 +557,28 @@ class SyncEngine:
                         conn, [i["id"] for i in items], {"state": "pending", "next_attempt_at": stamp}
                     )
                     outcome = "linked_by_operation_key"
-                else:
+                elif found is not None:  # it exists — elsewhere: flag it, never create a second one
+                    tstore.update_link(
+                        conn,
+                        link["id"],
+                        {
+                            "remote_task_id": found.remote_task_id,
+                            "remote_code": found.remote_code,
+                            "sync_state": "remote_moved",
+                            "updated_at": stamp,
+                        },
+                    )
+                    moved = tstore.get_link(conn, link["id"])
+                    self._conflict(
+                        conn,
+                        run,
+                        link["binding_id"],
+                        kind="remote_moved",
+                        link=moved,
+                        detail={"to_space": found.space_id, "detected_by": "operation_key"},
+                    )
+                    outcome = "found_in_other_space"
+                else:  # proven absent by a CONFIRMED lookup: a new create is allowed
                     tstore.delete_link(conn, link["id"])
                     tstore.set_outbox(
                         conn, [i["id"] for i in items], {"state": "pending", "next_attempt_at": stamp}
@@ -565,6 +616,8 @@ class SyncEngine:
         inbox_id: str | None = None,
     ) -> None:
         stamp = self._stamp()
+        if link is not None:
+            binding_id = link["binding_id"]  # never file a link's item under another binding (owner req. 4)
         opened = tstore.open_conflict(
             conn,
             {
@@ -643,6 +696,17 @@ class SyncEngine:
         result: str | None = None,
     ) -> bool:
         stamp = self._stamp()
+        snapshot = binding.redact(snapshot)
+        identity = event_identity(binding.id, snapshot)
+        if (
+            identity is None
+        ):  # no revisions: the same state observed again is a duplicate, an earlier state is not
+            last = tstore.latest_inbox_fingerprint(conn, run.cid, binding.id, snapshot.remote_task_id)
+            if last == snapshot.fingerprint:
+                return False
+            identity = (
+                f"{binding.id}:{snapshot.remote_task_id}@fp:{snapshot.fingerprint}:{work_store.new_id()}"
+            )
         return tstore.insert_inbox(
             conn,
             {
@@ -652,7 +716,7 @@ class SyncEngine:
                 "remote_task_id": snapshot.remote_task_id,
                 "remote_revision": snapshot.revision,
                 "snapshot_fingerprint": snapshot.fingerprint,
-                "event_identity": event_identity(snapshot),
+                "event_identity": identity,
                 "source": source,
                 "kind": "snapshot",
                 "selected": int(selected),
@@ -695,7 +759,7 @@ class SyncEngine:
                                         "binding_id": binding.id,
                                         "remote_space_id": binding.space,
                                         "remote_task_id": change.remote_task_id,
-                                        "event_identity": change.event_id,
+                                        "event_identity": f"{binding.id}:{change.event_id}",
                                         "source": "change_feed",
                                         "kind": "deleted",
                                         "next_attempt_at": stamp,
@@ -780,7 +844,8 @@ class SyncEngine:
 
         def mark(conn: sqlite3.Connection) -> None:
             tstore.update_link(conn, link["id"], {"sync_state": state, "updated_at": stamp})
-            self._conflict(conn, run, binding_id, kind=state, link=link, detail=dict(detail))
+            # the item belongs to the link's OWN binding (not the binding whose poll noticed it)
+            self._conflict(conn, run, link["binding_id"], kind=state, link=link, detail=dict(detail))
 
         await self._tx(run, mark)
         run.report.inbound[state] += 1
@@ -791,6 +856,9 @@ class SyncEngine:
         rows = await self._read(lambda c: tstore.ready_inbox(c, run.cid, stamp, self.batch * 4))
         latest: dict[str, sqlite3.Row] = {}
         superseded: list[str] = []
+        selected = {
+            row["remote_task_id"] for row in rows if row["selected"]
+        }  # an operator's choice is never lost
         for row in rows:
             if row["remote_task_id"] in latest:
                 superseded.append(latest[row["remote_task_id"]]["id"])
@@ -809,7 +877,7 @@ class SyncEngine:
             binding = run.bindings.get(row["binding_id"])
             if binding is None or not binding.inbound:
                 continue  # paused or outbound-only: the event waits, nothing is lost
-            await self._inbound_one(run, binding, row)
+            await self._inbound_one(run, binding, row, selected=row["remote_task_id"] in selected)
 
     async def _finish_inbox(self, run: _Run, row: sqlite3.Row, state: str, result: str, **extra: Any) -> None:
         stamp = self._stamp()
@@ -854,10 +922,11 @@ class SyncEngine:
         )
         run.report.inbound["retry"] += 1
 
-    async def _inbound_one(self, run: _Run, binding: BindingRun, row: sqlite3.Row) -> None:
-        link = await self._read(
-            lambda c: tstore.link_for_remote(c, run.cid, row["remote_space_id"], row["remote_task_id"])
-        )
+    async def _inbound_one(
+        self, run: _Run, binding: BindingRun, row: sqlite3.Row, *, selected: bool = False
+    ) -> None:
+        # a remote id identifies ONE task of the connection wherever it lives now (a moved task keeps its link)
+        link = await self._read(lambda c: tstore.link_for_remote_any(c, run.cid, row["remote_task_id"]))
         if row["kind"] == "deleted":
             if link is not None and link["sync_state"] in ("linked", "conflict"):
                 await self._mark_gone(
@@ -867,7 +936,7 @@ class SyncEngine:
             return
         if row["snapshot_json"] is None:  # a person asked to re-read the remote task (conflict resolution)
             try:
-                snapshot = await run.port.get_task(row["remote_task_id"])
+                snapshot = binding.redact(await run.port.get_task(row["remote_task_id"]))
             except terr.RemoteNotFound:
                 if link is not None:
                     await self._mark_gone(
@@ -880,10 +949,67 @@ class SyncEngine:
                 return
         else:
             snapshot = RemoteTaskSnapshot.from_dict(tstore.loads(row["snapshot_json"], {}))
-        if snapshot.space_id != binding.space:
-            if link is not None:
+        if link is not None and link["binding_id"] != binding.id:
+            # seen through ANOTHER binding's space: the task moved there — flag it, never import a second copy
+            if link["sync_state"] in ("linked", "conflict"):
                 await self._mark_gone(run, binding.id, link, "remote_moved", {"to_space": snapshot.space_id})
+            await self._finish_inbox(run, row, "no_change", "linked_elsewhere")
+            return
+        if link is not None:
+            if snapshot.space_id != binding.space:
+                if link["sync_state"] in ("linked", "conflict"):
+                    await self._mark_gone(
+                        run, binding.id, link, "remote_moved", {"to_space": snapshot.space_id}
+                    )
+                await self._finish_inbox(run, row, "blocked", "remote_moved")
+                return
+            if snapshot.unit_type_id != link["unit_type_id"]:
+                await self._stage(
+                    run,
+                    binding,
+                    row,
+                    link,
+                    [
+                        Issue(
+                            "unit_type_changed",
+                            None,
+                            {"from": link["unit_type_id"], "to": snapshot.unit_type_id},
+                        )
+                    ],
+                )
+                return
+            unit = binding.units.get(link["unit_type_id"])
+            if unit is None:
+                await self._stage(
+                    run,
+                    binding,
+                    row,
+                    link,
+                    [Issue("unknown_unit_type", None, {"unit_type": link["unit_type_id"]})],
+                )
+                return
+            await self._inbound_update(run, binding, row, snapshot, unit, link)
+            return
+        if snapshot.space_id != binding.space:
             await self._finish_inbox(run, row, "blocked", "scope_violation")
+            return
+        # an unlinked remote task: the operator's choices come BEFORE any mapping work (no noise for ignored ones)
+        ignored, uncertain = await self._read(
+            lambda c: (
+                tstore.is_ignored(c, binding.id, snapshot.remote_task_id),
+                tstore.uncertain_creates(c, binding.id),
+            )
+        )
+        if ignored:
+            await self._finish_inbox(run, row, "no_change", "ignored_not_selected")
+            return
+        if not (selected or row["selected"] or binding.row["auto_import_new"]):
+            await self._finish_inbox(run, row, "no_change", "import_not_enabled")
+            return
+        if uncertain:
+            # an unlinked remote task may be OUR create whose answer was lost: importing it would duplicate the
+            # work. It waits until the uncertain create is reconciled (then it is re-evaluated).
+            await self._finish_inbox(run, row, "blocked", "held_uncertain_create")
             return
         unit = binding.units.get(snapshot.unit_type_id)
         if unit is None:
@@ -891,14 +1017,11 @@ class SyncEngine:
                 run,
                 binding,
                 row,
-                link,
+                None,
                 [Issue("unknown_unit_type", None, {"unit_type": snapshot.unit_type_id})],
             )
             return
-        if link is None:
-            await self._inbound_create(run, binding, row, snapshot, unit)
-        else:
-            await self._inbound_update(run, binding, row, snapshot, unit, link)
+        await self._inbound_create(run, binding, row, snapshot, unit)
 
     async def _stage(
         self, run: _Run, binding: BindingRun, row: sqlite3.Row, link: sqlite3.Row | None, issues: list[Issue]
@@ -933,23 +1056,6 @@ class SyncEngine:
         snapshot: RemoteTaskSnapshot,
         unit: UnitMapping,
     ) -> None:
-        ignored, uncertain = await self._read(
-            lambda c: (
-                tstore.is_ignored(c, binding.id, snapshot.remote_task_id),
-                tstore.uncertain_creates(c, binding.id),
-            )
-        )
-        if ignored:
-            await self._finish_inbox(run, row, "no_change", "ignored_not_selected")
-            return
-        if uncertain:
-            # an unlinked remote task may be OUR create whose answer was lost: importing it would duplicate the
-            # work. It waits until the uncertain create is reconciled (then it is re-evaluated).
-            await self._finish_inbox(run, row, "blocked", "held_uncertain_create")
-            return
-        if not (row["selected"] or binding.row["auto_import_new"]):
-            await self._finish_inbox(run, row, "no_change", "import_not_enabled")
-            return
         projection = project_inbound(snapshot, unit.profile, binding.timezone)
         if projection.issues:
             await self._stage(run, binding, row, None, projection.issues)
@@ -980,9 +1086,12 @@ class SyncEngine:
                 self.work.create_task, self._robot(run, context), binding.row["project_id"], body
             )
         except sqlite3.IntegrityError:
-            await self._finish_inbox(
-                run, row, "no_change", "already_linked"
-            )  # a concurrent import won: no duplicate
+            existing = await self._read(
+                lambda c: tstore.link_for_remote_any(c, run.cid, snapshot.remote_task_id)
+            )
+            if existing is None:
+                raise
+            await self._finish_inbox(run, row, "no_change", "already_linked")  # a concurrent import won
             return
         except ApiError as error:
             await self._inbound_api_error(run, binding, row, None, error)
@@ -1378,6 +1487,7 @@ class SyncEngine:
             )
 
         await self._tx(run, pending)
+        await self._fence(run)
         try:
             created = await run.port.create_task(
                 RemoteCreateCommand(binding.space, unit_type, plan.fields), operation_key
@@ -1437,19 +1547,13 @@ class SyncEngine:
         final = await self._read_after_write(run, created)
         await self._settle_create(run, binding, unit, task, link_id, final, plan.sent, ids)
         run.report.outbound["created"] += 1
-        if plan.action is not None:
+        if plan.target_state is not None or any(i.field == "status" for i in plan.issues):
+            # created in the initial state; the status step (or the reason it is impossible) is planned against the
+            # remote's real state by the ordinary update path — never assumed to be in sync
             link = await self._read(lambda c: tstore.get_link(c, link_id))
-            assert link is not None
             fresh = await self._read(lambda c: work_store.get_task(c, task["id"]))
-            assert fresh is not None
-            await self._update(run, binding, fresh, link, [])
-        elif plan.issues:
-            await self._tx(
-                run,
-                lambda c: self._issue_conflicts(
-                    c, run, binding.id, plan.issues, link=tstore.get_link(c, link_id), outbox_id=ids[-1]
-                ),
-            )
+            if link is not None and fresh is not None:
+                await self._update(run, binding, fresh, link, [])
 
     async def _read_after_write(self, run: _Run, written: RemoteTaskSnapshot) -> RemoteTaskSnapshot:
         """Workflows and post-functions may change more than was written (T07): trust only a fresh read."""
@@ -1501,6 +1605,11 @@ class SyncEngine:
         raw = remote_raw(final, unit.profile)
         stamp = self._stamp()
 
+        base_local = {f: local[f] for f in synced}
+        if "status" in sent:
+            initial = unit.profile.rule("status").from_remote.get(str(sent["status"]))
+            base_local["status"] = initial if initial is not None else RESOLUTION_MARK
+
         def settle(conn: sqlite3.Connection) -> None:
             base_remote = {f: (sent[f] if f in sent else raw.get(f)) for f in synced}
             tstore.update_link(
@@ -1512,13 +1621,15 @@ class SyncEngine:
                     "sync_state": "linked",
                     "last_local_version": int(task["version"]),
                     "last_remote_revision": final.revision,
-                    "last_common_local_json": tstore.dumps({f: local[f] for f in synced}),
+                    "last_common_local_json": tstore.dumps(base_local),
                     "last_common_remote_json": tstore.dumps(base_remote),
                     "last_synced_at": stamp,
                     "updated_at": stamp,
                 },
             )
-            tstore.put_snapshot(conn, link_id, bounded_snapshot(final), final.fingerprint, stamp)
+            tstore.put_snapshot(
+                conn, link_id, bounded_snapshot(binding.redact(final)), final.fingerprint, stamp
+            )
             tstore.set_outbox(
                 conn, ids, {"state": "done", "done_at": stamp, "lease_token": None, "last_error_code": None}
             )
@@ -1560,6 +1671,24 @@ class SyncEngine:
         if current.space_id != link["remote_space_id"]:
             await self._mark_gone(run, binding.id, link, "remote_moved", {"to_space": current.space_id})
             await self._finish_outbox(run, ids, "blocked", "remote_moved")
+            return
+        if current.unit_type_id != link["unit_type_id"]:
+            await self._tx(
+                run,
+                lambda c: self._conflict(
+                    c,
+                    run,
+                    binding.id,
+                    kind="mapping_required",
+                    link=link,
+                    detail={
+                        "code": "unit_type_changed",
+                        "from": link["unit_type_id"],
+                        "to": current.unit_type_id,
+                    },
+                ),
+            )
+            await self._finish_outbox(run, ids, "blocked", "unit_type_changed")
             return
         held = await self._read(lambda c: self._held(c, link["id"]))
         base_local, base_remote = tstore.baseline(link)
@@ -1606,6 +1735,7 @@ class SyncEngine:
         cas = self._supports(run, "cas")
         sent_fields = [f for f in plan.sent if f != "status"]
         if plan.patch:
+            await self._fence(run)
             try:
                 written = await run.port.update_fields(
                     link["remote_task_id"], plan.patch, current.revision if cas else None
@@ -1620,6 +1750,7 @@ class SyncEngine:
                 return
             await self._commit_sent(run, link["id"], local, plan.sent, sent_fields, written)
         if plan.action is not None:
+            await self._fence(run)
             try:
                 written = await run.port.transition(
                     link["remote_task_id"],

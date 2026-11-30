@@ -119,10 +119,17 @@ class TrackerObserver:
             if binding["direction"] == "inbound_only":
                 continue
             link = tstore.link_for_task(conn, binding["connection_id"], task["id"])
-            if link is None:
+            create_waiting = link is None and tstore.has_waiting_create(
+                conn, binding["connection_id"], task["id"]
+            )
+            if link is None and not create_waiting:
                 if operation != "create" or not binding["auto_export_new"] or task["is_demo"]:
                     continue  # an unlinked pre-existing task, or a demo task: never exported implicitly
                 unit_type = binding["create_unit_type_id"]
+            elif link is None:
+                unit_type = binding[
+                    "create_unit_type_id"
+                ]  # an edit while its create is still queued: keep it
             elif link["sync_state"] == "detached":
                 continue
             else:
@@ -130,16 +137,16 @@ class TrackerObserver:
             found = tstore.approved_profile(conn, binding["id"], unit_type)
             allowed = found[1].synced(OUTBOUND) if found is not None else []
             if operation == "update":
-                assert link is not None
-                base_local, _ = tstore.baseline(link)
-                captured = tstore.last_outbox_payload(conn, binding["connection_id"], task["id"])
-                # changed = differs from the last common state AND from what is already queued (no duplicates
-                # while a change waits; nothing for an inbound value that already refreshed the baseline)
+                base_local = tstore.baseline(link)[0] if link is not None else {}
+                waiting = tstore.waiting_outbox_payload(conn, binding["connection_id"], task["id"])
+                # changed = differs from the last common state AND from what is still WAITING to be sent (no
+                # duplicates while a change waits; an inbound value that refreshed the baseline is not «changed»;
+                # a value equal to something sent long ago IS a change)
                 changed = [
                     name
                     for name in allowed
-                    if local[name] != base_local.get(name)
-                    and (captured is None or local[name] != captured.get(name))
+                    if (link is None or local[name] != base_local.get(name))
+                    and (waiting is None or local[name] != waiting.get(name))
                 ]
                 if not changed:
                     continue  # e.g. ordering, estimate, a local-only field, an already queued value

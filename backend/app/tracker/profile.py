@@ -124,6 +124,19 @@ def _many_to_one(mapping: dict[str, str]) -> dict[str, list[str]]:
     return {local: sorted(remotes) for local, remotes in groups.items() if len(remotes) > 1}
 
 
+def referenced_remote_fields(profile: MappingProfile) -> set[str]:
+    """Every remote field the profile reads or writes — the only remote data the integration may store."""
+    names: set[str] = set(profile.remote_defaults)
+    for name in SYNC_FIELDS:
+        rule = profile.rule(name)
+        if rule.policy == FieldPolicy.local_only:
+            continue
+        names.update(n for n in (rule.remote, rule.remote_finish) if n)
+    for fields in profile.transition_defaults.values():
+        names.update(fields)
+    return names
+
+
 def validate_profile(
     profile: MappingProfile, schema: RemoteSchema, workflow: WorkflowDescriptor
 ) -> ProfileReport:

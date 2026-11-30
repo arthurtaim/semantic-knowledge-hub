@@ -190,6 +190,19 @@ class RemoteTaskSnapshot:
             {"space": self.space_id, "type": self.unit_type_id, "state": self.state, "fields": self.fields}
         )
 
+    def redacted(self, allowed: frozenset[str] | set[str]) -> RemoteTaskSnapshot:
+        """The same snapshot with only the allowed remote fields (nothing else of a remote task is stored)."""
+        return RemoteTaskSnapshot(
+            remote_task_id=self.remote_task_id,
+            remote_code=self.remote_code,
+            space_id=self.space_id,
+            unit_type_id=self.unit_type_id,
+            state=self.state,
+            revision=self.revision,
+            updated_at=self.updated_at,
+            fields={k: v for k, v in self.fields.items() if k in allowed},
+        )
+
 
 @dataclass(frozen=True)
 class RemoteScope:

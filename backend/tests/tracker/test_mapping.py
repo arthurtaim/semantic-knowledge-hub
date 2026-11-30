@@ -13,7 +13,14 @@ from app.tracker.models import (
     WorkflowAction,
     WorkflowDescriptor,
 )
-from app.tracker.profile import ApprovedDefault, FieldPolicy, FieldRule, MappingProfile, validate_profile
+from app.tracker.profile import (
+    SYNC_FIELDS,
+    ApprovedDefault,
+    FieldPolicy,
+    FieldRule,
+    MappingProfile,
+    validate_profile,
+)
 
 TZ = "Europe/Moscow"
 OK = ApprovedDefault(value="DEMO-COMPONENT", approved_by="owner", approved_at="2026-11-30T00:00:00+00:00")
@@ -135,6 +142,11 @@ def profile_b(**overrides: object) -> MappingProfile:
     }
     data.update(overrides)
     return MappingProfile.model_validate(data)
+
+
+def others(*keep: str) -> list[str]:
+    """Fields outside a scenario are held, so a test looks only at the fields it is about."""
+    return [name for name in SYNC_FIELDS if name not in keep]
 
 
 def task(**fields: object) -> dict[str, object]:
@@ -322,6 +334,7 @@ def test_same_field_changed_on_both_sides_is_a_conflict_with_all_three_values() 
         SCHEMA_A,
         WORKFLOW_A,
         TZ,
+        held=others("title"),
     )
     assert plan.patch == {}
     [conflict] = plan.conflicts
@@ -338,6 +351,7 @@ def test_both_sides_reaching_the_same_value_converge_without_a_conflict() -> Non
         SCHEMA_A,
         WORKFLOW_A,
         TZ,
+        held=others("title"),
     )
     assert plan.conflicts == [] and plan.patch == {} and plan.converged == ["title"]
 
@@ -352,6 +366,7 @@ def test_different_fields_merge_local_out_remote_in() -> None:  # T13
         SCHEMA_A,
         WORKFLOW_A,
         TZ,
+        held=others("priority", "due_date"),
     )
     assert plan.patch == {"priority": "H"} and plan.remote_changed == ["due_date"] and not plan.conflicts
 

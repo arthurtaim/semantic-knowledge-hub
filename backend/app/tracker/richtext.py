@@ -15,7 +15,7 @@ from typing import ClassVar
 
 # Markdown constructs outside the supported subset: headings, tables, fences, quotes, images, links, raw HTML, rules.
 _UNSUPPORTED = re.compile(
-    r"(^\s{0,3}#)|(^\s*\|)|(^\s*```)|(^\s*~~~)|(^\s*>)|(!\[)|(\[[^\]]*\]\()|(<[A-Za-z/!])|(^\s*(-{3,}|\*{3,}|_{3,})\s*$)",
+    r"(^\s{0,3}#)|(^\s*\|)|(^\s*```)|(^\s*~~~)|(^\s*>)|(!\[)|(\[[^\]]*\]\()|((?<!\\)<[A-Za-z/!])|(^\s*(-{3,}|\*{3,}|_{3,})\s*$)",
     re.MULTILINE,
 )
 # Any Markdown markup at all (for a plain-text target).
@@ -24,13 +24,26 @@ _BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
 _ORDERED = re.compile(r"^\s*\d+\.\s+(.*)$")
 
 
+_ESCAPED = re.compile(r"\\([\\*_`<>])")  # a Markdown backslash escape of a literal character
+_SPECIAL = re.compile(r"([\\*_`<>])")
+
+
 def _inline(text: str) -> str:
+    kept: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        kept.append(match.group(1))
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = _ESCAPED.sub(
+        keep, text
+    )  # literal characters are restored AFTER formatting, never parsed as markup
     out = html.escape(text, quote=False)
     out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
     out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
     out = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", out)
     out = re.sub(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)", r"<em>\1</em>", out)
-    return out
+    return re.sub("\x00(\\d+)\x00", lambda m: html.escape(kept[int(m.group(1))], quote=False), out)
 
 
 def markdown_to_html(markdown: str) -> str | None:
@@ -97,7 +110,8 @@ class _ToMarkdown(HTMLParser):
             self.lost = True
 
     def handle_data(self, data: str) -> None:
-        self.current.append(data)
+        # remote TEXT that looks like Markdown stays text: escaped, so it is never re-read as formatting or HTML
+        self.current.append(_SPECIAL.sub(r"\\\1", data))
 
     def _flush(self, strip_newline: bool = False) -> None:
         text = "".join(self.current)

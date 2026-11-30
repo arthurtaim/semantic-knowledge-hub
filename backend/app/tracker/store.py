@@ -179,6 +179,15 @@ def link_for_remote(
     return row
 
 
+def link_for_remote_any(conn: sqlite3.Connection, connection_id: str, remote_task_id: str) -> Row | None:
+    """The link of a remote task in ANY binding / space of the connection (a moved task keeps its link)."""
+    row: Row | None = conn.execute(
+        "SELECT * FROM tracker_task_links WHERE connection_id = ? AND remote_task_id = ? ORDER BY created_at LIMIT 1",
+        (connection_id, remote_task_id),
+    ).fetchone()
+    return row
+
+
 def links_for_binding(conn: sqlite3.Connection, binding_id: str) -> list[Row]:
     return list(
         conn.execute(
@@ -239,12 +248,26 @@ def insert_outbox(conn: sqlite3.Connection, row: Mapping[str, Any]) -> None:
     _insert(conn, "work_sync_outbox", {"id": new_id(), **row})
 
 
-def last_outbox_payload(conn: sqlite3.Connection, connection_id: str, task_id: str) -> dict[str, Any] | None:
+def waiting_outbox_payload(
+    conn: sqlite3.Connection, connection_id: str, task_id: str
+) -> dict[str, Any] | None:
+    """The payload of the newest item still WAITING to be sent (pending / in flight / blocked). Sent items do not
+    count: a later return to an earlier value must be sent again."""
     row = conn.execute(
-        "SELECT payload_json FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? ORDER BY seq DESC LIMIT 1",
+        "SELECT payload_json FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? "
+        "AND state IN ('pending', 'in_flight', 'blocked') ORDER BY seq DESC LIMIT 1",
         (connection_id, task_id),
     ).fetchone()
     return None if row is None else dict(loads(row["payload_json"], {}))
+
+
+def has_waiting_create(conn: sqlite3.Connection, connection_id: str, task_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? AND operation = 'create' "
+        "AND state IN ('pending', 'in_flight')",
+        (connection_id, task_id),
+    ).fetchone()
+    return row is not None
 
 
 def ready_outbox_tasks(conn: sqlite3.Connection, connection_id: str, now: str, limit: int) -> list[str]:
@@ -344,6 +367,31 @@ def release_held_imports(conn: sqlite3.Connection, binding_id: str, at: str) -> 
         "UPDATE tracker_inbox SET state = 'pending', next_attempt_at = ? WHERE binding_id = ? AND state = 'blocked' "
         "AND result_code = 'held_uncertain_create'",
         (at, binding_id),
+    )
+
+
+def latest_inbox_fingerprint(
+    conn: sqlite3.Connection, connection_id: str, binding_id: str, remote_task_id: str
+) -> str | None:
+    row = conn.execute(
+        "SELECT snapshot_fingerprint FROM tracker_inbox WHERE connection_id = ? AND binding_id = ? "
+        "AND remote_task_id = ? ORDER BY seq DESC LIMIT 1",
+        (connection_id, binding_id, remote_task_id),
+    ).fetchone()
+    return None if row is None else row["snapshot_fingerprint"]
+
+
+def purge_processed(conn: sqlite3.Connection, connection_id: str, cutoff: str) -> None:
+    """Retention: sent outbox items are deleted (the history is `tracker_sync_events`); processed inbox rows keep
+    their identity and fingerprint (deduplication) but lose the stored snapshot."""
+    conn.execute(
+        "DELETE FROM work_sync_outbox WHERE connection_id = ? AND state IN ('done', 'skipped') AND done_at < ?",
+        (connection_id, cutoff),
+    )
+    conn.execute(
+        "UPDATE tracker_inbox SET snapshot_json = NULL WHERE connection_id = ? AND state IN ('applied', 'no_change') "
+        "AND processed_at < ? AND snapshot_json IS NOT NULL",
+        (connection_id, cutoff),
     )
 
 
@@ -505,7 +553,11 @@ def acquire_lease(
     return int(conn.execute("SELECT token FROM tracker_worker_leases WHERE name = ?", (name,)).fetchone()[0])
 
 
-def assert_lease(conn: sqlite3.Connection, name: str, token: int, now: datetime) -> None:
+def assert_lease(
+    conn: sqlite3.Connection, name: str, token: int, now: datetime, renew_seconds: float | None = None
+) -> None:
+    """Fencing: the lease must still be ours (same token, not expired). With `renew_seconds` every write also renews
+    it, so a long tick keeps its lease while a stalled worker loses it."""
     row = conn.execute(
         "SELECT token, expires_at FROM tracker_worker_leases WHERE name = ?", (name,)
     ).fetchone()
@@ -516,6 +568,13 @@ def assert_lease(conn: sqlite3.Connection, name: str, token: int, now: datetime)
         or row["expires_at"] <= now.isoformat()
     ):
         raise LeaseLost(name)
+    if renew_seconds is not None:
+        from datetime import timedelta
+
+        conn.execute(
+            "UPDATE tracker_worker_leases SET expires_at = ? WHERE name = ? AND token = ?",
+            ((now + timedelta(seconds=renew_seconds)).isoformat(), name, token),
+        )
 
 
 def release_lease(conn: sqlite3.Connection, name: str, token: int) -> None:
