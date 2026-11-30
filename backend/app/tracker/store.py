@@ -264,10 +264,69 @@ def waiting_outbox_payload(
 def has_waiting_create(conn: sqlite3.Connection, connection_id: str, task_id: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? AND operation = 'create' "
-        "AND state IN ('pending', 'in_flight')",
+        "AND state IN ('pending', 'in_flight', 'blocked')",
         (connection_id, task_id),
     ).fetchone()
     return row is not None
+
+
+GROUP_BLOCKED = "group_preflight_failed"
+
+
+def outbox_group_of(conn: sqlite3.Connection, connection_id: str, task_id: str) -> str | None:
+    """The multi-task group (≥ 2 tasks) this task still waits in — pending, or held by a failed group preflight."""
+    for row in conn.execute(
+        "SELECT group_key, MIN(seq) AS first FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? "
+        "AND group_key IS NOT NULL AND (state = 'pending' OR (state = 'blocked' AND last_error_code = ?)) "
+        "GROUP BY group_key ORDER BY first",
+        (connection_id, task_id, GROUP_BLOCKED),
+    ):
+        size = conn.execute(
+            "SELECT COUNT(DISTINCT task_id) FROM work_sync_outbox WHERE connection_id = ? AND group_key = ?",
+            (connection_id, row["group_key"]),
+        ).fetchone()[0]
+        if int(size) >= 2:
+            return str(row["group_key"])
+    return None
+
+
+def group_items(conn: sqlite3.Connection, connection_id: str, group_key: str) -> list[Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM work_sync_outbox WHERE connection_id = ? AND group_key = ? ORDER BY seq",
+            (connection_id, group_key),
+        )
+    )
+
+
+def group_summaries(conn: sqlite3.Connection, connection_id: str) -> list[dict[str, Any]]:
+    """Unfinished multi-task groups: total tasks, completed (every item sent), blocked, waiting."""
+    out: list[dict[str, Any]] = []
+    keys = conn.execute(
+        "SELECT group_key, MIN(created_at) AS first FROM work_sync_outbox WHERE connection_id = ? "
+        "AND group_key IS NOT NULL GROUP BY group_key HAVING COUNT(DISTINCT task_id) >= 2 ORDER BY first",
+        (connection_id,),
+    ).fetchall()
+    for key in keys:
+        per_task: dict[str, list[str]] = {}
+        for item in group_items(conn, connection_id, key["group_key"]):
+            per_task.setdefault(item["task_id"], []).append(item["state"])
+        completed = sum(1 for states in per_task.values() if all(s in ("done", "skipped") for s in states))
+        if completed == len(per_task):
+            continue
+        out.append(
+            {
+                "group_key": key["group_key"],
+                "total": len(per_task),
+                "completed": completed,
+                "blocked": sum(1 for states in per_task.values() if "blocked" in states or "dead" in states),
+                "waiting": sum(
+                    1 for states in per_task.values() if "pending" in states or "in_flight" in states
+                ),
+                "since": key["first"],
+            }
+        )
+    return out
 
 
 def ready_outbox_tasks(conn: sqlite3.Connection, connection_id: str, now: str, limit: int) -> list[str]:

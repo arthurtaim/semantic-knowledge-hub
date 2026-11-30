@@ -40,6 +40,9 @@ ISSUE_KIND = {
     "ambiguous_mapping": "mapping_required",
     "unknown_unit_type": "mapping_required",
     "unit_type_changed": "mapping_required",
+    "field_conflict": "field_conflict",
+    "open_conflict": "field_conflict",
+    "link_not_ready": "validation_error",
     "workflow_blocked": "workflow_blocked",
 }
 
@@ -368,6 +371,7 @@ def plan_create(
     fields: dict[str, Any] = {}
     sent: dict[str, Any] = {}
     issues: list[Issue] = []
+    failed_remote: set[str] = set()
     for name in profile.synced(OUTBOUND):
         if name == "status":
             continue
@@ -375,6 +379,7 @@ def plan_create(
         raw, issue = _outbound(name, rule, local[name], schema, tz, None)
         if issue is not None:
             issues.append(issue)
+            failed_remote.update(n for n in (rule.remote, rule.remote_finish) if n)
             continue
         sent[name] = raw
         if raw is not None:
@@ -382,6 +387,8 @@ def plan_create(
     for remote_name, default in profile.remote_defaults.items():
         fields.setdefault(remote_name, default.value)
     for remote_field in schema.fields:
+        if remote_field.name in failed_remote:
+            continue  # its own issue is already reported; «required» would only repeat it
         if remote_field.required_on_create and fields.get(remote_field.name) in (None, ""):
             issues.append(Issue("required_missing", None, {"remote_field": remote_field.name}))
     target = action = None

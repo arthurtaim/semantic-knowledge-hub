@@ -753,7 +753,16 @@ class WorkService:
         if entity_type == "task" and task_id is not None and self.observer is not None:
             # M11: the outbox / inbound bookkeeping joins THIS transaction (an error rolls the task change back).
             self.observer.task_written(
-                conn, TaskWriteEvent(principal, operation, task_id, project_id, correlation, stamp)
+                conn,
+                TaskWriteEvent(
+                    principal,
+                    operation,
+                    task_id,
+                    project_id,
+                    correlation,
+                    stamp,
+                    grouped=correlation_id is not None,
+                ),
             )
 
     @staticmethod

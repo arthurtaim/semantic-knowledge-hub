@@ -321,6 +321,17 @@ function BindingCard({ connection, binding, canManage, round, onChanged }: Bindi
           <dd>{binding.links}</dd>
         </div>
       </dl>
+      {connection.groups && connection.groups.length ? (
+        <ul className="tracker-groups" aria-label="Группы изменений">
+          {connection.groups.map((g) => (
+            <li key={g.group_key}>
+              Группа из {g.total} задач: отправлено {g.completed} из {g.total}
+              {g.blocked ? ` — задержана проверкой группы (${g.blocked}), ничего не отправлено до решения в конфликтах` : ""}
+              {g.waiting && !g.blocked ? " — ожидает отправки" : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {connection.state !== "active" ? (
         <p className="muted">Подключение {connection.state === "paused" ? "приостановлено" : "выключено"}: синхронизация не выполняется.</p>
       ) : null}

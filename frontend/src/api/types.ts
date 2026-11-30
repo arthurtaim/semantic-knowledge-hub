@@ -3381,7 +3381,18 @@ export interface TrackerConnection {
   last_sync_at: string | null;
   queue_depth: number;
   open_conflicts: number;
+  /** Unfinished multi-task groups (AI plan, Gantt, change-set, initial export) — checked as a whole first. */
+  groups?: TrackerGroup[];
   bindings: TrackerBinding[];
+}
+
+export interface TrackerGroup {
+  group_key: string;
+  total: number;
+  completed: number;
+  blocked: number;
+  waiting: number;
+  since: string;
 }
 
 export interface TrackerStatus {

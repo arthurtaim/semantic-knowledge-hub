@@ -23,6 +23,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
@@ -174,6 +175,22 @@ class _Run:
     @property
     def cid(self) -> str:
         return str(self.connection["id"])
+
+
+def _group_of(conn: sqlite3.Connection, *, cid: str, task_id: str) -> str | None:
+    return tstore.outbox_group_of(conn, cid, task_id)
+
+
+def _unfinished(conn: sqlite3.Connection, *, cid: str, group: str, task_id: str) -> list[sqlite3.Row]:
+    return [
+        i
+        for i in tstore.group_items(conn, cid, group)
+        if i["task_id"] == task_id and i["state"] not in ("done", "skipped")
+    ]
+
+
+def _open_items(conn: sqlite3.Connection, link: sqlite3.Row | None) -> list[sqlite3.Row]:
+    return tstore.open_conflicts_for_link(conn, link["id"]) if link is not None else []
 
 
 class SyncEngine:
@@ -1246,8 +1263,208 @@ class SyncEngine:
     async def _process_outbox(self, run: _Run) -> None:
         stamp = self._stamp()
         task_ids = await self._read(lambda c: tstore.ready_outbox_tasks(c, run.cid, stamp, self.batch))
+        handled: set[str] = set()
         for task_id in task_ids:
+            if task_id in handled:
+                continue
+            group = await self._read(partial(_group_of, cid=run.cid, task_id=task_id))
+            if group is None:
+                await self._outbound_task(run, task_id)
+                handled.add(task_id)
+            else:
+                handled |= await self._outbound_group(run, group)
+                handled.add(task_id)
+
+    # --- group preflight (ADR decision 9.5) ---------------------------------------------------------------------
+    async def _outbound_group(self, run: _Run, group: str) -> set[str]:
+        """A multi-task operation is checked AS A WHOLE before its first remote write: any failing member → zero
+        writes from the group, an actionable item for that member, every member's items held (never «done»). A
+        passing group is sent member by member and stops at the first failed write; the rest waits (progress is
+        «completed/total»). This is NOT a distributed transaction: a network failure can still leave it partial."""
+        stamp = self._stamp()
+
+        def load(conn: sqlite3.Connection) -> dict[str, Any]:
+            items = tstore.group_items(conn, run.cid, group)
+            waiting = [
+                i
+                for i in items
+                if i["state"] == "pending"
+                or (i["state"] == "blocked" and i["last_error_code"] == tstore.GROUP_BLOCKED)
+            ]
+            members = list(dict.fromkeys(i["task_id"] for i in waiting))
+            links = {t: tstore.link_for_task(conn, run.cid, t) for t in {i["task_id"] for i in items}}
+            return {
+                "items": items,
+                "waiting": waiting,
+                "members": members,
+                "not_due": any(i["state"] == "pending" and i["next_attempt_at"] > stamp for i in waiting),
+                "uncertain": any(
+                    link is not None and link["sync_state"] in ("create_pending", "needs_reconciliation")
+                    for link in links.values()
+                ),
+                "tasks": {t: work_store.get_task(conn, t) for t in members},
+                "links": links,
+                "open": {t: _open_items(conn, links.get(t)) for t in members},
+                "total": len({i["task_id"] for i in items}),
+            }
+
+        state = await self._read(load)
+        members: list[str] = state["members"]
+        if not members or state["not_due"] or state["uncertain"]:
+            return set(members)  # a backoff or an uncertain create of a member: the group waits as a whole
+        binding = run.bindings.get(state["waiting"][0]["binding_id"])
+        if binding is None:
+            return set(members)  # paused: nothing is lost
+        failures: dict[str, list[Issue]] = {}
+        waiting_ids = [i["id"] for i in state["waiting"]]
+        for task_id in members:
+            try:
+                issues = await self._preflight(
+                    run,
+                    binding,
+                    state["tasks"][task_id],
+                    state["links"].get(task_id),
+                    state["open"][task_id],
+                    {i["operation"] for i in state["waiting"] if i["task_id"] == task_id},
+                )
+            except (
+                terr.TrackerError
+            ) as error:  # a read failed: no verdict, no writes — try the whole group later
+                await self._retry_outbox(run, binding, waiting_ids, error)
+                return set(members)
+            if issues:
+                failures[task_id] = issues
+        total = int(state["total"])
+        if failures:
+
+            def hold(conn: sqlite3.Connection) -> None:
+                # every waiting item of every member waits with the group (also a member's later single edits:
+                # they cannot go out before the member's held create) — so a failed group does not spin
+                member_items = [
+                    i["id"] for t in members for i in tstore.outbox_items(conn, run.cid, t, ["pending"])
+                ]
+                tstore.set_outbox(
+                    conn,
+                    sorted(set(waiting_ids) | set(member_items)),
+                    {"state": "blocked", "last_error_code": tstore.GROUP_BLOCKED, "lease_token": None},
+                )
+                for task_id, issues in failures.items():
+                    link = state["links"].get(task_id)
+                    for issue in issues:
+                        if issue.code in ("open_conflict", "link_not_ready"):
+                            continue  # the existing item for this member is the actionable one
+                        detail = {"code": issue.code, **issue.detail, "group": group, "group_size": total}
+                        fields = issue.detail.get("values")
+                        self._conflict(
+                            conn,
+                            run,
+                            binding.id,
+                            kind=issue.kind,
+                            link=link,
+                            task_id=task_id,
+                            field=issue.field,
+                            fields=[fields] if fields else None,
+                            detail=detail,
+                        )
+                tstore.log_event(
+                    conn,
+                    at=self._stamp(),
+                    actor_id="system:tracker-sync",
+                    connection_id=run.cid,
+                    binding_id=binding.id,
+                    correlation_id=group,
+                    operation="group_preflight",
+                    outcome="failed",
+                    details={"members": len(members), "total": total, "failed_tasks": sorted(failures)},
+                )
+
+            await self._tx(run, hold)
+            run.report.outbound["group_blocked"] += 1
+            return set(members)
+
+        def release(conn: sqlite3.Connection) -> None:
+            held = [i["id"] for i in state["waiting"] if i["state"] == "blocked"]
+            tstore.set_outbox(
+                conn, held, {"state": "pending", "next_attempt_at": stamp, "last_error_code": None}
+            )
+            tstore.log_event(
+                conn,
+                at=stamp,
+                actor_id="system:tracker-sync",
+                connection_id=run.cid,
+                binding_id=binding.id,
+                correlation_id=group,
+                operation="group_preflight",
+                outcome="passed",
+                details={"members": len(members), "total": total},
+            )
+
+        await self._tx(run, release)
+        for task_id in members:
             await self._outbound_task(run, task_id)
+            unfinished = await self._read(partial(_unfinished, cid=run.cid, group=group, task_id=task_id))
+            if unfinished:
+                break  # a write failed or waits: stop here, the rest of the group waits (no write past a failure)
+        progress = await self._read(
+            lambda c: next((g for g in tstore.group_summaries(c, run.cid) if g["group_key"] == group), None)
+        )
+        await self._tx(
+            run,
+            lambda c: tstore.log_event(
+                c,
+                at=self._stamp(),
+                actor_id="system:tracker-sync",
+                connection_id=run.cid,
+                binding_id=binding.id,
+                correlation_id=group,
+                operation="group_progress",
+                outcome="complete" if progress is None else f"{progress['completed']}/{progress['total']}",
+            ),
+        )
+        return set(members)
+
+    async def _preflight(
+        self,
+        run: _Run,
+        binding: BindingRun,
+        task: sqlite3.Row | None,
+        link: sqlite3.Row | None,
+        open_conflicts: list[sqlite3.Row],
+        operations: set[str],
+    ) -> list[Issue]:
+        """Everything a member's write would need, checked WITHOUT writing: profile and type, required fields,
+        lengths and losses, the workflow step, link state, open items and (for a linked task) the remote's state."""
+        if task is None or task["archived_at"] is not None:
+            return []  # nothing goes out (archive is flag-only)
+        if link is None:
+            if "create" not in operations:
+                return []
+            unit = binding.units.get(binding.row["create_unit_type_id"])
+            if unit is None:
+                return [Issue("unknown_unit_type", None, {"unit_type": binding.row["create_unit_type_id"]})]
+            plan = plan_create(task, unit.profile, unit.schema, unit.workflow, binding.timezone)
+            return list(plan.issues)  # an unreachable status fails the group too
+        if link["sync_state"] not in ("linked", "conflict"):
+            return [Issue("link_not_ready", None, {"state": link["sync_state"]})]
+        if open_conflicts:
+            return [Issue("open_conflict", c["field"], {"kind": c["kind"]}) for c in open_conflicts]
+        unit = binding.units.get(link["unit_type_id"])
+        if unit is None:
+            return [Issue("unknown_unit_type", None, {"unit_type": link["unit_type_id"]})]
+        try:
+            current = await run.port.get_task(link["remote_task_id"])
+        except terr.RemoteNotFound:
+            return [Issue("link_not_ready", None, {"state": "external_missing"})]
+        if current.space_id != link["remote_space_id"] or current.unit_type_id != link["unit_type_id"]:
+            return [Issue("link_not_ready", None, {"state": "remote_moved_or_retyped"})]
+        base_local, base_remote = tstore.baseline(link)
+        update = plan_update(
+            task, base_local, base_remote, current, unit.profile, unit.schema, unit.workflow, binding.timezone
+        )
+        return [
+            *update.issues,
+            *(Issue("field_conflict", c.field, {"values": c.to_dict()}) for c in update.conflicts),
+        ]
 
     async def _outbound_task(self, run: _Run, task_id: str) -> None:
         stamp = self._stamp()

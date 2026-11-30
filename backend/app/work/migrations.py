@@ -367,6 +367,7 @@ _V5 = (
         fields_json TEXT NOT NULL DEFAULT '[]',
         payload_json TEXT NOT NULL DEFAULT '{}',
         correlation_id TEXT,
+        group_key TEXT,
         actor_id TEXT NOT NULL,
         source TEXT NOT NULL DEFAULT 'SKH' CHECK (source IN ('SKH')),
         relay_from TEXT,
@@ -380,6 +381,7 @@ _V5 = (
         done_at TEXT)""",
     "CREATE INDEX work_sync_outbox_ready ON work_sync_outbox (connection_id, state, next_attempt_at, seq)",
     "CREATE INDEX work_sync_outbox_by_task ON work_sync_outbox (task_id, seq)",
+    "CREATE INDEX work_sync_outbox_by_group ON work_sync_outbox (connection_id, group_key)",
     """CREATE TABLE tracker_inbox (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
@@ -436,7 +438,8 @@ _V5 = (
         resolved_at TEXT)""",
     "CREATE INDEX tracker_conflicts_by_binding ON tracker_conflicts (binding_id, state, created_at)",
     """CREATE UNIQUE INDEX tracker_conflicts_one_open ON tracker_conflicts
-        (binding_id, COALESCE(link_id, ''), COALESCE(remote_task_id, ''), kind, COALESCE(field, ''))
+        (binding_id, COALESCE(link_id, ''), COALESCE(task_id, ''), COALESCE(remote_task_id, ''), kind,
+         COALESCE(field, ''))
         WHERE state = 'open'""",
     """CREATE TABLE tracker_remote_snapshots (
         link_id TEXT PRIMARY KEY REFERENCES tracker_task_links(id),

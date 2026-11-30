@@ -247,6 +247,8 @@ class TrackerAdminService:
                         "last_sync_at": c["last_sync_at"],
                         "queue_depth": tstore.outbox_depth(conn, c["id"]),
                         "open_conflicts": tstore.count_open_conflicts(conn, c["id"]),
+                        # unfinished multi-task groups (AI plan, Gantt, change-set, initial export): «completed/total»
+                        "groups": tstore.group_summaries(conn, c["id"]),
                         "bindings": bindings,
                     }
                 )
@@ -1016,6 +1018,7 @@ class TrackerAdminService:
                         "fields_json": tstore.dumps(allowed),
                         "payload_json": tstore.dumps({k: values[k] for k in allowed}),
                         "correlation_id": body.preview_id,
+                        "group_key": body.preview_id if len(body.create_remote) > 1 else None,
                         "actor_id": principal.user.user_id,
                         "profile_id": create_profile[0]["id"],
                         "state": "pending",

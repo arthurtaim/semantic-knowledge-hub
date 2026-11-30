@@ -25,6 +25,9 @@ class TaskWriteEvent:
     project_id: str
     correlation_id: str | None
     at: str
+    # True for an operation that writes SEVERAL tasks in one transaction under one explicit correlation (schedule
+    # apply, AI plan apply, change-set apply): the tracker sync checks such a group as a whole (ADR decision 9.5)
+    grouped: bool = False
 
 
 class TaskWriteObserver(Protocol):

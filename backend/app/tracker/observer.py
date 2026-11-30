@@ -165,6 +165,7 @@ class TrackerObserver:
                     "fields_json": tstore.dumps(changed),
                     "payload_json": tstore.dumps({name: local[name] for name in allowed}),
                     "correlation_id": event.correlation_id,
+                    "group_key": event.correlation_id if event.grouped else None,
                     "actor_id": event.principal.user.user_id,
                     "relay_from": actor.connection_id if actor is not None else None,
                     "profile_id": found[0]["id"] if found is not None else None,
