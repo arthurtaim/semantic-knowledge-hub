@@ -370,3 +370,104 @@ def test_d13_a_binding_paused_mid_tick_leaves_inbound_events_waiting_not_dead(tm
 
 
 _ = (WorkDatabase, WorkService, json)
+
+
+# --- audit round 2 ---------------------------------------------------------------------------------------------------
+def _gantt_pair_with_conflicts(world: World, fake: FakeTrackerB) -> tuple[str, str, str, dict[str, str]]:
+    ids = [world.svc.create_task(P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7),
+                                                             duration_workdays=2)).id for i in (2, 3)]
+    world.settle("conn-b")
+    remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
+    for t in ids:  # a title conflict on BOTH members
+        _edit(world, t, title=f"{t[:4]} SKH")
+        fake.remote_edit(remote[t], fields={"summary": f"{t[:4]} remote"})
+    world.settle("conn-b")
+    group = _gantt(world, [(ids[0], date(2026, 12, 21)), (ids[1], date(2026, 12, 21))], "gantt-apply-n1")
+    world.settle("conn-b")
+    return ids[0], ids[1], group, remote
+
+
+def test_n1_dismissing_an_unrelated_conflict_never_sends_a_held_members_group_change(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, _b_with_plan())
+    t2, t3, group, remote = _gantt_pair_with_conflicts(world, fake)
+    before = fake.state["tasks"][remote[t2]]["fields"]["planned_start"]
+    [c2] = [c for c in world.conflicts() if c["task_id"] == t2]
+    asyncio.run(_admin(world, "conn-b").resolve_conflict(P, c2["id"], ResolveRequest(action="dismiss")))
+    world.settle("conn-b")
+    assert fake.state["tasks"][remote[t2]]["fields"]["planned_start"] == before  # T3 still fails: zero writes
+    states = {r["task_id"]: (r["state"], r["last_error_code"]) for r in
+              rows(world.svc, "SELECT * FROM work_sync_outbox WHERE group_key = ?", group)}
+    assert states == {t2: ("blocked", "group_preflight_failed"), t3: ("blocked", "group_preflight_failed")}
+
+
+def test_n2_a_dismissed_persistent_refusal_stays_dismissed(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="A")).id
+    world.settle("conn-a")
+    fake.faults.inject("update_fields", errors.RemoteValidationError("never accepted"), times=99)
+    _edit(world, task_id, title="Б")
+    world.settle("conn-a")
+    [conflict] = world.conflicts()
+    asyncio.run(_admin(world, "conn-a").resolve_conflict(P, conflict["id"], ResolveRequest(action="dismiss")))
+    attempts = fake.calls["update_fields"]
+    for _ in range(3):
+        world.settle("conn-a")
+    assert fake.calls["update_fields"] == attempts and world.conflicts() == []  # «как есть» holds
+
+
+def test_n3_a_refused_member_holds_the_rest_even_when_they_are_edited(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    _, ids = _plan(world, ["Один", "Два", "Три"])
+    original = fake.create_task
+    calls = {"n": 0}
+
+    async def refuse_second(command: Any, key: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise errors.RemoteValidationError("refused by the tracker")
+        return await original(command, key)
+
+    fake.create_task = refuse_second  # type: ignore[method-assign]
+    world.tick("conn-a")
+    _edit(world, ids[2], title="Три, исправлено")
+    world.clock.advance(3600)
+    world.settle("conn-a")
+    assert fake.task_count() == 1 and [c["kind"] for c in world.conflicts()] == ["validation_error"]
+
+
+def test_n4_n5_a_local_edit_racing_the_decision_is_not_overwritten(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    fake = FakeTrackerA()
+    world.connect("conn-a", fake, FAKE_A_PROFILE)
+    task_id = world.svc.create_task(P, world.project, TaskCreate(title="Base")).id
+    world.settle("conn-a")
+    remote_id = world.link(task_id, "conn-a")["remote_task_id"]
+    _edit(world, task_id, title="L1")
+    fake.remote_edit(remote_id, fields={"name": "R1"})
+    world.settle("conn-a")
+    [conflict] = world.conflicts()
+    admin = _admin(world, "conn-a")
+    fake.remote_edit(remote_id, fields={"name": "R2"})
+    with pytest.raises(ApiError):
+        asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_remote")))
+    [shown] = admin.conflicts(P, None, "open")
+    assert shown["values"][0]["remote"] == shown["values"][0]["remote_as_local"] == "R2"  # N5: consistent values
+    original = admin._ensure_fresh
+
+    async def racing(*args: Any, **kwargs: Any) -> Any:
+        result = await original(*args, **kwargs)
+        _edit(world, task_id, title="L2")  # a person saves right after the freshness check
+        return result
+
+    admin._ensure_fresh = racing  # type: ignore[method-assign]
+    with pytest.raises(ApiError) as stale:
+        asyncio.run(admin.resolve_conflict(P, conflict["id"], ResolveRequest(action="keep_remote")))
+    assert stale.value.code == "stale_conflict"
+    world.settle("conn-a")
+    assert world.task(task_id).title == "L2"

@@ -1397,11 +1397,23 @@ class SyncEngine:
                 "open": {t: _open_items(conn, links.get(t)) for t in members},
                 "total": len({i["task_id"] for i in items}),
                 "binding_active": binding is not None and binding["state"] == "active",
+                # a member the tracker REFUSED (or that died after retries) holds the whole unit until a person
+                # decides — even when other members are edited meanwhile
+                "refused": any(
+                    i["state"] in ("blocked", "dead") and i["last_error_code"] != tstore.GROUP_BLOCKED
+                    for i in items
+                ),
             }
 
         state = await self._read(load)
         members: list[str] = state["members"]
-        if not members or state["not_due"] or state["uncertain"] or not state["binding_active"]:
+        if (
+            not members
+            or state["not_due"]
+            or state["uncertain"]
+            or state["refused"]
+            or not state["binding_active"]
+        ):
             return set(members)  # a backoff, an uncertain create or a pause: the unit waits as a whole
         binding = run.bindings.get(state["waiting"][0]["binding_id"])
         if binding is None:

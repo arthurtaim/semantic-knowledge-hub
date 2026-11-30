@@ -333,10 +333,18 @@ def outbox_group_component(conn: sqlite3.Connection, connection_id: str, task_id
 
 
 def release_groups_of_task(
-    conn: sqlite3.Connection, connection_id: str, task_id: str, at: str, *, drop: bool
+    conn: sqlite3.Connection,
+    connection_id: str,
+    task_id: str,
+    at: str,
+    *,
+    skip_refused: bool,
+    drop_member: bool,
 ) -> None:
-    """After a person's decision on a member: `drop` (dismiss) takes the member's waiting items out of its groups;
-    then every item held for those groups is released, so the rest is checked again (never stuck, never skipped)."""
+    """After a person's decision on a member. `skip_refused`: its refused / dead items are closed (accepted as
+    they are). `drop_member`: its items held for a group are taken out (only for a task that never reached the
+    tracker, or a detached one — a LINKED member stays in its group, so its group change never goes out alone).
+    Then every item held for the member's groups is released, so the rest is checked again (never stuck)."""
     keys = [
         r["group_key"]
         for r in conn.execute(
@@ -345,11 +353,18 @@ def release_groups_of_task(
             (connection_id, task_id),
         )
     ]
-    if drop:
+    if skip_refused:
         conn.execute(
             "UPDATE work_sync_outbox SET state = 'skipped', last_error_code = 'dismissed_by_operator', done_at = ? "
-            "WHERE connection_id = ? AND task_id = ? AND state = 'blocked'",
-            (at, connection_id, task_id),
+            "WHERE connection_id = ? AND task_id = ? AND state IN ('blocked', 'dead') "
+            "AND (last_error_code IS NULL OR last_error_code <> ?)",
+            (at, connection_id, task_id, GROUP_BLOCKED),
+        )
+    if drop_member:
+        conn.execute(
+            "UPDATE work_sync_outbox SET state = 'skipped', last_error_code = 'dismissed_by_operator', done_at = ? "
+            "WHERE connection_id = ? AND task_id = ? AND state = 'blocked' AND last_error_code = ?",
+            (at, connection_id, task_id, GROUP_BLOCKED),
         )
     for key in keys:
         conn.execute(
@@ -357,6 +372,18 @@ def release_groups_of_task(
             "WHERE connection_id = ? AND group_key = ? AND state = 'blocked' AND last_error_code = ?",
             (at, connection_id, key, GROUP_BLOCKED),
         )
+
+
+def refused_fields(conn: sqlite3.Connection, connection_id: str, task_id: str) -> set[str]:
+    """The fields of a task's items the tracker refused (blocked / dead, not held for a group)."""
+    names: set[str] = set()
+    for row in conn.execute(
+        "SELECT fields_json FROM work_sync_outbox WHERE connection_id = ? AND task_id = ? AND state IN ('blocked', "
+        "'dead') AND (last_error_code IS NULL OR last_error_code <> ?)",
+        (connection_id, task_id, GROUP_BLOCKED),
+    ):
+        names.update(loads(row["fields_json"], []))
+    return names
 
 
 def group_items(conn: sqlite3.Connection, connection_id: str, group_key: str) -> list[Row]:

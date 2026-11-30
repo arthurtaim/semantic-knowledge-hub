@@ -35,7 +35,8 @@ from app.work.service import WorkService
 
 FAKE_LABEL = "Тестовый трекер"
 PREVIEW_TTL_SECONDS = 900
-RESOLUTION_MARK = "__resolution__"  # a baseline value that differs from anything real: «this side changed»
+RESOLUTION_MARK = "__resolution__"
+_UNCHECKED = object()  # «no freshness check applies to this decision»  # a baseline value that differs from anything real: «this side changed»
 MAX_PREVIEW_ROWS = 2000
 
 Direction = Literal["bidirectional", "inbound_only", "outbound_only"]
@@ -1241,31 +1242,35 @@ class TrackerAdminService:
             verified = await self._remote(self._port(connection).get_task(body.remote_task_id))
             if verified.space_id != binding["remote_space_id"]:
                 raise ApiError(422, "invalid_action", "Задача находится в другом пространстве трекера.")
+        validated: Any = _UNCHECKED
         if row["kind"] == "field_conflict" and body.action in ("keep_local", "keep_remote", "dismiss"):
-            await self._ensure_fresh(row, binding, connection)
+            validated = await self._ensure_fresh(row, binding, connection)
         stamp = self._stamp()
 
-        def resolve(conn: sqlite3.Connection) -> None:
+        def resolve(conn: sqlite3.Connection) -> str | None:
             self._manage(conn, principal, binding["project_id"])
             current = tstore.get_conflict(conn, conflict_id)
             if current is None or current["state"] != "open":
                 raise ApiError(409, "conflict", "Конфликт уже закрыт.", {"reason": "closed"})
             link = tstore.get_link(conn, row["link_id"]) if row["link_id"] else None
+            if validated is not _UNCHECKED and link is not None and row["field"]:
+                task_now = work_store.get_task(conn, link["task_id"])
+                if task_now is None or local_values(task_now).get(str(row["field"])) != validated:
+                    return "stale"  # the SKH value changed after the freshness check: refuse, never overwrite
             self._apply_resolution(conn, binding, row, link, body, verified, stamp)
             task_id = link["task_id"] if link is not None else row["task_id"]
-            if task_id and body.action in (
-                "dismiss",
-                "retry",
-                "keep_local",
-                "keep_remote",
-                "link_remote",
-                "confirm_not_created",
-                "detach",
-            ):
-                # a decision on a member never leaves its groups stuck: dismiss takes it out, anything else lets the
-                # rest be checked again
+            if task_id:
+                if body.action == "dismiss" and link is not None:
+                    self._accept_as_is(conn, binding, link, row, stamp)
+                # a decision never leaves the member's groups stuck; only a task that never reached the tracker (or
+                # a detached one) leaves its groups — a linked member stays in, so its group change never goes alone
                 tstore.release_groups_of_task(
-                    conn, binding["connection_id"], task_id, stamp, drop=body.action in ("dismiss", "detach")
+                    conn,
+                    binding["connection_id"],
+                    task_id,
+                    stamp,
+                    skip_refused=body.action in ("dismiss", "detach"),
+                    drop_member=body.action == "detach" or (body.action == "dismiss" and link is None),
                 )
             tstore.close_conflict(
                 conn,
@@ -1289,17 +1294,24 @@ class TrackerAdminService:
                 outcome=body.action,
                 details={"kind": row["kind"], "field": row["field"]},
             )
+            return None
 
-        await asyncio.to_thread(self._write, resolve)
+        outcome = await asyncio.to_thread(self._write, resolve)
+        if outcome == "stale":
+            await self._ensure_fresh(row, binding, connection)  # refreshes the shown values and raises 409
+            raise ApiError(
+                409, "stale_conflict", "Значения изменились с момента показа — проверьте их и решите снова."
+            )
         return {
             "id": conflict_id,
             "state": "dismissed" if body.action == "dismiss" else "resolved",
             "action": body.action,
         }
 
-    async def _ensure_fresh(self, row: sqlite3.Row, binding: sqlite3.Row, connection: sqlite3.Row) -> None:
+    async def _ensure_fresh(self, row: sqlite3.Row, binding: sqlite3.Row, connection: sqlite3.Row) -> Any:
         """A field conflict is resolved only on the values the person saw: if either side changed meanwhile, the
-        item is refreshed with the current values and the decision is refused (409) — never applied to unseen data."""
+        item is refreshed with the current values and the decision is refused (409) — never applied to unseen data.
+        Returns the validated SKH value (re-checked inside the decision's transaction)."""
 
         def load(conn: sqlite3.Connection) -> tuple[Any, ...]:
             link = tstore.get_link(conn, row["link_id"]) if row["link_id"] else None
@@ -1309,14 +1321,14 @@ class TrackerAdminService:
                 if link is not None
                 else None
             )
-            return link, task, found
+            project = work_store.get_project(conn, binding["project_id"])
+            return link, task, found, project["timezone"] if project else "UTC"
 
-        link, task, found = await asyncio.to_thread(self._read, load)
+        link, task, found, tz = await asyncio.to_thread(self._read, load)
         if link is None or task is None or found is None or not row["field"] or not link["remote_task_id"]:
-            return
+            return _UNCHECKED
         snapshot = await self._remote(self._port(connection).get_task(link["remote_task_id"]))
-        allowed = frozenset(referenced_remote_fields(found[1]))
-        snapshot = snapshot.redacted(allowed)
+        snapshot = snapshot.redacted(frozenset(referenced_remote_fields(found[1])))
         field_name = str(row["field"])
         local_now = local_values(task).get(field_name)
         remote_now = remote_raw(snapshot, found[1]).get(field_name)
@@ -1329,8 +1341,17 @@ class TrackerAdminService:
                     c, link["id"], bounded_snapshot(snapshot), snapshot.fingerprint, stamp
                 ),
             )
-            return
-        refreshed = [{**shown, "field": field_name, "local": local_now, "remote": remote_now}]
+            return local_now
+        remote_as_local = project_inbound(snapshot, found[1], tz).values.get(field_name)
+        refreshed = [
+            {
+                **shown,
+                "field": field_name,
+                "local": local_now,
+                "remote": remote_now,
+                "remote_as_local": remote_as_local,
+            }
+        ]
 
         def refresh(conn: sqlite3.Connection) -> None:
             tstore.update_conflict_values(conn, row["id"], tstore.dumps(refreshed))
@@ -1344,6 +1365,35 @@ class TrackerAdminService:
             "stale_conflict",
             "Значения изменились с момента показа — проверьте их и решите снова.",
             {"values": refreshed},
+        )
+
+    def _accept_as_is(
+        self, conn: sqlite3.Connection, binding: sqlite3.Row, link: sqlite3.Row, row: sqlite3.Row, stamp: str
+    ) -> None:
+        """«Оставить как есть» on a linked task: the refused / conflicting fields are accepted as they are now (the
+        last common SKH value = the current one), and the current version counts as synced — nothing is re-sent until
+        one side changes again (no drift resend, no refusal loop)."""
+        task = work_store.get_task(conn, link["task_id"])
+        if task is None:
+            return
+        local = local_values(task)
+        fields = tstore.refused_fields(conn, binding["connection_id"], task["id"])
+        if row["field"]:
+            fields.add(str(row["field"]))
+        fresh = tstore.get_link(conn, link["id"])
+        assert fresh is not None
+        base_local, _ = tstore.baseline(fresh)
+        for name in fields:
+            if name in local:
+                base_local[name] = local[name]
+        tstore.update_link(
+            conn,
+            link["id"],
+            {
+                "last_common_local_json": tstore.dumps(base_local),
+                "last_local_version": int(task["version"]),
+                "updated_at": stamp,
+            },
         )
 
     def _apply_resolution(
