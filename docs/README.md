@@ -64,6 +64,8 @@
 |---|---|
 | [WORK_MANAGEMENT.md](WORK_MANAGEMENT.md) | Модель данных, планирование, права, производительность |
 | [WORK_CHAT_SKILLS.md](WORK_CHAT_SKILLS.md) | Навыки «Работы» в чате и «Создать задачу» |
+| [OPTIONAL_MODULES.md](OPTIONAL_MODULES.md) | Опциональные модули: ядро без модуля, установлен, включён; установка и удаление, независимые миграции, базы с исторической v5, откат, frontend |
+| [ADR_M11_OPTIONAL_TRACKER_EXTENSION.md](ADR_M11_OPTIONAL_TRACKER_EXTENSION.md) | ADR M11-A4: Tracker Sync как опциональный модуль, сохранение исторической миграции v5 |
 | [M11_TRACKER_SYNC_ARCHITECTURE.md](M11_TRACKER_SYNC_ARCHITECTURE.md) | M11: синхронизация задач с внешним трекером — архитектура, реализация M11-A, проверки T01–T24 (только тестовые трекеры, реальный не подключён) |
 | [M11_SBERTRACK_DISCOVERY.md](M11_SBERTRACK_DISCOVERY.md) | M11-B: что выяснить о конкретной установке SberTrack и куда это ляжет в коде |
 

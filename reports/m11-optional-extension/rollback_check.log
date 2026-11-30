@@ -1,0 +1,16 @@
+# rollback_check.py (M11-A4) — this revision (feature/m11-optional-tracker-extension) vs M11-A fc0a710 and pre-M11 1780a5c; 2026-11-30T13:35:16Z; local paths redacted
+{"step": "L1 M11-A makes a v5 file", "schema": 5, "sync": "48c081f54b354ae3", "work": "8d97570b7fe1081d", "links": 1, "task": "e3c9e4d323824c57bd257ab54d0387ae", "report": {"connection_id": "98fe8b03bdb4463693d36e17192fa171", "acquired": true, "stopped": null, "outbound": {"drift_queued": 0, "created": 1}, "inbound": {"stored": 0}}}
+{"step": "L2 this revision, core only, opens the v5 file", "schema": 5, "sync": "48c081f54b354ae3", "tasks": 1, "create": 201, "tracker_api": 404, "extensions": [["tracker_sync", "not_installed"]], "module_history": false}
+{"step": "L3 this revision, module enabled: adopts v5 and keeps syncing", "schema": 5, "origin": [["legacy_core_v5"]], "backups": [], "sync_before_tick": null, "connections": 1, "report": {"connection_id": "98fe8b03bdb4463693d36e17192fa171", "acquired": true, "stopped": null, "outbound": {"drift_queued": 0, "updated": 1}, "inbound": {"stored": 0}}, "badges": "linked"}
+{"step": "L4 M11-A opens the adopted file again", "outcome": "started", "schema": 5, "connections": 1, "tasks": 2}
+{"step": "L5 pre-M11 on the v5 file WITHOUT downgrade", "outcome": "WorkSchemaError: work.sqlite3 has schema v5, newer than this application (v4); restore the backup that matches this version or upgrade the application."}
+{"tool": "downgrade-tracker", "exit": 0, "output": "ожидают 0\nbackup → <scratch>/rb-a4/legacy.sqlite3.pre-downgrade-tracker-20261130T133500Z.bak; <scratch>/rb-a4/legacy.sqlite3: схема v4 (таблицы M11 удалены, данные задач не изменены)"}
+{"step": "L6 pre-M11 on the downgraded file", "outcome": "started", "schema": 4, "work_before_start": "3c6b4968f269370a", "tasks": 2, "leftovers": []}
+{"step": "N1 this revision makes a file with the module", "schema": 4, "sync": "56a9171027a96dff", "history": [["tracker_sync", 1, "applied"]], "report": {"connection_id": "06015dc79f7d499a8754440b05c71d54", "acquired": true, "stopped": null, "outbound": {"drift_queued": 0, "created": 1}, "inbound": {"stored": 0}}, "core_records": [1, 2, 3, 4]}
+{"step": "N2 M11-A on that file WITHOUT mark-legacy-v5", "outcome": "OperationalError: table tracker_connections already exists", "schema": 4}
+{"tool": "mark-legacy-v5", "exit": 0, "output": "backup → <scratch>/rb-a4/module.sqlite3.pre-mark-legacy-v5-20261130T133504Z.bak; <scratch>/rb-a4/module.sqlite3: схема v5 (записана историческая v5, таблицы и данные не изменены)"}
+{"step": "N3 M11-A on the marked file", "outcome": "started", "schema": 5, "sync": "56a9171027a96dff", "connections": 1}
+{"step": "C1 this revision core only", "schema": 4, "module_tables": []}
+{"step": "C2 pre-M11 on the core-only file", "outcome": "started", "schema": 4, "tasks": 1}
+{"step": "C3 M11-A on the core-only file", "outcome": "started", "schema": 5, "tasks": 1}
+{"result": "PASS"}

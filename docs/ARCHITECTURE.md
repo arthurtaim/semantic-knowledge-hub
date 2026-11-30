@@ -185,3 +185,16 @@ generation as FTS5 and the document graph; no graph database (ADR-051). Relation
 (`adapters/ai/discovery_protocol.py`), verifies every quote, keeps candidates and review events in a versioned
 app-state store and promotes accepted ones only as UPDATE drafts of the source documents (ADR-052, ADR-053). M8
 batches run the same rules across their files. Docs: `docs/ENTITY_GRAPH.md`, `docs/RELATIONSHIP_DISCOVERY.md`.
+
+## 14. Optional modules (M11-A4)
+
+The core (knowledge, assistant, documents, work management) runs with or without optional modules. A module is a
+separate installable package loaded only from the allowlisted registry `app/extensions/registry.py` (fixed module
+paths in code, never from configuration); the minimal contract (`app/extensions/contracts.py`) covers configuration
+checks, its own schema history inside `work.sqlite3` (`app/extensions/schema.py`, table `work_extension_schema`),
+API routers (registered when installed), activation when enabled (it may attach the generic `TaskWriteObserver` seam
+of WorkService — the outbox stays in the same SQLite transaction as the task change), start/stop and status, and the
+frontend slots reported by `GET /api/extensions`. The one module today is Tracker Sync
+(`backend/extensions/tracker_sync/`, M11). The historical core migration v5 of M11-A stays frozen in the core history
+for verification and is adopted by the module without DDL. Docs: `docs/OPTIONAL_MODULES.md`,
+`docs/ADR_M11_OPTIONAL_TRACKER_EXTENSION.md`.
