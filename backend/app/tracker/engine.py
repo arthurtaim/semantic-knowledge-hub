@@ -1470,7 +1470,7 @@ class SyncEngine:
                 conn, held, {"state": "pending", "next_attempt_at": stamp, "last_error_code": None}
             )
             for member in members:  # the unit passes now: the items its earlier preflight opened are settled
-                for item in tstore.open_conflicts_for_task(conn, member):
+                for item in tstore.open_conflicts_for_task(conn, run.cid, member):
                     if _from_preflight_of(item, groups):
                         tstore.close_conflict(
                             conn,
@@ -1721,7 +1721,9 @@ class SyncEngine:
                 for i in ids
             ]
         )
-        task_id = str(rows[0]["task_id"])
+        by_task: dict[str, list[str]] = {}
+        for item_id, row in zip(ids, rows, strict=True):
+            by_task.setdefault(str(row["task_id"]), []).append(item_id)
         attempts = max(int(r["attempts"]) for r in rows) + 1
         stamp = self._stamp()
         if attempts >= self.max_attempts:
@@ -1737,16 +1739,24 @@ class SyncEngine:
                         "lease_token": None,
                     },
                 )
-                self._conflict(
-                    conn,
-                    run,
-                    binding.id,
-                    kind="dead_letter",
-                    link=link,
-                    task_id=task_id,
-                    detail={"last_error": error.code, "outbox_ids": ids},
-                    outbox_id=ids[-1],
-                )
+                for task_id, own in by_task.items():
+                    # one item per task with its own rows and link: each decision acts on its own task only (a unit's
+                    # preflight read may dead-letter several members at once)
+                    own_link = (
+                        link
+                        if link is not None and link["task_id"] == task_id
+                        else tstore.link_for_task(conn, run.cid, task_id)
+                    )
+                    self._conflict(
+                        conn,
+                        run,
+                        binding.id,
+                        kind="dead_letter",
+                        link=own_link,
+                        task_id=task_id,
+                        detail={"last_error": error.code, "outbox_ids": own},
+                        outbox_id=own[-1],
+                    )
 
             await self._tx(run, dead)
             run.report.outbound["dead"] += 1

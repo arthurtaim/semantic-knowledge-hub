@@ -646,11 +646,12 @@ def open_conflicts_for_link(conn: sqlite3.Connection, link_id: str) -> list[Row]
     )
 
 
-def open_conflicts_for_task(conn: sqlite3.Connection, task_id: str) -> list[Row]:
+def open_conflicts_for_task(conn: sqlite3.Connection, connection_id: str, task_id: str) -> list[Row]:
     return list(
         conn.execute(
-            "SELECT * FROM tracker_conflicts WHERE task_id = ? AND state = 'open' ORDER BY created_at",
-            (task_id,),
+            "SELECT * FROM tracker_conflicts WHERE connection_id = ? AND task_id = ? AND state = 'open' "
+            "ORDER BY created_at",
+            (connection_id, task_id),
         )
     )
 

@@ -620,3 +620,75 @@ def test_p4_a_group_preflight_item_closes_itself_once_the_member_passes(tmp_path
     world.settle("conn-b")
     assert fake.task_count() == 3 and world.conflicts() == []
     assert world.conflicts("resolved")[0]["resolved_by"] == "system:tracker-sync"
+
+
+# --- audit round 5 ---------------------------------------------------------------------------------------------------
+def test_r1_a_unit_passing_on_one_connection_never_closes_another_connections_preflight_item(
+    tmp_path: Path,
+) -> None:
+    world = World(tmp_path)
+    a, b = FakeTrackerA(), FakeTrackerB()
+    world.connect("conn-a", a, FAKE_A_PROFILE)
+    world.connect("conn-b", b, FAKE_B_PROFILE)
+    _, ids = _plan(world, ["Первая", "Я" * 111])  # tracker A takes 180 characters, tracker B only 110
+    world.tick("conn-b")
+    world.clock.advance(1)
+    world.settle("conn-a")
+    world.settle("conn-b")
+    assert a.task_count() == 2 and b.task_count() == 0
+    [item] = world.conflicts()  # B's actionable item stays open: the pass on A says nothing about B
+    assert item["connection_id"] == "conn-b" and item["task_id"] == ids[1]
+
+
+def _preflight_read_dead_unit(tmp_path: Path) -> tuple[World, FakeTrackerB, list[str], dict[str, str]]:
+    world = World(tmp_path)
+    fake = FakeTrackerB()
+    world.connect("conn-b", fake, _b_with_plan())
+    ids = [
+        world.svc.create_task(
+            P, world.project, TaskCreate(title=f"T{i}", start_date=date(2026, 12, 7), duration_workdays=2)
+        ).id
+        for i in (1, 2, 3)
+    ]
+    world.settle("conn-b")
+    remote = {t: world.link(t, "conn-b")["remote_task_id"] for t in ids}
+    world.engine("worker-1", max_attempts=2)
+    _gantt(world, [(t, date(2026, 12, 21)) for t in ids], "gantt-apply-r2")
+    fake.faults.inject(
+        "get_task", errors.TemporarilyUnavailable("503", applied=False), times=99
+    )  # the preflight read
+    for _ in range(4):
+        world.tick("conn-b")
+        world.clock.advance(3600)
+    fake.faults.clear()
+    return world, fake, ids, remote
+
+
+def test_r2_a_preflight_read_dead_letter_is_one_item_per_member_and_retrying_them_sends_the_unit(
+    tmp_path: Path,
+) -> None:
+    world, fake, ids, remote = _preflight_read_dead_unit(tmp_path)
+    dead = [c for c in world.conflicts() if c["kind"] == "dead_letter"]
+    assert sorted(c["task_id"] for c in dead) == sorted(ids) and all(c["link_id"] for c in dead)
+    for item in dead:
+        asyncio.run(_admin(world, "conn-b").resolve_conflict(P, item["id"], ResolveRequest(action="retry")))
+    world.settle("conn-b")
+    assert {fake.state["tasks"][remote[t]]["fields"]["planned_start"] for t in ids} == {"2026-12-21"}
+    assert world.conflicts() == []
+
+
+def test_r2_dismissing_one_member_of_a_preflight_dead_letter_lets_the_rest_and_later_edits_go_out(
+    tmp_path: Path,
+) -> None:
+    world, fake, ids, remote = _preflight_read_dead_unit(tmp_path)
+    dead = {c["task_id"]: c for c in world.conflicts() if c["kind"] == "dead_letter"}
+    admin = _admin(world, "conn-b")
+    asyncio.run(admin.resolve_conflict(P, dead[ids[0]]["id"], ResolveRequest(action="dismiss")))
+    for t in ids[1:]:
+        asyncio.run(admin.resolve_conflict(P, dead[t]["id"], ResolveRequest(action="retry")))
+    world.settle("conn-b")
+    moved = {t for t in ids if fake.state["tasks"][remote[t]]["fields"]["planned_start"] == "2026-12-21"}
+    assert moved == set(ids[1:]) and world.conflicts() == []  # the dismissed member stays as is
+    _edit(world, ids[0], title="T1 правка")
+    world.settle("conn-b")
+    assert fake.state["tasks"][remote[ids[0]]]["fields"]["summary"] == "T1 правка"
