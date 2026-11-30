@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -30,13 +30,14 @@ from app.api import (
     template_apply,
     template_studio,
     templates,
-    tracker,
     work,
 )
+from app.api import extensions as extensions_api
 from app.api.features import feature_gate
 from app.config import InsecureConfigurationError, Settings, get_settings, security_violations
 from app.container import build_container, seed_work_links
 from app.errors import error_body, install_error_handlers, request_id_of
+from app.extensions.registry import Discovered, ExtensionHost, discover
 from app.middleware import CsrfGuardMiddleware, HostGuardMiddleware, RequestContextMiddleware
 
 logger = logging.getLogger("skh")
@@ -56,15 +57,21 @@ def configure_logging(level: str) -> None:
     quiet_http_client_logs()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, extensions: Sequence[Discovered] | None = None
+) -> FastAPI:
+    """`extensions`: the optional modules found (default: the allowlisted installed ones, `discover()`); tests of a
+    core-only installation pass `not_installed()`."""
     settings = settings or get_settings()
     quiet_http_client_logs()
-    problems = security_violations(settings)
+    discovered = list(extensions) if extensions is not None else discover()
+    problems = security_violations(settings, extensions=discovered)
     if problems:
         # Fail closed: refuse to start with a configuration that would expose demo mode.
         raise InsecureConfigurationError("; ".join(problems))
 
-    container = build_container(settings)
+    host = ExtensionHost(settings, discovered)
+    container = build_container(settings, extensions=host)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -84,11 +91,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.confluence_connector,
             counts,
         )
-        if container.tracker is not None:
-            container.tracker.start()  # M11 FAKE_ONLY background sync (TRACKER_SYNC=fake, interval > 0)
+        host.start()  # enabled optional modules only (e.g. Tracker Sync's FAKE_ONLY background loop)
         yield
-        if container.tracker is not None:
-            await container.tracker.stop()
+        await host.stop()
         container.close()
 
     app = FastAPI(
@@ -136,8 +141,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         template_apply.router,
         ai.router,
         work.router,
-        tracker.router,
+        extensions_api.router,
     ):
+        app.include_router(router)
+    for router in host.routers():  # installed optional modules (they answer «выключено» while disabled)
         app.include_router(router)
     # DEF-53: M8 / M9 / M10 can be switched off per stand; every route of a disabled feature answers 503.
     for router, feature in (

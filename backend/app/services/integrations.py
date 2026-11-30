@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.adapters.ai.base import AIProvider
@@ -12,7 +13,6 @@ from app.adapters.search.base import SearchProvider
 from app.adapters.tasks.base import TaskSystemAdapter
 from app.config import Settings
 from app.domain.models import IntegrationAccess, IntegrationsResponse, IntegrationStatus, IntegrationTarget
-from app.tracker.module import TrackerModule, disabled_status
 
 
 def gitlab_placeholder_status(settings: Settings) -> IntegrationStatus:
@@ -41,10 +41,11 @@ class IntegrationService:
         proposal_publisher: ProposalPublisher,
         confluence_publisher: ConfluencePublisher,
         tasks: TaskSystemAdapter,
-        tracker: TrackerModule | None = None,
+        extension_rows: Callable[[], list[IntegrationStatus]] = list,
     ) -> None:
         self._settings = settings
-        self._tracker = tracker
+        # Rows of installed optional modules (docs/OPTIONAL_MODULES.md); each module labels its own row.
+        self._extension_rows = extension_rows
         self._repository = repository
         self._search = search
         self._ai = ai
@@ -79,8 +80,6 @@ class IntegrationService:
                 return s.target_kind(s.confluence_mcp_url), "read"
             case "task_system":
                 return "local", self._tasks.access  # the built-in M6 module, never an external service
-            case "task_tracker_sync":
-                return "mock", "read_write"  # FAKE_ONLY synthetic trackers; a real tracker is never claimed
             case "confluence_publisher":
                 pub = self._confluence_publisher
                 if not pub.enabled:
@@ -100,7 +99,6 @@ class IntegrationService:
                 await self._proposal_publisher.status(),
                 await self._confluence_publisher.status(),
                 await self._tasks.status(),
-                self._tracker.status() if self._tracker is not None else disabled_status(),
             ]
         )
         now = datetime.now(UTC)
@@ -108,4 +106,6 @@ class IntegrationService:
         for item in items:
             target, access = self._labels(item)
             labelled.append(item.model_copy(update={"target": target, "access": access, "checked_at": now}))
+        for item in self._extension_rows():
+            labelled.append(item.model_copy(update={"checked_at": now}))
         return IntegrationsResponse(items=labelled, checked_at=now)

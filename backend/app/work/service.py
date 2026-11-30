@@ -116,7 +116,7 @@ PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 # A database row or a plain mapping with the same column names.
 RowLike = sqlite3.Row | Mapping[str, Any]
 TASK_SORTS = ("key", "title", "status", "priority", "start_date", "due_date", "updated_at", "sort_order")
-# M11: the ONLY task fields an external-tracker integration principal may set (owner decision 9.1). Hierarchy, FS,
+# The ONLY task fields an integration principal (an optional module, e.g. Tracker Sync) may set (owner decision 9.1). FS,
 # milestones, locks, estimates, ordering and archiving stay with people — imported data cannot widen this.
 INTEGRATION_TASK_FIELDS = frozenset(
     {"title", "description", "status", "priority", "assignee_id", "start_date", "end_exclusive", "due_date"}
@@ -443,7 +443,7 @@ class WorkService:
         observer: TaskWriteObserver | None = None,
     ) -> None:
         self._database = db
-        # M11 seam (app/work/observer.py): None unless TRACKER_SYNC is enabled — then behaviour is unchanged.
+        # The optional-module seam (app/work/observer.py): None unless a module is enabled — behaviour is then unchanged.
         self.observer = observer
         self.gate = gate
         self.directory = AssigneeDirectory(operator)
@@ -554,8 +554,9 @@ class WorkService:
     def _authorize_integration(
         self, conn: sqlite3.Connection, principal: WorkPrincipal, project_id: str, hidden: str
     ) -> None:
-        """M11: an integration principal sees ONLY projects its connection is actively bound to (else «not found»,
-        like any project a principal may not see)."""
+        """An integration principal sees ONLY projects its module's observer authorizes (Tracker Sync: an active
+        binding of its connection) — else «not found», like any project a principal may not see. No observer (no
+        module enabled) → refused."""
         if self.observer is None or not self.observer.authorize(conn, principal, project_id):
             raise _not_found(hidden)
 

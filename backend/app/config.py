@@ -10,13 +10,17 @@ import ipaddress
 import os
 import re
 import ssl
+from collections.abc import Sequence
 from functools import cached_property
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from app.extensions.registry import Discovered
 
 _DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -253,9 +257,10 @@ class Settings(BaseSettings):
     # A consistent backup of work.sqlite3 before any schema migration of an existing database.
     work_backup_on_migrate: bool = True
 
-    # --- M11: synchronisation with an EXTERNAL task tracker (docs/M11_TRACKER_SYNC_ARCHITECTURE.md) ---------------
-    # disabled (default): no observer, no worker, nothing changes · fake: synthetic «Тестовый трекер A/B» only
-    # (FAKE_ONLY). There is deliberately no value for a real tracker in M11-A (REAL_API_NOT_CONNECTED).
+    # --- Optional module Tracker Sync (docs/OPTIONAL_MODULES.md, docs/M11_TRACKER_SYNC_ARCHITECTURE.md) -------------
+    # Read only by the module (package `skh_tracker_sync`); the core acts on TRACKER_SYNC only to refuse the start when
+    # it enables a module that is not installed. disabled (default): no observer, no worker, no schema change ·
+    # fake: synthetic «Тестовый трекер A/B» only (FAKE_ONLY). There is deliberately no value for a real tracker.
     tracker_sync: Literal["disabled", "fake"] = "disabled"
     # Background sync interval in the backend process (fake mode); 0 = only the operator's «Синхронизировать сейчас».
     tracker_sync_interval_seconds: float = Field(default=30.0, ge=0, le=3600)
@@ -456,23 +461,9 @@ def running_in_container() -> bool:
     )
 
 
-def _tracker_violations(settings: Settings) -> list[str]:
-    """M11 (owner, 2026-11-30): the guard blocks ENABLING the tracker sync on an unsuitable public stand — with
-    TRACKER_SYNC=disabled the application starts and works exactly as before."""
-    if settings.tracker_sync == "disabled":
-        return []
-    problems: list[str] = []
-    if settings.work_public_exposure:
-        problems.append(
-            "TRACKER_SYNC=fake запрещён на публичном стенде (WORK_PUBLIC_EXPOSURE=true): синхронизация с трекером "
-            "не даёт новых полномочий публичному демо. Оставьте TRACKER_SYNC=disabled."
-        )
-    if settings.task_system == "disabled":
-        problems.append("TRACKER_SYNC требует модуль задач (TASK_SYSTEM=native).")
-    return problems
-
-
-def security_violations(settings: Settings, *, in_container: bool | None = None) -> list[str]:
+def security_violations(
+    settings: Settings, *, in_container: bool | None = None, extensions: Sequence[Discovered] | None = None
+) -> list[str]:
     """Return human-readable reasons why this configuration must not start (fail closed)."""
     problems: list[str] = []
     container = running_in_container() if in_container is None else in_container
@@ -550,7 +541,11 @@ def security_violations(settings: Settings, *, in_container: bool | None = None)
                 "CONFLUENCE_WEB_BASE_URL должен быть https-адресом с хостом из CONFLUENCE_LINK_HOSTS."
             )
     problems.extend(_profile_violations(settings))
-    problems.extend(_tracker_violations(settings))
+    # Optional modules (docs/OPTIONAL_MODULES.md): an installed one checks its own settings (e.g. Tracker Sync is
+    # never enabled on a public stand); one the configuration enables but that is not installed refuses the start.
+    from app.extensions.registry import ExtensionHost, discover
+
+    problems.extend(ExtensionHost(settings, extensions if extensions is not None else discover()).problems())
     problems.extend(_publisher_violations(settings))
     problems.extend(_gitlab_write_violations(settings))
     problems.extend(_claude_cli_violations(settings))

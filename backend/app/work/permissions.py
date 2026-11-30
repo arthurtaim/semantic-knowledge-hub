@@ -26,8 +26,9 @@ Two layers, both server-side:
 
 Neither layer ever reads a role, actor or user id from a request body, query or header.
 
-M11 (docs/M11_TRACKER_SYNC_ARCHITECTURE.md §2, owner decision 9.1): a third, MACHINE principal — the integration
-principal of ONE external-tracker connection — exists only when the sync worker builds it on the server
+An optional module (docs/OPTIONAL_MODULES.md; today Tracker Sync, docs/M11_TRACKER_SYNC_ARCHITECTURE.md §2, owner
+decision 9.1) may act through a third, MACHINE principal — the integration principal of ONE external connection. It
+exists only when the module's worker builds it on the server
 (`WorkPrincipal.integration`); no HTTP dependency ever sets it. It may only `create_task` / `edit_task`, only in the
 `local_operator` and `membership` modes (never read-only, never the shared-login demo stand), and WorkService
 additionally requires an ACTIVE binding of that connection to the project (`TaskWriteObserver.authorize`). The rules

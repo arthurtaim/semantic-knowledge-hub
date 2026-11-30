@@ -16,6 +16,13 @@ COPY backend/requirements.lock /app/requirements.lock
 RUN pip install --require-hashes -r /app/requirements.lock
 
 COPY backend/app /app/app
+# Optional module Tracker Sync (docs/OPTIONAL_MODULES.md): part of the image by default (importable from /app, still
+# TRACKER_SYNC=disabled); `--build-arg SKH_TRACKER_SYNC=off` builds a core-only image — the package is then ABSENT,
+# not merely switched off. Its test kit is never shipped.
+ARG SKH_TRACKER_SYNC=on
+COPY backend/extensions/tracker_sync/skh_tracker_sync /app/skh_tracker_sync
+RUN rm -f /app/skh_tracker_sync/testing.py \
+    && if [ "$SKH_TRACKER_SYNC" = "off" ]; then rm -rf /app/skh_tracker_sync; fi
 # Synthetic fixtures only — seeded into the (empty) workspace volume on first start.
 COPY fixtures/knowledge /app/fixtures/knowledge
 # Synthetic mock Confluence corpus (M5.6.2) — used only when CONFLUENCE_CONNECTOR=mock.
