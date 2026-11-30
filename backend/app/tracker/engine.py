@@ -1764,7 +1764,7 @@ class SyncEngine:
         final = await self._read_after_write(run, created)
         await self._settle_create(run, binding, unit, task, link_id, final, plan.sent, ids)
         run.report.outbound["created"] += 1
-        if plan.target_state is not None or any(i.field == "status" for i in plan.issues):
+        if plan.action is not None or any(i.field == "status" for i in plan.issues):
             # created in the initial state; the status step (or the reason it is impossible) is planned against the
             # remote's real state by the ordinary update path — never assumed to be in sync
             link = await self._read(lambda c: tstore.get_link(c, link_id))
