@@ -128,6 +128,9 @@ test.describe("«Внешний трекер» (FAKE_ONLY)", () => {
     const key = await createProject(page.request, "TRC");
     const connection = await bindViaApi(page.request, key, "fake_b");
     await createTask(page.request, key, { title: "Сразу готово", status: "done" });
+    // the first tick creates the task in the tracker's initial state; the status step is its own outbox item
+    // (ADR §12.11, audit round 4, P1) and is planned — here refused by the workflow — on the next tick
+    await call(page.request, "POST", `/api/tracker/connections/${connection}/sync`);
     await call(page.request, "POST", `/api/tracker/connections/${connection}/sync`);
     await openPanel(page, key);
     const panel = page.locator("#tracker-panel");
