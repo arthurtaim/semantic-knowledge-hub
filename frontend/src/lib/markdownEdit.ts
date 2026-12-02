@@ -56,6 +56,27 @@ function insertBlock(text: string, at: number, block: string, select: [number, n
   };
 }
 
+export interface BlockInsertion {
+  /** Where the text is inserted (nothing is removed). */
+  at: number;
+  /** The block with the line breaks it needs around it. */
+  insert: string;
+  /** The caret right after the block. */
+  caret: number;
+}
+
+/**
+ * How to insert a block (a table from the table editor) at the caret — or after the selected lines — on its own
+ * lines, with blank lines around it; the caret ends right after the block.
+ */
+export function blockInsertion(text: string, start: number, end: number, block: string): BlockInsertion {
+  const from = Math.max(0, Math.min(start, end, text.length));
+  const to = Math.min(Math.max(start, end), text.length);
+  const at = to === from ? from : lineRange(text, from, to)[1];
+  const result = insertBlock(text, at, block, [block.length, block.length]);
+  return { at, insert: result.text.slice(at, at + result.text.length - text.length), caret: result.selectionStart };
+}
+
 export function applyMarkdown(action: MarkdownAction, text: string, start: number, end: number): EditResult {
   const from = Math.max(0, Math.min(start, end, text.length));
   const to = Math.min(Math.max(start, end), text.length);

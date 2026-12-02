@@ -106,7 +106,7 @@ test("E2E-06/07 create a proposal and review the diff; the source stays unchange
   await page.goto("/proposals/new?document=SEM-STD-001");
   const editor = page.getByLabel(/Текст документа/);
   await editor.fill((await editor.inputValue()) + "\nДобавлено правило E2E-06.\n");
-  await page.getByLabel("Причина изменения").fill("E2E-06: новое правило оформления");
+  await page.getByLabel("Причина изменения", { exact: true }).fill("E2E-06: новое правило оформления");
   await page.getByRole("button", { name: "Создать предложение" }).click();
 
   await expect(page.getByRole("heading", { name: "Этапы предложения" })).toBeVisible();
