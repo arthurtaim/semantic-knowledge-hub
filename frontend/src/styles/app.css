@@ -3299,6 +3299,23 @@ h1 a:hover {
   text-align: left;
 }
 
+/* GFM column alignment (`:---`, `:---:`, `---:`): the server renders it as classes (no inline styles survive the
+   sanitizer). */
+.prose th.md-align-left,
+.prose td.md-align-left {
+  text-align: left;
+}
+
+.prose th.md-align-center,
+.prose td.md-align-center {
+  text-align: center;
+}
+
+.prose th.md-align-right,
+.prose td.md-align-right {
+  text-align: right;
+}
+
 /* Narrow screens: a wide table scrolls inside its own box instead of widening the page. */
 @media screen and (max-width: 860px) {
   .prose table {
@@ -7023,51 +7040,72 @@ a.fact-item__title:hover {
   margin: 0;
 }
 
-.view-toggle {
-  display: none;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--bg-hover);
+/* The workspace's view («Текст» / «Текст и просмотр» / «Просмотр») and «Развернуть редактор»
+   (components/MarkdownWorkspace.tsx). */
+.md-workspace__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
 
-.view-toggle button {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 0 var(--space-3);
-  min-height: var(--control-height-sm);
-  color: var(--text-secondary);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  cursor: pointer;
+.md-workspace__expand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.view-toggle button:focus-visible {
-  outline-offset: 1px;
+.md-workspace__hint {
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
 
-.view-toggle button[aria-pressed="true"] {
-  background: var(--bg-raised);
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-
+/* Text and preview: one column, or two with the splitter between them. The panes have a bounded height and scroll
+   independently — the textarea inside itself, the preview in its own frame; the page does not grow with the text. */
 .authoring__panes {
+  --md-splitter: 1rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  height: clamp(28rem, calc(100vh - var(--toolbar-height) - 8rem), 80rem);
+  height: clamp(28rem, calc(100dvh - var(--toolbar-height) - 8rem), 80rem);
+}
+
+.authoring__panes[data-mode="split"] {
+  grid-template-columns: minmax(0, var(--md-split-left, 1fr)) var(--md-splitter) minmax(0, var(--md-split-right, 1fr));
+}
+
+/* The hidden pane stays in the document: the text, its selection and undo history survive every switch. */
+.authoring__panes[data-mode="edit"] .authoring__preview,
+.authoring__panes[data-mode="preview"] .authoring__source {
+  display: none;
+}
+
+.authoring__panes.is-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .authoring__source,
 .authoring__preview {
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.authoring__source .wikilink-field {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Both panes are labelled the same way, so the toolbar and the preview start on one line. */
 .authoring__source > label,
 .authoring__pane-label {
+  flex: none;
   font-size: var(--fs-small);
   font-weight: 500;
   color: var(--text-secondary);
@@ -7075,9 +7113,58 @@ a.fact-item__title:hover {
   line-height: 1.55;
 }
 
+/* The splitter: a quiet rule with a grip, accent while hovered, focused or dragged. */
+.md-splitter {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: var(--radius-control);
+}
+
+.md-splitter::before {
+  content: "";
+  width: 1px;
+  height: 100%;
+  background: var(--line-strong);
+}
+
+.md-splitter::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.375rem;
+  height: 2.5rem;
+  margin: -1.25rem 0 0 -0.1875rem;
+  border: 1px solid var(--line-field);
+  border-radius: 999px;
+  background: var(--bg-surface);
+}
+
+.md-splitter:hover::before,
+.md-splitter:focus-visible::before,
+.is-resizing > .md-splitter::before {
+  width: 2px;
+  background: var(--accent);
+}
+
+.md-splitter:hover::after,
+.md-splitter:focus-visible::after,
+.is-resizing > .md-splitter::after {
+  border-color: var(--accent);
+}
+
+.md-splitter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
 /* The toolbar is the top strip of the text field: one outline, 1px rules between commands, no nested boxes. */
 .md-toolbar {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
@@ -7107,21 +7194,48 @@ a.fact-item__title:hover {
   outline-offset: 0;
 }
 
+/* The textarea fills its pane and scrolls inside itself (its height is the pane's, not the text's). */
 .authoring__textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  resize: none;
+  overflow: auto;
   border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-  min-height: 32rem;
 }
 
+/* The preview scrolls in its own frame. Text wraps (a long word or URL too); a wide table or code block scrolls
+   sideways inside its own box instead of being clipped. */
 .authoring__prose {
-  max-height: 36rem;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
+  overflow-wrap: anywhere;
   padding: var(--space-5);
+}
+
+.authoring__prose table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.authoring__prose table,
+.authoring__prose pre {
+  overflow-wrap: normal;
+}
+
+.authoring__prose th,
+.authoring__prose td {
+  min-width: 4rem;
 }
 
 /* Not a box: a ruled placeholder level with the toolbar. */
 .authoring__preview-empty {
+  flex: none;
   margin: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -7192,25 +7306,6 @@ a.fact-item__title:hover {
   line-height: 1;
 }
 
-@media (max-width: 1279.98px) {
-  .view-toggle {
-    display: inline-flex;
-  }
-
-  .authoring__panes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .authoring__panes[data-view="source"] .authoring__preview,
-  .authoring__panes[data-view="preview"] .authoring__source {
-    display: none;
-  }
-
-  .authoring__prose {
-    max-height: none;
-  }
-}
-
 @media (max-width: 700px) {
   .authoring__grid {
     grid-template-columns: minmax(0, 1fr);
@@ -7220,13 +7315,320 @@ a.fact-item__title:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .authoring__textarea {
-    min-height: 22rem;
-  }
-
   .authoring__prose {
     padding: var(--space-4);
   }
+}
+
+/* ---------- Editors: expandable fields, editor dialogs, the expanded workspace, the table editor ---------- */
+
+/* A prose field (components/ui/ExpandableTextarea.tsx): grows with the text up to its max rows (set inline), then
+   scrolls; the author can drag its height. Under it: the length counter and «Развернуть». */
+.expandable {
+  min-width: 0;
+}
+
+.expandable__field {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  overflow-wrap: break-word;
+}
+
+.expandable__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-3);
+  margin-top: 2px;
+}
+
+.expandable__count {
+  margin-right: auto;
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.expandable__count--near {
+  color: var(--status-draft-text);
+}
+
+.expandable__expand {
+  color: var(--text-secondary);
+}
+
+.expandable-dialog__field {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  resize: none;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* Editor dialogs (components/ui/Dialog.tsx): above the expanded editor (65), below «Есть несохранённые изменения» (70). */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--scrim);
+  animation: layer-fade var(--duration-fast) var(--ease-out);
+}
+
+.modal__dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(60rem, 100%);
+  max-height: 90vh;
+  max-height: 90dvh;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-popover);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-popover);
+  animation: layer-in var(--duration-panel) var(--ease-out);
+}
+
+.modal__dialog:focus {
+  outline: none;
+}
+
+.modal__dialog--large {
+  width: min(80vw, 80rem);
+  height: 70vh;
+  height: 70dvh;
+  min-height: min(24rem, 100%);
+}
+
+.modal__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.modal__title {
+  margin: 0;
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  overflow-wrap: anywhere;
+}
+
+.modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  overflow: auto;
+}
+
+.modal__foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.modal__foot .expandable__count {
+  margin-right: auto;
+}
+
+/* Phones: a dialog is the whole screen. */
+@media (max-width: 599.98px) {
+  .modal {
+    padding: 0;
+  }
+
+  .modal__dialog,
+  .modal__dialog--large {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .modal__head,
+  .modal__body,
+  .modal__foot {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* «Развернуть редактор»: the same workspace element over the whole window, above the sidebar and the page toolbar;
+   the page behind it does not scroll. */
+html.is-editor-expanded,
+html.is-editor-expanded body {
+  overflow: hidden;
+}
+
+.md-workspace.md-workspace--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.md-workspace--expanded .authoring__workspace-head {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.md-workspace--expanded .authoring__panes {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.md-workspace--expanded .authoring__frontmatter {
+  display: none;
+}
+
+/* The change editor expanded: its text area (Markdown or the whole source with YAML) takes the free height. */
+.change-editor__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.change-editor.md-workspace--expanded .wikilink-field {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.change-editor.md-workspace--expanded .editor__source {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  resize: none;
+}
+
+.change-editor.md-workspace--expanded .change-editor__meta {
+  flex: none;
+}
+
+@media (max-width: 599.98px) {
+  .md-workspace.md-workspace--expanded {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .md-workspace__hint {
+    display: none;
+  }
+}
+
+/* The table editor (components/TableEditorDialog.tsx): buttons for the current cell, a grid of fields with the
+   header row apart, a short note on merged cells. */
+.table-editor__intro,
+.table-editor__note {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.table-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.table-editor__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.table-editor__align[aria-pressed="true"] {
+  background: var(--bg-selected);
+  border-color: var(--line-field);
+}
+
+.table-editor__scroll {
+  flex: 0 1 auto;
+  min-height: 6rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.table-editor__grid {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.table-editor__grid td,
+.table-editor__grid th {
+  padding: 0;
+  border: 1px solid var(--line);
+}
+
+.table-editor__grid .table-editor__row-label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table-editor__grid .table-editor__cell {
+  min-width: 9rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.table-editor__grid .table-editor__cell[data-align="center"] {
+  text-align: center;
+}
+
+.table-editor__grid .table-editor__cell[data-align="right"] {
+  text-align: right;
+}
+
+.table-editor__head-row td {
+  background: var(--bg-subtle);
+  border-bottom: 2px solid var(--line-strong);
+}
+
+.table-editor__grid .table-editor__head-row .table-editor__cell {
+  font-weight: 600;
+}
+
+.table-editor__grid .table-editor__cell.is-current {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.table-editor__grid .table-editor__cell:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--focus-ring);
 }
 
 /* ---------- «Пустой документ» and «Применить шаблон» ---------- */

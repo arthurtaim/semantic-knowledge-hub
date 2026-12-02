@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type {
@@ -35,9 +35,11 @@ import { AiSourcesPanel } from "./AiSourcesPanel";
 import { ApplyTemplatePanel } from "./ApplyTemplate";
 import { ErrorState, Notice } from "./Feedback";
 import { MarkdownToolbar } from "./MarkdownToolbar";
+import { EditorModeControl, ExpandEditorButton, Splitter, useEditorLayout, useExpandedEditor } from "./MarkdownWorkspace";
 import { SafeHtml } from "./SafeHtml";
 import { SECTION_HINT, SectionSelect } from "./SectionSelect";
 import { buttonClass } from "./ui/Button";
+import { ExpandableTextarea } from "./ui/ExpandableTextarea";
 import { StatusStamp } from "./StatusStamp";
 import { TemplateVersionNotice } from "./TemplateVersionNotice";
 import { UnsavedChangesGuard } from "./UnsavedChangesGuard";
@@ -258,14 +260,19 @@ export function DocumentEditor({
   const [previousBody, setPreviousBody] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(initial.pathEdited);
-  const [view, setView] = useState<"source" | "preview">("source");
+  // «Текст» / «Текст и просмотр» / «Просмотр», the split ratio (remembered), «Развернуть редактор».
+  const layout = useEditorLayout();
+  const workspaceRef = useRef<HTMLElement>(null);
+  const panesRef = useRef<HTMLDivElement>(null);
+  const editorView = useExpandedEditor(workspaceRef);
+  const [resizing, setResizing] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
   const seq = useRef(0);
   const inFlight = useRef(false);
   const idRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLInputElement>(null);
-  const reasonRef = useRef<HTMLInputElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   const pathRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
@@ -369,7 +376,7 @@ export function DocumentEditor({
     else if (missing.id) focusLater(idRef);
     else if (requireReason && reasonInvalid) focusLater(reasonRef);
     else if (missing.body) {
-      setView("source");
+      layout.showText();
       focusLater(bodyRef);
     }
   }
@@ -851,12 +858,12 @@ export function DocumentEditor({
           </div>
           <div className="field field--wide">
             <label htmlFor="doc-summary">Описание</label>
-            <textarea
+            <ExpandableTextarea
               id="doc-summary"
+              label="Описание"
               value={fields.summary}
-              onChange={(e) => update("summary", e.target.value)}
+              onValueChange={(value) => update("summary", value)}
               maxLength={1000}
-              rows={2}
               aria-invalid={invalid(summaryMessages)}
               aria-describedby={describedBy("doc-summary", summaryMessages)}
               placeholder="Одно-два предложения: о чём документ"
@@ -867,11 +874,12 @@ export function DocumentEditor({
             <label htmlFor="doc-reason">
               Причина / цель документа <span aria-hidden="true">*</span>
             </label>
-            <input
+            <ExpandableTextarea
               id="doc-reason"
               ref={reasonRef}
+              label="Причина / цель документа"
               value={fields.reason}
-              onChange={(e) => update("reason", e.target.value)}
+              onValueChange={(value) => update("reason", value)}
               maxLength={2000}
               required
               minLength={3}
@@ -936,20 +944,29 @@ export function DocumentEditor({
 
       {aiResult ? <AiSourcesPanel result={aiResult} /> : null}
 
-      <section className="authoring__workspace" aria-labelledby="text-title">
+      {/* Expanded, the same section covers the window (a modal view of the page): nothing is remounted. */}
+      <section
+        ref={workspaceRef}
+        className={`authoring__workspace md-workspace${editorView.expanded ? " md-workspace--expanded" : ""}`}
+        aria-labelledby="text-title"
+        role={editorView.expanded ? "dialog" : undefined}
+        aria-modal={editorView.expanded ? true : undefined}
+        onKeyDown={editorView.onKeyDown}
+      >
         <div className="authoring__workspace-head">
           <h2 id="text-title">Текст документа</h2>
-          <div className="view-toggle" role="group" aria-label="Показать">
-            <button type="button" aria-pressed={view === "source"} onClick={() => setView("source")}>
-              Текст
-            </button>
-            <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>
-              Просмотр
-            </button>
+          <div className="md-workspace__controls">
+            <EditorModeControl layout={layout} />
+            <ExpandEditorButton editor={editorView} />
           </div>
         </div>
-        <div className="authoring__panes" data-view={view}>
-          <div className="authoring__source">
+        <div
+          ref={panesRef}
+          className={`authoring__panes${resizing ? " is-resizing" : ""}`}
+          data-mode={layout.mode}
+          style={{ "--md-split-left": `${layout.ratio}fr`, "--md-split-right": `${100 - layout.ratio}fr` } as CSSProperties}
+        >
+          <div className="authoring__source" id="doc-source-pane">
             <label htmlFor="doc-body">
               Текст в формате Markdown <span aria-hidden="true">*</span>
             </label>
@@ -961,12 +978,20 @@ export function DocumentEditor({
               value={fields.body}
               onValueChange={(value) => update("body", value)}
               spellCheck={false}
-              rows={24}
               aria-invalid={invalid(bodyMessages)}
               aria-describedby={describedBy("doc-body", bodyMessages)}
             />
             <FieldNotes id="doc-body" messages={bodyMessages} />
           </div>
+          {layout.mode === "split" ? (
+            <Splitter
+              ratio={layout.ratio}
+              onRatio={layout.setRatio}
+              container={panesRef}
+              controls="doc-source-pane"
+              onDragging={setResizing}
+            />
+          ) : null}
           <section className="authoring__preview" aria-labelledby="preview-label">
             <p className="authoring__pane-label" id="preview-label">
               Предпросмотр
