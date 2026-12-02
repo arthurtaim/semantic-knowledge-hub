@@ -66,6 +66,11 @@ _ALLOWED_ATTRIBUTES = {
     "ol": {"start"},
 }
 _ALLOWED_URL_SCHEMES = {"http", "https", "mailto"}
+# GFM column alignment (`:---`, `:---:`, `---:`) as one of three fixed classes on table cells — the parser's
+# `style="text-align:…"` never reaches the HTML; nothing else may set a class on th/td (docs/DOCUMENT_TABLES.md).
+_ALIGN_CLASSES = {"left": "md-align-left", "center": "md-align-center", "right": "md-align-right"}
+_ALLOWED_CLASSES = {"th": set(_ALIGN_CLASSES.values()), "td": set(_ALIGN_CLASSES.values())}
+_TEXT_ALIGN_RE = re.compile(r"^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$")
 _DOC_LINK_RE = re.compile(r"^(?:\./)?([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\.md(#[\w-]*)?$")
 
 
@@ -258,6 +263,22 @@ class _SafeRenderer(RendererHTML):
         tokens[idx].attrSet("id", registry.assign(_inline_plain(inline).strip()))
         return self.renderToken(tokens, idx, options, env)
 
+    def _aligned_cell(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+        token = tokens[idx]
+        style = token.attrGet("style")
+        if style is not None:
+            match = _TEXT_ALIGN_RE.match(str(style))
+            token.attrs.pop("style", None)
+            if match:
+                token.attrSet("class", _ALIGN_CLASSES[match.group(1)])
+        return self.renderToken(tokens, idx, options, env)
+
+    def th_open(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+        return self._aligned_cell(tokens, idx, options, env)
+
+    def td_open(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+        return self._aligned_cell(tokens, idx, options, env)
+
     def image(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
         alt = html.escape(_inline_plain(tokens[idx]) or "без подписи")
         return f'<span class="md-image-placeholder">[Изображение: {alt}]</span>'
@@ -300,6 +321,7 @@ def render_html(body: str, resolve: WikiResolver | None = None) -> str:
         tags=_ALLOWED_TAGS,
         attributes=_ALLOWED_ATTRIBUTES,
         url_schemes=_ALLOWED_URL_SCHEMES,
+        allowed_classes=_ALLOWED_CLASSES,
         link_rel="noopener noreferrer nofollow",
         strip_comments=True,
     )
