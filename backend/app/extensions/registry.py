@@ -119,7 +119,9 @@ class ExtensionHost:
                 continue
             schema = extension.schema()
             if schema is not None:
-                apply_extension_schema(work.db, schema)
+                apply_extension_schema(
+                    work.db, schema, backup_before_migrate=self.settings.work_backup_on_migrate
+                )
             self._runtimes[extension.id] = extension.activate(
                 ExtensionContext(settings=self.settings, work=work)
             )

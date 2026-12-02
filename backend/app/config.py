@@ -261,7 +261,9 @@ class Settings(BaseSettings):
     # Read only by the module (package `skh_tracker_sync`); the core acts on TRACKER_SYNC only to refuse the start when
     # it enables a module that is not installed. disabled (default): no observer, no worker, no schema change ·
     # fake: synthetic «Тестовый трекер A/B» only (FAKE_ONLY). There is deliberately no value for a real tracker.
-    tracker_sync: Literal["disabled", "fake"] = "disabled"
+    # The VALUES belong to the module (it refuses a mode it does not have at start), so a new mode — e.g. a real adapter
+    # later — needs no core change; the core only keeps the value a plain token.
+    tracker_sync: str = Field(default="disabled", pattern=r"^[a-z][a-z0-9_]{0,31}$")
     # Background sync interval in the backend process (fake mode); 0 = only the operator's «Синхронизировать сейчас».
     tracker_sync_interval_seconds: float = Field(default=30.0, ge=0, le=3600)
     # Where the synthetic trackers keep their own state (one file per connection; never inside work.sqlite3).

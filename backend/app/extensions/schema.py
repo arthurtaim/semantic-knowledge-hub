@@ -124,6 +124,50 @@ def _recorded(conn: sqlite3.Connection, schema: ExtensionSchema) -> int:
     return version
 
 
+def _tables_upto(schema: ExtensionSchema, version: int) -> set[str]:
+    names: set[str] = set()
+    for migration in schema.migrations:
+        if migration.version > version:
+            break
+        for statement in migration.statements:
+            match = _CREATE_TABLE_RE.match(statement)
+            if match:
+                names.add(match.group(1))
+    return names
+
+
+def _missing_tables(conn: sqlite3.Connection, schema: ExtensionSchema, version: int) -> list[str]:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return sorted(_tables_upto(schema, version) - tables)
+
+
+def module_problems(conn: sqlite3.Connection, schema: ExtensionSchema) -> list[str]:
+    """What makes the module's recorded schema unusable in this file (`work_db verify` and the start both ask)."""
+    recorded = _recorded(conn, schema)
+    if recorded == 0:
+        return []
+    missing = _missing_tables(conn, schema, recorded)
+    return [f"модуль {schema.component} v{recorded}: нет таблиц {', '.join(missing)}"] if missing else []
+
+
+def _check_recorded_tables(conn: sqlite3.Connection, schema: ExtensionSchema, recorded: int) -> None:
+    """A recorded history must come with its tables — never run the module over a schema that is not there."""
+    missing = _missing_tables(conn, schema, recorded)
+    if not missing:
+        return
+    if set(missing) == _tables_upto(schema, recorded):
+        raise WorkSchemaError(
+            f"work.sqlite3 records the module {schema.component} at v{recorded}, but none of its tables exist (e.g. a "
+            "rollback tool of another application version dropped them); the file holds no data of the module. Stop "
+            f"the backend and run `python -m app.tools.work_db forget-module {schema.component} --yes`, then start "
+            "again: the module's schema is created anew."
+        )
+    raise WorkSchemaError(
+        f"work.sqlite3 records the module {schema.component} at v{recorded}, but its tables {', '.join(missing)} are "
+        "missing; restore the backup made before they were removed — nothing is re-created silently."
+    )
+
+
 def _legacy_present(conn: sqlite3.Connection, schema: ExtensionSchema) -> bool:
     legacy = schema.legacy
     if legacy is None:
@@ -188,11 +232,14 @@ def apply_extension_schema(
     report = ExtensionSchemaReport(component=schema.component)
     with db.read() as conn:
         current = _recorded(conn, schema)
+        if current > 0:
+            _check_recorded_tables(conn, schema, current)
         adopt = current == 0 and _legacy_present(conn, schema)
         start = schema.legacy.adopted_version if adopt and schema.legacy is not None else current
         pending = [m for m in schema.migrations if m.version > start]
-        has_data = int(conn.execute("PRAGMA user_version").fetchone()[0]) > 0
-    if pending and has_data and backup_before_migrate:
+    if (
+        pending and not db.created and backup_before_migrate
+    ):  # a file created by this very start holds nothing yet
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         target = db.path.with_name(
             f"{db.path.name}.pre-{schema.component}-v{pending[-1].version}-{stamp}.bak"

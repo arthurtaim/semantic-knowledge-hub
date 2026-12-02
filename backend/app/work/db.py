@@ -99,6 +99,7 @@ class WorkDatabase:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.backups: list[Path] = []
+        self.created = False  # the file was created (empty) by THIS open: nothing in it needs a backup yet
         self._migrate(backup_before_migrate)
 
     # --- units of work -------------------------------------------------------------------------------------------
@@ -138,6 +139,7 @@ class WorkDatabase:
             if str(mode).lower() != "wal":
                 logger.warning("work db: journal_mode=%s (WAL unavailable on this filesystem)", mode)
             current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            self.created = current == 0
             if current > MAX_KNOWN_VERSION:
                 raise WorkSchemaError(
                     f"work.sqlite3 has schema v{current}, newer than this application (v{MAX_KNOWN_VERSION}); "

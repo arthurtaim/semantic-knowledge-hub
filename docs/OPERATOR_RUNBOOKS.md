@@ -129,6 +129,9 @@ file that already records v5 opens as it is; a file whose tables the module crea
 `python -m app.tools.work_db mark-legacy-v5 --yes` first (records the historical v5, no DDL). (4) The synthetic
 trackers' own state is in `TRACKER_FAKE_STATE_DIR` (one JSON file per connection) and can simply be deleted.
 Verified on disposable copies with the real previous revisions: `reports/m11-optional-extension/rollback_check.py`.
+If the M11-A tool dropped the tables of a file the newer version had already used, the module's own history stays
+behind: the enabled module then refuses to start (the core still works with `TRACKER_SYNC=disabled`); stop the backend
+and run `python -m app.tools.work_db forget-module tracker_sync --yes` (refuses while any of its tables exists).
 
 **Note for a stand rollback.** A stand that ran M11-A (v5 recorded) or had the module enabled needs step (2) before a
 rollback to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`), or the previous version

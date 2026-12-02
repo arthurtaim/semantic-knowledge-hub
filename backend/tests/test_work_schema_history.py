@@ -18,6 +18,7 @@ from app.extensions.schema import (
     LegacyAdoption,
     apply_extension_schema,
     installed_version,
+    module_problems,
 )
 from app.work import migrations
 from app.work.db import WorkDatabase, WorkSchemaError, schema_version, verify_database
@@ -151,6 +152,7 @@ DEMO = ExtensionSchema(
 
 def test_an_extension_schema_is_applied_once_beside_the_core_and_backed_up_first(tmp_path: Path) -> None:
     path = tmp_path / "work.sqlite3"
+    WorkDatabase(path)  # a file from an earlier start (a file created by this start is not backed up: DEF-4)
     db = WorkDatabase(path)
     report = apply_extension_schema(db, DEMO)
     assert report.applied == [1, 2] and report.adopted == [] and report.backup is not None
@@ -238,3 +240,55 @@ def test_adoption_refuses_a_v5_record_whose_tables_are_missing(tmp_path: Path) -
     conn.close()
     with pytest.raises(WorkSchemaError, match="tracker_previews"):
         apply_extension_schema(WorkDatabase(path), LEGACY)  # never re-created silently, never declared fine
+
+
+# --- audit M11-A4 ---------------------------------------------------------------------------------------------------
+def _drop_demo_tables(path: Path) -> None:
+    conn = sqlite3.connect(path)
+    conn.execute("DROP TABLE demo_ext_items")
+    conn.execute("DROP TABLE demo_ext_tags")
+    conn.commit()
+    conn.close()
+
+
+def test_def1_a_recorded_module_history_without_its_tables_refuses_instead_of_running(tmp_path: Path) -> None:
+    """E.g. an older application's rollback tool dropped the tables but not `work_extension_schema`."""
+    path = tmp_path / "work.sqlite3"
+    apply_extension_schema(WorkDatabase(path), DEMO)
+    _drop_demo_tables(path)
+    with pytest.raises(WorkSchemaError, match="forget-module demo_ext"):
+        apply_extension_schema(WorkDatabase(path), DEMO)
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE demo_ext_items (id TEXT PRIMARY KEY, title TEXT NOT NULL)"
+    )  # only one of two back
+    conn.commit()
+    conn.close()
+    with pytest.raises(WorkSchemaError, match="demo_ext_tags"):
+        apply_extension_schema(WorkDatabase(path), DEMO)
+
+
+def test_def1_module_problems_name_the_missing_tables(tmp_path: Path) -> None:
+    path = tmp_path / "work.sqlite3"
+    db = WorkDatabase(path)
+    apply_extension_schema(db, DEMO)
+    with db.read() as conn:
+        assert module_problems(conn, DEMO) == []
+    _drop_demo_tables(path)
+    with db.read() as conn:
+        assert module_problems(conn, DEMO) == ["модуль demo_ext v2: нет таблиц demo_ext_items, demo_ext_tags"]
+
+
+def test_def4_a_database_created_in_this_start_is_not_backed_up_and_the_switch_is_honoured(
+    tmp_path: Path,
+) -> None:
+    fresh = WorkDatabase(tmp_path / "fresh.sqlite3")
+    assert apply_extension_schema(fresh, DEMO).backup is None  # nothing to protect yet
+    existing_path = tmp_path / "existing.sqlite3"
+    WorkDatabase(existing_path)
+    reopened = WorkDatabase(existing_path)  # a file from an earlier start
+    off = apply_extension_schema(reopened, DEMO, backup_before_migrate=False)
+    assert off.applied == [1, 2] and off.backup is None
+    other = tmp_path / "other.sqlite3"
+    WorkDatabase(other)
+    assert apply_extension_schema(WorkDatabase(other), DEMO).backup is not None

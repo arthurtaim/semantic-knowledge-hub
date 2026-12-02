@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 from skh_tracker_sync import store as tstore
 from skh_tracker_sync.mapping import local_values
 
@@ -136,8 +136,10 @@ def test_owner_req5_enabling_m11_on_a_public_stand_is_refused(
         create_app(settings_factory(work_public_exposure=True, **FAKE))
     with pytest.raises(InsecureConfigurationError, match="TASK_SYSTEM"):
         create_app(settings_factory(task_system="disabled", **FAKE))
-    with pytest.raises(ValidationError):
-        settings_factory(tracker_sync="real")  # no real adapter exists in M11-A
+    with pytest.raises(InsecureConfigurationError, match="TRACKER_SYNC=real"):
+        create_app(
+            settings_factory(tracker_sync="real")
+        )  # no real adapter exists: the module refuses the start
 
 
 # --- FAKE_ONLY labels and status (T24) --------------------------------------------------------------------------------
@@ -298,3 +300,14 @@ def test_the_module_routes_declare_their_actions(client_factory: Factory) -> Non
     assert readable <= set(seen) and len(seen) >= 15
     for key, actions in seen.items():
         assert actions == ({Action.view_tasks} if key in readable else {Action.manage_tracker_sync}), key
+
+
+def test_def2_the_module_owns_its_modes_and_refuses_one_it_does_not_have(
+    settings_factory: Callable[..., Settings],
+) -> None:
+    """A new mode (e.g. a real adapter later) needs no core change: the core takes the value, the module judges it."""
+    settings = settings_factory(tracker_sync="real")  # the core accepts any well-formed value
+    with pytest.raises(InsecureConfigurationError, match="TRACKER_SYNC=real"):
+        create_app(settings)
+    with pytest.raises(ValueError):
+        settings_factory(tracker_sync="Real Tracker!")  # still a plain, well-formed token

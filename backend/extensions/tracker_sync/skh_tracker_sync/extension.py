@@ -23,6 +23,11 @@ if TYPE_CHECKING:
     from skh_tracker_sync.module import TrackerModule
 
 
+# The modes this module version knows (the core does not: it passes TRACKER_SYNC through). A real adapter would add
+# its own mode here, with its own settings declared by the module — never by the core.
+MODES = ("disabled", "fake")
+
+
 class TrackerSyncExtension:
     id = "tracker_sync"
     title = "Синхронизация с внешними трекерами"
@@ -38,6 +43,11 @@ class TrackerSyncExtension:
         if settings.tracker_sync == "disabled":
             return []
         problems: list[str] = []
+        if settings.tracker_sync not in MODES:
+            return [
+                f"TRACKER_SYNC={settings.tracker_sync}: у модуля Tracker Sync {self.version} такого режима нет "
+                f"(есть: {', '.join(MODES)}). Реальный трекер не подключён."
+            ]
         if settings.work_public_exposure:
             problems.append(
                 "TRACKER_SYNC=fake запрещён на публичном стенде (WORK_PUBLIC_EXPOSURE=true): синхронизация с трекером "

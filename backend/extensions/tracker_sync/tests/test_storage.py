@@ -57,7 +57,9 @@ def _core_database(path: Path) -> WorkDatabase:
     project = svc.create_project(P, ProjectCreate(key="OLD", title="Проект до модуля"))
     svc.create_task(P, project.id, TaskCreate(title="Задача до модуля"))
     assert schema_version(path) == 4
-    return db
+    return WorkDatabase(
+        path
+    )  # opened again, as by a later start (a file created by this start is not backed up)
 
 
 def _legacy_v5_database(path: Path) -> None:
@@ -216,3 +218,16 @@ def test_mark_legacy_v5_refuses_a_file_without_the_module_schema(tmp_path: Path)
     _core_database(path)
     assert work_db.main(["--db", str(path), "mark-legacy-v5", "--yes"]) == 1
     assert schema_version(path) == 4
+
+
+def test_def5_mark_legacy_v5_never_lowers_a_newer_core_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "work.sqlite3"
+    apply_extension_schema(_core_database(path), SCHEMA)
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version = 6")  # a future core migration v6 on top of the module's tables
+    conn.close()
+    monkeypatch.setattr(work_db, "LATEST_VERSION", 6)  # as the application that will ship core v6
+    assert work_db.main(["--db", str(path), "mark-legacy-v5", "--yes"]) == 1
+    assert schema_version(path) == 6

@@ -36,7 +36,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*", "claude_worker*"]
 
 [tool.pytest.ini_options]
-# the core suite, then the optional module Tracker Sync (skipped by a core-only run: see `make core-only-check`)
+# the core suite, then the optional module Tracker Sync (not collected where its package is absent: extensions/conftest.py)
 testpaths = ["tests", "extensions/tracker_sync/tests"]
 addopts = "-q"
 markers = ["live: read-only tests against a configured TEST environment; skipped unless SKH_LIVE_TESTS=1"]

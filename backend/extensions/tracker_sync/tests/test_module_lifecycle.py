@@ -172,3 +172,52 @@ def test_an_enabled_module_adopts_a_legacy_v5_database_and_keeps_syncing_it(
     assert client.post(f"/api/tracker/connections/{cid}/sync").status_code == 200
     assert _remote_title(client, task_id) == "После перехода на модуль"
     _stop(client)
+
+
+def test_def1_tables_dropped_by_an_older_rollback_tool_refuse_the_start_until_forget_module(
+    settings_factory: Callable[..., Settings], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The M11-A `downgrade-tracker` drops the tables and the v5 record but knows nothing of `work_extension_schema`."""
+    from app.work.db import WorkSchemaError
+
+    enabled = settings_factory(**FAKE)
+    path = enabled.work_state_file
+    client = _start(enabled)
+    project = client.post("/api/projects", json={"key": "DROP", "title": "Откат старым инструментом"}).json()
+    task_id = client.post(f"/api/projects/{project['key']}/tasks", json={"title": "Задача"}).json()["id"]
+    _bind_and_export(client, project["id"], "fake_a", task_id)
+    _stop(client)
+    conn = sqlite3.connect(path)  # exactly what the M11-A tool does: tables and core v5 record gone
+    for table in ("tracker_sync_events", "tracker_worker_leases", "tracker_ignored_remote", "tracker_previews",
+                  "tracker_remote_snapshots", "tracker_conflicts", "tracker_checkpoints", "tracker_inbox",
+                  "work_sync_outbox", "tracker_task_links", "tracker_mapping_profiles", "tracker_project_bindings",
+                  "tracker_connections"):  # fmt: skip
+        conn.execute(f"DROP TABLE {table}")
+    conn.commit()
+    conn.close()
+
+    assert work_db.main(["--db", str(path), "verify"]) == 1  # the tool sees the broken module schema
+    assert "нет таблиц" in capsys.readouterr().out
+    with pytest.raises(WorkSchemaError, match="forget-module tracker_sync"):
+        _start(enabled)  # fail closed at start — never 500s on every task write later
+    client = _start(settings_factory())  # disabled (B): the core works on this file
+    assert (
+        client.post(f"/api/projects/{project['key']}/tasks", json={"title": "Ядро работает"}).status_code
+        == 201
+    )
+    _stop(client)
+    assert work_db.main(["--db", str(path), "forget-module", "tracker_sync"]) == 2  # needs --yes
+    assert work_db.main(["--db", str(path), "forget-module", "tracker_sync", "--yes"]) == 0
+    client = _start(enabled)  # the module's schema is created anew
+    assert (
+        client.post(f"/api/projects/{project['key']}/tasks", json={"title": "Снова с модулем"}).status_code
+        == 201
+    )
+    assert client.get("/api/tracker/status").json()["connections"] == []
+    _stop(client)
+
+
+def test_forget_module_refuses_while_its_tables_exist(settings_factory: Callable[..., Settings]) -> None:
+    enabled = settings_factory(**FAKE)
+    _stop(_start(enabled))
+    assert work_db.main(["--db", str(enabled.work_state_file), "forget-module", "tracker_sync", "--yes"]) == 1

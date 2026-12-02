@@ -10,6 +10,8 @@
                                                         # (back to a pre-M11 application; data kept in a backup)
     python -m app.tools.work_db mark-legacy-v5 --yes    # STOP THE BACKEND FIRST; a file whose Tracker Sync tables
                                                         # the optional module created → openable by the M11-A app
+    python -m app.tools.work_db forget-module tracker_sync --yes  # STOP THE BACKEND FIRST; drops ONLY an orphaned
+                                                        # module history whose tables are all gone (none exist)
 
 Tracker Sync is an optional module (docs/OPTIONAL_MODULES.md); its tables are the historical core v5 of M11-A. This
 tool knows them from the core's own (unchanged) history — it never imports the module.
@@ -20,14 +22,15 @@ tool knows them from the core's own (unchanged) history — it never imports the
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.extensions.schema import EXTENSION_SCHEMA_TABLE
-from app.work.db import WorkDatabase, backup_database, schema_version, verify_database
+from app.extensions.schema import EXTENSION_SCHEMA_TABLE, ExtensionSchema, module_problems
+from app.work.db import WorkDatabase, WorkSchemaError, backup_database, schema_version, verify_database
 from app.work.migrations import LATEST_VERSION, LEGACY_TRACKER_V5, LEGACY_V5_TABLES
 from app.work.seed import seed_demo
 
@@ -72,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     downgrade.add_argument("--yes", action="store_true", help="confirm: the backend is stopped")
     marker = sub.add_parser("mark-legacy-v5")
     marker.add_argument("--yes", action="store_true", help="confirm: the backend is stopped")
+    forget = sub.add_parser("forget-module")
+    forget.add_argument("component")
+    forget.add_argument("--yes", action="store_true", help="confirm: the backend is stopped")
     args = parser.parse_args(argv)
     path: Path = args.db or _default_db()
 
@@ -86,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         for component, version, origin in _modules(path):
             print(f"модуль {component}: схема v{version} ({origin})")
+        problems += _module_problems(path)
         for problem in problems:
             print(f"ПРОБЛЕМА: {problem}")
         return 1 if problems else 0
@@ -94,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{path}: schema v{schema_version(path)}" + (f"; backup {db.backups[0]}" if db.backups else ""))
         return 0
     if args.command == "verify":
-        problems = verify_database(path)
+        problems = verify_database(path) + _module_problems(path)
         print("ok" if not problems else "\n".join(problems))
         return 1 if problems else 0
     if args.command == "backup":
@@ -138,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         return _downgrade_tracker(path, confirmed=args.yes)
     if args.command == "mark-legacy-v5":
         return _mark_legacy_v5(path, confirmed=args.yes)
+    if args.command == "forget-module":
+        return _forget_module(path, args.component, confirmed=args.yes)
     return 2  # pragma: no cover - argparse enforces the choices
 
 
@@ -158,6 +167,102 @@ def _modules(path: Path) -> list[tuple[str, int, str]]:
         return [(str(r[0]), int(r[1]), str(r[2])) for r in rows]
     finally:
         conn.close()
+
+
+def _installed_schemas() -> dict[str, ExtensionSchema]:
+    """Schemas of the installed optional modules (the allowlisted registry; absent modules are simply missing)."""
+    from app.extensions.registry import discover
+
+    found: dict[str, ExtensionSchema] = {}
+    for item in discover():
+        schema = item.extension.schema() if item.extension is not None else None
+        if schema is not None:
+            found[schema.component] = schema
+    return found
+
+
+def _module_problems(path: Path) -> list[str]:
+    if not path.is_file():
+        return []
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    problems: list[str] = []
+    try:
+        for schema in _installed_schemas().values():
+            try:
+                problems.extend(module_problems(conn, schema))
+            except WorkSchemaError as exc:  # an edited or newer module history
+                problems.append(str(exc))
+    finally:
+        conn.close()
+    return problems
+
+
+def _module_tables(component: str) -> set[str] | None:
+    """The tables a module's schema creates: from the installed package, or — for Tracker Sync — from the core's own
+    history (its v1 is the historical v5). None: unknown here."""
+    schema = _installed_schemas().get(component)
+    if schema is not None:
+        names: set[str] = set()
+        for migration in schema.migrations:
+            for statement in migration.statements:
+                match = re.match(r"^\s*CREATE TABLE (\w+)", statement, re.IGNORECASE)
+                if match:
+                    names.add(match.group(1))
+        return names
+    return set(LEGACY_V5_TABLES) if component == TRACKER_COMPONENT else None
+
+
+def _forget_module(path: Path, component: str, *, confirmed: bool) -> int:
+    """Drops a module's schema HISTORY when none of its tables exist (e.g. a rollback tool of another application
+    version dropped them): the next start with the module enabled then creates its schema anew. Never touches a
+    table; refuses while any of the module's tables is still there."""
+    if not confirmed:
+        print("forget-module удаляет записи истории схемы модуля: остановите backend и повторите с --yes")
+        return 2
+    if not path.is_file():
+        print(f"{path}: нет базы")
+        return 1
+    tables = _module_tables(component)
+    if tables is None:
+        print(f"{path}: модуль {component} не установлен и неизвестен этому инструменту — ничего не изменено")
+        return 1
+    conn = sqlite3.connect(path)
+    try:
+        present = sorted(t for t in tables if _has_table(conn, t))
+        rows = (
+            conn.execute(
+                f"SELECT COUNT(*) FROM {EXTENSION_SCHEMA_TABLE} WHERE component = ?",  # noqa: S608
+                (component,),
+            ).fetchone()[0]
+            if _has_table(conn, EXTENSION_SCHEMA_TABLE)
+            else 0
+        )
+    finally:
+        conn.close()
+    if present:
+        print(f"{path}: таблицы модуля {component} есть ({', '.join(present[:3])}…) — история не удаляется")
+        return 1
+    if rows == 0:
+        print(f"{path}: истории модуля {component} нет — нечего удалять")
+        return 0
+    keep = path.with_name(f"{path.name}.pre-forget-{component}-{_stamp()}.bak")
+    backup_database(path, keep)
+    conn = sqlite3.connect(path, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(f"DELETE FROM {EXTENSION_SCHEMA_TABLE} WHERE component = ?", (component,))  # noqa: S608
+            if conn.execute(f"SELECT COUNT(*) FROM {EXTENSION_SCHEMA_TABLE}").fetchone()[0] == 0:  # noqa: S608
+                conn.execute(f"DROP TABLE {EXTENSION_SCHEMA_TABLE}")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+    print(f"backup → {keep}; {path}: история модуля {component} удалена ({rows} записей), таблицы не тронуты")
+    return 0
 
 
 def _tracker_state(conn: sqlite3.Connection) -> tuple[bool, int]:
@@ -274,9 +379,11 @@ def _mark_legacy_v5(path: Path, *, confirmed: bool) -> int:
         if legacy:
             print(f"{path}: v5 уже записана — файл открывается приложением M11-A без изменений")
             return 0
-        if version != LATEST_VERSION or module != 1:
+        if (
+            version != LEGACY_TRACKER_V5.version - 1 or module != 1
+        ):  # exactly core v4: never lower a newer core
             print(
-                f"{path}: нужна схема ядра v{LATEST_VERSION} и модуль {TRACKER_COMPONENT} v1 "
+                f"{path}: нужна схема ядра v{LEGACY_TRACKER_V5.version - 1} и модуль {TRACKER_COMPONENT} v1 "
                 f"(сейчас ядро v{version}, модуль v{module}) — отметка не ставится"
             )
             return 1
