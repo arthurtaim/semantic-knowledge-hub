@@ -13,8 +13,10 @@
     python -m app.tools.work_db forget-module tracker_sync --yes  # STOP THE BACKEND FIRST; drops ONLY an orphaned
                                                         # module history whose tables are all gone (none exist)
 
-Tracker Sync is an optional module (docs/OPTIONAL_MODULES.md); its tables are the historical core v5 of M11-A. This
-tool knows them from the core's own (unchanged) history — it never imports the module.
+Tracker Sync is an optional module (docs/OPTIONAL_MODULES.md); its tables are the historical core v5 of M11-A, which
+this tool knows from the core's own (unchanged) history, so downgrade-tracker and mark-legacy-v5 work without the
+module. `verify`, `status` and `forget-module` also check the schemas of INSTALLED modules through the allowlisted
+registry (`app.extensions.registry.discover`), which imports them; an absent module is simply skipped.
 
 `--db PATH` overrides WORK_STATE_PATH. Never prints task content. Exit: 0 ok, 1 problems, 2 usage.
 """
