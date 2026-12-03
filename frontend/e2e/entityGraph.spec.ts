@@ -22,6 +22,7 @@ title: Синтетический датасет ${u}
 type: dataset
 status: approved
 owner: demo-team
+importance: t3
 tags: [demo]
 entities:
   - key: ${DATASET}
@@ -38,6 +39,7 @@ title: Синтетический поток ${u}
 type: integration
 status: approved
 owner: demo-team
+importance: t3
 tags: [demo]
 ---
 # Поток ${u}

@@ -61,6 +61,8 @@ async function writeWithLink(page: Page): Promise<void> {
 }
 
 async function save(page: Page, reason: string): Promise<void> {
+  // A NEW document goes to review only with an importance level a person chose (docs/DOCUMENT_SCHEMA.md).
+  await page.getByLabel("Уровень важности").selectOption("t3");
   await page.getByLabel(/^Причина \/ цель документа/).fill(reason);
   await page.getByRole("button", { name: "Сохранить черновик" }).click();
   await expect(page).toHaveURL(/draft=[0-9a-f]{32}/);

@@ -29,7 +29,7 @@ async function mergedDocument(page: Page, request: APIRequestContext, title: str
     headers: API_HEADERS,
     data: {
       template_id: "architecture",
-      metadata: { id, title, owner: "semantic-team", status: "approved" },
+      metadata: { id, title, owner: "semantic-team", status: "approved", importance: "t2" },
       body: `# ${title}\n\nТекст для публикации, **важное** правило.\n\n${skeleton}`,
       reason: "E2E: документ для публикации",
     },
