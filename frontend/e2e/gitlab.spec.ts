@@ -17,7 +17,7 @@ async function createReadyProposal(page: Page, docId: string, line: string): Pro
   await page.goto(`/proposals/new?document=${docId}`);
   const editor = page.getByLabel(/Текст документа/);
   await editor.fill((await editor.inputValue()) + `\n${line}\n`);
-  await page.getByLabel("Причина изменения").fill(`E2E: ${line}`);
+  await page.getByLabel("Причина изменения", { exact: true }).fill(`E2E: ${line}`);
   await page.getByRole("button", { name: "Создать предложение" }).click();
   await expect(page.getByRole("heading", { name: "Этапы предложения" })).toBeVisible();
   await page.getByRole("button", { name: "Отметить «Готово к ревью»" }).click();

@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback"
 import { StatusStamp } from "../components/StatusStamp";
 import { useBeforeUnloadGuard } from "../components/UnsavedChangesGuard";
 import { PageToolbar } from "../components/shell/PageToolbar";
+import { ExpandableTextarea } from "../components/ui/ExpandableTextarea";
 import { AUTHORING_ERROR_TITLE, PROPOSAL_STATUS_LABEL } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
@@ -247,10 +248,11 @@ function ProposalEditor({ doc, basis, basisProblem, previousDraft, onReload }: E
       <form className="editor__form" onSubmit={submit}>
         <ChangeContentEditor value={content} onChange={setContent} />
         <label htmlFor="reason">Причина изменения</label>
-        <input
+        <ExpandableTextarea
           id="reason"
+          label="Причина изменения"
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onValueChange={setReason}
           maxLength={2000}
           required
           minLength={3}
@@ -402,10 +404,11 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
       <form className="editor__form" onSubmit={save}>
         <ChangeContentEditor value={content} onChange={setContent} />
         <label htmlFor="reason">Причина изменения</label>
-        <input
+        <ExpandableTextarea
           id="reason"
+          label="Причина изменения"
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onValueChange={setReason}
           maxLength={2000}
           required
           minLength={3}

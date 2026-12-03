@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { frontMatterSummary, splitFrontMatter } from "../lib/frontMatter";
 import { pluralRu } from "../lib/labels";
 import { MarkdownToolbar } from "./MarkdownToolbar";
+import { ExpandEditorButton, useExpandedEditor } from "./MarkdownWorkspace";
 import { WikiLinkTextarea } from "./WikiLinkTextarea";
 
 interface Props {
@@ -12,31 +13,44 @@ interface Props {
 
 /**
  * Editor of a CHANGE proposal without YAML in the way: the author edits the Markdown body (toolbar, `[[`
- * links); the metadata block is kept byte for byte and shown as a read-only summary. Advanced users can
- * switch to the whole source text with the YAML header.
+ * links, the table editor); the metadata block is kept byte for byte and shown as a read-only summary. Advanced
+ * users can switch to the whole source text with the YAML header. «Развернуть редактор» lays the same editor over
+ * the whole window (there is no preview of a change here: the proposal page shows the diff).
  */
 export function ChangeContentEditor({ value, onChange }: Props) {
   const [source, setSource] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const editorView = useExpandedEditor(workspaceRef);
   const { frontMatter, body } = splitFrontMatter(value);
   const summary = frontMatterSummary(frontMatter);
 
   return (
-    <div className="change-editor">
+    <div
+      ref={workspaceRef}
+      className={`change-editor md-workspace${editorView.expanded ? " md-workspace--expanded" : ""}`}
+      role={editorView.expanded ? "dialog" : undefined}
+      aria-modal={editorView.expanded ? true : undefined}
+      aria-labelledby={editorView.expanded ? "change-editor-label" : undefined}
+      onKeyDown={editorView.onKeyDown}
+    >
       <div className="change-editor__head">
-        <label htmlFor={source ? "content-source" : "content"}>
+        <label htmlFor={source ? "content-source" : "content"} id="change-editor-label">
           {source ? "Исходный текст с метаданными (YAML)" : "Текст документа"}
         </label>
-        {frontMatter ? (
-          <button
-            type="button"
-            className="button button--quiet change-editor__toggle"
-            aria-pressed={source}
-            onClick={() => setSource((on) => !on)}
-          >
-            {source ? "Вернуться к тексту без YAML" : "Показать исходный текст с YAML"}
-          </button>
-        ) : null}
+        <div className="change-editor__tools">
+          {frontMatter ? (
+            <button
+              type="button"
+              className="button button--quiet change-editor__toggle"
+              aria-pressed={source}
+              onClick={() => setSource((on) => !on)}
+            >
+              {source ? "Вернуться к тексту без YAML" : "Показать исходный текст с YAML"}
+            </button>
+          ) : null}
+          <ExpandEditorButton editor={editorView} />
+        </div>
       </div>
 
       {source ? (

@@ -87,7 +87,7 @@ test("AC-08..AC-10: propose, inspect diff, reject and mark ready without touchin
     const editor = page.getByLabel(/Текст документа/);
     const raw = await editor.inputValue();
     await editor.fill(raw.replace("4. Authorized team members decide whether to merge.", "4. Authorized reviewers decide whether to merge."));
-    await page.getByLabel("Причина изменения").fill(`E2E ${decision}`);
+    await page.getByLabel("Причина изменения", { exact: true }).fill(`E2E ${decision}`);
     await page.getByRole("button", { name: "Создать предложение" }).click();
 
     const diff = page.getByRole("table", { name: "Изменения построчно" });

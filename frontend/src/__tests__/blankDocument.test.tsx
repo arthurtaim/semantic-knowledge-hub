@@ -231,8 +231,9 @@ describe("Editor of a draft without a template", () => {
     await waitFor(() => expect(body.value).toContain("См. [[SEM-ARCH-001|Архитектура слоя]]"));
     expect(listbox).not.toBeInTheDocument();
 
-    // preview mode
-    await userEvent.click(screen.getByRole("button", { name: "Просмотр" }));
+    // preview mode («Текст» / «Текст и просмотр» / «Просмотр» is a segmented control: radio buttons)
+    await userEvent.click(screen.getByRole("radio", { name: "Просмотр" }));
+    expect(screen.getByRole("radio", { name: "Просмотр" })).toBeChecked();
     expect(await screen.findByText("Предпросмотр документа", {}, AFTER_CHECK)).toBeInTheDocument();
 
   });
