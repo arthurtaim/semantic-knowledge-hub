@@ -25,6 +25,7 @@ from app.domain.doc_tree import (
     document_systems,
     needs_attention,
 )
+from app.domain.importance import IMPORTANCE_VALUES, UNDEFINED_FILTER, importance_rank
 from app.domain.markdown import render_html, truncate
 from app.domain.models import (
     DocStatus,
@@ -50,7 +51,7 @@ from app.services.retrieval import RankedHit, RetrievalService
 MAX_LIST_MATCHES = 1000
 
 
-SortOrder = Literal["relevance", "title", "updated", "status"]
+SortOrder = Literal["relevance", "title", "updated", "status", "importance"]
 _STATUS_RANK = {DocStatus.approved: 0, DocStatus.in_review: 1, DocStatus.draft: 2, DocStatus.deprecated: 3}
 
 
@@ -61,6 +62,9 @@ class DocumentQuery:
     page: int = 1
     size: int = 20
     sort: SortOrder | None = None  # None: relevance with a query, section/title order without
+    # Importance levels to keep (`t1`…`t4`, `none` = «Не определён»); None: no filter. Applied to the reader's own
+    # matches after ranking, so it never changes the relevance order (app/domain/importance.py).
+    importances: frozenset[str] | None = None
 
 
 def sort_documents(docs: list[DocumentRecord], order: SortOrder | None) -> list[DocumentRecord]:
@@ -78,6 +82,9 @@ def sort_documents(docs: list[DocumentRecord], order: SortOrder | None) -> list[
         return dated + sorted(undated, key=lambda d: (d.title.lower(), d.id))
     if order == "status":
         return sorted(docs, key=lambda d: (_STATUS_RANK[d.status], d.title.lower(), d.id))
+    if order == "importance":
+        # «По важности»: T1 → T2 → T3 → T4 → «Не определён», ties by title.
+        return sorted(docs, key=lambda d: (importance_rank(d.importance), d.title.lower(), d.id))
     return docs  # relevance / default: keep the incoming order
 
 
@@ -97,6 +104,11 @@ def linked_document_counts(snapshot: KnowledgeSnapshot) -> dict[str, int]:
             if target_key != key:  # a backlink never comes from the document itself
                 linked[target_key].add(key)
     return {key: len(ids) for key, ids in linked.items()}
+
+
+def matches_importance(doc: DocumentRecord, wanted: frozenset[str] | None) -> bool:
+    """The catalog's importance filter: `t1`…`t4`, and `none` for a document without a (valid) level."""
+    return wanted is None or (doc.importance or UNDEFINED_FILTER) in wanted
 
 
 def owner_missing(doc: DocumentRecord) -> bool:
@@ -234,6 +246,7 @@ class KnowledgeService:
             link_count=link_count,
             summary=doc.summary if with_summary else None,
             systems=systems,
+            importance=doc.importance,
         )
 
     @staticmethod
@@ -260,11 +273,15 @@ class KnowledgeService:
             ordered: list[DocumentRecord] = []
             for hit in self.retrieval.rank_documents(snapshot, analysis, q.filters, MAX_LIST_MATCHES):
                 doc = snapshot.get(hit.document_id)
-                if doc is not None:
+                if doc is not None and matches_importance(doc, q.importances):
                     ranked[doc.id] = hit
                     ordered.append(doc)
         else:
-            ordered = [d for d in snapshot.ordered() if self._matches(d, q.filters)]
+            ordered = [
+                d
+                for d in snapshot.ordered()
+                if self._matches(d, q.filters) and matches_importance(d, q.importances)
+            ]
         ordered = sort_documents(ordered, q.sort)
         start = (q.page - 1) * q.size
         stale = self.stale_ids(snapshot)
@@ -309,6 +326,7 @@ class KnowledgeService:
                     title=target.title if target else None,
                     status=target.status if target else None,
                     resolved=target is not None,
+                    importance=target.importance if target else None,
                 )
             )
         summary = self.summarize(
@@ -361,6 +379,7 @@ class KnowledgeService:
                 index_state="stale" if doc.id.lower() in stale else "current",
                 group=layout.group_of[doc.id],
                 attention=flagged[doc.id],
+                importance=doc.importance,
             )
             for doc in docs
         }
@@ -405,6 +424,11 @@ class KnowledgeService:
             sources=counted([d.source for d in docs]),
             tags=counted([t for d in docs for t in d.tags]),
             total=len(docs),
+            importance=[
+                FacetCount(value=value, count=count)
+                for value in (*IMPORTANCE_VALUES, UNDEFINED_FILTER)
+                if (count := sum(1 for d in docs if (d.importance or UNDEFINED_FILTER) == value))
+            ],
         )
 
     async def issues(self, user: UserContext) -> list[LoadIssue]:

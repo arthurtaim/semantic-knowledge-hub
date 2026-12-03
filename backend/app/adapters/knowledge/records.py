@@ -46,12 +46,19 @@ def build_record(
         issues.append(LoadIssue(path=path, code="invalid_encoding", message="Файл не в кодировке UTF-8."))
         return None
     parsed = parse_document(text)
-    if not parsed.is_valid or parsed.markdown is None:
+    if parsed.fatal_errors or parsed.markdown is None:
         for error in parsed.errors:
             issues.append(
                 LoadIssue(path=path, code=error.code, message=error.message, document_id=parsed.document_id)
             )
         return None
+    # A tolerated error (an invalid `importance`) keeps the document visible with the value undefined: it is a load
+    # issue of the snapshot and a remark on the document itself, never a silent default.
+    tolerated = tuple(parsed.errors)
+    for error in tolerated:
+        issues.append(
+            LoadIssue(path=path, code=error.code, message=error.message, document_id=parsed.document_id)
+        )
     meta = parsed.metadata
     doc_id: str = meta["id"]
     tags: list[str] = meta.get("tags", [])
@@ -102,6 +109,7 @@ def build_record(
         source_refs=tuple(meta.get("source_refs", [])),
         reviewed_at=meta.get("reviewed_at"),
         summary=meta.get("summary") or first_meaningful_paragraph(parsed.markdown.paragraphs) or None,
+        importance=meta.get("importance"),
         body=parsed.body,
         raw=text,
         sections=tuple(parsed.markdown.sections),
@@ -113,7 +121,7 @@ def build_record(
         metadata_updated_at=meta.get("updated_at"),
         is_demo=is_demo or "demo" in tags or bool(meta.get("synthetic", False)),
         extra_metadata=parsed.extra_metadata,
-        warnings=tuple(parsed.warnings),
+        warnings=(*tolerated, *parsed.warnings),
     )
 
 

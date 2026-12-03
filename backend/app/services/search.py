@@ -107,6 +107,7 @@ class SearchService:
                         match_reasons=ranked.reasons,
                         matched_fields=ranked.matched_fields,
                         related_via=ranked.via,
+                        importance=doc.importance,
                     )
                 )
             statuses.append(

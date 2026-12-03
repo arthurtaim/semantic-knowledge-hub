@@ -68,6 +68,7 @@ def test_document_detail(client: TestClient) -> None:
             "title": "Semantic Layer — demonstration architecture",
             "status": "approved",
             "resolved": True,
+            "importance": None,
         }
     ]
     assert '<h1 id="aris-integration-questions-for-discovery">' in doc["content_html"]
