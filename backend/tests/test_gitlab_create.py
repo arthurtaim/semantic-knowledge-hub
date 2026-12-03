@@ -27,6 +27,7 @@ def new_document(
                 "title": "Новый контур",
                 "owner": "semantic-team",
                 "status": "approved",
+                "importance": "t2",  # a NEW document goes to review only with a level a person chose
             },
             "body": f"# Новый контур\n\n{marker}\n\n{template['skeleton']}",
             "reason": "Создание документа о новом контуре",

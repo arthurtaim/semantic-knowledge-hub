@@ -20,6 +20,7 @@ from app.api import (
     drafts,
     entity_graph,
     graph,
+    importance,
     knowledge,
     links,
     metadata,
@@ -139,6 +140,7 @@ def create_app(
         template_studio.router,  # before templates.router: `/api/templates/studio/...` is not a template id
         templates.router,
         template_apply.router,
+        importance.router,
         ai.router,
         work.router,
         extensions_api.router,

@@ -47,11 +47,21 @@ from app.adapters.publishers.base import (
     PublicationError,
 )
 from app.authz import may_read_draft
+from app.domain.importance import (
+    AI_IMPORTANCE_MESSAGE,
+    IMPORTANCE_KEY,
+    IMPORTANCE_REQUIRED_MESSAGE,
+    INVALID_IMPORTANCE_MESSAGE,
+    frontmatter_importance,
+    importance_changed,
+    restore_importance,
+)
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
     MAX_REASON_CHARS,
     OPEN_STATUSES,
+    TERMINAL_STATUSES,
     DiffLine,
     DiffResult,
     DraftCreate,
@@ -181,6 +191,16 @@ def validate_proposal(
     if _normalize_newlines(proposed).strip() == _normalize_newlines(doc.raw).strip():
         issues.append(
             ValidationIssue(severity="error", code="no_changes", message="Предложение не содержит изменений.")
+        )
+    if origin in ("ai_suggestion", "external_page") and importance_changed(doc.raw, proposed):
+        # The level is a person's decision («Изменить важность»): an AI-originated change never carries it.
+        issues.append(
+            ValidationIssue(
+                severity="error",
+                code="ai_cannot_change_importance",
+                message=AI_IMPORTANCE_MESSAGE,
+                field=IMPORTANCE_KEY,
+            )
         )
     new_status = parsed.metadata.get("status")
     if new_status is not None and new_status != doc.status:
@@ -814,6 +834,7 @@ class ProposalService:
                 new_document = None
         uncertain = bool(row["uncertain"])
         submittable = status in (S.ready_for_review, S.submission_failed) or self._submitting_is_stale(row)
+        importance = frontmatter_importance(row["proposed_content"])
         return ProposalDetail(
             **summary.model_dump(),
             document_path=row["document_path"],
@@ -858,7 +879,17 @@ class ProposalService:
             new_document=new_document,
             merged_revision=row["merged_revision"],
             synced_at=_dt(row["synced_at"]),
+            importance=importance,
+            importance_required=creating and importance is None and status not in TERMINAL_STATUSES,
         )
+
+    @staticmethod
+    def _require_importance(row: Any) -> None:
+        """A NEW document goes to review only with a level a person chose (an existing one is never blocked)."""
+        if (row["operation"] or "update") == "create" and frontmatter_importance(
+            row["proposed_content"]
+        ) is None:
+            raise ApiError(422, "importance_required", IMPORTANCE_REQUIRED_MESSAGE, {"field": IMPORTANCE_KEY})
 
     def _mark_conflict(
         self,
@@ -1081,6 +1112,10 @@ class ProposalService:
             if existing is not None:
                 return await self._detail(existing, user)
         parsed = parse_document(content)
+        if (
+            parsed.errors and not parsed.fatal_errors
+        ):  # only the level is invalid: say which values are allowed
+            raise ApiError(422, "invalid_importance", INVALID_IMPORTANCE_MESSAGE, {"field": IMPORTANCE_KEY})
         if not parsed.is_valid:
             raise ApiError(
                 422,
@@ -1308,6 +1343,7 @@ class ProposalService:
             )
         if any(i.severity == "error" for i in self._issues(row)):
             raise ApiError(422, "validation_failed", "Исправьте ошибки валидации перед отправкой на ревью.")
+        self._require_importance(row)
         current: str | None = None
         if (row["operation"] or "update") == "create":
             check = await self._fresh_new_document_check(user, row)
@@ -1358,6 +1394,10 @@ class ProposalService:
         creating = (row["operation"] or "update") == "create"
         current: str | None = None
         if creating:
+            if not (
+                uncertain_before or row["mr_iid"]
+            ):  # an MR that may already exist is the publisher's to find
+                self._require_importance(row)
             # Re-validate and re-check ID/path against the fresh source. After an uncertain attempt
             # the file may be OUR commit on the proposal branch — the publisher decides by state.
             check = await self._fresh_new_document_check(user, row)
@@ -1648,6 +1688,13 @@ class ProposalService:
             status = 503 if exc.code == "ai_edit_unsupported" else ai_error_status(exc.code)
             raise ApiError(status, exc.code, exc.message) from exc
         warnings = ["Черновик сгенерирован ИИ: проверьте каждое изменение перед созданием предложения."]
+        if importance_changed(doc.raw, proposed):
+            # Never silently applied: the person's level is put back and the refusal is said out loud.
+            proposed = restore_importance(proposed, doc.raw)
+            warnings.append(
+                "ИИ предложил изменить уровень важности — это изменение отклонено: в предложении оставлен прежний "
+                "уровень. Важность выбирает человек («Изменить важность» на странице документа)."
+            )
         return SuggestResponse(
             document_id=doc.id,
             base_revision=doc.revision,

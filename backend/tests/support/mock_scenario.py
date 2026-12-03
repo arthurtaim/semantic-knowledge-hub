@@ -113,7 +113,13 @@ class Runner:
             expected=201,
             json={
                 "template_id": "architecture",
-                "metadata": {"id": doc_id, "title": title, "owner": "semantic-team", "status": "approved"},
+                "metadata": {
+                    "id": doc_id,
+                    "title": title,
+                    "owner": "semantic-team",
+                    "status": "approved",
+                    "importance": "t2",  # a NEW document goes to review only with a level a person chose
+                },
                 "body": f"# {title}\n\nМаркер{stamp} для поиска.\n\n{template['skeleton']}",
                 "reason": "Документ из сценария integration_mock",
             },

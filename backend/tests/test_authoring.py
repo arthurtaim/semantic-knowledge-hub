@@ -253,7 +253,9 @@ def test_ready_draft_is_no_longer_editable_and_errors_block_review(client: TestC
     broken = create_draft(client, body="коротко")  # body too short, no headings
     assert broken["error_count"] > 0 and not broken["can_mark_ready"]
     assert client.post(f"/api/drafts/{broken['id']}/mark-ready").status_code == 422
-    draft = create_draft(client, doc_id="SEM-ARCH-020")
+    draft = create_draft(
+        client, doc_id="SEM-ARCH-020", metadata={"importance": "t3"}
+    )  # a NEW document needs a level
     ready = client.post(f"/api/drafts/{draft['id']}/mark-ready")
     assert ready.status_code == 200 and ready.json()["status"] == "ready_for_review"
     assert not ready.json()["can_edit"]

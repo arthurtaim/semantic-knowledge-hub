@@ -11,6 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.domain.importance import IMPORTANCE_KEY, INVALID_IMPORTANCE_MESSAGE
+
 logger = logging.getLogger("skh.errors")
 
 
@@ -95,6 +97,17 @@ def install_error_handlers(app: FastAPI) -> None:
             {"loc": [str(p) for p in err.get("loc", ())], "type": err.get("type", "invalid")}
             for err in exc.errors()
         ]
+        if fields and all(f["loc"][-1:] == [IMPORTANCE_KEY] for f in fields):
+            # Only the importance level is wrong: say which values are allowed (docs/DOCUMENT_SCHEMA.md).
+            return JSONResponse(
+                status_code=422,
+                content=error_body(
+                    "invalid_importance",
+                    INVALID_IMPORTANCE_MESSAGE,
+                    request_id_of(request),
+                    {"fields": fields, "field": IMPORTANCE_KEY},
+                ),
+            )
         return JSONResponse(
             status_code=422,
             content=error_body(

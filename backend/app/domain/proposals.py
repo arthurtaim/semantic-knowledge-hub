@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocType, SourceType, ValidationIssue
 
 MAX_PROPOSED_CHARS = 512 * 1024
@@ -140,6 +141,9 @@ class NewDocumentMetadata(BaseModel):
     # `422 template_type_mismatch`); a blank document takes this one — on creation `guide` when it is empty,
     # on a save the type it already has. Only the existing `DocType` values (never invented).
     type: DocType | None = None
+    # The person's importance level (docs/DOCUMENT_SCHEMA.md): written as `importance:` only when set, never
+    # `importance: null`. Optional for a draft; a NEW document needs it before «Готово к ревью» (`importance_required`).
+    importance: DocumentImportance | None = None
 
 
 class NewDocumentDraftCreate(BaseModel):
@@ -300,6 +304,17 @@ class TemplateApplyPreview(BaseModel):
     validation: list[ValidationIssue]  # of the result
 
 
+class ImportanceChange(BaseModel):
+    """`POST /api/documents/{id}/importance` — «Изменить важность»: a change proposal that changes ONLY the
+    `importance` line of the document's current file (`null` removes it). The document itself never changes here."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    importance: DocumentImportance | None
+    reason: str = Field(min_length=3, max_length=1500)
+    base_revision: str = Field(min_length=1, max_length=128)
+
+
 class AiDraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -449,6 +464,10 @@ class ProposalDetail(ProposalSummary):
     # Revision of the document in the knowledge base after the confirmed merge and sync.
     merged_revision: str | None = None
     synced_at: datetime | None = None
+    # The importance level of the proposed file (null: «Не определён»), and whether a NEW document still needs one
+    # before «Готово к ревью» / the GitLab submission (an existing document is never blocked for lacking one).
+    importance: DocumentImportance | None = None
+    importance_required: bool = False
 
 
 class ProposalList(BaseModel):

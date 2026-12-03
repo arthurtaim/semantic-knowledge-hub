@@ -247,9 +247,12 @@ class MetadataService:
             except FrontmatterError:
                 body = content.split("---", 2)[-1] if content.count("---") >= 2 else content
             parsed = parse_document(content)
-            if parsed.is_valid:
+            if not parsed.fatal_errors:
+                # An invalid `importance` alone keeps the file's YAML: the error is reported (it blocks the import of
+                # this file until a person chooses a level), the rest of the metadata is the author's as written.
                 meta = dict(parsed.metadata)
                 state = "ready"
+                issues += [_issue("error", e.code, e.message, e.field) for e in parsed.errors]
             else:
                 state = "invalid_metadata"
                 issues += [_issue("error", e.code, e.message, e.field) for e in parsed.errors]
@@ -290,6 +293,7 @@ class MetadataService:
                 "related_ids",
                 "summary",
                 "template",
+                "importance",
             ):
                 if key in meta and meta[key] not in (None, "", []):
                     fields.append(
