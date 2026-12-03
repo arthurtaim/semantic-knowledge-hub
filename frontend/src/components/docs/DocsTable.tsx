@@ -10,6 +10,7 @@ import {
   GROUP_LABEL,
   GROUP_PARAM,
   groupIds,
+  importanceOptions,
   LIST_FILTERS,
   matchesFilters,
   NARROW_HIDDEN,
@@ -46,6 +47,7 @@ import { useAsync } from "../../lib/useAsync";
 import type { DocumentTreeState } from "../../lib/useDocumentTree";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { EmptyState, ErrorState, Loading, Notice } from "../Feedback";
+import { ImportanceMark } from "../ImportanceMark";
 import { StaleMark } from "../StaleMark";
 import { SidePanel, useSidePanelMode } from "../shell/SidePanel";
 import { Button, buttonClass } from "../ui/Button";
@@ -56,8 +58,8 @@ import { StatusMark } from "../ui/StatusMark";
 
 /*
  * «Таблица» of «Документы» v2 (docs/ui-v2/documents/specs/DOCUMENTS_V2.md §3, design docs-04): every document of the
- * tree (GET /api/documents/tree) in one dense table — Название + ID, Раздел, Состояние, Владелец, Системы,
- * Проверен, Связи — with menu-button filters (Раздел, Состояние, Владелец, Система), «Только требующие внимания»,
+ * tree (GET /api/documents/tree) in one dense table — Название + ID, Раздел, Состояние, Владелец, Важность, Системы,
+ * Проверен, Связи — with menu-button filters (Раздел, Состояние, Владелец, Важность, Система), «Только требующие внимания»,
  * «Ещё» (Тег; Источник when the base has several — each chosen value a removable chip on the panel, so an active
  * filter is never hidden), «N из M», grouping and the columns shown. Every filter, the sort and the grouping live in
  * the URL (lib/docsTable.ts); the columns in this browser. A tag or the toolbar search is
@@ -68,8 +70,11 @@ import { StatusMark } from "../ui/StatusMark";
 
 /** Phones: cards instead of the table, the filters in a sheet. */
 const PHONE = "(max-width: 719.98px)";
-/** Below this width «Системы» starts hidden (until the reader chooses the columns). */
-const NARROW = "(max-width: 1279.98px)";
+/**
+ * Below this width «Системы» starts hidden (until the reader chooses the columns). 1440 px since «Важность» made the
+ * table eight columns: at 1360 px seven of them left «Название» too narrow to read.
+ */
+const NARROW = "(max-width: 1439.98px)";
 /** The API's page size, and how many pages a search or a tag may fill (500 documents, the table's limit). */
 const SERVER_PAGE = 100;
 const SERVER_PAGES = 5;
@@ -209,7 +214,11 @@ const SORT_NAME: Record<SortKey, string> = {
   owner: "Владелец",
   reviewed: "Проверен",
   links: "Связи",
+  importance: "По важности",
 };
+
+/** The phone sheet's two orders of «По важности» («Не определён» is last in both). */
+const IMPORTANCE_SORT_TEXT = { asc: "По важности: T1 → T4", desc: "По важности: T4 → T1" } as const;
 
 export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: ReactNode }) {
   const session = useSession();
@@ -331,6 +340,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
       ],
     },
     { title: "Владелец", idle: "Владелец", groups: [{ key: "owner", options: ownerOptions(index) }] },
+    { title: "Важность", idle: "Важность", groups: [{ key: "importance", options: importanceOptions(index) }] },
     { title: "Система", idle: "Система", groups: [{ key: "system", options: systemOptions(index) }] },
   ];
   // «Ещё»: Тег, and Источник when the base has several sources. A chosen value is always offered (its group shows up).
@@ -523,7 +533,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
               return (["asc", "desc"] as const).map((dir) => (
                 <SheetOption
                   key={`${key}-${dir}`}
-                  label={`${SORT_NAME[key]}: ${dir === "asc" ? "по возрастанию" : "по убыванию"}`}
+                  label={key === "importance" ? IMPORTANCE_SORT_TEXT[dir] : `${SORT_NAME[key]}: ${dir === "asc" ? "по возрастанию" : "по убыванию"}`}
                   pressed={sort.key === key && sort.dir === dir}
                   onClick={() => setSort({ key, dir })}
                 />
@@ -580,6 +590,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
                         </Link>
                         <span className="docs-card__meta">
                           <StatusMark status={entry.status} />
+                          <ImportanceMark value={entry.importance} compact />
                           <Review entry={entry} />
                           <span className="docs-table__id">{id}</span>
                           {mixedSources ? <SourceNote source={entry.source} /> : null}
@@ -777,6 +788,12 @@ function Row({ id, entry, index, columns, mixedSources, tabStop, linkRef, onOpen
         ) : (
           <td key={key} title={entry.owner}>
             {entry.owner}
+          </td>
+        );
+      case "importance":
+        return (
+          <td key={key} className="docs-table__importance">
+            <ImportanceMark value={entry.importance} undefinedText="не определена" />
           </td>
         );
       case "systems":

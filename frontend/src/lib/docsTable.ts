@@ -1,5 +1,6 @@
 import type { DocStatus, DocumentTreeEntry } from "../api/types";
 import { compactDate, reviewMark, sectionRank, type ReviewMark, type TreeIndex } from "./docTree";
+import { IMPORTANCE_VALUES, importanceLabel, importanceRank, UNDEFINED_IMPORTANCE, UNDEFINED_NAME } from "./importance";
 import { STATUS_ORDER } from "./labels";
 import { readPreference, writePreference } from "./storage";
 
@@ -14,10 +15,11 @@ import { readPreference, writePreference } from "./storage";
  *   owner      Владелец — owners; `unassigned` is every document without an owner
  *   system     Система — systems the document is about
  *   source     Источник — local, gitlab…
+ *   importance Важность — `t1`…`t4` and `none` («Не определён»), a person's level (lib/importance.ts)
  *   tag        Тег — answered by the server (GET /api/documents?tag=), the tree has no tags
  *   q          the toolbar search — answered by the server, the table keeps the matching rows
  *   attention  `1`: only the documents that need attention (the tree's `attention`)
- *   sort       `reviewed` (default, oldest first), `-reviewed`, `title`, `-links`…
+ *   sort       `reviewed` (default, oldest first), `-reviewed`, `title`, `-links`, `importance` (T1 → T4)…
  *   group      `type`, `owner`, `system` (none by default)
  *
  * Values of one key combine with «или», keys with «и»: `status=approved&flag=needs_review` is an approved document
@@ -30,13 +32,14 @@ export const FLAG_PARAM = "flag";
 export const OWNER_PARAM = "owner";
 export const SYSTEM_PARAM = "system";
 export const SOURCE_PARAM = "source";
+export const IMPORTANCE_PARAM = "importance";
 export const TAG_PARAM = "tag";
 export const ATTENTION_PARAM = "attention";
 export const SORT_PARAM = "sort";
 export const GROUP_PARAM = "group";
 
 /** The filters with several values (comma-separated in the URL). */
-export const LIST_FILTERS = [TYPE_PARAM, STATUS_PARAM, FLAG_PARAM, OWNER_PARAM, SYSTEM_PARAM, SOURCE_PARAM, TAG_PARAM] as const;
+export const LIST_FILTERS = [TYPE_PARAM, STATUS_PARAM, FLAG_PARAM, OWNER_PARAM, SYSTEM_PARAM, SOURCE_PARAM, TAG_PARAM, IMPORTANCE_PARAM] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 
 /** Every key of the table: a link with one of them (and no view) opens «Таблица». */
@@ -114,6 +117,7 @@ export function matchesFilters(entry: DocumentTreeEntry, filters: TableFilters):
   }
   if (filters.system.length && !filters.system.some((system) => entry.systems.includes(system))) return false;
   if (filters.source.length && !filters.source.includes(entry.source)) return false;
+  if (filters.importance.length && !filters.importance.includes(entry.importance ?? UNDEFINED_IMPORTANCE)) return false;
   if (filters.attention && !entry.attention) return false;
   return true;
 }
@@ -126,7 +130,7 @@ export function toggled(values: string[], value: string): string | null {
 
 // --- sort ---------------------------------------------------------------------------------------------------------
 
-export type SortKey = "title" | "type" | "status" | "owner" | "reviewed" | "links";
+export type SortKey = "title" | "type" | "status" | "owner" | "reviewed" | "links" | "importance";
 export type SortDir = "asc" | "desc";
 export interface TableSort {
   key: SortKey;
@@ -135,7 +139,7 @@ export interface TableSort {
 
 /** «Проверен ↑»: the oldest review first. */
 export const DEFAULT_SORT: TableSort = { key: "reviewed", dir: "asc" };
-const SORT_KEYS: readonly SortKey[] = ["title", "type", "status", "owner", "reviewed", "links"];
+const SORT_KEYS: readonly SortKey[] = ["title", "type", "status", "owner", "reviewed", "links", "importance"];
 
 /** `reviewed`, `-links`…; an unknown value (the old catalog's `updated`) is the default. */
 export function parseSort(value: string | null): TableSort {
@@ -187,6 +191,8 @@ function compareBy(key: SortKey, a: DocumentTreeEntry, b: DocumentTreeEntry): nu
       return reviewOrder(a).localeCompare(reviewOrder(b));
     case "links":
       return a.link_count - b.link_count;
+    case "importance":
+      return importanceRank(a.importance) - importanceRank(b.importance);
     default:
       return 0;
   }
@@ -196,6 +202,7 @@ function compareBy(key: SortKey, a: DocumentTreeEntry, b: DocumentTreeEntry): nu
  * The documents in the table's order; ties by title, then ID (stable whichever the direction). By «Проверен»,
  * «не требуется» comes last in both directions (the owner's decision): ascending — «не проверялся», the oldest
  * review … the newest, then «не требуется»; descending — the newest … the oldest, «не проверялся», then «не требуется».
+ * By «Важность» («По важности»): T1 → T2 → T3 → T4, descending T4 → T1, «Не определён» last in both directions.
  */
 export function sortIdsBy(ids: string[], documents: Record<string, DocumentTreeEntry>, sort: TableSort): string[] {
   const sign = sort.dir === "asc" ? 1 : -1;
@@ -204,7 +211,12 @@ export function sortIdsBy(ids: string[], documents: Record<string, DocumentTreeE
     .sort((x, y) => {
       const a = documents[x] as DocumentTreeEntry;
       const b = documents[y] as DocumentTreeEntry;
-      const last = sort.key === "reviewed" ? Number(noReviewNeeded(a)) - Number(noReviewNeeded(b)) : 0;
+      const last =
+        sort.key === "reviewed"
+          ? Number(noReviewNeeded(a)) - Number(noReviewNeeded(b))
+          : sort.key === "importance"
+            ? Number(!a.importance) - Number(!b.importance)
+            : 0;
       return last || sign * compareBy(sort.key, a, b) || byTitle(a, b) || x.localeCompare(y);
     });
 }
@@ -267,7 +279,7 @@ export function groupIds(ids: string[], index: TreeIndex, group: TableGroup): Ro
 
 // --- columns ------------------------------------------------------------------------------------------------------
 
-export type ColumnKey = "title" | "type" | "status" | "owner" | "systems" | "reviewed" | "links";
+export type ColumnKey = "title" | "type" | "status" | "owner" | "importance" | "systems" | "reviewed" | "links";
 
 export interface TableColumn {
   key: ColumnKey;
@@ -283,6 +295,7 @@ export const TABLE_COLUMNS: readonly TableColumn[] = [
   { key: "type", label: "Раздел", sort: "type", hideable: true },
   { key: "status", label: "Состояние", sort: "status", hideable: true },
   { key: "owner", label: "Владелец", sort: "owner", hideable: true },
+  { key: "importance", label: "Важность", sort: "importance", hideable: true },
   { key: "systems", label: "Системы", sort: null, hideable: true },
   { key: "reviewed", label: "Проверен", sort: "reviewed", hideable: true },
   { key: "links", label: "Связи", sort: "links", hideable: true },
@@ -290,7 +303,10 @@ export const TABLE_COLUMNS: readonly TableColumn[] = [
 
 export const COLUMNS_KEY = "skh.documents.columns";
 
-/** Below 1280 px «Системы» starts hidden (seven columns do not fit about 850 px); «Колонки» shows it again. */
+/**
+ * Below 1440 px «Системы» starts hidden (eight columns with «Важность» leave «Название» too narrow); «Колонки» shows it
+ * again.
+ */
 export const NARROW_HIDDEN: readonly ColumnKey[] = ["systems"];
 
 /**
@@ -371,6 +387,18 @@ export function ownerOptions(index: TreeIndex): FilterOption[] {
 export function systemOptions(index: TreeIndex): FilterOption[] {
   const counts = counted(Object.values(index.tree.documents), (entry) => entry.systems);
   return [...counts.keys()].sort((a, b) => a.localeCompare(b, "ru")).map((system) => ({ value: system, label: system, count: counts.get(system) ?? 0 }));
+}
+
+/**
+ * «Важность»: T1…T4, then «Не определён», each with its number of documents in the tree (the reader's visible base —
+ * a count never includes a document the reader cannot see). A level nobody uses is still offered (count 0).
+ */
+export function importanceOptions(index: TreeIndex): FilterOption[] {
+  const counts = counted(Object.values(index.tree.documents), (entry) => [entry.importance ?? UNDEFINED_IMPORTANCE]);
+  return [
+    ...IMPORTANCE_VALUES.map((value) => ({ value, label: importanceLabel(value), count: counts.get(value) ?? 0 })),
+    { value: UNDEFINED_IMPORTANCE, label: UNDEFINED_NAME, count: counts.get(UNDEFINED_IMPORTANCE) ?? 0 },
+  ];
 }
 
 export function sourceOptions(index: TreeIndex, label: (source: string) => string): FilterOption[] {

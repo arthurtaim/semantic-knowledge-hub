@@ -38,6 +38,7 @@ from app.adapters.ai.base import (
     ai_error_status,
 )
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.importance import AI_IMPORTANCE_MESSAGE, IMPORTANCE_KEY
 from app.domain.models import AskRequest, DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import (
     AiDraftRequest,
@@ -1128,6 +1129,12 @@ class AiWorkflowService:
             content = doc.raw
         yaml_text, body = split_frontmatter(content)
         meta = dict(load_frontmatter(yaml_text))
+        if any(
+            item.field == IMPORTANCE_KEY for item in chosen
+        ):  # never offered; refused, never applied silently
+            raise ApiError(
+                422, "ai_cannot_change_importance", AI_IMPORTANCE_MESSAGE, {"field": IMPORTANCE_KEY}
+            )
         for item in chosen:
             if item.kind == "metadata" and item.field:
                 meta[item.field] = item.proposed

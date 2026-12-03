@@ -6,6 +6,7 @@ import { pathLabel, reviewMark, type TreeIndex } from "../../lib/docTree";
 import { pluralRu, TYPE_LABEL } from "../../lib/labels";
 import { useAsync } from "../../lib/useAsync";
 import type { RecentHandOff } from "../../pages/HomePage";
+import { ImportanceMark } from "../ImportanceMark";
 import { Button, buttonClass } from "../ui/Button";
 import { StatusMark } from "../ui/StatusMark";
 
@@ -134,6 +135,12 @@ export function DocPreview({ id, index, canAskAssistant, headingId }: DocPreview
         <div>
           <dt>Владелец</dt>
           <dd className={doc.owner_missing ? "flag" : undefined}>{doc.owner_missing ? "не назначен" : doc.owner}</dd>
+        </div>
+        <div>
+          <dt>Важность</dt>
+          <dd>
+            <ImportanceMark value={doc.importance} />
+          </dd>
         </div>
         <div>
           <dt>Проверен</dt>

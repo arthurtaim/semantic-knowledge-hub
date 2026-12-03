@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.domain.importance import DocumentImportance
+
 BatchState = Literal[
     "uploaded", "parsed", "review", "confirmed", "partially_confirmed", "rejected", "expired"
 ]
@@ -34,7 +36,8 @@ FieldOrigin = Literal["frontmatter", "parser", "heuristic", "model", "user", "sy
 LinkKind = Literal["wikilink", "related_id", "mention", "similar"]
 ResolveState = Literal["resolved", "in_batch", "missing", "ambiguous"]
 AiState = Literal["none", "done", "failed", "unavailable", "skipped"]
-EDITABLE_FIELDS = ("title", "type", "owner", "tags", "summary", "template_id", "related_ids")
+# `importance`: the person's level (t1…t4, null = «Не определён»), never set by a model or an import rule.
+EDITABLE_FIELDS = ("title", "type", "owner", "tags", "summary", "template_id", "related_ids", "importance")
 MAX_SELECTED_RELATIONS = 25
 MAX_RELATION_REASON = 500
 
@@ -177,6 +180,9 @@ class ItemSummary(BaseModel):
     revision: int
     outcome: DraftOutcome | None = None
     risky_markup: bool = False  # DEF-14: neutralised risky markup in the file (diagnostic `risky_markup`)
+    # The level the draft will get: the person's choice in the card, else a VALID one of the file's own YAML; null:
+    # «Не определён» (an invalid source value is the diagnostic `invalid_importance`, never a guess).
+    importance: DocumentImportance | None = None
     retryable: bool = False  # DEF-15: a failed parse whose bytes are kept — `POST …/reparse` can retry it
 
 

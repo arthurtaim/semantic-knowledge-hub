@@ -172,7 +172,8 @@ def test_blank_draft_is_edited_saved_and_sent_to_review_like_any_draft(client: T
         f"/api/drafts/{draft['id']}",
         json={
             "expected_version": 2,
-            "metadata": {"title": "Витрина клиентов", "owner": "team-a"},
+            # a NEW document goes to review only with a level a person chose (docs/DOCUMENT_SCHEMA.md «importance»)
+            "metadata": {"title": "Витрина клиентов", "owner": "team-a", "importance": "t3"},
             "body": body,
         },
     )
@@ -361,7 +362,9 @@ def test_apply_template_to_a_blank_draft_after_a_diff_preview(client: TestClient
 
 
 def test_apply_template_is_guarded_against_stale_drafts_and_templates(client: TestClient) -> None:
-    draft = blank(client).json()
+    draft = blank(
+        client, metadata={"title": "Заметки о витрине клиентов", "owner": "", "tags": [], "importance": "t4"}
+    ).json()
     stale = client.post(
         f"/api/drafts/{draft['id']}/apply-template",
         json={"template_id": "architecture", "template_version": 1, "expected_version": 7},

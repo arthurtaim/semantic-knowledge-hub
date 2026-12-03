@@ -2,7 +2,7 @@
 
 These are proposed MVP HTTP contracts. Claude Code may refine field details but must document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.12 (… + M8 bulk import, M9 entity graph, M10 relationship discovery)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
+**Current implemented contract: v0.15 (… + M8 bulk import, M9 entity graph, M10 relationship discovery, M11-A tracker sync, document importance tiers)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
 
 ## 1. Health and integrations
 - `GET /api/health` -> `{ "status": "ok", "mode": "local_demo" }` (no secrets).
@@ -217,8 +217,8 @@ validated against real GitLab/Confluence — only against the stateful test doub
 
 `NewDocumentMetadata` (extra fields forbidden): `id` (1–128), `title` (1–300), `status`
 (`draft` default; `deprecated` is rejected by validation), `owner` (1–100), `tags[]` (≤ 30), `related_ids[]`
-(≤ 50), `source_refs[]` (≤ 50), `summary?` (≤ 1000). The type is taken from the template; the server
-generates the front matter (`docs/DOCUMENT_TEMPLATES.md`).
+(≤ 50), `source_refs[]` (≤ 50), `summary?` (≤ 1000), `importance?` (`t1`…`t4`, v0.15). The type is taken from the
+template; the server generates the front matter (`docs/DOCUMENT_TEMPLATES.md`).
 
 | Route | Action | Request | Response | Errors |
 |---|---|---|---|---|
@@ -359,7 +359,7 @@ Problem codes: `revision_superseded`, `not_merged`, `status_not_publishable`, `s
 
 | Action | Routes |
 |---|---|
-| `create_proposal` | + `POST /api/authoring/check`, `POST /api/authoring/ai-draft`, `POST /api/authoring/drafts`, `PUT /api/drafts/{id}`, `DELETE /api/drafts/{id}`, `POST /api/drafts/{id}/apply-template[/preview]`, `POST /api/documents/{id}/apply-template[/preview]` |
+| `create_proposal` | + `POST /api/authoring/check`, `POST /api/authoring/ai-draft`, `POST /api/authoring/drafts`, `PUT /api/drafts/{id}`, `DELETE /api/drafts/{id}`, `POST /api/drafts/{id}/apply-template[/preview]`, `POST /api/documents/{id}/apply-template[/preview]`, `POST /api/documents/{id}/importance` (v0.15) |
 | `read_knowledge` | + `GET /api/authoring/templates`, `GET /api/authoring/blank`, `GET /api/documents/{id}/publication`, `GET /api/publications/jobs*` |
 | `prepare_publication` (new) | `POST …/publication/prepare`, `POST …/dry-run`, `POST …/reconcile` — Confluence reads only |
 | `publish_confluence` (new) | `POST …/publish`, `POST …/acknowledge-manual-edit`, `POST …/release-missing-page` |
@@ -1021,3 +1021,67 @@ route accepts or builds the integration principal; it exists only inside the syn
 `mock`, `details.fake_only = "true"`, `details.real_tracker_connected = "false"`, queue depth, open conflicts) — never
 `connected`. Inbound task writes appear in the ordinary work audit with `actor_id = tracker:<connection_id>`.
 
+## Implemented contract (v0.15, document importance tiers — `docs/DOCUMENT_SCHEMA.md` «Importance»)
+
+All changes are additive; without the new field every request and response behaves as before (a document without a
+level is `importance: null`). `DocumentImportance = "t1" | "t2" | "t3" | "t4"`; `null` is «Не определён». A person's
+level — never computed, never set by an AI, never part of search ranking or the assistant's relevance.
+
+| Level | Name | Meaning |
+|---|---|---|
+| `t1` | T1 — Опорный | Основополагающий документ: ключевые определения, принципы, архитектура |
+| `t2` | T2 — Значимый | Существенная спецификация, контракт или решение |
+| `t3` | T3 — Рабочий | Документ для текущей операционной или технической работы |
+| `t4` | T4 — Справочный | Вспомогательный, информационный или исследовательский материал |
+| `null` | Не определён | no level chosen (every document written before the field) |
+
+**Read models.** `importance: DocumentImportance | null` on `DocumentSummary` / `DocumentDetail`, `DocumentTreeEntry`,
+`SearchResult` (team documents; display only — `score` and the order never depend on it), `RelatedLink`
+(`DocumentDetail.related[]`), the link targets / sources of `GET /api/documents/{id}/links` (`LinkedDocument`),
+`ProposalDetail` (the level of the proposed file) and the M8 `ItemSummary` / `ItemDetail` (the level the draft will
+get). `ProposalDetail.importance_required: bool` — a NEW document (`operation=create`, not merged/rejected/conflict)
+still without a level. `DocumentFacets.importance: FacetCount[]` — `t1`…`t4` and `none`, counted over the reader's
+snapshot only (a hidden document never counts).
+
+**Catalog.** `GET /api/documents?importance=t1,t2,none` (comma-separated, values of one key combine with «или»;
+`none` = «Не определён»; unknown values → `400 invalid_filter`) filters the reader's matches — after ranking when a
+`query` is given, so the relevance order is unchanged. `GET /api/documents?sort=importance` orders T1 → T2 → T3 → T4 →
+«Не определён», ties by title then ID; the default order (section, title) and `relevance` are unchanged. The UI's
+«Таблица» filters and sorts `GET /api/documents/tree` the same way on the client (`importance=…`, `sort=importance`
+URL keys).
+
+**Validation.** Only the four exact lower-case values are valid (`T2`, `high`, a number → `invalid_importance`,
+`field: importance`, the message lists `t1`–`t4`):
+- knowledge snapshot: a load issue (`GET /api/knowledge/issues`) and a document remark; the document **stays
+  visible** with `importance: null`;
+- a request body (`NewDocumentMetadata.importance`, `ImportanceChange.importance`): `422 invalid_importance`
+  (`details.fields[].loc`, `details.field = "importance"`);
+- a proposal / draft whose file states an invalid value: a validation error that blocks «Готово к ревью»;
+- `POST /api/documents/import` (single file with otherwise valid YAML): `422 invalid_importance`;
+- M8: the item's diagnostic `invalid_importance` and a blocked plan entry until the person sets `fields.importance`
+  (`t1`…`t4` or `null`) with `PATCH …/items/{item_id}`; any other value → `422 field_invalid`.
+
+**Writing.** The generated front matter of a new document writes `importance: <level>` (after `status`) only when
+`metadata.importance` is set — never `importance: null`; a save without it removes a previous line (the form owns the
+field). Every other write of an existing file changes only that line; template application, AI section edits, M10
+declarations and re-saves keep it.
+
+**Review gate of NEW documents.** `POST /api/drafts/{id}/mark-ready` and `POST /api/drafts/{id}/submit` of a `create`
+proposal without a valid level → `422 importance_required` (`details.field = "importance"`); saving the draft stays
+allowed. Proposals of existing documents are never blocked for lacking a level. (A `create` proposal that was marked
+«Готово к ревью» before this version and has no level is refused at submission: reject it and create it again with a
+level; a submission whose MR may already exist — `uncertain` or with an MR — is left to the publisher.)
+
+**AI.** `POST /api/drafts` / `PUT /api/drafts/{id}` with `origin: ai_suggestion | external_page` whose content
+changes `importance` against the base → validation error `ai_cannot_change_importance` (blocks review).
+`POST /api/drafts/suggest`: when the model's text changes the level, the base level is put back and `warnings` says so.
+AI-created drafts (`draft_from_prompt`, chat skills) never get a level; an AI proposal item for `importance` is refused
+(`422 ai_cannot_change_importance`).
+
+| Route | Action | Request | Response | Errors |
+|---|---|---|---|---|
+| `POST /api/documents/{id}/importance` | `create_proposal` | `ImportanceChange {importance: t1\|t2\|t3\|t4\|null, reason (3–1500), base_revision}` (extra fields forbidden) | `201 ProposalDetail` — a CHANGE proposal (`operation=update`, `status=draft`, `origin=manual`) built from the document's CURRENT file in the reader's snapshot with ONLY the `importance` line replaced, inserted or removed (`null`); reason «Важность: <было> → <стало>. Причина: <reason>» (the first line becomes the MR title). **The document itself is not modified**; it changes after review → Draft MR → merge → sync | `400 invalid_document_id`, `404 document_not_found`, `409 revision_conflict` (`details.current_revision`, `base_revision`; nothing written), `422 importance_unchanged`, `422 invalid_importance`, `422 importance_invalid_document`, `422 duplicate_document_id`, `503` source unavailable |
+
+A draft of a NEW document saves its level with the draft itself (`PUT /api/drafts/{id}` `metadata.importance`) — no
+second proposal. Tests: `backend/tests/test_document_importance*.py`, `frontend/src/__tests__/importance.test.tsx`,
+`frontend/e2e/importance.spec.ts`.

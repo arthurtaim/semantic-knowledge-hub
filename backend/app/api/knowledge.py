@@ -12,6 +12,7 @@ from app.adapters.search.base import SearchFilters
 from app.api.deps import csv_values, get_container
 from app.authz import Action, ensure_allowed, require
 from app.container import Container
+from app.domain.importance import IMPORTANCE_FILTER_VALUES
 from app.domain.models import (
     DocStatus,
     DocType,
@@ -60,10 +61,14 @@ async def list_documents(
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
     sort: SortOrder | None = None,
+    # `t1`…`t4` and `none` («Не определён»), comma-separated: values of one key combine with «или».
+    importance: Annotated[str | None, Query(max_length=100)] = None,
 ) -> DocumentPage:
     filters = _filters(type, status, owner, source, tag)
+    importances = csv_values(importance, IMPORTANCE_FILTER_VALUES, name="importance")
     return await container.knowledge.list_documents(
-        user, DocumentQuery(query=query, filters=filters, page=page, size=size, sort=sort)
+        user,
+        DocumentQuery(query=query, filters=filters, page=page, size=size, sort=sort, importances=importances),
     )
 
 

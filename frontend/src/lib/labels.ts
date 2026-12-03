@@ -173,6 +173,8 @@ export const AUTHORING_ERROR_TITLE: Record<string, string> = {
   template_version_changed: "Шаблон обновился после предпросмотра",
   template_apply_no_change: "Шаблон уже применён",
   template_apply_invalid_document: "Метаданные документа не разобрать",
+  importance_required: "Выберите уровень важности",
+  invalid_importance: "Недопустимый уровень важности",
 };
 
 /** Titles for AI provider errors (assistant answers and AI drafts); the server message is shown below the title. */
@@ -347,12 +349,16 @@ export const SORT_LABEL: Record<DocumentSort, string> = {
   title: "Название",
   updated: "Сначала новые",
   status: "Статус",
+  importance: "По важности",
 };
 
 /** Titles for errors returned by POST /api/drafts/{id}/submit (and other proposal actions). */
 export const PROPOSAL_ERROR_TITLE: Record<string, string> = {
   revision_conflict: "Конфликт версий: документ изменился",
   validation_failed: "Предложение не прошло проверку",
+  importance_required: "Выберите уровень важности",
+  importance_unchanged: "Уровень важности не меняется",
+  invalid_importance: "Недопустимый уровень важности",
   gitlab_unavailable: "GitLab недоступен",
   gitlab_timeout: "GitLab не ответил вовремя",
   gitlab_write_uncertain: "Результат записи в GitLab не подтверждён",
@@ -373,6 +379,8 @@ export const PROPOSAL_ERROR_HINT: Record<string, string> = {
     "Сначала нажмите «Проверить статус в GitLab» или повторите отправку: приложение выяснит, что уже создано в GitLab.",
   gitlab_write_uncertain: "Перед повторной записью приложение проверит GitLab и не создаст дубликат.",
   revision_conflict: "Документ изменился. Создайте новое предложение на основе актуальной версии.",
+  importance_required:
+    "Откройте черновик («Продолжить редактирование»), выберите уровень важности в «Метаданных» и сохраните — затем отметьте «Готово к ревью».",
 };
 
 export const STALE_DOCUMENT_LABEL = "Версия может быть устаревшей";
@@ -560,6 +568,7 @@ export const METADATA_FIELD_LABEL: Record<string, string> = {
   related_ids: "Связанные документы",
   source_refs: "Источники",
   summary: "Описание",
+  importance: "Уровень важности",
   template: "Шаблон",
   template_version: "Версия шаблона",
   aliases: "Синонимы",

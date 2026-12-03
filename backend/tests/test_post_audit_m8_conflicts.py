@@ -308,6 +308,10 @@ def test_k3_every_contested_relation_and_its_full_reason_reach_the_draft(client:
 def test_k3_every_contested_relation_reaches_the_merge_request_description(gitlab: Env) -> None:
     client = gitlab.client
     batch, reasons, labels = _five_contested(client)
+    # a NEW document goes to review only with a level a person chose: set in the file's card before the confirm
+    assert (
+        patch(client, batch, item(client, batch, "flows.md"), fields={"importance": "t3"}).status_code == 200
+    )
     draft = draft_of(client, batch, ["flows.md", "dataset.md"], "post-k3-0002")
     assert client.post(f"/api/drafts/{draft['id']}/mark-ready").status_code == 200
     submitted = client.post(f"/api/drafts/{draft['id']}/submit")

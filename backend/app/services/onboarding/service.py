@@ -29,6 +29,12 @@ import annotated_types
 import yaml
 from pydantic import ValidationError
 
+from app.domain.importance import (
+    IMPORTANCE_KEY,
+    INVALID_IMPORTANCE_MESSAGE,
+    DocumentImportance,
+    is_importance,
+)
 from app.domain.models import DocType, UserContext
 from app.domain.onboarding import (
     EDITABLE_FIELDS,
@@ -500,13 +506,27 @@ class OnboardingService:
             relations=len(a.get("relations") or []),
             needs_review=parse_status == "parsed"
             and not d.reviewed
-            and (not a.get("has_valid_yaml") or operation == "update"),
+            and (not a.get("has_valid_yaml") or operation == "update" or self._importance_unresolved(a, d)),
             excluded=d.excluded,
             ai_state=ai.get("state", "none"),
             revision=row["revision"],
             outcome=outcome,
             risky_markup=bool(a.get("risky_markup")),
             retryable=bool(row["has_raw"]) and parse_status in ("invalid", "unsupported"),
+            importance=self._importance(a, d),
+        )
+
+    @classmethod
+    def _importance(cls, a: dict[str, Any], d: ItemDecisions) -> DocumentImportance | None:
+        """The person's level, else a VALID level of the file's own YAML; never a model's, never a default."""
+        value = cls._value(a, d, IMPORTANCE_KEY)
+        return value if is_importance(value) else None
+
+    @staticmethod
+    def _importance_unresolved(a: dict[str, Any], d: ItemDecisions) -> bool:
+        """The file states an invalid level and the person has not chosen one yet."""
+        return IMPORTANCE_KEY not in d.fields and any(
+            x.get("code") == "invalid_importance" for x in a.get("diagnostics") or []
         )
 
     @staticmethod
@@ -733,6 +753,12 @@ class OnboardingService:
                 if value is not None and value not in {t.value for t in DocType}:
                     raise ApiError(422, "field_invalid", "Неизвестный тип документа.", {"field": name})
                 out[name] = value
+            elif (
+                name == IMPORTANCE_KEY
+            ):  # None: «Не определён» (also the way to drop an invalid source value)
+                if value is not None and not is_importance(value):
+                    raise ApiError(422, "field_invalid", INVALID_IMPORTANCE_MESSAGE, {"field": name})
+                out[name] = value
             elif name == "template_id":
                 if value is not None and self._metadata._authoring.registry.get(str(value)) is None:
                     raise ApiError(422, "field_invalid", "Такого шаблона нет.", {"field": name})
@@ -825,6 +851,18 @@ class OnboardingService:
             title = str(self._value(a, d, "title") or "").strip()
             if not title:
                 errors.append(_diag("error", "title_missing", "Укажите название.", "title"))
+            if self._importance_unresolved(a, d):
+                errors.append(
+                    _diag(
+                        "error",
+                        "invalid_importance",
+                        "В YAML файла недопустимое значение `importance`: исправьте файл и загрузите его заново."
+                        if operation == "update"
+                        else "В YAML файла недопустимое значение `importance`: выберите в карточке файла уровень "
+                        "T1–T4 или «Не определён».",
+                        IMPORTANCE_KEY,
+                    )
+                )
             if operation == "create" and not a.get("has_valid_yaml"):  # the fields become NewDocumentMetadata
                 for name, limit in TEXT_LIMITS.items():
                     value = self._value(a, d, name)
@@ -1087,6 +1125,11 @@ class OnboardingService:
             meta["related_ids"] = list(item.related_ids)
         else:
             meta.pop("related_ids", None)
+        if IMPORTANCE_KEY in d.fields:  # the person's level; «Не определён» removes the key (never `null`)
+            if d.fields[IMPORTANCE_KEY] is None:
+                meta.pop(IMPORTANCE_KEY, None)
+            else:
+                meta[IMPORTANCE_KEY] = d.fields[IMPORTANCE_KEY]
         dumped = yaml.safe_dump(
             meta, allow_unicode=True, sort_keys=False, default_flow_style=None, width=1000
         )
@@ -1199,6 +1242,7 @@ class OnboardingService:
                     else None,
                     entities=change.add_entities if change else [],
                     entity_relations=change.add_relations if change else [],
+                    importance=self._importance(a, d),
                 )
                 body = (body_of(a, content) or content).strip("\n") + "\n"
                 detail = await self._proposals.create_new_document(

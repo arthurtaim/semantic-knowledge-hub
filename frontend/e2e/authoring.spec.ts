@@ -29,6 +29,8 @@ async function fillRequired(page: Page, title: string, id?: string): Promise<voi
     await page.getByLabel(/^ID документа/).fill(id);
   }
   await page.getByLabel(/^Владелец/).fill("semantic-team");
+  // A NEW document goes to review only with an importance level a person chose (docs/DOCUMENT_SCHEMA.md).
+  await page.getByLabel("Уровень важности").selectOption("t2");
   await page.getByLabel(/^Причина \/ цель документа/).fill(`E2E: ${title}`);
 }
 

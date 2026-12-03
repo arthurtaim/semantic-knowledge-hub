@@ -27,6 +27,7 @@ from app.domain.entities import (
     normalize_label,
     predicate_allows,
 )
+from app.domain.importance import IMPORTANCE_KEY, INVALID_IMPORTANCE_MESSAGE, parse_importance
 from app.domain.markdown import ParsedMarkdown, parse_markdown
 from app.domain.models import DocStatus, DocType, RelationType, ValidationIssue
 from app.domain.safety import find_personal_identifiers, find_secrets
@@ -52,7 +53,11 @@ OPTIONAL_FIELDS = (
     "confluence_page_id",
     "entities",
     "entity_relations",
+    IMPORTANCE_KEY,
 )
+# Errors that do not keep a document out of the knowledge snapshot: the value is treated as undefined and the error is
+# reported as a load issue and on the document. In authoring, proposals and import they still block like any error.
+LOAD_TOLERATED_ERRORS = frozenset({"invalid_importance"})
 VERSION_RE = re.compile(r"^\d{1,4}(?:\.\d{1,4}){0,2}$")
 TEMPLATE_REF_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 MAX_RELATION_TARGETS = 50
@@ -150,6 +155,11 @@ class ParsedDocument:
     @property
     def is_valid(self) -> bool:
         return not self.errors
+
+    @property
+    def fatal_errors(self) -> list[ValidationIssue]:
+        """Errors that keep the document out of the knowledge snapshot (all but `LOAD_TOLERATED_ERRORS`)."""
+        return [i for i in self.errors if i.code not in LOAD_TOLERATED_ERRORS]
 
     @property
     def document_id(self) -> str | None:
@@ -608,6 +618,12 @@ def parse_document(text: str, *, expected_id: str | None = None) -> ParsedDocume
                 "updated_at",
             )
         )
+
+    # `importance` (docs/DOCUMENT_SCHEMA.md): a person's level t1…t4; absent is «Не определён», never a default.
+    importance, invalid_importance = parse_importance(raw_meta.get(IMPORTANCE_KEY))
+    meta[IMPORTANCE_KEY] = importance
+    if invalid_importance:
+        issues.append(_err("invalid_importance", INVALID_IMPORTANCE_MESSAGE, IMPORTANCE_KEY))
 
     summary = raw_meta.get("summary")
     if summary is not None:

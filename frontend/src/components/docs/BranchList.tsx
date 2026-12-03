@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { DocStatus, HighlightSegment, SourceType } from "../../api/types";
+import type { DocStatus, DocumentImportance, HighlightSegment, SourceType } from "../../api/types";
 import { LIST_ORDERS, ORDER_LABEL, type ListOrder, type ReviewMark } from "../../lib/docTree";
 import { pluralRu, SOURCE_LABEL, STATUS_LABEL } from "../../lib/labels";
 import { Highlighted } from "../Highlighted";
+import { ImportanceMark } from "../ImportanceMark";
 import { StaleMark } from "../StaleMark";
 import { buttonClass } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -35,6 +36,8 @@ export interface BranchRowData {
   /** A search snippet instead of the summary. */
   highlights?: HighlightSegment[] | null;
   systems: string[];
+  /** The importance level a person chose (a quiet code in the meta line); null — none shown. */
+  importance?: DocumentImportance | null;
   review: ReviewMark;
   ownerMissing: boolean;
   indexStale: boolean;
@@ -256,6 +259,7 @@ export function BranchList({
                   ) : null}
                   <span id={`${rowId}-meta`} className="docs-row__meta">
                     <span className="docs-row__id">{row.id}</span>
+                    <ImportanceMark value={row.importance} compact className="docs-row__importance" />
                     {row.systems.length > 0 ? <span className="docs-row__systems">{row.systems.join(", ")}</span> : null}
                     {row.ownerMissing ? <span className="docs-row__flag">без владельца</span> : null}
                     {singleSource ? (

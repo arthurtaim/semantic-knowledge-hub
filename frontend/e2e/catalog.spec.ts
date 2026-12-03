@@ -24,7 +24,8 @@ test("R2-01 «Таблица»: «Связи» equals the document page; «Пр�
   const problems = watch(page);
   await page.goto("/documents?view=table");
   const table = page.getByRole("table");
-  await expect(table.getByRole("columnheader")).toHaveText(["Название", "Раздел", "Состояние", "Владелец", "Системы", "Проверен", "Связи"]);
+  // 1360 px: «Системы» starts hidden below 1440 px since «Важность» made the table eight columns
+  await expect(table.getByRole("columnheader")).toHaveText(["Название", "Раздел", "Состояние", "Владелец", "Важность", "Проверен", "Связи"]);
   const tree = await (await page.request.get("/api/documents/tree")).json();
 
   const title = "Semantic Layer — demonstration architecture";

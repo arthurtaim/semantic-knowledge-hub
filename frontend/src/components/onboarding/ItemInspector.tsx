@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
 import type { DocType, OnboardingField, OnboardingItemDetail, OnboardingItemPatch } from "../../api/types";
+import { IMPORTANCE_VALUES, importanceLabel, importanceMeaning, isImportance, UNDEFINED_NAME } from "../../lib/importance";
 import { TYPE_LABEL } from "../../lib/labels";
 import { DiffView } from "../DiffView";
 import { ErrorState, Loading, Notice } from "../Feedback";
@@ -44,13 +45,14 @@ const KIND_LABEL: Record<string, string> = {
   mention: "упоминание ID",
   similar: "похожий документ",
 };
-const EDITABLE = ["title", "type", "owner", "tags", "summary", "template_id"] as const;
+const EDITABLE = ["title", "type", "owner", "importance", "tags", "summary", "template_id"] as const;
 const MIN_REASON = 3;
 type Editable = (typeof EDITABLE)[number];
 const FIELD_LABEL: Record<Editable, string> = {
   title: "Название",
   type: "Тип",
   owner: "Владелец",
+  importance: "Уровень важности",
   tags: "Теги",
   summary: "Краткое описание",
   template_id: "Шаблон",
@@ -185,10 +187,13 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   function saveFields() {
     if (!detail || saving) return;
     const fields: Record<string, unknown> = {};
+    // An invalid level in the file's YAML needs the person's choice — «Не определён» is a choice too.
+    const importanceUnresolved =
+      detail.diagnostics.some((d) => d.code === "invalid_importance") && !("importance" in detail.decisions.fields);
     for (const name of EDITABLE) {
       const before = asText(current(detail.fields, name)?.value);
       const value = draft[name] ?? "";
-      if (value === before) continue;
+      if (value === before && !(name === "importance" && importanceUnresolved)) continue;
       fields[name] = name === "tags" ? value.split(",").map((t) => t.trim()).filter(Boolean) : value || null;
     }
     const selected = [...links];
@@ -310,6 +315,21 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
                         </option>
                       ))}
                     </select>
+                  ) : name === "importance" ? (
+                    <select
+                      id={inputId}
+                      value={draft[name] ?? ""}
+                      disabled={!editable || update}
+                      aria-describedby={`${inputId}-hint`}
+                      onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}
+                    >
+                      <option value="">{UNDEFINED_NAME}</option>
+                      {IMPORTANCE_VALUES.map((level) => (
+                        <option key={level} value={level}>
+                          {importanceLabel(level)}
+                        </option>
+                      ))}
+                    </select>
                   ) : name === "template_id" ? (
                     <select id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}>
                       <option value="">Без шаблона</option>
@@ -324,6 +344,12 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
                   ) : (
                     <input id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
                   )}
+                  {name === "importance" ? (
+                    <span id={`${inputId}-hint`} className="field__hint">
+                      {importanceMeaning(isImportance(draft[name]) ? draft[name] : null)} Уровень выбирает человек: ни
+                      импорт, ни ИИ его не назначают.
+                    </span>
+                  ) : null}
                   {suggestion ? (
                     <span className="onb-origin">
                       {ORIGIN_LABEL[suggestion.origin] ?? suggestion.origin}

@@ -16780,3 +16780,146 @@ input.plan-task__title {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* ======================================================================================================
+   Document importance (docs/DOCUMENT_SCHEMA.md «importance»): ONE quiet neutral label — an outlined pill in the
+   secondary text colour, no colour of its own and no status shape, so it is never read as the status, a priority or
+   confidence. «Не определён» is plain muted text.
+   ====================================================================================================== */
+
+.importance-mark {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0 0.375rem;
+  line-height: 1.125rem;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.importance-mark--none {
+  border-color: transparent;
+  padding: 0;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.importance-mark--compact {
+  padding: 0 0.25rem;
+}
+
+.docs-table__col-importance {
+  width: 7.5rem;
+}
+
+.doc-tree__importance {
+  flex: none;
+}
+
+.doc-details__importance {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* the editor's «Что означают уровни» and the dialog's explanation: small text under the field */
+.importance-help {
+  margin-top: var(--space-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.importance-help > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.importance-help p {
+  margin: var(--space-1) 0;
+}
+
+.importance-help__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+}
+
+.importance-help__list dt {
+  font-weight: 600;
+}
+
+.importance-help__list dd {
+  margin: 0;
+}
+
+.importance-dialog__intro {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-small);
+}
+
+.importance-dialog__current,
+.importance-dialog__diff {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+}
+
+.importance-dialog__current > div,
+.importance-dialog__diff > div {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.importance-dialog__current dt,
+.importance-dialog__diff dt {
+  color: var(--text-tertiary);
+}
+
+.importance-dialog__current dd,
+.importance-dialog__diff dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.importance-dialog__preview {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg-subtle);
+}
+
+.importance-dialog__preview h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-ui);
+}
+
+.importance-dialog__preview .importance-dialog__diff {
+  margin: 0;
+}
+
+.importance-dialog .field + .field {
+  margin-top: var(--space-3);
+}
+
+.importance-dialog__error {
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 599.98px) {
+  .importance-dialog__current > div,
+  .importance-dialog__diff > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

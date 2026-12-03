@@ -92,7 +92,13 @@ class PubEnv:
             "/api/authoring/drafts",
             json={
                 "template_id": "architecture",
-                "metadata": {"id": doc_id, "title": title, "owner": "semantic-team", "status": "approved"},
+                "metadata": {
+                    "id": doc_id,
+                    "title": title,
+                    "owner": "semantic-team",
+                    "status": "approved",
+                    "importance": "t2",  # a NEW document goes to review only with a level
+                },
                 "body": f"# {title}\n\nТекст для публикации. **Важно** и *курсив*.{body_extra}\n\n{template['skeleton']}",
                 "reason": "Новый документ для публикации",
             },
@@ -340,7 +346,13 @@ def test_not_publishable_status(pub: PubEnv) -> None:
         "/api/authoring/drafts",
         json={
             "template_id": "architecture",
-            "metadata": {"id": "SEM-ARCH-050", "title": "Черновой документ", "owner": "t", "status": "draft"},
+            "metadata": {
+                "id": "SEM-ARCH-050",
+                "title": "Черновой документ",
+                "owner": "t",
+                "status": "draft",
+                "importance": "t4",
+            },
             "body": f"# Черновой документ\n\n{template['skeleton']}",
             "reason": "Черновик",
         },

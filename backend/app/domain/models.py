@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.entities import EntityDeclaration, EntityRelationDeclaration
+from app.domain.importance import DocumentImportance
 from app.domain.skills import SKILL_BY_ID
 
 
@@ -140,6 +141,9 @@ class DocumentRecord(BaseModel):
     source_refs: tuple[str, ...] = ()
     reviewed_at: date | None = None
     summary: str | None = None
+    # A person's importance level (front matter `importance`); None: «Не определён» (absent or invalid). Never
+    # computed, never a retrieval signal (app/domain/importance.py).
+    importance: DocumentImportance | None = None
     body: str
     raw: str
     sections: tuple[Section, ...] = ()
@@ -202,6 +206,8 @@ class DocumentSummary(BaseModel):
     # (app/domain/doc_tree.py `document_systems`). Set by `GET /api/documents` and the document detail; null elsewhere.
     summary: str | None = None
     systems: list[str] | None = None
+    # The document's importance level (t1…t4); null: «Не определён». A person's judgement, not status or confidence.
+    importance: DocumentImportance | None = None
 
 
 class RelatedLink(BaseModel):
@@ -209,6 +215,7 @@ class RelatedLink(BaseModel):
     title: str | None
     status: DocStatus | None
     resolved: bool
+    importance: DocumentImportance | None = None
 
 
 class DocumentDetail(DocumentSummary):
@@ -257,6 +264,7 @@ class DocumentTreeEntry(BaseModel):
     )  # full group key (`integration/aris`); null when the document sits directly in its section
     # status in_review / draft / deprecated, or review_state stale / never_reviewed, or owner_missing
     attention: bool
+    importance: DocumentImportance | None = None  # null: «Не определён»
 
 
 class DocumentTreeGroup(BaseModel):
@@ -297,6 +305,8 @@ class DocumentFacets(BaseModel):
     sources: list[FacetCount]
     tags: list[FacetCount]
     total: int
+    # t1…t4 and `none` («Не определён»), over the reader's visible documents only.
+    importance: list[FacetCount] = Field(default_factory=list)
 
 
 class SearchResult(BaseModel):
@@ -318,6 +328,9 @@ class SearchResult(BaseModel):
     match_reasons: list[str] = Field(default_factory=list)
     matched_fields: list[str] = Field(default_factory=list)
     related_via: str | None = None
+    # A team document's importance level (null: «Не определён», and always for a corporate page). Display only:
+    # it never changes `score` or the order.
+    importance: DocumentImportance | None = None
 
 
 class ScopeStatus(BaseModel):

@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocType, DocumentRecord, UserContext
 from app.services.knowledge import KnowledgeService
 
@@ -27,6 +28,7 @@ class LinkedDocument(BaseModel):
     title: str
     status: DocStatus
     type: DocType
+    importance: DocumentImportance | None = None  # null: «Не определён»
 
 
 class OutgoingLink(BaseModel):
@@ -77,7 +79,9 @@ def _norm(text: str) -> str:
 
 
 def _doc(doc: DocumentRecord) -> LinkedDocument:
-    return LinkedDocument(document_id=doc.id, title=doc.title, status=doc.status, type=doc.type)
+    return LinkedDocument(
+        document_id=doc.id, title=doc.title, status=doc.status, type=doc.type, importance=doc.importance
+    )
 
 
 def _via(field_name: str) -> LinkVia:

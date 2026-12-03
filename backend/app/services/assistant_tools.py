@@ -43,6 +43,7 @@ from app.domain.assistant_tools import (
     _Args,
 )
 from app.domain.doc_tree import ATTENTION_REASON_LABELS, AttentionReason
+from app.domain.importance import importance_label
 from app.domain.markdown import truncate
 from app.domain.models import (
     DocStatus,
@@ -154,7 +155,7 @@ def _doc_item(doc: DocumentRecord, detail: str | None = None) -> SystemFactItem:
 
 
 def _doc_row(doc: DocumentRecord) -> dict[str, Any]:
-    return {
+    row: dict[str, Any] = {
         "id": doc.id,
         "title": doc.title,
         "status": doc.status.value,
@@ -165,6 +166,11 @@ def _doc_row(doc: DocumentRecord) -> dict[str, Any]:
         # provenance as metadata (synthetic/demo mark of the document), never a claim about its content
         "synthetic": doc.is_demo,
     }
+    if (
+        doc.importance is not None
+    ):  # a person's level (T1 «Опорный» …), a fact about the document — not confidence
+        row["importance"] = importance_label(doc.importance)
+    return row
 
 
 def _doc_detail(doc: DocumentRecord, attention: tuple[AttentionReason, ...] = ()) -> str:

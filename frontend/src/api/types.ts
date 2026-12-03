@@ -1,5 +1,11 @@
 // Mirrors backend Pydantic models (backend/app/domain/models.py, proposals.py).
 
+/**
+ * Importance level of a document (docs/DOCUMENT_SCHEMA.md «importance»): a person's manual judgement, t1 «Опорный» …
+ * t4 «Справочный»; null / absent — «Не определён». Not status, priority, confidence or quality (lib/importance.ts).
+ */
+export type DocumentImportance = "t1" | "t2" | "t3" | "t4";
+
 export type DocType =
   | "overview"
   | "architecture"
@@ -26,7 +32,7 @@ export type ReviewState = "ok" | "stale" | "never_reviewed" | "not_required";
 export type SyncState = "fresh" | "stale" | "error" | "never_synced";
 /** "stale": the last sync could not refresh this document; it is shown with its last known revision. */
 export type IndexState = "current" | "stale";
-export type DocumentSort = "relevance" | "title" | "updated" | "status";
+export type DocumentSort = "relevance" | "title" | "updated" | "status" | "importance";
 /**
  * Local lifecycle of a proposal. Deliberately separate from the GitLab MR state:
  * `ready_for_review` does not mean an MR exists, `submitted_to_gitlab` does not mean approval.
@@ -112,6 +118,8 @@ export interface DocumentSummary {
   summary?: string | null;
   /** «Документы» v2: the systems the document is about (consumes / produces sources, then tags). GET /api/documents. */
   systems?: string[] | null;
+  /** The importance level a person chose; null — «Не определён». */
+  importance?: DocumentImportance | null;
 }
 
 /** One document of GET /api/documents/tree (docs/ui-v2/documents/specs/DOCUMENTS_V2.md §4). */
@@ -133,6 +141,8 @@ export interface DocumentTreeEntry {
   group: string | null;
   /** in_review / draft / deprecated, or a stale / missing review, or no owner. */
   attention: boolean;
+  /** The importance level a person chose; null — «Не определён». */
+  importance?: DocumentImportance | null;
 }
 
 export interface DocumentTreeGroup {
@@ -181,6 +191,7 @@ export interface RelatedLink {
   title: string | null;
   status: DocStatus | null;
   resolved: boolean;
+  importance?: DocumentImportance | null;
 }
 
 export interface DocumentDetail extends DocumentSummary {
@@ -222,6 +233,8 @@ export interface DocumentFacets {
   sources: FacetCount[];
   tags: FacetCount[];
   total: number;
+  /** `t1`…`t4` and `none` («Не определён») over the reader's visible documents. */
+  importance?: FacetCount[];
 }
 
 export interface LoadIssue {
@@ -257,6 +270,8 @@ export interface SearchResult {
   match_reasons?: string[];
   matched_fields?: string[];
   related_via?: string | null;
+  /** A team document's importance level (display only — never part of the score). */
+  importance?: DocumentImportance | null;
 }
 
 /** GET /api/search: ranked passages plus the state of every requested scope. */
@@ -1020,6 +1035,10 @@ export interface ProposalDetail extends ProposalSummary {
   /** Revision of the document in the knowledge base after the confirmed merge and sync. */
   merged_revision: string | null;
   synced_at: string | null;
+  /** The importance level of the proposed file; null — «Не определён». */
+  importance?: DocumentImportance | null;
+  /** A NEW document still needs a level before «Готово к ревью» / the GitLab submission (the server refuses it). */
+  importance_required?: boolean;
 }
 
 export interface NewDocumentView {
@@ -1096,6 +1115,20 @@ export interface NewDocumentMetadata {
    * draft's own type on a save. A document of a template takes the template's type (leave it out).
    */
   type?: DocType | null;
+  /**
+   * The importance level the person chose; absent / null — «Не определён» (no `importance:` line is written). A NEW
+   * document needs one before «Отправить на ревью»; saving a draft without it is allowed.
+   */
+  importance?: DocumentImportance | null;
+}
+
+/** POST /api/documents/{id}/importance — «Изменить важность»: a change proposal for ONLY the `importance` line. */
+export interface ImportanceChangeRequest {
+  /** null removes the line («Не определён»). */
+  importance: DocumentImportance | null;
+  reason: string;
+  /** The revision the person saw; a stale one is answered with 409 `revision_conflict`. */
+  base_revision: string;
 }
 
 export interface AuthoringCheckRequest {
@@ -1807,6 +1840,7 @@ export interface LinkedDocument {
   title: string;
   status: DocStatus;
   type: DocType;
+  importance?: DocumentImportance | null;
 }
 
 export interface OutgoingLink {
@@ -2867,6 +2901,11 @@ export interface OnboardingItem {
   ai_state: OnboardingAiState;
   revision: number;
   outcome: OnboardingOutcome | null;
+  /**
+   * The level the draft will get: the person's choice in the card, else a VALID one of the file's YAML; null —
+   * «Не определён» (an invalid source value is the diagnostic `invalid_importance`). Absent on older backends.
+   */
+  importance?: DocumentImportance | null;
 }
 
 export interface OnboardingDecisions {

@@ -12,6 +12,7 @@ import {
 } from "../../lib/docTree";
 import { pluralRu, STATUS_LABEL } from "../../lib/labels";
 import { readPreference, writePreference } from "../../lib/storage";
+import { ImportanceMark } from "../ImportanceMark";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
@@ -347,6 +348,7 @@ export function DocTree({ index, node, doc, onSelectNode, onSelectDoc }: DocTree
         <span className="doc-tree__label" title={entry ? item.label : undefined}>
           <Marked text={item.label} needle={item.kind === "pseudo" ? "" : needle} />
         </span>
+        {entry ? <ImportanceMark value={entry.importance} compact className="doc-tree__importance" /> : null}
         {nodeData && nodeData.key !== ALL_NODE && nodeData.attention > 0 ? (
           <span className="doc-tree__attention" title="Требуют внимания">
             {nodeData.attention}

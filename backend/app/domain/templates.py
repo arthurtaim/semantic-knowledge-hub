@@ -34,6 +34,7 @@ FRONTMATTER_ORDER = (
     "title",
     "type",
     "status",
+    "importance",  # written only when set (never `importance: null`)
     "owner",
     "tags",
     "related_ids",

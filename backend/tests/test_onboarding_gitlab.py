@@ -16,6 +16,7 @@ title: Синтетический документ из пакета
 type: guide
 status: draft
 owner: demo-team
+importance: t3
 tags: [demo]
 ---
 # Синтетический документ из пакета

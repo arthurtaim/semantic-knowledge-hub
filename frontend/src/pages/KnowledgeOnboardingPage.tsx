@@ -11,6 +11,7 @@ import type {
   OnboardingPreview,
 } from "../api/types";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { ImportanceMark } from "../components/ImportanceMark";
 import { ItemInspector } from "../components/onboarding/ItemInspector";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { Button } from "../components/ui/Button";
@@ -734,7 +735,10 @@ export function KnowledgeOnboardingPage() {
                         {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
                       </td>
                       <td>{OPERATION_LABEL[item.proposed_operation]}</td>
-                      <td className="onb-col-id">{[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}</td>
+                      <td className="onb-col-id">
+                        {[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}{" "}
+                        <ImportanceMark value={item.importance} compact />
+                      </td>
                       <td className="onb-col-id">{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
                       <td>{item.links}</td>
                       <td>
