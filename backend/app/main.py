@@ -19,6 +19,7 @@ from app.api import (
     discovery,
     drafts,
     entity_graph,
+    freshness,
     graph,
     importance,
     knowledge,
@@ -148,11 +149,12 @@ def create_app(
         app.include_router(router)
     for router in host.routers():  # installed optional modules (they answer «выключено» while disabled)
         app.include_router(router)
-    # DEF-53: M8 / M9 / M10 can be switched off per stand; every route of a disabled feature answers 503.
+    # DEF-53: M8 / M9 / M10 (and M12 features) can be switched off per stand; every route of a disabled feature answers 503.
     for router, feature in (
         (onboarding.router, "onboarding"),
         (entity_graph.router, "entity_graph"),
         (relationship_discovery.router, "relationship_discovery"),
+        (freshness.router, "freshness"),
     ):
         app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app

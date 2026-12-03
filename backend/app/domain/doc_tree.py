@@ -25,7 +25,7 @@ groups by name with «Общие правила» last; documents needing attent
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -254,13 +254,21 @@ def needs_attention(status: DocStatus, review_state: ReviewState, owner_missing:
     return bool(attention_reasons(status, review_state, owner_missing))
 
 
-def attention_rule_text(stale_days: int) -> str:
-    """The rule in words (Russian), for the assistant's fact definition and its tool description."""
+def attention_rule_text(stale_days: int, level_days: Mapping[str, int] | None = None) -> str:
+    """The rule in words (Russian), for the assistant's fact definition and its tool description. `level_days`: the
+    M12 freshness intervals per importance level (app/domain/freshness.py); without them one threshold for all."""
+    if level_days:
+        levels = ", ".join(f"{level.upper()} — {days}" for level, days in level_days.items())
+        review = (
+            f"проверка устарела (последняя проверка, reviewed_at, старше срока по уровню важности: {levels} дней; "
+            f"у документа без уровня важности — старше {stale_days} дней)"
+        )
+    else:
+        review = f"проверка устарела (последняя проверка, reviewed_at, старше {stale_days} дней)"
     return (
         "«Требуют внимания» — то же правило, что в разделе «Документы» (дерево, «Обзор», «Таблица»): статус «на "
-        "ревью», «черновик» или «устарел»; или проверка устарела (последняя проверка, reviewed_at, старше "
-        f"{stale_days} дней) или не проводилась у утверждённого документа или документа на ревью; или не назначен "
-        "владелец. Достаточно одного условия."
+        f"ревью», «черновик» или «устарел»; или {review} или не проводилась у утверждённого документа или "
+        "документа на ревью; или не назначен владелец. Достаточно одного условия."
     )
 
 

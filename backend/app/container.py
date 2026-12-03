@@ -425,7 +425,12 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         if corporate.enabled
         else None
     )
-    knowledge = KnowledgeService(repository, search_provider, review_stale_days=settings.review_stale_days)
+    knowledge = KnowledgeService(
+        repository,
+        search_provider,
+        review_stale_days=settings.review_stale_days,
+        freshness_policy=settings.freshness_policy() if settings.freshness_enabled else None,
+    )
     knowledge_prefix = settings.gitlab_knowledge_path if settings.knowledge_backend == "gitlab" else ""
     templates_dir = (
         settings.resolve_path(Path(settings.document_templates_dir))

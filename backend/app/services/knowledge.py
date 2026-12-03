@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from app.adapters.knowledge.base import (
@@ -24,6 +24,13 @@ from app.domain.doc_tree import (
     build_system_index,
     document_systems,
     needs_attention,
+)
+from app.domain.freshness import (
+    DocumentFreshness,
+    FreshnessPolicy,
+    evaluate_freshness,
+    legacy_policy,
+    review_state_of,
 )
 from app.domain.importance import IMPORTANCE_VALUES, UNDEFINED_FILTER, importance_rank
 from app.domain.markdown import render_html, truncate
@@ -51,7 +58,7 @@ from app.services.retrieval import RankedHit, RetrievalService
 MAX_LIST_MATCHES = 1000
 
 
-SortOrder = Literal["relevance", "title", "updated", "status", "importance"]
+SortOrder = Literal["relevance", "title", "updated", "status", "importance", "next_review"]
 _STATUS_RANK = {DocStatus.approved: 0, DocStatus.in_review: 1, DocStatus.draft: 2, DocStatus.deprecated: 3}
 
 
@@ -65,9 +72,25 @@ class DocumentQuery:
     # Importance levels to keep (`t1`…`t4`, `none` = «Не определён»); None: no filter. Applied to the reader's own
     # matches after ranking, so it never changes the relevance order (app/domain/importance.py).
     importances: frozenset[str] | None = None
+    # M12-G1 «Требует проверки»: only documents whose freshness has a review reason (True), and/or one of these
+    # reasons (docs/DOCUMENT_FRESHNESS.md). Evaluated on the reader's own snapshot, like every other filter.
+    needs_review: bool | None = None
+    freshness_reasons: frozenset[str] | None = None
 
 
-def sort_documents(docs: list[DocumentRecord], order: SortOrder | None) -> list[DocumentRecord]:
+def sort_documents(
+    docs: list[DocumentRecord],
+    order: SortOrder | None,
+    next_review: Callable[[DocumentRecord], date | None] | None = None,
+) -> list[DocumentRecord]:
+    if order == "next_review" and next_review is not None:
+        # «Следующая проверка»: the earliest deadline first (overdue ones lead); no deadline last, by title.
+        due = {d.id: next_review(d) for d in docs}
+        with_due = sorted(
+            (d for d in docs if due[d.id] is not None), key=lambda d: (due[d.id], d.title.lower(), d.id)
+        )
+        without_due = sorted((d for d in docs if due[d.id] is None), key=lambda d: (d.title.lower(), d.id))
+        return with_due + without_due
     if order == "title":
         return sorted(docs, key=lambda d: (d.title.lower(), d.id))
     if order == "updated":
@@ -124,10 +147,14 @@ class KnowledgeService:
         *,
         review_stale_days: int,
         dictionary: SearchDictionary | None = None,
+        freshness_policy: FreshnessPolicy | None = None,
     ) -> None:
         self._repository = repository
         self._search = search
         self._stale_days = review_stale_days
+        # M12-G1: None = freshness off — the pre-M12 rule (`review_stale_days` for every document), no `freshness`.
+        self.freshness_enabled = freshness_policy is not None
+        self.freshness_policy = freshness_policy or legacy_policy(review_stale_days)
         self.retrieval = RetrievalService(search, dictionary or load_dictionary())
         self._listeners: list[Callable[[], object]] = []
         self._explicit_sync: Any = None  # result of the last explicit sync (reported even when a no-op)
@@ -186,16 +213,47 @@ class KnowledgeService:
 
     # --- presentation helpers ------------------------------------------------------------------
     def review_state(self, doc: DocumentRecord, today: date | None = None) -> ReviewState:
-        today = today or self.today()
-        if doc.reviewed_at is None:
-            return (
-                "never_reviewed"
-                if doc.status in (DocStatus.approved, DocStatus.in_review)
-                else "not_required"
-            )
-        if today - doc.reviewed_at > timedelta(days=self._stale_days):
-            return "stale"
-        return "ok"
+        """The legacy `review_state` — a projection of the freshness evaluation (app/domain/freshness.py)."""
+        return review_state_of(
+            status=doc.status.value,
+            importance=doc.importance,
+            reviewed_at=doc.reviewed_at,
+            today=today or self.today(),
+            policy=self.freshness_policy,
+        )
+
+    def freshness(
+        self, doc: DocumentRecord, *, stale: bool, today: date | None = None
+    ) -> DocumentFreshness | None:
+        """M12-G1 freshness of one document of the reader's snapshot; None while the feature is off."""
+        if not self.freshness_enabled:
+            return None
+        return evaluate_freshness(
+            status=doc.status.value,
+            importance=doc.importance,
+            reviewed_at=doc.reviewed_at,
+            owner_missing=owner_missing(doc),
+            revision=doc.revision,
+            index_stale=stale,
+            today=today or self.today(),
+            policy=self.freshness_policy,
+        )
+
+    def _freshness_filter(
+        self, q: DocumentQuery, stale: frozenset[str], today: date
+    ) -> Callable[[DocumentRecord], bool]:
+        if q.needs_review is None and q.freshness_reasons is None:
+            return lambda doc: True
+
+        def keep(doc: DocumentRecord) -> bool:
+            fresh = self.freshness(doc, stale=doc.id.lower() in stale, today=today)
+            if fresh is None:
+                return False
+            if q.needs_review is not None and fresh.needs_review != q.needs_review:
+                return False
+            return q.freshness_reasons is None or bool(q.freshness_reasons.intersection(fresh.reasons))
+
+        return keep
 
     def attention_reasons(
         self, doc: DocumentRecord, today: date | None = None
@@ -206,7 +264,8 @@ class KnowledgeService:
 
     def attention_rule(self) -> str:
         """The rule in words (Russian), with this deployment's review threshold."""
-        return attention_rule_text(self._stale_days)
+        days: dict[str, int] = {str(level): n for level, n in self.freshness_policy.days.items()}
+        return attention_rule_text(self._stale_days, days)
 
     def summarize(
         self,
@@ -239,6 +298,7 @@ class KnowledgeService:
             owner_missing=owner_missing(doc),
             web_url=doc.web_url,
             index_state="stale" if stale else "current",
+            freshness=self.freshness(doc, stale=stale),
             highlights=hit.segments if hit and hit.segments else None,
             match_reasons=ranked.reasons if ranked else None,
             related_via=ranked.via if ranked else None,
@@ -267,24 +327,31 @@ class KnowledgeService:
         ranked: dict[str, RankedHit] = {}
         notes: list[str] = []
         analysis = None
+        today = self.today()
+        stale = self.stale_ids(snapshot)
+        fresh_ok = self._freshness_filter(q, stale, today)
         if q.query.strip():
             analysis = self.retrieval.analyze(q.query)
             notes = analysis.notes
             ordered: list[DocumentRecord] = []
             for hit in self.retrieval.rank_documents(snapshot, analysis, q.filters, MAX_LIST_MATCHES):
                 doc = snapshot.get(hit.document_id)
-                if doc is not None and matches_importance(doc, q.importances):
+                if doc is not None and matches_importance(doc, q.importances) and fresh_ok(doc):
                     ranked[doc.id] = hit
                     ordered.append(doc)
         else:
             ordered = [
                 d
                 for d in snapshot.ordered()
-                if self._matches(d, q.filters) and matches_importance(d, q.importances)
+                if self._matches(d, q.filters) and matches_importance(d, q.importances) and fresh_ok(d)
             ]
-        ordered = sort_documents(ordered, q.sort)
+
+        def next_review(doc: DocumentRecord) -> date | None:
+            fresh = self.freshness(doc, stale=doc.id.lower() in stale, today=today)
+            return fresh.next_review_at if fresh is not None else None
+
+        ordered = sort_documents(ordered, q.sort, next_review)
         start = (q.page - 1) * q.size
-        stale = self.stale_ids(snapshot)
         page = ordered[start : start + q.size]
         if analysis is not None:
             self.retrieval.with_snippets(analysis, [ranked[d.id] for d in page if d.id in ranked])
@@ -380,6 +447,7 @@ class KnowledgeService:
                 group=layout.group_of[doc.id],
                 attention=flagged[doc.id],
                 importance=doc.importance,
+                freshness=self.freshness(doc, stale=doc.id.lower() in stale, today=today),
             )
             for doc in docs
         }
