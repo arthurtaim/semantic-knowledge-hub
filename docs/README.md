@@ -42,6 +42,7 @@
 |---|---|
 | [DOCUMENT_SCHEMA.md](DOCUMENT_SCHEMA.md) | Схема документа: поля, статусы, жизненный цикл |
 | [METADATA_AND_LINKS.md](METADATA_AND_LINKS.md) | Метаданные без YAML, WikiLinks, обратные ссылки |
+| [DOCUMENT_TABLES.md](DOCUMENT_TABLES.md) | Таблицы в документах: редактор таблиц, выравнивание столбцов, решение по объединённым ячейкам |
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Шаблоны и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
 | [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Граф знаний: типизированные связи и их источники |

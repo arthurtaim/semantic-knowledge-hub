@@ -108,9 +108,9 @@ test("@mobile E2E-22 the editor is usable on a phone", async ({ page }) => {
   await fillRequired(page, "Сущность E2E-22");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  await page.getByRole("button", { name: "Просмотр" }).click();
+  await page.getByRole("group", { name: "Вид редактора" }).getByText("Просмотр", { exact: true }).click();
   await expect(page.locator(".markdown, .preview, [class*=preview]").first()).toContainText("Определение");
-  await page.getByRole("button", { name: "Текст" }).click();
+  await page.getByRole("group", { name: "Вид редактора" }).getByText("Текст", { exact: true }).click();
   await expect(page.getByLabel(/^Текст в формате Markdown/)).toBeVisible();
   await saveDraft(page);
 });
