@@ -5,7 +5,7 @@
 | Class | Fields | Authority |
 |---|---|---|
 | Server | `id` (allocated once at creation, immutable), initial `status: draft`, timestamps, origin (`manual`, `import`, `ai_suggestion`, `external_page`), revision guard (`edit_version` / `base_revision`), pinned `template` + `template_version` | backend only; the AI cannot set them |
-| Person | title, owner, tags, summary, business meaning | typed or explicitly accepted; an unknown owner is `unassigned`, never invented |
+| Person | title, owner, tags, summary, `importance` (T1–T4), business meaning | typed or explicitly accepted; an unknown owner is `unassigned`, never invented; the importance level is chosen by a person only — never suggested or set by the AI, a template or an import rule |
 | Parser | headings, WikiLinks with their line, existing valid YAML | deterministic; a WikiLink is `references`, never `depends_on` |
 | Suggestion | tags, summary, related documents, template | `suggested` with evidence; applied only on Accept |
 | External | Confluence page / version / ACL | MCP adapter; never upgraded to approved |
@@ -32,6 +32,7 @@ itself; the person gives only what a person knows:
 | origin | `manual` (`import` for an import); dates and the revision guard (`edit_version`) as for every draft | server |
 | `template`, `template_version` | absent until «Применить шаблон» pins them (`docs/TEMPLATE_HUB.md`) | server, on the person's confirm |
 | title, tags, summary, related_ids, source_refs | as typed | person |
+| `importance` | the level the person chose in «Уровень важности» (`t1`…`t4`); written only when set; none → «Не определён»; needed before «Отправить на ревью», not for saving | person |
 
 The body is free Markdown: no required sections, WikiLinks are `references` edges as always; the size, secret,
 personal-data and unsafe-markup checks are the same. A draft without a template — a blank one or an imported file
@@ -42,7 +43,8 @@ on every save.
 
 | Input | Preview state | What happens on create |
 |---|---|---|
-| valid YAML, new ID | `ready` (fields `existing`) | draft with the file kept verbatim (`keep_original_metadata`); `status: approved` in the file only takes effect after review + merge |
+| valid YAML, new ID | `ready` (fields `existing`) | draft with the file kept verbatim (`keep_original_metadata`); `status: approved` in the file only takes effect after review + merge; a valid `importance` is kept as the user's own metadata |
+| valid YAML with an invalid `importance` (`T2`, `high`, a number) | `ready` + error `invalid_importance` (the rest of the YAML is kept) | the single-file import refuses it with the allowed values; the bulk import (M8) blocks the file until the person chooses a level or «Не определён» in the file's card |
 | valid YAML, ID already in the base | `conflict` | not imported: propose a change on the document page |
 | invalid YAML | `invalid_metadata` + generated replacement fields | draft with generated YAML (accepted fields) |
 | no YAML | `needs_metadata_review` | draft with generated YAML: title from `# H1`, template suggested with reasons, owner missing → `unassigned`, tags / summary / related suggested; without any active template (or `template_id` left out on create) a blank `SEM-DOC-NNN` document |

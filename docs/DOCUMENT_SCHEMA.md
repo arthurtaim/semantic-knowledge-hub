@@ -30,7 +30,62 @@ This page is a documentation-template example, not a bank architecture fact.
 - Which restrictions apply?
 ```
 
-Required fields: `id`, `title`, `type`, `status`, `owner`, `tags`. Optional: `reviewed_at`, `updated_at` (`YYYY-MM-DD`, the date the document was last changed — the catalog's «Обновлён»; a value that is not a date is a warning, never a load error), `related_ids`, `source_refs`, `confluence_page_id` (prefer separate sync-state mapping to avoid putting platform-specific IDs in content), `summary`. Since M5 the publisher **ignores** `confluence_page_id` (warning `frontmatter_page_id_ignored`): the target page comes only from the application's mapping (`docs/CONFLUENCE_MAPPING.md`). New documents get their front matter generated from templates (`docs/DOCUMENT_TEMPLATES.md`).
+Required fields: `id`, `title`, `type`, `status`, `owner`, `tags`. Optional: `importance` (`t1`…`t4`, below), `reviewed_at`, `updated_at` (`YYYY-MM-DD`, the date the document was last changed — the catalog's «Обновлён»; a value that is not a date is a warning, never a load error), `related_ids`, `source_refs`, `confluence_page_id` (prefer separate sync-state mapping to avoid putting platform-specific IDs in content), `summary`. Since M5 the publisher **ignores** `confluence_page_id` (warning `frontmatter_page_id_ignored`): the target page comes only from the application's mapping (`docs/CONFLUENCE_MAPPING.md`). New documents get their front matter generated from templates (`docs/DOCUMENT_TEMPLATES.md`).
+
+### Importance (`importance`, optional)
+
+How important the document is for understanding and working in the team — a **person's manual judgement**. It is
+NOT the status, a task priority, confidence, confidentiality or quality. Nothing computes it: not the type, the
+template, the title or text, the status, the link count, an AI, a search result or the graph position. The scale is
+fixed (four levels), not configurable.
+
+| YAML | Level | Meaning | Typical documents (synthetic examples) |
+|---|---|---|---|
+| `importance: t1` | **T1 — Опорный** | Основополагающий документ: ключевые определения, принципы, архитектура | glossary of the semantic layer, target architecture, modelling principles |
+| `importance: t2` | **T2 — Значимый** | Существенная спецификация, контракт или решение | a mart specification, an integration contract, an ADR |
+| `importance: t3` | **T3 — Рабочий** | Документ для текущей операционной или технической работы | a load runbook, an attribute mapping, a support instruction |
+| `importance: t4` | **T4 — Справочный** | Вспомогательный, информационный или исследовательский материал | meeting notes, an overview, a research of options |
+| (no field) | **Не определён** | Nobody has chosen a level yet | every document written before the field existed |
+
+Rules (`app/domain/importance.py` is the one place of the values, names and explanations):
+
+- Only the four exact lower-case values are valid. `T2`, `high`, a number, a list, an empty string are an
+  `invalid_importance` error with a message listing `t1`–`t4`. When the knowledge snapshot is loaded such a document
+  **stays visible** with the level treated as undefined; the error is a load issue (`GET /api/knowledge/issues`) and a
+  remark on the document. In authoring, proposals and import it is a blocking validation error.
+- Absent (or `importance: null`) is «Не определён» and is never replaced by a default level. The application writes
+  `importance:` only when a level is set — never `importance: null`.
+- A change of an existing file touches only that line (`set_importance`: replace / insert after `status:` / remove),
+  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept.
+  Re-saving a draft, applying a template, syncing and reopening keep the field.
+- A NEW document needs a level before «Готово к ревью» / the GitLab submission (`422 importance_required`); saving a
+  draft without one is allowed. An edit of an existing document that never had a level is never blocked.
+- AI never sets or changes it: AI-created drafts have no level; an AI-originated change proposal that changes it is a
+  validation error (`ai_cannot_change_importance`); an AI edit suggestion that changes it gets the person's level back
+  with a visible warning. The assistant may show the level as a document fact; it is not confidence: T1 does not make
+  a draft citable and T4 does not stop an approved document from being cited.
+- Importance is not part of search ranking or the assistant's relevance; the catalog can filter and sort by it
+  (`docs/API_CONTRACTS.md`, «Документы»).
+
+YAML before / after a level change of an existing document (`POST /api/documents/{id}/importance`, then review, MR,
+merge and sync):
+
+```yaml
+# before: no level («Не определён»)          # after: «Изменить важность» → T1
+---                                          ---
+id: SEM-GLOSS-001                            id: SEM-GLOSS-001
+title: Глоссарий семантического слоя         title: Глоссарий семантического слоя
+type: glossary                               type: glossary
+status: approved                             status: approved
+owner: semantic-layer-team                   importance: t1
+tags: [glossary]                             owner: semantic-layer-team
+reviewed_at: 2026-11-20                      tags: [glossary]
+---                                          reviewed_at: 2026-11-20
+                                             ---
+```
+
+The diff of that proposal is one added line, `+importance: t1`; T1 → T2 is `-importance: t1` / `+importance: t2`, and
+«Не определён» removes the line.
 
 ### Entity declarations (M9, optional)
 
@@ -44,6 +99,7 @@ document error. Details: `docs/ENTITY_GRAPH.md`.
 ## 2. Controlled vocabulary
 - `type`: `overview`, `architecture`, `domain`, `integration`, `process`, `decision`, `standard`, `glossary`.
 - `status`: `draft`, `in_review`, `approved`, `deprecated`.
+- `importance`: `t1`, `t2`, `t3`, `t4`, or absent («Не определён») — independent of `status`.
 - `owner`: stable team/user identifier; avoid unmaintained free-text where possible.
 - `id`: unique immutable logical identifier, case insensitive uniqueness check.
 
