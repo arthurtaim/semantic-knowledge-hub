@@ -6,6 +6,7 @@ import type {
   AuthoringCheckResponse,
   DocumentDetail,
   DocumentFacets,
+  DocumentImportance,
   DocumentPage,
   DocumentPublicationStatus,
   DocumentTemplateInfo,
@@ -426,6 +427,18 @@ export const aiDraft: AiDraftResponse = {
 
 export const NEW_DOC_ID = "b".repeat(32);
 export const NEW_DOC_BODY = "# Витрина метрик\n\n## Назначение\nСобирает метрики клиентов.\n";
+
+/** The same draft with an importance level the person chose (a NEW document goes to review only with one). */
+export function rankedDocumentProposal(level: DocumentImportance = "t2", overrides: Partial<ProposalDetail> = {}): ProposalDetail {
+  const base = newDocumentProposal();
+  return newDocumentProposal({
+    importance: level,
+    importance_required: false,
+    proposed_content: base.proposed_content.replace("status: draft\n", `status: draft\nimportance: ${level}\n`),
+    new_document: { ...base.new_document!, metadata: { ...base.new_document!.metadata, importance: level } },
+    ...overrides,
+  });
+}
 
 /** A stored `create` proposal (a draft of a new document) as the server returns it. */
 export function newDocumentProposal(overrides: Partial<ProposalDetail> = {}): ProposalDetail {

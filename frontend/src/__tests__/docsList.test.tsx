@@ -121,6 +121,7 @@ describe("Список: the branch list", () => {
       "Сначала требующие внимания",
       "По названию",
       "По дате проверки",
+      "По важности",
     ]);
     await userEvent.click(within(menu).getByRole("menuitemradio", { name: "По дате проверки" }));
     expect(location()).toBe("/documents?view=list&node=integration%2Faris&order=reviewed");

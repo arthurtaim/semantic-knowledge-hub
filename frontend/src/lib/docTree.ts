@@ -1,4 +1,5 @@
 import type { DocStatus, DocumentTree, DocumentTreeEntry, DocumentTreeSection } from "../api/types";
+import { importanceRank } from "./importance";
 
 /*
  * The tree of «Документы» v2 (GET /api/documents/tree, docs/ui-v2/documents/specs/DOCUMENTS_V2.md §4) as the
@@ -173,12 +174,13 @@ export function knownNode(index: TreeIndex, key: string | null): string {
 
 // --- the branch list's orders --------------------------------------------------------------------------------
 
-export type ListOrder = "attention" | "title" | "reviewed";
-export const LIST_ORDERS: readonly ListOrder[] = ["attention", "title", "reviewed"];
+export type ListOrder = "attention" | "title" | "reviewed" | "importance";
+export const LIST_ORDERS: readonly ListOrder[] = ["attention", "title", "reviewed", "importance"];
 export const ORDER_LABEL: Record<ListOrder, string> = {
   attention: "Сначала требующие внимания",
   title: "По названию",
   reviewed: "По дате проверки",
+  importance: "По важности",
 };
 
 export function parseOrder(value: string | null): ListOrder {
@@ -209,6 +211,8 @@ export function sortIds(ids: string[], documents: Record<string, DocumentTreeEnt
     const x = entry(a);
     const y = entry(b);
     if (order === "attention") return attentionRank(x) - attentionRank(y) || byTitle(x, y) || a.localeCompare(b);
+    // «По важности»: T1 → T2 → T3 → T4 → «Не определён», then by title.
+    if (order === "importance") return importanceRank(x.importance) - importanceRank(y.importance) || byTitle(x, y) || a.localeCompare(b);
     if (order === "reviewed") {
       const [rx, dx] = reviewRank(x);
       const [ry, dy] = reviewRank(y);

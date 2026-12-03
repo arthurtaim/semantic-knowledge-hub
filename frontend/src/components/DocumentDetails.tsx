@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { DocumentDetail, DocumentPublicationStatus } from "../api/types";
+import { IMPORTANCE_NOTE, importanceMeaning } from "../lib/importance";
 import { formatDate, formatDateTime, REVIEW_LABEL, SOURCE_LABEL, TYPE_LABEL } from "../lib/labels";
+import { ImportanceMark } from "./ImportanceMark";
 import { PublicationPassportRow } from "./DocumentPublication";
 import { StaleMark } from "./StaleMark";
 import { StatusStamp } from "./StatusStamp";
@@ -36,6 +38,8 @@ function Row({ term, children }: { term: ReactNode; children: ReactNode }) {
 interface DocumentDetailsProps {
   doc: DocumentDetail;
   publication: { status: DocumentPublicationStatus | null; failed: boolean };
+  /** «Изменить важность»: opens the dialog that creates a change proposal (absent: the row is read-only). */
+  onChangeImportance?: () => void;
 }
 
 /**
@@ -43,7 +47,7 @@ interface DocumentDetailsProps {
  * (the server owns them; neither people nor AI edit them directly) and author fields (changed only through a
  * reviewed change — by hand or by accepting an AI proposal), then validation remarks.
  */
-export function DocumentDetails({ doc, publication }: DocumentDetailsProps) {
+export function DocumentDetails({ doc, publication, onChangeImportance }: DocumentDetailsProps) {
   return (
     <div className="doc-details">
       {doc.is_demo ? (
@@ -107,6 +111,19 @@ export function DocumentDetails({ doc, publication }: DocumentDetailsProps) {
         <p className="muted">Меняются только через предложение изменения и ревью — вручную или приняв предложение ИИ.</p>
         <dl className="doc-details__fields">
           <Row term="Название">{doc.title}</Row>
+          <Row term="Важность">
+            <span className="doc-details__importance">
+              <ImportanceMark value={doc.importance} />
+              {onChangeImportance ? (
+                <button type="button" className="link-button" onClick={onChangeImportance}>
+                  Изменить важность
+                </button>
+              ) : null}
+            </span>
+            <span className="doc-details__note">
+              {importanceMeaning(doc.importance)} {IMPORTANCE_NOTE}
+            </span>
+          </Row>
           <Row term="Владелец">
             {doc.owner_missing ? <span className="flag">не назначен ({doc.owner})</span> : doc.owner}
           </Row>
@@ -136,7 +153,7 @@ export function DocumentDetails({ doc, publication }: DocumentDetailsProps) {
                   rel.resolved ? (
                     <li key={rel.id}>
                       <Link to={`/documents/${encodeURIComponent(rel.id)}`}>{rel.title}</Link>{" "}
-                      <code className="doc-id">{rel.id}</code>
+                      <code className="doc-id">{rel.id}</code> <ImportanceMark value={rel.importance} compact />
                     </li>
                   ) : (
                     <li key={rel.id} className="muted">

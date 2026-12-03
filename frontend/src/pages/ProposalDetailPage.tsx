@@ -4,6 +4,7 @@ import { ApiError, api } from "../api/client";
 import type { ProposalDetail, SourceDocumentState } from "../api/types";
 import { DiffView } from "../components/DiffView";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { ImportanceMark } from "../components/ImportanceMark";
 import { TemplateVersionNotice } from "../components/TemplateVersionNotice";
 import { ProposalLifecycle } from "../components/ProposalLifecycle";
 import { MergeRequestStateLabel, OperationBadge, ProposalStateLabel } from "../components/ProposalState";
@@ -374,12 +375,15 @@ export function ProposalDetailPage() {
   const editHref = creating
     ? `/documents/new?draft=${encodeURIComponent(p.id)}`
     : `/proposals/new?edit=${encodeURIComponent(p.id)}`;
+  // A NEW document goes to review only with a level a person chose (the server refuses it the same way).
+  const needsImportance = Boolean(p.importance_required);
 
   let submitHint: string | null = null;
   if (showSubmit || showRetry) {
     if (!gitlabEnabled) submitHint = "Отправка в GitLab не настроена — предложение остаётся локальным.";
     else if (p.status === "draft") submitHint = "Отправить в GitLab можно после отметки «Готово к ревью».";
     else if (p.status === "submitting") submitHint = "Отправка уже выполняется. Проверьте статус чуть позже.";
+    else if (needsImportance) submitHint = "Сначала выберите уровень важности нового документа.";
     else if (!p.can_submit && errors.length > 0) submitHint = "Сначала исправьте ошибки проверки в новом предложении.";
     else if (!p.can_submit) submitHint = "Отправка сейчас недоступна для этого предложения.";
     else if (showRetry && p.submission.uncertain) {
@@ -429,6 +433,14 @@ export function ProposalDetailPage() {
                   : "ручная правка"}
             </dd>
           </div>
+          {creating ? (
+            <div>
+              <dt>Важность</dt>
+              <dd>
+                <ImportanceMark value={p.importance} />
+              </dd>
+            </div>
+          ) : null}
           {creating ? (
             <div>
               <dt>Путь в репозитории</dt>
@@ -484,6 +496,19 @@ export function ProposalDetailPage() {
             </Notice>
           ) : null}
 
+          {needsImportance ? (
+            <Notice tone="warning" className="importance-required">
+              <p>
+                <strong>Выберите уровень важности.</strong> Новый документ отправляется на ревью только с уровнем, который
+                выбрал человек: T1 — Опорный, T2 — Значимый, T3 — Рабочий или T4 — Справочный.
+              </p>
+              {p.can_edit ? (
+                <Link to={editHref} className="text-link">
+                  Выбрать уровень в редакторе черновика
+                </Link>
+              ) : null}
+            </Notice>
+          ) : null}
           {showConflict ? <ConflictPanel proposal={p} /> : null}
           {p.status === "submission_failed" ? <SubmissionFailurePanel proposal={p} /> : null}
 
@@ -540,7 +565,8 @@ export function ProposalDetailPage() {
                 <button
                   type="button"
                   className="button button--primary"
-                  disabled={!p.can_mark_ready || busy}
+                  disabled={!p.can_mark_ready || needsImportance || busy}
+                  aria-describedby={needsImportance ? "mark-ready-hint" : undefined}
                   onClick={() => run("mark_ready", () => api.markReady(p.id))}
                 >
                   Отметить «Готово к ревью»
@@ -550,7 +576,7 @@ export function ProposalDetailPage() {
                 <button
                   type="button"
                   className={`button ${p.status === "ready_for_review" ? "button--primary" : "button--secondary"}`}
-                  disabled={!p.can_submit || !gitlabEnabled || busy}
+                  disabled={!p.can_submit || !gitlabEnabled || needsImportance || busy}
                   aria-describedby={submitHint ? "submit-hint" : undefined}
                   onClick={() => run("submit", () => api.submitDraft(p.id))}
                 >
@@ -584,6 +610,11 @@ export function ProposalDetailPage() {
                 </Link>
               ) : null}
             </div>
+            {showMarkReady && needsImportance ? (
+              <p id="mark-ready-hint" className="muted">
+                «Готово к ревью» станет доступно, когда у документа будет уровень важности.
+              </p>
+            ) : null}
             {submitHint ? (
               <p id="submit-hint" className="muted">
                 {submitHint}

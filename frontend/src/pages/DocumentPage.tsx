@@ -15,6 +15,8 @@ import { DocumentLinksPanel } from "../components/DocumentLinks";
 import { DocumentTasksPanel } from "../components/work/DocumentTasks";
 import { PublicationSection } from "../components/DocumentPublication";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { ImportanceDialog } from "../components/ImportanceDialog";
+import { ImportanceMark } from "../components/ImportanceMark";
 import { ProposalStateLabel } from "../components/ProposalState";
 import { SafeHtml } from "../components/SafeHtml";
 import { SelectionToolbar, type SelectionAction } from "../components/SelectionToolbar";
@@ -39,6 +41,7 @@ import {
   TYPE_LABEL,
 } from "../lib/labels";
 import { placeOf, type TreeIndex } from "../lib/docTree";
+import { importanceLabel } from "../lib/importance";
 import type { Crumb } from "../lib/routes";
 import { blockOf, clearQuoteMark, findQuote, markQuote, occurrenceAt, plainText, readQuoteTarget } from "../lib/quoteLink";
 import { captureSelection, clearSelectionMark, markSelection, type CapturedSelection } from "../lib/selection";
@@ -144,6 +147,12 @@ function DocumentProperties({
             <Link to={`/documents?type=${doc.type}`} className="doc-props__link">
               {TYPE_LABEL[doc.type]}
             </Link>
+          </dd>
+        </div>
+        <div>
+          <dt>Важность</dt>
+          <dd>
+            <ImportanceMark value={doc.importance} />
           </dd>
         </div>
         <div>
@@ -316,12 +325,15 @@ function DocumentBody({
   proposals,
   links,
   reloadLinks,
+  reloadDocument,
   publication,
 }: {
   doc: DocumentDetail;
   proposals: ProposalList;
   links: LinksState;
   reloadLinks: () => void;
+  /** Load the document again (after a version conflict of «Изменить важность»). */
+  reloadDocument: () => void;
   publication: { data: DocumentPublicationStatus | null; failed: boolean };
 }) {
   const location = useLocation();
@@ -474,6 +486,8 @@ function DocumentBody({
   const openProposals = proposals.items.filter((p) => p.status !== "rejected" && p.status !== "merged");
   // «Применить шаблон»: a preview, then a CHANGE PROPOSAL — the document itself never changes here.
   const [applyOpen, setApplyOpen] = useState(false);
+  // «Изменить важность»: the same — a change proposal of the `importance` line, reviewed and merged in GitLab.
+  const [importanceOpen, setImportanceOpen] = useState(false);
   const more: MenuItem[] = [
     {
       id: "details",
@@ -486,6 +500,13 @@ function DocumentBody({
       label: "Показать на карте знаний",
       icon: "map",
       onSelect: () => navigate(`/graph?focus=${encodeURIComponent(doc.id)}`),
+    },
+    {
+      id: "importance",
+      label: "Изменить важность",
+      icon: "edit",
+      description: `Сейчас: ${importanceLabel(doc.importance)}`,
+      onSelect: () => setImportanceOpen(true),
     },
     {
       id: "apply-template",
@@ -674,7 +695,11 @@ function DocumentBody({
             onClose={closePanel}
             focusOnOpen={!restored}
           >
-            <DocumentDetails doc={doc} publication={{ status: publication.data, failed: publication.failed }} />
+            <DocumentDetails
+              doc={doc}
+              publication={{ status: publication.data, failed: publication.failed }}
+              onChangeImportance={() => setImportanceOpen(true)}
+            />
           </SidePanel>
         ) : panel === "assistant" && aiOn && aiMode ? (
           <DocumentAssistantPanel
@@ -689,6 +714,14 @@ function DocumentBody({
           />
         ) : null}
       </div>
+      {importanceOpen ? (
+        <ImportanceDialog
+          doc={doc}
+          onClose={() => setImportanceOpen(false)}
+          onCreated={(proposal) => navigate(`/proposals/${encodeURIComponent(proposal.id)}`)}
+          onReload={reloadDocument}
+        />
+      ) : null}
       {applyOpen ? (
         <ApplyTemplatePanel
           target={{ kind: "document", id: doc.id }}
@@ -732,6 +765,7 @@ export function DocumentPage() {
       proposals={data.proposals}
       links={{ data: links.data, error: links.error, loading: links.loading }}
       reloadLinks={links.reload}
+      reloadDocument={reload}
       publication={{ data: publication.data, failed: publication.error !== null }}
     />
   );

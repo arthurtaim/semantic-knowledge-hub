@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { ApiError } from "../api/client";
 import type { Backlink, DocumentLinks, LinkVia, OutgoingLink, UnresolvedLink } from "../api/types";
 import { LINK_VIA_LABEL, RELATION_LABEL, UNRESOLVED_REASON_LABEL } from "../lib/labels";
+import { ImportanceMark } from "./ImportanceMark";
 import { StatusStamp } from "./StatusStamp";
 
 function ViaBadges({ via }: { via: LinkVia[] }) {
@@ -37,6 +38,7 @@ function OutgoingRow({ link }: { link: OutgoingLink }) {
       <p className="link-row__meta">
         <code className="doc-id">{link.target.document_id}</code>
         <StatusStamp status={link.target.status} />
+        <ImportanceMark value={link.target.importance} compact />
         <ViaBadges via={link.via} />
         {lines ? <span>{lines}</span> : null}
         {link.labels.length > 0 ? <span className="muted">подпись: {link.labels.map((l) => `«${l}»`).join(", ")}</span> : null}
@@ -56,6 +58,7 @@ function BacklinkRow({ link }: { link: Backlink }) {
       <p className="link-row__meta">
         <code className="doc-id">{link.source.document_id}</code>
         <StatusStamp status={link.source.status} />
+        <ImportanceMark value={link.source.importance} compact />
         <ViaBadges via={link.via} />
         {lines ? <span>{lines}</span> : null}
       </p>

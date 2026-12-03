@@ -27,6 +27,14 @@ import {
   PROPOSAL_STATUS_LABEL,
   TYPE_LABEL,
 } from "../lib/labels";
+import {
+  IMPORTANCE_LEVELS,
+  IMPORTANCE_NOTE,
+  IMPORTANCE_VALUES,
+  importanceLabel,
+  isImportance,
+  UNDEFINED_NAME,
+} from "../lib/importance";
 import { newRequestId } from "../lib/requestId";
 import { useSession } from "../lib/session";
 import { sectionHeadings } from "../lib/wikilink";
@@ -60,7 +68,12 @@ const FIELD_LABEL: Record<string, string> = {
   source_refs: "Источники",
   summary: "Описание",
   path: "Путь в репозитории",
+  importance: "Уровень важности",
 };
+
+/** The prompt of «Отправить на ревью» without a level (the server answers `importance_required` the same way). */
+export const IMPORTANCE_REQUIRED_TEXT =
+  "Выберите уровень важности: без него новый документ нельзя отправить на ревью. Сохранить черновик можно и без уровня.";
 
 const TAKEN_CODES = new Set(["document_id_taken", "document_path_taken"]);
 /** Errors after which the draft is no longer an editable draft on the server. */
@@ -259,6 +272,8 @@ export function DocumentEditor({
   const [locked, setLocked] = useState<{ id: string; message: string } | null>(null);
   const [previousBody, setPreviousBody] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // «Отправить на ревью» was pressed without a level: the field asks for one (saving never needs it).
+  const [importanceAsked, setImportanceAsked] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(initial.pathEdited);
   // «Текст» / «Текст и просмотр» / «Просмотр», the split ratio (remembered), «Развернуть редактор».
   const layout = useEditorLayout();
@@ -272,6 +287,7 @@ export function DocumentEditor({
   const idRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLInputElement>(null);
+  const importanceRef = useRef<HTMLSelectElement>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const pathRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -412,6 +428,10 @@ export function DocumentEditor({
 
   function handleActionError(error: ApiError, proposalId: string | null) {
     setActionError(error);
+    if (error.code === "importance_required" || error.code === "invalid_importance") {
+      setImportanceAsked(true);
+      focusLater(importanceRef);
+    }
     if (TAKEN_CODES.has(error.code)) showTaken(error);
     if (error.code === "validation_failed") void runCheck();
     if (proposalId && LOCKING_CODES.has(error.code)) setLocked({ id: proposalId, message: error.message });
@@ -497,6 +517,12 @@ export function DocumentEditor({
 
   const onSubmit = () => {
     if (!canProceed(true)) return;
+    if (!fields.importance) {
+      // A NEW document goes to review only with a level the person chose: ask for it, keep everything else.
+      setImportanceAsked(true);
+      focusLater(importanceRef);
+      return;
+    }
     void guarded("submit", async () => {
       const current = !saved || dirty ? await persist() : saved;
       if (!current) return;
@@ -599,6 +625,13 @@ export function DocumentEditor({
   const tagsMessages: FieldMessages = { hint: "Через запятую.", issues: issuesFor("tags") };
   const relatedMessages: FieldMessages = { hint: "ID документов через запятую.", issues: issuesFor("related_ids") };
   const summaryMessages: FieldMessages = { issues: issuesFor("summary") };
+  const importanceMessages: FieldMessages = {
+    hint: fields.importance
+      ? `${importanceLabel(fields.importance)}: ${IMPORTANCE_LEVELS[fields.importance].meaning}`
+      : "Уровень не выбран. Черновик можно сохранить и так; для отправки на ревью уровень нужен.",
+    issues: issuesFor("importance"),
+    required: importanceAsked && !fields.importance ? IMPORTANCE_REQUIRED_TEXT : null,
+  };
   const reasonMessages: FieldMessages = {
     hint: "Попадёт в описание предложения для ревьюеров.",
     issues: [],
@@ -779,6 +812,43 @@ export function DocumentEditor({
               <StatusStamp status={fields.status} />
             </p>
             <FieldNotes id="doc-status" messages={statusMessages} />
+          </div>
+          <div className="field">
+            <label htmlFor="doc-importance">Уровень важности</label>
+            <select
+              id="doc-importance"
+              ref={importanceRef}
+              className="importance-select"
+              value={fields.importance ?? ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                update("importance", isImportance(value) ? value : null);
+              }}
+              aria-invalid={invalid(importanceMessages)}
+              aria-describedby={describedBy("doc-importance", importanceMessages)}
+            >
+              <option value="">{UNDEFINED_NAME}</option>
+              {IMPORTANCE_VALUES.map((value) => (
+                <option key={value} value={value}>
+                  {importanceLabel(value)}
+                </option>
+              ))}
+            </select>
+            <FieldNotes id="doc-importance" messages={importanceMessages} />
+            <details className="importance-help">
+              <summary>Что означают уровни</summary>
+              <p className="muted">{IMPORTANCE_NOTE} Уровень выбирает человек — ни шаблон, ни ИИ его не назначают.</p>
+              <dl className="importance-help__list">
+                {IMPORTANCE_VALUES.map((value) => (
+                  <div key={value}>
+                    <dt>{importanceLabel(value)}</dt>
+                    <dd>
+                      {IMPORTANCE_LEVELS[value].meaning} <span className="muted">Например: {IMPORTANCE_LEVELS[value].examples}.</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
           </div>
           <div className="field">
             <span className="field__label">Происхождение</span>
@@ -1160,7 +1230,9 @@ export function DocumentEditor({
         </div>
         <p id="submit-review-hint" className="muted">
           {submitBlocker ??
-            "Черновик будет сохранён и отмечен «Готово к ревью». Документ появится в базе знаний только после merge в GitLab."}
+            (fields.importance
+              ? "Черновик будет сохранён и отмечен «Готово к ревью». Документ появится в базе знаний только после merge в GitLab."
+              : "Перед отправкой на ревью выберите уровень важности в «Метаданных». Черновик можно сохранить без него.")}
         </p>
         {confirmDelete ? (
           <div className="reject-box" role="group" aria-labelledby="confirm-delete-text">

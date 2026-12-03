@@ -38,6 +38,7 @@ import type {
   AuthoringCheckResponse,
   BlankDocumentInfo,
   DocumentTemplateApply,
+  ImportanceChangeRequest,
   DraftTemplateApply,
   TemplateApplyPreview,
   ChangeDraftUpdate,
@@ -461,6 +462,8 @@ export interface DocumentListParams {
   sort?: DocumentSort;
   page?: number;
   size?: number;
+  /** `t1`…`t4` and `none` («Не определён»), comma-separated. */
+  importance?: string;
 }
 
 export interface TemplateCatalogueParams {
@@ -617,6 +620,12 @@ export const api = {
   /** A change PROPOSAL (the document itself never changes here); 409 `revision_conflict` when stale. */
   applyDocumentTemplate: (documentId: string, payload: DocumentTemplateApply) =>
     request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/apply-template`, {
+      method: "POST",
+      body: json(payload),
+    }),
+  /** «Изменить важность»: a change proposal for ONLY the `importance` line; the document itself never changes here. */
+  proposeImportance: (documentId: string, payload: ImportanceChangeRequest) =>
+    request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/importance`, {
       method: "POST",
       body: json(payload),
     }),

@@ -1,12 +1,14 @@
 import type {
   AiDraftResponse,
   DocType,
+  DocumentImportance,
   DocumentTemplateInfo,
   NewDocumentMetadata,
   NewDocumentStatus,
   ProposalDetail,
   ProposalOrigin,
 } from "../api/types";
+import { isImportance } from "./importance";
 import { NEW_DOCUMENT_STATUSES, TYPE_ORDER } from "./labels";
 
 /** Heading text used in the body until the author enters a title. */
@@ -35,6 +37,11 @@ export interface EditorFields {
   origin: ProposalOrigin;
   /** Section of a BLANK document (no template), chosen by the author; null when a template decides it. */
   type: DocType | null;
+  /**
+   * The importance level the PERSON chose (lib/importance.ts); null — «Не определён». A new document starts without
+   * one; a draft saves without one; «Отправить на ревью» asks for one. Never filled by a template or the AI.
+   */
+  importance: DocumentImportance | null;
 }
 
 /** Splits a comma/newline separated list, trims items and drops empty and duplicate ones. */
@@ -103,6 +110,7 @@ export function fieldsFromTemplate(template: DocumentTemplateInfo, owner = ""): 
     body: `${headingFor("")}\n\n${withTrailingNewline(template.skeleton.trim())}`,
     origin: "manual",
     type: null,
+    importance: null,
   };
 }
 
@@ -127,6 +135,7 @@ export function fieldsFromBlank(title: string, type: DocType, owner = ""): Edito
     body: `${headingFor(title)}\n\n`,
     origin: "manual",
     type,
+    importance: null,
   };
 }
 
@@ -193,6 +202,8 @@ export function fieldsFromProposal(p: ProposalDetail): EditorFields | null {
     origin: p.origin,
     // A template draft takes the template's type; a draft without one keeps (and may change) its own section.
     type: !p.template_id && (TYPE_ORDER as string[]).includes(type) ? (type as DocType) : null,
+    // Only the four exact values; anything else is «Не определён» (the server reports an invalid one).
+    importance: isImportance(meta.importance) ? meta.importance : null,
   };
 }
 
@@ -207,5 +218,7 @@ export function toMetadata(fields: EditorFields): NewDocumentMetadata {
     source_refs: splitList(fields.sourceRefs),
     summary: fields.summary.trim() || null,
     ...(fields.type ? { type: fields.type } : {}),
+    // Sent only when chosen: without it the server writes no `importance:` line (and drops a previous one).
+    ...(fields.importance ? { importance: fields.importance } : {}),
   };
 }

@@ -18,6 +18,7 @@ import {
   newDocumentProposal,
   proposal,
   proposalSummary,
+  rankedDocumentProposal,
   session,
   submittedProposal,
   templates,
@@ -445,12 +446,13 @@ describe("Resuming a stored draft", () => {
   });
 
   it("marks a clean draft ready for review without re-saving and opens the proposal", async () => {
+    // A NEW document goes to review only with a level the person chose (importance.test.tsx: the prompt without one).
     const calls = mockApi(
-      draftRoutes(newDocumentProposal(), [
+      draftRoutes(rankedDocumentProposal(), [
         {
           method: "POST",
           path: `/api/drafts/${NEW_DOC_ID}/mark-ready`,
-          body: newDocumentProposal({ status: "ready_for_review" }),
+          body: rankedDocumentProposal("t2", { status: "ready_for_review" }),
         },
       ]),
     );

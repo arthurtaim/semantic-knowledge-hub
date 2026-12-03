@@ -163,7 +163,7 @@ describe("lib/docsTable", () => {
 });
 
 describe("Таблица: columns and rows", () => {
-  it("shows every document with Название + ID, Раздел, Состояние, Владелец, Системы, Проверен, Связи; «Проверен ↑» by default", async () => {
+  it("shows every document with Название + ID, Раздел, Состояние, Владелец, Важность, Системы, Проверен, Связи; «Проверен ↑» by default", async () => {
     renderTable();
     await screen.findByRole("table");
     expect(within(table()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
@@ -171,6 +171,7 @@ describe("Таблица: columns and rows", () => {
       "Раздел",
       "Состояние",
       "Владелец",
+      "Важность",
       "Системы",
       "Проверен",
       "Связи",
@@ -190,12 +191,13 @@ describe("Таблица: columns and rows", () => {
       "Интеграции",
       "Утверждён",
       "demo-integration-team",
+      "не определена", // the demo base has no levels: «Не определён», never a default
       "ARIS, Data Catalog",
       "16 окт. 2026Проверен 16 окт. 2026",
       "11",
     ]);
     expect(within(cells[2] as HTMLElement).getByText("Утверждён").closest(".status-mark")).toHaveClass("status-mark--approved");
-    expect(cells[6]).toHaveClass("docs-table__num");
+    expect(cells[7]).toHaveClass("docs-table__num");
     // deprecated: struck through, the dash shape; no owner: «не назначен» in red; overdue: amber with a clock
     const old = rowOf("Устаревший порядок согласования правок по почте (демо)");
     expect(old).toHaveClass("docs-table__row--deprecated");
@@ -322,7 +324,7 @@ describe("Таблица: filters", () => {
     expect(screen.getByText("13 из 83")).toBeInTheDocument();
   });
 
-  it("the panel keeps Раздел, Состояние, Владелец, Система and «Только требующие внимания»; Тег and Источник are in «Ещё»", async () => {
+  it("the panel keeps Раздел, Состояние, Владелец, Важность, Система and «Только требующие внимания»; Тег and Источник are in «Ещё»", async () => {
     renderTable();
     await screen.findByRole("table");
     const panel = screen.getByRole("group", { name: "Фильтры" });
@@ -331,6 +333,7 @@ describe("Таблица: filters", () => {
       "Раздел: все",
       "Состояние: все",
       "Владелец",
+      "Важность",
       "Система",
       "Только требующие внимания",
       "Ещё",
@@ -432,7 +435,7 @@ describe("Таблица: grouping, columns, keyboard", () => {
     await screen.findByRole("table");
     await userEvent.click(screen.getByRole("button", { name: "Колонки" }));
     const menu = screen.getByRole("menu", { name: "Колонки" });
-    expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.textContent)).toEqual(["Раздел", "Состояние", "Владелец", "Системы", "Проверен", "Связи"]);
+    expect(within(menu).getAllByRole("menuitemcheckbox").map((i) => i.textContent)).toEqual(["Раздел", "Состояние", "Владелец", "Важность", "Системы", "Проверен", "Связи"]);
     await userEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Системы" }));
     expect(within(menu).getByRole("menuitemcheckbox", { name: "Системы" })).toHaveAttribute("aria-checked", "false");
     expect(within(table()).queryByRole("columnheader", { name: "Системы" })).toBeNull();
@@ -440,7 +443,7 @@ describe("Таблица: grouping, columns, keyboard", () => {
     unmount();
     renderTable();
     await screen.findByRole("table");
-    expect(within(table()).getAllByRole("columnheader")).toHaveLength(6);
+    expect(within(table()).getAllByRole("columnheader")).toHaveLength(7);
   });
 
   it("below 1280 px «Системы» starts hidden; «Колонки» brings it back and the choice is remembered", async () => {
@@ -459,7 +462,7 @@ describe("Таблица: grouping, columns, keyboard", () => {
     const again = renderTable();
     await screen.findByRole("table");
     expect(within(table()).getByRole("columnheader", { name: "Системы" })).toBeInTheDocument();
-    expect(within(table()).getAllByRole("columnheader")).toHaveLength(7);
+    expect(within(table()).getAllByRole("columnheader")).toHaveLength(8);
     // (still narrow: without a remembered choice it starts hidden again)
     again.unmount();
     localStorage.removeItem("skh.documents.columns");
