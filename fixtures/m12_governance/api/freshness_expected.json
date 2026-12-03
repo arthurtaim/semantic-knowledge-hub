@@ -1,0 +1,54 @@
+{
+  "_fixture_note": "ПРОЕКТНЫЙ контракт: не существующий endpoint, не реальные GitLab ревизии",
+  "policy_version": "freshness_policy/1",
+  "policy_days": {
+    "t1": 90,
+    "t2": 180,
+    "t3": 365,
+    "t4": 730
+  },
+  "evaluated_on": "2026-12-04",
+  "items": [
+    {
+      "document_id": "SEM-ARCH-001",
+      "importance": "t1",
+      "reviewed_at": "2026-03-01",
+      "next_review_at": "2026-05-30",
+      "state": "overdue_for_review",
+      "reasons": [
+        "review_deadline_passed"
+      ]
+    },
+    {
+      "document_id": "SEM-NOTE-006",
+      "importance": "t4",
+      "reviewed_at": null,
+      "next_review_at": null,
+      "state": "never_reviewed",
+      "reasons": [
+        "review_date_missing",
+        "owner_missing"
+      ]
+    },
+    {
+      "document_id": "SEM-GUIDE-008",
+      "importance": null,
+      "reviewed_at": "2026-11-01",
+      "next_review_at": null,
+      "state": "needs_classification",
+      "reasons": [
+        "importance_missing"
+      ]
+    },
+    {
+      "document_id": "SEM-DEC-007",
+      "importance": "t3",
+      "reviewed_at": "2025-01-20",
+      "next_review_at": null,
+      "state": "deprecated_document",
+      "reasons": [
+        "status_deprecated"
+      ]
+    }
+  ]
+}

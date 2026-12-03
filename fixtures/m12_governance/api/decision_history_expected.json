@@ -1,0 +1,28 @@
+{
+  "_fixture_note": "Демонстрационная история; точных GitLab MR/commit нет, не подставлять ссылки/авторов",
+  "document_id": "SEM-DEC-005",
+  "document_status": "approved",
+  "document_revision": "fixture:unknown",
+  "events": [
+    {
+      "kind": "document_declared",
+      "document_id": "SEM-DEC-005",
+      "source": "approved_markdown",
+      "title": "ADR — Передавать метаданные через контракт A → B",
+      "merged_mr_url": null,
+      "author": null,
+      "verified": true
+    },
+    {
+      "kind": "related_document",
+      "document_id": "SEM-DEC-007",
+      "relation": "references",
+      "supersedes_confirmed": false,
+      "verified": true
+    }
+  ],
+  "notes": [
+    "Связь related_ids не доказывает supersedes",
+    "Нет достоверной связи с GitLab MR; нельзя выдумывать ID или URL"
+  ]
+}
