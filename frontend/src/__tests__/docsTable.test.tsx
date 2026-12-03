@@ -446,7 +446,7 @@ describe("Таблица: grouping, columns, keyboard", () => {
     expect(within(table()).getAllByRole("columnheader")).toHaveLength(7);
   });
 
-  it("below 1280 px «Системы» starts hidden; «Колонки» brings it back and the choice is remembered", async () => {
+  it("below 1440 px «Системы» starts hidden; «Колонки» brings it back and the choice is remembered", async () => {
     mockViewport(1100);
     const { unmount } = renderTable();
     await screen.findByRole("table");

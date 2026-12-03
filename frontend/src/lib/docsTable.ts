@@ -303,7 +303,10 @@ export const TABLE_COLUMNS: readonly TableColumn[] = [
 
 export const COLUMNS_KEY = "skh.documents.columns";
 
-/** Below 1280 px «Системы» starts hidden (seven columns do not fit about 850 px); «Колонки» shows it again. */
+/**
+ * Below 1440 px «Системы» starts hidden (eight columns with «Важность» leave «Название» too narrow); «Колонки» shows it
+ * again.
+ */
 export const NARROW_HIDDEN: readonly ColumnKey[] = ["systems"];
 
 /**

@@ -70,8 +70,11 @@ import { StatusMark } from "../ui/StatusMark";
 
 /** Phones: cards instead of the table, the filters in a sheet. */
 const PHONE = "(max-width: 719.98px)";
-/** Below this width «Системы» starts hidden (until the reader chooses the columns). */
-const NARROW = "(max-width: 1279.98px)";
+/**
+ * Below this width «Системы» starts hidden (until the reader chooses the columns). 1440 px since «Важность» made the
+ * table eight columns: at 1360 px seven of them left «Название» too narrow to read.
+ */
+const NARROW = "(max-width: 1439.98px)";
 /** The API's page size, and how many pages a search or a tag may fill (500 documents, the table's limit). */
 const SERVER_PAGE = 100;
 const SERVER_PAGES = 5;
