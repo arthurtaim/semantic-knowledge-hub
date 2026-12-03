@@ -36,7 +36,8 @@ build-backend = "setuptools.build_meta"
 include = ["app*", "claude_worker*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# the core suite, then the optional module Tracker Sync (not collected where its package is absent: extensions/conftest.py)
+testpaths = ["tests", "extensions/tracker_sync/tests"]
 addopts = "-q"
 markers = ["live: read-only tests against a configured TEST environment; skipped unless SKH_LIVE_TESTS=1"]
 filterwarnings = [
@@ -61,6 +62,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S104", "S105", "S106", "S108"]
+"extensions/*/tests/**" = ["S104", "S105", "S106", "S108"]
 # SQL text is assembled only from fixed column names/placeholders; values are always bound parameters.
 "app/adapters/search/sqlite_fts.py" = ["S608"]
 "app/services/proposals.py" = ["S608"]
@@ -71,4 +73,4 @@ ignore = [
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-exclude = ["tests/"]
+exclude = ["tests/", "extensions/[^/]+/tests/"]

@@ -259,11 +259,12 @@ _V4 = (
         ON work_task_change_proposals (project_id, actor_id, status, created_at)""",
 )
 
-# v5 (M11-A, docs/M11_TRACKER_SYNC_ARCHITECTURE.md §3): synchronisation with an EXTERNAL task tracker. Purely additive —
-# new tables only, no ALTER of any M6/M7 table — so `python -m app.tools.work_db downgrade-tracker` can return a
-# database to v4 without touching work data. The outbox lives HERE (same file, same transaction as the task change);
-# the other tracker tables live here too so an inbound write commits the task, its link, the last common state and
-# the inbox mark atomically. No credentials are stored anywhere in this schema.
+# v5 — HISTORICAL (released by M11-A in `main` 4996ef6, PR #15; docs/M11_TRACKER_SYNC_ARCHITECTURE.md §3): the tables of
+# the synchronisation with an external task tracker. Since M11-A4 (docs/ADR_M11_OPTIONAL_TRACKER_EXTENSION.md) they
+# belong to the OPTIONAL module Tracker Sync: this application never applies v5; the statements below stay byte-for-byte
+# as released, so a database that recorded v5 still verifies, and the module's own schema v1 is this very list (adopted
+# without DDL on such a database, created on a fresh one). Purely additive — new tables only, no ALTER of any M6/M7
+# table. The outbox lives in the same file as the tasks (same transaction as the task change). No credentials.
 _V5 = (
     """CREATE TABLE tracker_connections (
         id TEXT PRIMARY KEY,
@@ -490,8 +491,8 @@ _V5 = (
         BEGIN SELECT RAISE(ABORT, 'tracker_sync_events is append-only'); END""",
 )
 
-# The tables v5 adds, children first (the order `downgrade-tracker` drops them in).
-TRACKER_TABLES = (
+# The tables the historical v5 creates, children first (the order `downgrade-tracker` drops them in).
+LEGACY_V5_TABLES = (
     "tracker_sync_events",
     "tracker_worker_leases",
     "tracker_ignored_remote",
@@ -506,16 +507,24 @@ TRACKER_TABLES = (
     "tracker_project_bindings",
     "tracker_connections",
 )
-TRACKER_SCHEMA_VERSION = 5
 
+# The core history this application APPLIES to every database (a new core migration is appended here as v6 — the
+# number 5 is taken by the historical v5 below and is never reused).
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "work_core", _V1),
     Migration(2, "task_document_links", _V2),
     Migration(3, "work_ai_proposals", _V3),
     Migration(4, "work_task_change_proposals", _V4),
-    Migration(5, "tracker_sync_foundation", _V5),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
+
+# Recorded (version, name, checksum) in databases created or upgraded by the M11-A application; verified, never applied.
+LEGACY_TRACKER_V5 = Migration(5, "tracker_sync_foundation", _V5)
+# Every version a database may have recorded in `work_schema_migrations`, in order.
+HISTORY: tuple[Migration, ...] = tuple(sorted((*MIGRATIONS, LEGACY_TRACKER_V5), key=lambda m: m.version))
+MAX_KNOWN_VERSION = HISTORY[-1].version
+if any(m.version == LEGACY_TRACKER_V5.version for m in MIGRATIONS):  # pragma: no cover - a guard for editors
+    raise RuntimeError("core migration v5 is the historical tracker schema; the next core migration is v6")
 
 # Tables every migrated database must have (checked after migrating; a missing one fails the start).
 REQUIRED_TABLES = frozenset(
@@ -531,7 +540,6 @@ REQUIRED_TABLES = frozenset(
         "work_schedule_previews",
         "work_ai_proposals",
         "work_task_change_proposals",
-        *TRACKER_TABLES,
     }
 )
 

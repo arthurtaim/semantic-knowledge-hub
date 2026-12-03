@@ -91,14 +91,18 @@ WORK_ROUTES = {
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/apply"): Action.apply_work_proposal,
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/revise"): Action.propose_work,
     ("POST", "/api/work-ai/change-proposals/{proposal_id}/reject"): Action.propose_work,
-    # M11: the task card's external-tracker labels (readable like the task) and the operator's sync history
-    ("GET", "/api/tasks/{task_id}/tracker"): Action.view_tasks,
-    ("GET", "/api/tasks/{task_id}/tracker/history"): Action.manage_tracker_sync,
 }
+# The optional module Tracker Sync adds `/api/tasks/{task_id}/tracker…` routes when it is installed; their actions are
+# checked by the module's own suite (backend/extensions/tracker_sync/tests/test_tracker_api.py).
 
 
 def test_every_work_route_declares_its_action(wc: TestClient) -> None:
-    seen = {(m, r.path): _actions(r.dependant) for r in api_routes(wc) for m in r.methods}
+    seen = {
+        (m, r.path): _actions(r.dependant)
+        for r in api_routes(wc)
+        for m in r.methods
+        if r.endpoint.__module__.startswith("app.")  # the core's routes, not an installed optional module's
+    }
     work_paths = {
         k
         for k in seen

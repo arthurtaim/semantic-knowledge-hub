@@ -975,6 +975,17 @@ knowledge document could not be checked). The draft reason lists every contested
 with `origin=import` accepts a reason up to 64 000 characters (any other draft: 2000 — on save the STORED origin
 decides), and the MR description quotes the reason line by line up to 200 000 characters, saying so when it cuts.
 
+## Implemented contract (v0.14, M11-A4 optional modules — `docs/OPTIONAL_MODULES.md`)
+
+`GET /api/extensions` (core; `view_system`, readable through the read-only gateway) lists the allowlisted optional
+modules: `{items: [{id, title, installed, enabled, state, version, capabilities, message}]}` with `state` one of
+`not_installed | disabled | enabled | error` and `capabilities` the frontend slots the module serves
+(`project_panel`, `task_badges` for `tracker_sync`). No secrets, no internals.
+
+The routes of the Tracker Sync contract below exist ONLY when the module package is installed: a core-only
+installation answers `404` for `/api/tracker/*` and `/api/tasks/{id}/tracker*`, and `/api/integrations/status` has no
+`task_tracker_sync` row. Installed but disabled, they behave as described below for `TRACKER_SYNC=disabled`.
+
 ## Implemented contract (v0.13, M11-A external task-tracker sync — `docs/M11_TRACKER_SYNC_ARCHITECTURE.md`)
 
 All changes are additive. **FAKE_ONLY:** the only trackers are the synthetic «Тестовый трекер A/B»; no response ever

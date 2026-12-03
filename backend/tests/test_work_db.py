@@ -49,7 +49,7 @@ def test_a_newer_schema_or_an_edited_migration_refuses_to_start(tmp_path: Path) 
     path = tmp_path / "work.sqlite3"
     WorkDatabase(path)
     conn = sqlite3.connect(path)
-    conn.execute(f"PRAGMA user_version = {migrations.LATEST_VERSION + 1}")
+    conn.execute(f"PRAGMA user_version = {migrations.MAX_KNOWN_VERSION + 1}")  # v5 is known history (M11-A)
     conn.close()
     with pytest.raises(WorkSchemaError, match="newer"):
         WorkDatabase(path)

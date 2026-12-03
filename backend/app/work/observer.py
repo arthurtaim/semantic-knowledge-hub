@@ -1,9 +1,11 @@
-"""The M11 seam of WorkService (docs/M11_TRACKER_SYNC_ARCHITECTURE.md §1.2): an OPTIONAL observer of task writes.
+"""The generic seam of WorkService for an OPTIONAL module (docs/OPTIONAL_MODULES.md): an observer of task writes.
+Its one user today is the optional module Tracker Sync (docs/M11_TRACKER_SYNC_ARCHITECTURE.md §1.2); the core never
+imports any module — the module attaches its observer when it is enabled.
 
 `WorkService._audit` calls `task_written` for every audited task event (`entity_type == "task"`) ON THE SAME
 connection, inside the same `BEGIN IMMEDIATE` transaction, after the task row was written. Whatever the observer
 writes (the transactional outbox, inbound bookkeeping) commits or rolls back together with the task change; an
-exception from it rolls the whole unit of work back. Without an observer (TRACKER_SYNC=disabled) WorkService behaves
+exception from it rolls the whole unit of work back. Without an observer (no module enabled) WorkService behaves
 exactly as before M11.
 
 The observer never calls WorkService or writes the work audit itself — so it cannot recurse."""

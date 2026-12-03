@@ -1,0 +1,14 @@
+[project]
+name = "skh-tracker-sync"
+version = "0.1.0"
+description = "Optional SKH module: synchronisation of «Работа» with external task trackers (synthetic trackers only)"
+requires-python = ">=3.12"
+# Runs inside the SKH backend (semantic-knowledge-hub-backend, installed beside it); no third-party dependency of its own.
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["skh_tracker_sync*"]

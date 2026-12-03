@@ -11,7 +11,7 @@ COMPOSE_MOCK = FRONTEND_PORT=5174 docker compose -p skh-mock -f docker-compose.y
 CLAUDE_TEST_ENV ?= deploy/claude-test/claude-test.env
 COMPOSE_CLAUDE_TEST = docker compose -p semantic-kb-claude-test --env-file $(CLAUDE_TEST_ENV) -f docker-compose.yml -f docker-compose.claude-test.yml
 
-.PHONY: discovery-eval setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
+.PHONY: discovery-eval core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
 	mock-kb-validate mock-kb-sync knowledge-eval knowledge-demo knowledge-eval-live work-eval \
 	preflight preflight-integration integration-up test-live readiness mock-up mock-down mock-e2e mock-readiness mock-logs \
 	claude-test-up claude-test-down claude-test-ps claude-test-logs claude-test-check claude-test-restart-worker
@@ -21,6 +21,7 @@ setup: ## Create .venv, install backend (dev) and frontend dependencies
 	$(PY) -m pip install --upgrade pip
 	$(PY) -m pip install -r backend/requirements-dev.lock
 	$(PY) -m pip install --no-deps -e backend
+	$(PY) -m pip install --no-deps -e backend/extensions/tracker_sync  # optional module Tracker Sync (docs/OPTIONAL_MODULES.md)
 	cd frontend && npm ci --no-audit --no-fund
 
 backend: ## Run the API on http://127.0.0.1:8000 (seeds ./workspace from fixtures on first run)
@@ -41,7 +42,7 @@ test-frontend:
 	cd frontend && npx vitest run
 
 lint: ## Static checks: ruff, mypy (strict), tsc, eslint
-	cd backend && ../$(PY) -m ruff check app claude_worker tests && ../$(PY) -m ruff format --check app claude_worker tests && ../$(PY) -m mypy app claude_worker
+	cd backend && ../$(PY) -m ruff check app claude_worker tests extensions && ../$(PY) -m ruff format --check app claude_worker tests extensions && ../$(PY) -m mypy app claude_worker extensions/tracker_sync/skh_tracker_sync
 	cd frontend && npx tsc --noEmit -p tsconfig.json && npx eslint .
 
 e2e: ## Browser E2E: offline stack at E2E_BASE_URL (default :5173, `make up`) + a self-started GitLab-mock stack
@@ -56,6 +57,9 @@ gitlab-mock: ## Run the loopback GitLab TEST DOUBLE on :8929 (not GitLab; for ma
 check: lint test ## Everything that runs without a started stack
 
 # --- M5.6.2: synthetic knowledge base, evaluation ---------------------------------------------------------
+core-only-check: ## SKH core in a SEPARATE virtualenv without the Tracker Sync package: install, start, core test suite
+	sh backend/extensions/core-only-check.sh
+
 mock-kb-validate: ## Validate the synthetic base (frontmatter, links, chains, synthetic, secrets) → reports/knowledge-eval/validation.json
 	cd backend && ../$(PY) -m app.tools.kb_validate ../fixtures/knowledge --strict-synthetic --json ../reports/knowledge-eval/validation.json
 

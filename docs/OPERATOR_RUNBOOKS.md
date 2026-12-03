@@ -117,13 +117,23 @@ the group goes out and the binding card says «задержана проверк
 and the whole group is checked again. A network failure while a passed group is being sent can leave it partial —
 the card shows «отправлено N из M» and the rest follows on the next ticks; there is no transaction across tasks.
 
-**Rollback.** (1) Functional: `TRACKER_SYNC=disabled` and restart — no observer, no worker, the tables stay unused.
-(2) Code: stop the backend, `python -m app.tools.work_db downgrade-tracker --yes` (backs up first, drops ONLY the v5
-tables, returns `work.sqlite3` to v4), start the previous version. (3) The synthetic trackers' own state is in
-`TRACKER_FAKE_STATE_DIR` (one JSON file per connection) and can simply be deleted.
+**Since M11-A4 Tracker Sync is an optional module** (`docs/OPTIONAL_MODULES.md`): the package `skh-tracker-sync`
+may be absent (core only), installed but disabled, or enabled. Its tables are created only when it is ENABLED (or the
+historical v5 of M11-A is adopted without DDL); uninstalling or disabling it never drops them.
 
-**Note for a stand rollback.** Migration v5 is applied by any M11-capable version, even with `TRACKER_SYNC=disabled`.
-A rollback of the demo stand to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`) must
-run `python -m app.tools.work_db downgrade-tracker --yes` against `work.sqlite3` first, or the previous version refuses
-the newer schema at start.
+**Rollback.** (1) Functional: `TRACKER_SYNC=disabled` and restart — no observer, no worker, the tables stay unused.
+(2) To a version WITHOUT M11 (`1780a5c`): stop the backend, `python -m app.tools.work_db downgrade-tracker --yes`
+(backs up first, says what it drops, drops ONLY the Tracker Sync tables and their schema records, returns the file to
+core v4); not needed for a file that never had the module enabled. (3) To the M11-A version (`4996ef6`…`fc0a710`): a
+file that already records v5 opens as it is; a file whose tables the module created needs
+`python -m app.tools.work_db mark-legacy-v5 --yes` first (records the historical v5, no DDL). (4) The synthetic
+trackers' own state is in `TRACKER_FAKE_STATE_DIR` (one JSON file per connection) and can simply be deleted.
+Verified on disposable copies with the real previous revisions: `reports/m11-optional-extension/rollback_check.py`.
+If the M11-A tool dropped the tables of a file the newer version had already used, the module's own history stays
+behind: the enabled module then refuses to start (the core still works with `TRACKER_SYNC=disabled`); stop the backend
+and run `python -m app.tools.work_db forget-module tracker_sync --yes` (refuses while any of its tables exists).
+
+**Note for a stand rollback.** A stand that ran M11-A (v5 recorded) or had the module enabled needs step (2) before a
+rollback to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`), or the previous version
+refuses the newer schema at start. Never run these tools on the live demo without the owner's decision.
 

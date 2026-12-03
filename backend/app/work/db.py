@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.work.migrations import LATEST_VERSION, MIGRATIONS, required_tables
+from app.work.migrations import HISTORY, LATEST_VERSION, MAX_KNOWN_VERSION, MIGRATIONS, required_tables
 
 logger = logging.getLogger("skh.work.db")
 
@@ -78,8 +78,8 @@ def verify_database(path: Path) -> list[str]:
         if integrity != ["ok"]:
             problems.append("integrity_check: " + "; ".join(integrity[:5]))
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if version > LATEST_VERSION:
-            problems.append(f"схема v{version} новее, чем знает приложение (v{LATEST_VERSION})")
+        if version > MAX_KNOWN_VERSION:
+            problems.append(f"схема v{version} новее, чем знает приложение (v{MAX_KNOWN_VERSION})")
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if version >= 1:
             missing = sorted(required_tables(version, MIGRATIONS) - tables)
@@ -99,6 +99,7 @@ class WorkDatabase:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.backups: list[Path] = []
+        self.created = False  # the file was created (empty) by THIS open: nothing in it needs a backup yet
         self._migrate(backup_before_migrate)
 
     # --- units of work -------------------------------------------------------------------------------------------
@@ -138,9 +139,10 @@ class WorkDatabase:
             if str(mode).lower() != "wal":
                 logger.warning("work db: journal_mode=%s (WAL unavailable on this filesystem)", mode)
             current = int(conn.execute("PRAGMA user_version").fetchone()[0])
-            if current > LATEST_VERSION:
+            self.created = current == 0
+            if current > MAX_KNOWN_VERSION:
                 raise WorkSchemaError(
-                    f"work.sqlite3 has schema v{current}, newer than this application (v{LATEST_VERSION}); "
+                    f"work.sqlite3 has schema v{current}, newer than this application (v{MAX_KNOWN_VERSION}); "
                     "restore the backup that matches this version or upgrade the application."
                 )
             self._verify_applied_checksums(conn, current)
@@ -187,7 +189,7 @@ class WorkDatabase:
     def _verify_applied_checksums(conn: sqlite3.Connection, current: int) -> None:
         if current == 0:
             return
-        known = {m.version: m for m in MIGRATIONS}
+        known = {m.version: m for m in HISTORY}  # the historical v5 included: verified, never applied
         for row in conn.execute(
             "SELECT version, name, checksum FROM work_schema_migrations ORDER BY version"
         ):

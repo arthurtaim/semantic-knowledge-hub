@@ -5,6 +5,8 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# Build profile: `--build-arg VITE_SKH_EXT_TRACKER_SYNC=off` leaves the optional Tracker Sync extension out of the bundle.
+ARG VITE_SKH_EXT_TRACKER_SYNC
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine

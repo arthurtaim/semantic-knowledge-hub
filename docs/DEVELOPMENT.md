@@ -183,7 +183,12 @@ make preflight  # офлайн-проверка конфигурации, сое
 make readiness  # opt-in read-only проверка настроенных интеграций (обращается к ним, ничего не пишет)
 make work-eval  # M6: детерминированные проверки задач, планирования, связей и AI-плана без AI и сети
 make discovery-eval  # M10: 70 размеченных синтетических примеров поиска связей (SCRIPTED_ONLY, отложенная выборка holdout2)
+make core-only-check # ядро в ОТДЕЛЬНОМ virtualenv без пакета Tracker Sync: пакет не импортируется, тесты ядра проходят
 ```
+
+`make check` включает тесты модуля Tracker Sync (`backend/extensions/tracker_sync/tests`): в `.venv` пакет ставится
+`make setup`. Браузерные сценарии модуля: `cd frontend && E2E_SKIP_GITLAB_STACK=1 E2E_TRACKER=1 npx playwright test
+--project=tracker`. Сборка frontend без модуля: `VITE_SKH_EXT_TRACKER_SYNC=off npm run build`.
 
 Без `make`:
 
@@ -276,6 +281,9 @@ backend/app/
   preflight.py         офлайн-проверка конфигурации
   readiness.py         read-only проверка интеграций
   container.py         выбор адаптеров по конфигурации
+  extensions/          опциональные модули: контракт, реестр разрешённых модулей, история схемы модуля
+backend/extensions/tracker_sync/  опциональный модуль Tracker Sync (пакет skh-tracker-sync: skh_tracker_sync/,
+                       адаптеры adapters/fake_a|fake_b, тесты tests/); ядро работает без него — docs/OPTIONAL_MODULES.md
 backend/tests/         unit- и контрактные тесты; integration/ — replay MCP; live/ — opt-in смоук;
                        support/ — ТЕСТОВЫЕ ДУБЛИ GitLab, MCP, Confluence (в образ приложения не входят)
 frontend/src/          React + TypeScript: страницы, компоненты (ui/ — базовые, shell/ — оболочка, docs/ — раздел

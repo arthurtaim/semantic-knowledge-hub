@@ -50,6 +50,9 @@ ordinary `origin=import` drafts; model suggestions quote-verified and person-app
 M9 entity graph: `entities`/`entity_relations` declarations → a deterministic projection of the reader's snapshot
 (`docs/ENTITY_GRAPH.md`); M10 relationship candidates (rules + optional model, quote-verified) reach it only as reviewed
 UPDATE drafts (`docs/RELATIONSHIP_DISCOVERY.md`, `make discovery-eval`).
+M11-A4: Tracker Sync is an OPTIONAL module — package `skh_tracker_sync` in `backend/extensions/tracker_sync/`, loaded by
+the allowlisted registry `app/extensions/` (contract, host, own schema history in work.sqlite3; the historical core v5 is
+frozen and adopted without DDL); the core runs without it (`make core-only-check`, `docs/OPTIONAL_MODULES.md`).
 M11-A external task-tracker sync (FAKE_ONLY, `TRACKER_SYNC=disabled` by default): transactional outbox written by an
 observer inside WorkService's own transaction, inbound only through WorkService with a server-built integration
 principal, pure MappingEngine, two synthetic trackers; no real tracker (`docs/M11_TRACKER_SYNC_ARCHITECTURE.md`).
