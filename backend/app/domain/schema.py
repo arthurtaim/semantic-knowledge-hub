@@ -31,6 +31,7 @@ from app.domain.importance import IMPORTANCE_KEY, INVALID_IMPORTANCE_MESSAGE, pa
 from app.domain.markdown import ParsedMarkdown, parse_markdown
 from app.domain.models import DocStatus, DocType, RelationType, ValidationIssue
 from app.domain.safety import find_personal_identifiers, find_secrets
+from app.domain.structured_table import STRUCTURED_TABLE_INVALID
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 OWNER_RE = re.compile(r"^[^\s\x00-\x1f][^\x00-\x1f]{0,99}$")
@@ -57,7 +58,9 @@ OPTIONAL_FIELDS = (
 )
 # Errors that do not keep a document out of the knowledge snapshot: the value is treated as undefined and the error is
 # reported as a load issue and on the document. In authoring, proposals and import they still block like any error.
-LOAD_TOLERATED_ERRORS = frozenset({"invalid_importance"})
+# A broken ```skh-table block (M12-G4) keeps an approved document readable: the page shows an explicit notice instead of
+# the table, the snapshot lists a load issue, and a draft with it cannot go to review.
+LOAD_TOLERATED_ERRORS = frozenset({"invalid_importance", STRUCTURED_TABLE_INVALID})
 VERSION_RE = re.compile(r"^\d{1,4}(?:\.\d{1,4}){0,2}$")
 TEMPLATE_REF_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 MAX_RELATION_TARGETS = 50
@@ -680,4 +683,6 @@ def parse_document(text: str, *, expected_id: str | None = None) -> ParsedDocume
     result.metadata = meta
     result.body = body
     result.markdown = parse_markdown(body, title_fallback=str(meta.get("title", "")))
+    for ordinal, problem in result.markdown.table_problems:
+        issues.append(_err(STRUCTURED_TABLE_INVALID, f"Таблица skh-table № {ordinal}: {problem}", "body"))
     return result

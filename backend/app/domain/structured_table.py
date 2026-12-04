@@ -29,6 +29,8 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, NoReturn
 
 FENCE_LANGUAGE = "skh-table"
+# The validation issue of a document whose ```skh-table block is invalid (app/domain/schema.py).
+STRUCTURED_TABLE_INVALID = "structured_table_invalid"
 SCHEMA = "skh-table/1"
 MAX_SPAN = 20
 MAX_ROWS = 200

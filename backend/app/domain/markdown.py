@@ -10,7 +10,7 @@ import html
 import re
 import unicodedata
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 from urllib.parse import quote
@@ -22,6 +22,13 @@ from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
 from app.domain.models import Section
+from app.domain.structured_table import (
+    MAX_SPAN,
+    StructuredTable,
+    StructuredTableError,
+    is_structured_info,
+    parse_table,
+)
 from app.domain.wikilinks import WikiLink, use_wikilinks, wikilinks_from_tokens
 
 _ALLOWED_TAGS = {
@@ -64,6 +71,9 @@ _ALLOWED_ATTRIBUTES = {
     "code": {"class"},
     "span": {"class"},
     "ol": {"start"},
+    # M12-G4 structured tables: spans only, and only as integers 2…MAX_SPAN (`_attribute_filter`).
+    "th": {"rowspan", "colspan"},
+    "td": {"rowspan", "colspan"},
 }
 _ALLOWED_URL_SCHEMES = {"http", "https", "mailto"}
 # GFM column alignment (`:---`, `:---:`, `---:`) as one of three fixed classes on table cells — the parser's
@@ -72,6 +82,15 @@ _ALIGN_CLASSES = {"left": "md-align-left", "center": "md-align-center", "right":
 _ALLOWED_CLASSES = {"th": set(_ALIGN_CLASSES.values()), "td": set(_ALIGN_CLASSES.values())}
 _TEXT_ALIGN_RE = re.compile(r"^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$")
 _DOC_LINK_RE = re.compile(r"^(?:\./)?([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\.md(#[\w-]*)?$")
+_SPAN_VALUE_RE = re.compile(r"[0-9]{1,2}")
+
+
+def _attribute_filter(element: str, attribute: str, value: str) -> str | None:
+    """Defence in depth for the structured-table spans: a rowspan/colspan survives sanitizing only as an integer
+    2…MAX_SPAN (the renderer writes them only from a validated table, never from cell text)."""
+    if attribute in ("rowspan", "colspan"):
+        return value if _SPAN_VALUE_RE.fullmatch(value) and 2 <= int(value) <= MAX_SPAN else None
+    return value
 
 
 def slugify(text: str) -> str:
@@ -111,6 +130,11 @@ WikiResolver = Callable[[str], tuple[str, str] | None]
 
 
 _PARSER = _new_parser()
+# The text of a structured-table cell (docs/ADR_M12_STRUCTURED_TABLES.md): inline Markdown as data — no raw HTML, no
+# tables, no WikiLinks (a `[[ID]]` in a cell stays text, so no link edge exists that the link graph does not show).
+_CELL_PARSER = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable(
+    ["strikethrough"]
+)
 
 
 def _inline_plain(token: Token) -> str:
@@ -125,12 +149,32 @@ def _inline_plain(token: Token) -> str:
     return "".join(parts)
 
 
+def cell_inline_tokens(text: str) -> list[Token]:
+    tokens = _CELL_PARSER.parseInline(text, {})
+    return list(tokens[0].children or []) if tokens else []
+
+
+def cell_plain(text: str) -> str:
+    """The plain text of a structured-table cell, as a GFM cell contributes it to `Section.text`."""
+    tokens = _CELL_PARSER.parseInline(text, {})
+    return _inline_plain(tokens[0]).strip() if tokens else ""
+
+
+def structured_table_of(token: Token) -> StructuredTable | None:
+    """The validated table of a ```skh-table fence; None for any other token. Raises StructuredTableError."""
+    if token.type != "fence" or not is_structured_info(token.info):
+        return None
+    return parse_table(token.content)
+
+
 @dataclass(frozen=True)
 class ParsedMarkdown:
     sections: list[Section]
     plain_text: str
     paragraphs: list[str]
     wikilinks: list[WikiLink]
+    # (ordinal of the ```skh-table block in the document, 1-based; the validator's message) of every INVALID block.
+    table_problems: list[tuple[int, str]] = field(default_factory=list)
 
 
 def parse_markdown(body: str, title_fallback: str = "") -> ParsedMarkdown:
@@ -145,6 +189,8 @@ def parse_markdown(body: str, title_fallback: str = "") -> ParsedMarkdown:
     current_blocks: list[str] = []
     in_heading = False
     heading_level = 0
+    table_problems: list[tuple[int, str]] = []
+    structured = 0
 
     def flush() -> None:
         text = "\n".join(b for b in current_blocks if b).strip()
@@ -172,6 +218,20 @@ def parse_markdown(body: str, title_fallback: str = "") -> ParsedMarkdown:
                 prev = tokens[i - 1].type if i > 0 else ""
                 if prev == "paragraph_open":
                     paragraphs.append(text)
+        elif token.type == "fence" and is_structured_info(token.info):
+            # M12-G4: a valid structured table contributes its cell texts (reading order, one line per cell) — never
+            # the JSON keys, positions or `merged_from`; an invalid block stays code. Independent of the display flag,
+            # so switching the flag never leaves a stale index.
+            structured += 1
+            try:
+                table = parse_table(token.content)
+            except StructuredTableError as exc:
+                table_problems.append((structured, exc.message))
+                code = token.content.strip()
+                if code:
+                    current_blocks.append(code)
+            else:
+                current_blocks.extend(line for line in (cell_plain(c.text) for c in table.cells) if line)
         elif token.type in ("fence", "code_block"):
             code = token.content.strip()
             if code:
@@ -183,6 +243,7 @@ def parse_markdown(body: str, title_fallback: str = "") -> ParsedMarkdown:
         plain_text=plain,
         paragraphs=paragraphs,
         wikilinks=wikilinks_from_tokens(tokens, body),
+        table_problems=table_problems,
     )
 
 
@@ -247,11 +308,30 @@ def section_blocks(body: str) -> tuple[tuple[str, tuple[Block, ...]], ...]:
             if text:
                 blocks.append(TextBlock(text))
         elif token.type in ("fence", "code_block"):
+            grid = _structured_grid(token)
+            if grid is not None:
+                blocks.append(TableBlock(tuple(grid[0]), tuple(tuple(row) for row in grid[1:])))
+                continue
             code = token.content.strip()
             if code:
                 blocks.append(TextBlock(code))
     flush()
     return tuple(result)
+
+
+def _structured_grid(token: Token) -> list[list[str]] | None:
+    """A valid structured table as a grid of plain cell texts: each cell at its top-left position, the positions it
+    covers empty (they add no words, so the words of the grid are exactly the lines it adds to `Section.text`)."""
+    try:
+        table = structured_table_of(token)
+    except StructuredTableError:
+        return None
+    if table is None:
+        return None
+    grid = [["" for _ in range(table.columns)] for _ in range(table.rows)]
+    for cell in table.cells:
+        grid[cell.r][cell.c] = cell_plain(cell.text)
+    return grid
 
 
 class _SafeRenderer(RendererHTML):
@@ -278,6 +358,42 @@ class _SafeRenderer(RendererHTML):
 
     def td_open(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
         return self._aligned_cell(tokens, idx, options, env)
+
+    def fence(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+        token = tokens[idx]
+        if not env.get("structured_tables") or not is_structured_info(token.info):
+            return super().fence(tokens, idx, options, env)
+        ordinal = int(env.get("structured_ordinal", 0)) + 1
+        env["structured_ordinal"] = ordinal
+        try:
+            table = parse_table(token.content)
+        except StructuredTableError as exc:  # never a half table: say why, and show the block as it is
+            notice = html.escape(
+                f"Таблица skh-table № {ordinal} не показана: {exc.message} Исходный блок — ниже."
+            )
+            return f'<p><span class="md-table-error">{notice}</span></p>\n' + super().fence(
+                tokens, idx, options, env
+            )
+        return self._structured_table(table, options)
+
+    def _structured_table(self, table: StructuredTable, options: OptionsDict) -> str:
+        """A validated table: spans only from its bounded integers, alignment only as the three fixed classes, cell
+        text rendered as inline Markdown with this renderer's rules (raw HTML is text, images are placeholders)."""
+        rows: list[list[str]] = [[] for _ in range(table.rows)]
+        inline_env: dict[str, Any] = {}
+        for cell in table.cells:
+            tag = "th" if cell.header else "td"
+            attrs = ""
+            if cell.rowspan > 1:
+                attrs += f' rowspan="{cell.rowspan}"'
+            if cell.colspan > 1:
+                attrs += f' colspan="{cell.colspan}"'
+            if cell.align is not None:
+                attrs += f' class="{_ALIGN_CLASSES[cell.align]}"'
+            content = self.renderInline(cell_inline_tokens(cell.text), options, inline_env)
+            rows[cell.r].append(f"<{tag}{attrs}>{content}</{tag}>\n")
+        body = "".join(f"<tr>\n{''.join(cells)}</tr>\n" for cells in rows)
+        return f"<table>\n<tbody>\n{body}</tbody>\n</table>\n"
 
     def image(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
         alt = html.escape(_inline_plain(tokens[idx]) or "без подписи")
@@ -309,12 +425,14 @@ class _SafeRenderer(RendererHTML):
         return self.renderToken(tokens, idx, options, env)
 
 
-def render_html(body: str, resolve: WikiResolver | None = None) -> str:
+def render_html(body: str, resolve: WikiResolver | None = None, *, structured_tables: bool = False) -> str:
     """Render Markdown to sanitized HTML. Raw HTML in the source is escaped, never executed.
-    `resolve` turns WikiLinks into links to documents the reader can see; without it they stay text."""
+    `resolve` turns WikiLinks into links to documents the reader can see; without it they stay text.
+    `structured_tables` (STRUCTURED_TABLES_ENABLED): a ```skh-table block is shown as a table (or as an explicit
+    error notice + the code when it is invalid); off, it is an ordinary code block."""
     md = _new_parser()
     md.renderer = _SafeRenderer(md)
-    env: dict[str, Any] = {"wikilink_resolve": resolve}
+    env: dict[str, Any] = {"wikilink_resolve": resolve, "structured_tables": structured_tables}
     rendered = md.render(body, env)
     return nh3.clean(
         rendered,
@@ -322,6 +440,7 @@ def render_html(body: str, resolve: WikiResolver | None = None) -> str:
         attributes=_ALLOWED_ATTRIBUTES,
         url_schemes=_ALLOWED_URL_SCHEMES,
         allowed_classes=_ALLOWED_CLASSES,
+        attribute_filter=_attribute_filter,
         link_rel="noopener noreferrer nofollow",
         strip_comments=True,
     )
