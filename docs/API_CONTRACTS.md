@@ -1120,6 +1120,93 @@ the date counts only after the MR is merged and synced.
 
 **Session.** `SessionResponse.features.freshness: bool`.
 
+## Implemented contract (v0.17, M12-G2 impact preview — `docs/DOCUMENT_IMPACT.md`)
+
+Additive and read-only; `IMPACT_PREVIEW_ENABLED=false` answers `503 feature_disabled` on both routes.
+
+**`POST /api/documents/{id}/impact`** (`read_knowledge`) — body `{base_revision, proposed_content, depth?: 1|2}` →
+`ImpactPreview`. **`GET /api/drafts/{id}/impact?depth=1|2`** (`read_knowledge`; a draft the reader may not read is
+`404 proposal_not_found`) → the same preview for a change proposal (`operation` `update` or `create`).
+
+`ImpactPreview {mode: "read_only_preview", algorithm: "impact/1", document_id, document_title, operation, base_revision
+(null for a new document), proposed_revision ("sha256:<hex>"), depth, generation, snapshot_fingerprint (sha256 of the
+document, operation, base revision, proposed text, depth, snapshot version, generation, reader scope, user,
+entities_state, tasks_state and the visible task link ids),
+source_stale, entities_state (available | disabled | unavailable), tasks_state (available | not_permitted | disabled |
+unavailable; also said for a new document), truncated (objects past 200, text fragments past 50 or links past 200
+were cut — a warning names which), limit (200), summary {documents, entities, tasks, may_require_review} (counted
+before the cut), changes[],
+potentially_affected[], visible_task_links[] (DocumentTaskRef), warnings[], side_effects {drafts_created: 0,
+tasks_modified: 0, gitlab_writes: 0}}`.
+
+`changes[]`: `ImpactChange {kind, …}` — `text_change {section, before, after}`; `link_added | link_removed {via
+(wikilink | related_ids | typed_relation), relation, target_id, target_title (only when visible), target_found, line,
+note ("не найден среди доступных" for a hidden or missing target alike)}`; `field_changed {field, before, after}` (the
+front matter as written); `entity_added | entity_removed | entity_changed | entity_status_changed |
+entity_source_removed {entity_id, entity_kind, name, status_before, status_after, remaining_sources, provenance[]}`;
+`entity_relation_added | entity_relation_removed | entity_relation_status_changed | entity_relation_source_removed
+{relation_id, subject, predicate, object, status_before, status_after, remaining_sources, provenance[]}`.
+
+`potentially_affected[]`: `AffectedItem {kind (document | entity), id, title, status, type, revision, source_revision,
+depth (1 | 2), via (the depth-1 document of a depth-2 item), evidence_kind, evidence[] {kind (wikilink_backlink |
+related_ids | typed_relation | entity_reference | entity_declaration), source_document_id, source_revision, field,
+location, relation, line, excerpt}, label (may_require_review | related_only), why, quotes[] {term, text, section},
+app_path}` — only documents the reader can see, only explicit links.
+
+Errors: `404 document_not_found`, `409 impact_stale_revision` (`details.current_revision`), `422 impact_invalid_content`,
+`422 impact_document_id_changed`, `422` for `depth` outside 1…2 or `proposed_content` over 512 Ki characters (the draft
+bound, refused before parsing), `503 feature_disabled`. Nothing is written.
+
+**Session.** `SessionResponse.features.impact_preview: bool`.
+
+## Implemented contract (v0.18, M12-G3 quality review — `docs/DOCUMENT_QUALITY_REVIEW.md`)
+
+Additive. `QUALITY_REVIEW_ENABLED=false` answers `503 feature_disabled` on every route; all routes need `read_knowledge`.
+No route writes a document, a proposal, a status or GitLab; a review and its decisions are stored per reader in
+`app_state.sqlite3` (tables `quality_reviews`, `quality_finding_decisions`, the last 20 reviews per reader and target).
+
+- **`GET /api/documents/{id}/quality-review`** → `QualityReviewState`; **`POST`** with `QualityReviewRun` →
+  `QualityReview` (`409 quality_review_stale_revision`, `details {current_revision, base_revision}`, when
+  `base_revision` is not the current one; `404 document_not_found` for a hidden or missing document).
+- **`GET` / `POST /api/drafts/{id}/quality-review`** — the same for the text of a change proposal (`base_revision`
+  not needed; a proposal the reader may not read is `404 proposal_not_found`). `possible_impact` comes from the G2 preview
+  at depth 1 and only while `IMPACT_PREVIEW_ENABLED=true`.
+- **`POST /api/quality-reviews/{review_id}/findings/{finding_id}/decision`** with `{decision: confirmed | rejected |
+  needs_clarification}` → the updated `QualityReview`. `404 quality_review_not_found` (also another reader's review),
+  `404 finding_not_found`, `409 quality_review_stale` (`details {current_revision, reviewed_revision}`); a review pruned
+  while the decision was being recorded is `404 quality_review_not_found` too.
+
+`QualityReviewRun {base_revision?, mode: rules | ai = rules, scope: linked | document = linked}` (extra fields refused).
+
+`QualityReviewState {target: document | draft, target_id, document_id, current_revision, model {available, reason},
+modes[], latest: QualityReview | null}` — `latest` as the reader may see it now (`stale`, hidden evidence omitted).
+
+`QualityReview {review_id, policy_version ("quality_review/1"), target, target_id, document_id, document_title,
+reviewed_revision (a document revision, or "sha256:<hex>" of the proposal's text), generation, scope, requested_mode,
+mode (rules_only | rules_and_ai), degraded, degradation (model_unavailable | not_synthetic | model_failed | null),
+model_id, prompt_version ("skh-quality/1" when the model ran), status (completed_with_findings | completed_no_findings),
+stale, created_at, created_by, findings[], summary {total, errors, warnings, suggestions, decided}, model_rejected
+{reason: count} (no text; withdrawn once a document the model read is hidden), model_context[] (the linked documents
+the model read), notes[], note_sources {note: [document ids]} (a note that counts other documents is withdrawn once
+one of them is hidden), warnings[], changes_written: 0, approved_documents_modified: 0}`.
+
+`QualityFinding {id ("QF-" + 12 hex, stable for the same finding), category (schema_error | incomplete_section |
+broken_reference | stale_evidence | possible_contradiction | unclear_definition | possible_impact), severity (error |
+warning | suggestion), origin (rules | ai), rule, code, status (pending_human_review | confirmed | rejected |
+needs_clarification), evidence_state (verified | insufficient_evidence), hypothesis, statement, evidence[]
+{document_id, title, status, revision, quote, section, line, field, verified_quote}, template {id, version, pinned} |
+null, impact {draft_id, may_require_review, snapshot_fingerprint} | null, confidence (the model's own estimate, origin
+ai only), decided_by, decided_at, automatically_applied: false, sources[] (every other document the finding drew on —
+a successor named in its text, every document the model read, the documents behind a `possible_impact` count; the
+finding is omitted once any of them is hidden from the reader)}`.
+
+**AI provider capability (optional).** A provider with `supports_quality_review = True` implements
+`async review_quality(QualityReviewRequest) -> str` (`QualityReviewRequest {documents: (QualityReviewDocument {document_id,
+title, revision, text}, …)}`, the reviewed document first). `internal_api` and `claude_cli` have it; `mock` and
+`disabled` do not. The reply is parsed by `app/adapters/ai/quality_protocol.py` and every quote is verified by the
+server before a finding is shown.
+
+**Session.** `SessionResponse.features.quality_review: bool`.
 ## Implemented contract (v0.19, M12-G5 decision history — `docs/DECISION_HISTORY.md`)
 
 Additive and read-only; `DECISION_HISTORY_ENABLED=false` answers `503 feature_disabled`. (v0.17 is M12-G2, v0.18 is

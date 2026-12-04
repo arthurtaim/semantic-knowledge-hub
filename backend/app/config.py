@@ -101,6 +101,15 @@ class Settings(BaseSettings):
     # for it. Off: the pre-M12 rule (`review_stale_days` for every document), no `freshness` in the API, 503 routes.
     freshness_enabled: bool = True
     freshness_policy_days: str = "t1=90,t2=180,t3=365,t4=730"
+    # M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md): a read-only preview of what a proposed text may affect.
+    # Off: the routes answer 503 feature_disabled and the UI hides «Посмотреть влияние»; nothing is stored either way.
+    impact_preview_enabled: bool = True
+    # M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md): findings a person decides; nothing is written to a
+    # document. Off: the routes answer 503 feature_disabled and the UI hides the section (stored reviews stay unused).
+    quality_review_enabled: bool = True
+    # The optional model layer of the review. Off by default: only the deterministic rules run. On, it still needs an
+    # AIProvider with the capability (the mock has none) and a SYNTHETIC document (DEF-06): nothing else is ever sent.
+    quality_review_model_enabled: bool = False
     # M12-G5 «История решений» (docs/DECISION_HISTORY.md): read-only, nothing stored. Off: 503 feature_disabled.
     decision_history_enabled: bool = True
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)

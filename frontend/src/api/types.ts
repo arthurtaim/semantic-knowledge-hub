@@ -987,6 +987,10 @@ export interface SessionResponse {
     relationship_discovery?: boolean;
     /** M12-G1 «Актуальность документов» (FRESHNESS_ENABLED); absent on older backends. */
     freshness?: boolean;
+    /** M12-G2 «Влияние изменений» (absent on an older backend: treated as off). */
+    impact_preview?: boolean;
+    /** M12-G3 «Проверка качества»; false: the section is hidden and its routes answer 503. */
+    quality_review?: boolean;
     /** M12-G5 «История решений» (docs/DECISION_HISTORY.md); absent from an older server: off. */
     decision_history?: boolean;
   };
@@ -3455,6 +3459,220 @@ export interface ExtensionsResponse {
   items: ExtensionInfo[];
 }
 
+// --- M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md) ----------------------------------------------------------------
+
+export type ImpactLabel = "may_require_review" | "related_only";
+export type ImpactEvidenceKind = "wikilink_backlink" | "related_ids" | "typed_relation" | "entity_reference" | "entity_declaration";
+export type ImpactChangeKind =
+  | "text_change"
+  | "link_added"
+  | "link_removed"
+  | "field_changed"
+  | "entity_added"
+  | "entity_removed"
+  | "entity_changed"
+  | "entity_status_changed"
+  | "entity_source_removed"
+  | "entity_relation_added"
+  | "entity_relation_removed"
+  | "entity_relation_status_changed"
+  | "entity_relation_source_removed";
+
+export interface ImpactEvidence {
+  kind: ImpactEvidenceKind;
+  source_document_id: string;
+  source_revision: string;
+  field: string;
+  location: string;
+  relation: string | null;
+  line: number | null;
+  excerpt: string | null;
+}
+
+export interface ImpactQuote {
+  term: string;
+  text: string;
+  section: string | null;
+}
+
+export interface ImpactEntityProvenance {
+  document_id: string;
+  revision: string;
+  status: string;
+  field: string;
+  excerpt: string | null;
+}
+
+export interface ImpactChange {
+  kind: ImpactChangeKind;
+  section?: string | null;
+  before?: string | null;
+  after?: string | null;
+  via?: "wikilink" | "related_ids" | "typed_relation" | null;
+  relation?: string | null;
+  target_id?: string | null;
+  target_title?: string | null;
+  target_found?: boolean | null;
+  line?: number | null;
+  note?: string | null;
+  field?: string | null;
+  entity_id?: string | null;
+  entity_kind?: string | null;
+  name?: string | null;
+  relation_id?: string | null;
+  subject?: string | null;
+  predicate?: string | null;
+  object?: string | null;
+  status_before?: string | null;
+  status_after?: string | null;
+  remaining_sources: string[];
+  provenance: ImpactEntityProvenance[];
+}
+
+export interface ImpactAffectedItem {
+  kind: "document" | "entity";
+  id: string;
+  title: string;
+  status: string;
+  type: string;
+  revision: string | null;
+  source_revision: string | null;
+  depth: number;
+  via: string | null;
+  evidence_kind: ImpactEvidenceKind;
+  evidence: ImpactEvidence[];
+  label: ImpactLabel;
+  why: string;
+  quotes: ImpactQuote[];
+  app_path: string;
+}
+
+export interface ImpactPreview {
+  mode: "read_only_preview";
+  algorithm: string;
+  document_id: string;
+  document_title: string;
+  operation: "create" | "update";
+  base_revision: string | null;
+  proposed_revision: string;
+  depth: number;
+  generation: string;
+  snapshot_fingerprint: string;
+  source_stale: boolean;
+  entities_state: "available" | "disabled" | "unavailable";
+  tasks_state: "available" | "not_permitted" | "disabled" | "unavailable";
+  truncated: boolean;
+  limit: number;
+  summary: { documents: number; entities: number; tasks: number; may_require_review: number };
+  changes: ImpactChange[];
+  potentially_affected: ImpactAffectedItem[];
+  visible_task_links: DocumentTaskRef[];
+  warnings: string[];
+  side_effects: { drafts_created: number; tasks_modified: number; gitlab_writes: number };
+}
+
+// --- M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md) ---------------------------------------------------
+
+export type QualityCategory =
+  | "schema_error"
+  | "incomplete_section"
+  | "broken_reference"
+  | "stale_evidence"
+  | "possible_contradiction"
+  | "unclear_definition"
+  | "possible_impact";
+export type QualitySeverity = "error" | "warning" | "suggestion";
+export type QualityFindingStatus = "pending_human_review" | "confirmed" | "rejected" | "needs_clarification";
+export type QualityDecision = "confirmed" | "rejected" | "needs_clarification";
+export type QualityRequestedMode = "rules" | "ai";
+export type QualityScope = "document" | "linked";
+
+export interface QualityEvidence {
+  document_id: string;
+  title: string;
+  status: DocStatus | null;
+  revision: string;
+  quote: string | null;
+  section: string | null;
+  /** 1-based line of the Markdown body. */
+  line: number | null;
+  field: string | null;
+  /** The quote was located verbatim in exactly this revision. */
+  verified_quote: boolean;
+}
+
+export interface QualityFinding {
+  id: string;
+  category: QualityCategory;
+  severity: QualitySeverity;
+  origin: "rules" | "ai";
+  rule: string;
+  code: string | null;
+  status: QualityFindingStatus;
+  evidence_state: "verified" | "insufficient_evidence";
+  /** Conditional wording: a hypothesis, not a verified fact. */
+  hypothesis: boolean;
+  statement: string;
+  evidence: QualityEvidence[];
+  template: { id: string; version: number; pinned: boolean } | null;
+  /** A reference to the «Влияние изменений» preview of the same proposal — not evidence of its own. */
+  impact: { draft_id: string; may_require_review: number; snapshot_fingerprint: string } | null;
+  /** The model's own estimate (origin ai), never a fact. */
+  confidence: number | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  automatically_applied: false;
+  /** Documents besides the reviewed one this finding drew on (all visible; the finding is omitted once one is hidden). */
+  sources: string[];
+}
+
+export interface QualityReview {
+  review_id: string;
+  policy_version: string;
+  target: "document" | "draft";
+  target_id: string;
+  document_id: string;
+  document_title: string;
+  reviewed_revision: string;
+  generation: string;
+  scope: QualityScope;
+  requested_mode: QualityRequestedMode;
+  mode: "rules_only" | "rules_and_ai";
+  degraded: boolean;
+  degradation: "model_unavailable" | "not_synthetic" | "model_failed" | null;
+  model_id: string | null;
+  prompt_version: string | null;
+  status: "completed_with_findings" | "completed_no_findings";
+  /** The document / proposal changed after this review: decisions are refused (409). */
+  stale: boolean;
+  created_at: string;
+  created_by: string;
+  findings: QualityFinding[];
+  summary: { total: number; errors: number; warnings: number; suggestions: number; decided: number };
+  model_rejected: Record<string, number>;
+  /** The linked documents the model read next to the reviewed one. */
+  model_context: string[];
+  notes: string[];
+  note_sources: Record<string, string[]>;
+  warnings: string[];
+  changes_written: 0;
+  approved_documents_modified: 0;
+}
+
+export interface QualityReviewState {
+  target: "document" | "draft";
+  target_id: string;
+  document_id: string;
+  current_revision: string;
+  model: { available: boolean; reason: string | null };
+  modes: QualityRequestedMode[];
+  latest: QualityReview | null;
+}
+
+export interface QualityReviewRun {
+  base_revision?: string;
+  mode: QualityRequestedMode;
+  scope: QualityScope;
 // --- M12-G5 «История решений» (docs/DECISION_HISTORY.md) ---------------------------------------------------------
 
 export type DecisionEventKind = "document_declared" | "supersedes" | "superseded_by" | "related_decision";

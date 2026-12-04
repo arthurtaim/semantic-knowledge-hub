@@ -4,6 +4,8 @@ import { ApiError, api } from "../api/client";
 import type { ProposalDetail, SourceDocumentState } from "../api/types";
 import { DiffView } from "../components/DiffView";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { ImpactSection } from "../components/ImpactSection";
+import { QualityReviewSection } from "../components/QualityReviewSection";
 import { ImportanceMark } from "../components/ImportanceMark";
 import { TemplateVersionNotice } from "../components/TemplateVersionNotice";
 import { ProposalLifecycle } from "../components/ProposalLifecycle";
@@ -692,6 +694,11 @@ export function ProposalDetailPage() {
           ) : null}
           <DiffView diff={p.diff} newFile={creating} />
         </section>
+
+        {session?.features.impact_preview && !settled && p.status !== "conflict" ? <ImpactSection draftId={p.id} /> : null}
+        {session?.features.quality_review && !settled && p.status !== "conflict" ? (
+          <QualityReviewSection target={{ kind: "draft", id: p.id, editHref }} />
+        ) : null}
 
         <section className="proposal__history" aria-labelledby="history-title">
           <h2 id="history-title">История</h2>

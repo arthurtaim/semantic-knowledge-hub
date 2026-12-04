@@ -53,15 +53,17 @@ import { useSession } from "../lib/session";
 import { useDocumentTree } from "../lib/useDocumentTree";
 import { readPreference, writePreference } from "../lib/storage";
 import { onTabListKeyDown } from "../lib/tabs";
+import { QualityReviewSection } from "../components/QualityReviewSection";
 import { useAsync } from "../lib/useAsync";
 
-/** The four segments of a document (docs/ui-v2/specs/03_SCREENS.md §3). */
-export type DocumentView = "text" | "links" | "history" | "raw";
+/** The segments of a document (docs/ui-v2/specs/03_SCREENS.md §3; «Проверка качества» — M12-G3, behind its feature). */
+export type DocumentView = "text" | "links" | "history" | "quality" | "raw";
 
 const VIEWS: { value: DocumentView; label: string }[] = [
   { value: "text", label: "Текст" },
   { value: "links", label: "Связи" },
   { value: "history", label: "История" },
+  { value: "quality", label: "Проверка качества" },
   { value: "raw", label: "Markdown" },
 ];
 
@@ -71,6 +73,7 @@ const VIEW_BY_HASH: Record<string, DocumentView> = {
   publication: "history",
   "doc-history": "history",
   "doc-raw": "raw",
+  "doc-quality": "quality",
 };
 
 function viewForHash(hash: string): DocumentView {
@@ -349,16 +352,27 @@ function DocumentBody({
   const session = useSession();
   const aiMode = session?.features.ai_mode;
   // M6: the document's tasks (back-links of task ↔ document links) when the work module is on.
+
   const workOn = Boolean(session?.features.work_management) && session?.features.work_management !== "disabled";
   const aiOff = aiMode === "disabled";
   // The assistant panel, its ⌘J and the selection bar exist only when the assistant can be asked.
   const aiOn = canAsk(aiMode);
   const panelMode = useSidePanelMode();
-  const [view, setView] = useState<DocumentView>(() => viewForHash(location.hash));
+  const [chosenView, setView] = useState<DocumentView>(() => viewForHash(location.hash));
+  const qualityOn = Boolean(session?.features.quality_review);
+  // «Проверка качества» exists only behind its feature: a link to it on another stand opens «Текст»
+  const view: DocumentView = chosenView === "quality" && !qualityOn ? "text" : chosenView;
   // Closed by default; a docked panel the reader left open opens again (a sheet never opens by itself).
   const [panel, setPanel] = useState<DocumentPanel | null>(() => (panelMode === "inline" ? rememberedPanel(aiOn) : null));
   // A panel reopened on load is not the reader's action: it does not take the focus from the page.
   const [restored, setRestored] = useState(panel !== null);
+  const [seenSearch, setSeenSearch] = useState(location.search);
+  if (location.search !== seenSearch) {
+    // A link to a quote of this same document («Открыть цитату» from «Проверка качества») stays on the page: the
+    // quote is found and marked only in «Текст», so that segment opens.
+    setSeenSearch(location.search);
+    if (readQuoteTarget(location.search)) setView("text");
+  }
   const [seenHash, setSeenHash] = useState(location.hash);
   if (location.hash !== seenHash) {
     // A link to an anchor (a citation, «Подробнее о публикации») opens the segment that holds it; a sheet over
@@ -649,7 +663,7 @@ function DocumentBody({
           ) : null}
 
           <div className="tabs doc-tabs" role="tablist" aria-label="Представление документа" onKeyDown={onTabListKeyDown}>
-            {VIEWS.map((option) => (
+            {VIEWS.filter((option) => option.value !== "quality" || qualityOn).map((option) => (
               <button
                 key={option.value}
                 type="button"
@@ -706,6 +720,8 @@ function DocumentBody({
                 publication={publication}
                 decisions={Boolean(session?.features.decision_history)}
               />
+            ) : view === "quality" ? (
+              <QualityReviewSection target={{ kind: "document", id: doc.id, revision: doc.revision }} />
             ) : (
               <pre className="raw-source" id="doc-raw">
                 <code>{doc.raw}</code>

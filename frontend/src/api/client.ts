@@ -40,6 +40,11 @@ import type {
   BlankDocumentInfo,
   DocumentTemplateApply,
   FreshnessConfirmRequest,
+  ImpactPreview,
+  QualityDecision,
+  QualityReview,
+  QualityReviewRun,
+  QualityReviewState,
   ImportanceChangeRequest,
   DraftTemplateApply,
   TemplateApplyPreview,
@@ -634,6 +639,30 @@ export const api = {
       method: "POST",
       body: json(payload),
     }),
+  /**
+   * «Посмотреть влияние» (M12-G2): what a change proposal may affect — read-only, nothing is written. 409
+   * `impact_stale_revision` once the document moved past the proposal's base.
+   */
+  draftImpact: (draftId: string, depth: 1 | 2 = 1) =>
+    request<ImpactPreview>(`/drafts/${encodeURIComponent(draftId)}/impact${depth === 2 ? "?depth=2" : ""}`),
+  /**
+   * «Проверка качества» (M12-G3): the state (model availability, the reader's latest review) and a run — for a document
+   * at its revision (409 `quality_review_stale_revision` once it moved) or for a change proposal's text. Nothing is
+   * written to a document.
+   */
+  qualityReviewState: (target: "document" | "draft", id: string) =>
+    request<QualityReviewState>(`/${target === "document" ? "documents" : "drafts"}/${encodeURIComponent(id)}/quality-review`),
+  runQualityReview: (target: "document" | "draft", id: string, payload: QualityReviewRun) =>
+    request<QualityReview>(`/${target === "document" ? "documents" : "drafts"}/${encodeURIComponent(id)}/quality-review`, {
+      method: "POST",
+      body: json(payload),
+    }),
+  /** A person's decision on one finding; 409 `quality_review_stale` once the subject moved. Nothing else is written. */
+  decideQualityFinding: (reviewId: string, findingId: string, decision: QualityDecision) =>
+    request<QualityReview>(
+      `/quality-reviews/${encodeURIComponent(reviewId)}/findings/${encodeURIComponent(findingId)}/decision`,
+      { method: "POST", body: json({ decision }) },
+    ),
   /** «Изменить важность»: a change proposal for ONLY the `importance` line; the document itself never changes here. */
   proposeImportance: (documentId: string, payload: ImportanceChangeRequest) =>
     request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/importance`, {
