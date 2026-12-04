@@ -17,6 +17,7 @@ from app.domain.freshness import (
     evaluate_freshness,
     legacy_policy,
     parse_policy_days,
+    policy_for,
     review_state_of,
     utc_today,
 )
@@ -223,6 +224,67 @@ def test_the_legacy_policy_is_the_pre_m12_rule_for_every_level() -> None:
         )
         == "stale"
     )
+
+
+@pytest.mark.parametrize("status", ["approved", "in_review", "draft", "deprecated"])
+def test_the_legacy_policy_keeps_a_future_review_date_ok_as_before_m12(status: str) -> None:
+    # pre-M12: `today - reviewed_at > REVIEW_STALE_DAYS` is false for a date in the future, so the state was «ok»
+    future = TODAY + timedelta(days=6)
+    assert (
+        review_state_of(
+            status=status, importance="t1", reviewed_at=future, today=TODAY, policy=legacy_policy(180)
+        )
+        == "ok"
+    )
+
+
+@pytest.mark.parametrize("status", ["draft", "deprecated"])
+def test_outside_the_review_cycle_the_legacy_review_state_keeps_the_pre_m12_rule(status: str) -> None:
+    # `freshness` says not_applicable / deprecated_document; the legacy field must not turn them amber either
+    assert (
+        review_state_of(
+            status=status,
+            importance="t1",
+            reviewed_at=TODAY + timedelta(days=6),
+            today=TODAY,
+            policy=DEFAULT_POLICY,
+        )
+        == "ok"
+    )
+    # a T1 interval (90) does not apply outside the cycle: 100 days is inside the general 180 as before M12
+    assert (
+        review_state_of(
+            status=status,
+            importance="t1",
+            reviewed_at=TODAY - timedelta(days=100),
+            today=TODAY,
+            policy=DEFAULT_POLICY,
+        )
+        == "ok"
+    )
+    assert (
+        review_state_of(
+            status=status,
+            importance="t1",
+            reviewed_at=TODAY - timedelta(days=181),
+            today=TODAY,
+            policy=DEFAULT_POLICY,
+        )
+        == "stale"
+    )
+
+
+def test_the_policy_version_identifies_its_intervals() -> None:
+    default = policy_for(parse_policy_days("t1=90,t2=180,t3=365,t4=730"), 180)
+    assert default.version == "freshness_policy/1"  # the proposed intervals keep the published name
+    shorter = policy_for(parse_policy_days("t1=30,t2=180,t3=365,t4=730"), 180)
+    general = policy_for(parse_policy_days("t1=90,t2=180,t3=365,t4=730"), 90)
+    assert len({default.version, shorter.version, general.version}) == 3
+    assert all(
+        v.startswith("freshness_policy/1+") and len(v) <= 64 for v in (shorter.version, general.version)
+    )
+    # the same intervals always give the same version (a restart does not invalidate open dialogs)
+    assert policy_for(parse_policy_days("t4=730,t3=365,t2=180,t1=30"), 180).version == shorter.version
 
 
 # --- policy configuration and the calendar ---------------------------------------------------------------------------

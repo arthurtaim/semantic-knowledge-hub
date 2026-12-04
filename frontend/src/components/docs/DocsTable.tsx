@@ -321,8 +321,9 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
     update({ [GROUP_PARAM]: next === "none" ? null : next });
   }
 
+  /** The reader's own choice, made from the defaults of the width — never from the transient deadline view's layout. */
   function toggleColumn(key: ColumnKey) {
-    const next = new Set(TABLE_COLUMNS.filter((column) => column.hideable && !columns.includes(column)).map((column) => column.key));
+    const next = new Set<ColumnKey>(chosen ?? [...DEFAULT_HIDDEN, ...(narrow ? NARROW_HIDDEN : [])]);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     rememberHiddenColumns(next);
@@ -476,6 +477,9 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
             id: column.key,
             label: column.label,
             checked: columns.includes(column),
+            // the column the table is sorted by stays while it is sorted by it
+            disabled: column.key === "next_review" && sort.key === "next_review",
+            description: column.key === "next_review" && sort.key === "next_review" ? "Таблица отсортирована по этой колонке" : undefined,
             onSelect: () => toggleColumn(column.key),
           })),
         },

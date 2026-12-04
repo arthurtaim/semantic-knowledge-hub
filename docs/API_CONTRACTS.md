@@ -63,9 +63,10 @@ These are proposed MVP HTTP contracts. Claude Code may refine field details but 
     a document the reader cannot see is neither an entry nor counted, and a source system document the reader
     cannot see names no group and no system. `link_count` is the catalog's (§2 above).
   - **`review_state` / `reviewed_at`.** The catalog's values, unchanged: `reviewed_at` is the front-matter date;
-    `review_state` is `ok`, `stale` (the review is older than its interval — by the importance level under
-    `freshness_policy/1`, else `REVIEW_STALE_DAYS`, 180 by default; a future `reviewed_at` is `stale` too — the
-    catalog's «Проверка устарела»; M12-G1, `docs/DOCUMENT_FRESHNESS.md`), `never_reviewed` (approved or in review without `reviewed_at`) or `not_required` (a draft or
+    `review_state` is `ok`, `stale` (the review is older than its interval — for an approved document or one in
+    review by the importance level under `freshness_policy/1`, where a future `reviewed_at` is `stale` too; else, and
+    for drafts, deprecated documents and with freshness switched off, the pre-M12 `REVIEW_STALE_DAYS`, 180 by default —
+    the catalog's «Проверка устарела»; M12-G1, `docs/DOCUMENT_FRESHNESS.md`), `never_reviewed` (approved or in review without `reviewed_at`) or `not_required` (a draft or
     a deprecated document without `reviewed_at`). It depends on today's date.
   - **`attention`** (per document; `attention` of a section / group and `attention_total` count them): `status` ∈
     {`in_review`, `draft`, `deprecated`} **or** `review_state` ∈ {`stale`, `never_reviewed`} **or** `owner_missing`.
@@ -1098,7 +1099,7 @@ Additive; `FRESHNESS_ENABLED=false` restores the v0.15 behaviour (`freshness: nu
 `review_date_missing`, `review_date_future`, `importance_missing`, `review_deadline_passed`,
 `review_older_than_general_limit`, `owner_missing` — in this order), `needs_review` (a due, missing or future human
 review date only), `reviewed_at`, `next_review_at` (only for a deadline by the importance level — never invented),
-`interval_days`, `deadline_basis` (`importance` | null), `policy_version` (`freshness_policy/1`), `source_revision`,
+`interval_days`, `deadline_basis` (`importance` | null), `policy_version` (`freshness_policy/1` for the proposed intervals, `freshness_policy/1+<12 hex>` for any other set of intervals or general limit), `source_revision`,
 `evaluated_on` (UTC day). `review_state` is the projection of the same evaluation.
 
 **Catalog.** `GET /api/documents?needs_review=true|false`, `freshness_reason=<reason>[,…]` (any of; unknown →

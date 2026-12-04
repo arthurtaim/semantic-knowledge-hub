@@ -215,6 +215,50 @@ describe("«Требует проверки» and its reasons in the catalog", (
     await userEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Нет владельца/ }));
     expect(location()).toBe("/documents?view=table&sort=next_review&reason=owner");
   });
+
+  it("a column choice made in the deadline view remembers only that choice, not the view's own layout", async () => {
+    mockApi([
+      { path: "/api/documents/tree", body: freshTree },
+      { path: "/api/knowledge/facets", body: facets },
+    ]);
+    const first = renderRoutes("/documents?view=table&sort=next_review", { "/documents": <ExplorerPage /> });
+    await screen.findByRole("columnheader", { name: /Следующая проверка/ });
+    await userEvent.click(screen.getByRole("button", { name: "Колонки" }));
+    const menu = screen.getByRole("menu", { name: "Колонки" });
+    // the column the table is sorted by cannot be hidden while it is sorted by it
+    expect(within(menu).getByRole("menuitemcheckbox", { name: /Следующая проверка/ })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Связи" }));
+    expect(JSON.parse(localStorage.getItem("skh.documents.columns") ?? "null")).toEqual(["links"]);
+    first.unmount();
+    // back on the default sort: «Раздел» and «Системы» are there again, «Следующая проверка» is hidden as by default
+    renderRoutes("/documents?view=table", { "/documents": <ExplorerPage /> });
+    await screen.findByRole("table");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.replace(/[↑↓]/g, "").trim())).toEqual([
+      "Название",
+      "Раздел",
+      "Состояние",
+      "Владелец",
+      "Важность",
+      "Системы",
+      "Проверен",
+    ]);
+  });
+
+  it("shows «Следующая проверка» from «Колонки» and keeps it shown on the next visit", async () => {
+    mockApi([
+      { path: "/api/documents/tree", body: freshTree },
+      { path: "/api/knowledge/facets", body: facets },
+    ]);
+    const first = renderRoutes("/documents?view=table", { "/documents": <ExplorerPage /> });
+    await screen.findByRole("table");
+    expect(screen.queryByRole("columnheader", { name: /Следующая проверка/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Колонки" }));
+    await userEvent.click(within(screen.getByRole("menu", { name: "Колонки" })).getByRole("menuitemcheckbox", { name: /Следующая проверка/ }));
+    expect(JSON.parse(localStorage.getItem("skh.documents.columns") ?? "null")).toEqual(["+next_review"]);
+    first.unmount();
+    renderRoutes("/documents?view=table", { "/documents": <ExplorerPage /> });
+    expect(await screen.findByRole("columnheader", { name: /Следующая проверка/ })).toBeInTheDocument();
+  });
 });
 
 // --- the document page --------------------------------------------------------------------------------------------------

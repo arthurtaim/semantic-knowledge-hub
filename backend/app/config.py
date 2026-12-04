@@ -297,18 +297,11 @@ class Settings(BaseSettings):
 
     def freshness_policy(self) -> FreshnessPolicy:
         """`freshness_policy/1` with this deployment's intervals; the pre-M12 rule when freshness is off."""
-        from app.domain.freshness import (
-            FRESHNESS_POLICY_VERSION,
-            FreshnessPolicy,
-            legacy_policy,
-            parse_policy_days,
-        )
+        from app.domain.freshness import legacy_policy, parse_policy_days, policy_for
 
         if not self.freshness_enabled:
             return legacy_policy(self.review_stale_days)
-        return FreshnessPolicy(
-            FRESHNESS_POLICY_VERSION, parse_policy_days(self.freshness_policy_days), self.review_stale_days
-        )
+        return policy_for(parse_policy_days(self.freshness_policy_days), self.review_stale_days)
 
     @field_validator("log_level")
     @classmethod

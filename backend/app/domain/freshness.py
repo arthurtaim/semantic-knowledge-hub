@@ -18,6 +18,7 @@ another.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -88,7 +89,25 @@ class FreshnessPolicy:
     general_limit_days: int = 180
 
 
-DEFAULT_POLICY = FreshnessPolicy(FRESHNESS_POLICY_VERSION, dict(DEFAULT_DAYS), 180)
+DEFAULT_GENERAL_LIMIT_DAYS = 180
+
+
+def policy_for(days: Mapping[DocumentImportance, int], general_limit_days: int) -> FreshnessPolicy:
+    """`freshness_policy/1` with these intervals. The version names the intervals it was evaluated with: the proposed
+    ones keep the published name `freshness_policy/1`, any other set gets a stable suffix (a digest of the intervals
+    and the general limit), so a dialog opened under one set of intervals is a `409 freshness_policy_changed` under
+    another — and an evaluation always says which intervals produced it."""
+    ordered = {level: days[level] for level in IMPORTANCE_VALUES}
+    if ordered == DEFAULT_DAYS and general_limit_days == DEFAULT_GENERAL_LIMIT_DAYS:
+        return FreshnessPolicy(FRESHNESS_POLICY_VERSION, ordered, general_limit_days)
+    canonical = (
+        ",".join(f"{level}={value}" for level, value in ordered.items()) + f",general={general_limit_days}"
+    )
+    digest = hashlib.sha256(canonical.encode()).hexdigest()[:12]
+    return FreshnessPolicy(f"{FRESHNESS_POLICY_VERSION}+{digest}", ordered, general_limit_days)
+
+
+DEFAULT_POLICY = policy_for(DEFAULT_DAYS, DEFAULT_GENERAL_LIMIT_DAYS)
 
 
 def legacy_policy(general_limit_days: int) -> FreshnessPolicy:
@@ -169,13 +188,17 @@ def review_state_of(
     today: date,
     policy: FreshnessPolicy,
 ) -> LegacyReviewState:
-    """The legacy `review_state` of the API — the same evaluation as `evaluate_freshness`, projected."""
-    due = _due(importance, reviewed_at, today, policy)
-    if due.kind == "missing":
+    """The legacy `review_state` of the API. Inside the review cycle (approved, in review) under `freshness_policy/1`
+    it is the same evaluation as `evaluate_freshness`, projected — a date in the future is `stale` there exactly as
+    it is «Требует проверки». Outside the cycle (draft, deprecated: `freshness` says «вне цикла») and with freshness
+    switched off (the legacy policy) it is the pre-M12 rule unchanged: older than the general limit, nothing else —
+    a date in the future stays `ok` as it always was."""
+    if reviewed_at is None:
         return "never_reviewed" if status in REVIEW_CYCLE_STATUSES else "not_required"
-    if due.kind in ("future", "passed"):
-        return "stale"
-    return "ok"
+    if not policy.days or status not in REVIEW_CYCLE_STATUSES:
+        return "stale" if today - reviewed_at > timedelta(days=policy.general_limit_days) else "ok"
+    due = _due(importance, reviewed_at, today, policy)
+    return "stale" if due.kind in ("future", "passed") else "ok"
 
 
 def _ordered(reasons: set[FreshnessReason]) -> list[FreshnessReason]:

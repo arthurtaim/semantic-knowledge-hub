@@ -307,6 +307,42 @@ def test_disabled_freshness_restores_the_pre_m12_rule_and_hides_the_routes(
     assert client.get("/api/documents", params={"needs_review": "true"}).status_code == 503
 
 
+def test_a_changed_policy_setting_is_409_for_a_dialog_opened_under_the_old_one(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    knowledge = tmp_path / "policy" / "knowledge"
+    knowledge.mkdir(parents=True)
+    for path in sorted(M12_DOCS.glob("*.md")):
+        shutil.copyfile(path, knowledge / path.name)
+    opened_under = "freshness_policy/1"  # the dialog was opened under the default intervals
+    client = client_factory(local_knowledge_dir=knowledge, freshness_policy_days="t1=30,t2=180,t3=365,t4=730")
+    client.app.state.container.knowledge.today = lambda: TODAY  # type: ignore[attr-defined]
+    current = client.get("/api/documents/SEM-ARCH-001/freshness").json()["policy"]["version"]
+    assert current != opened_under
+    before = client.get("/api/drafts").json()
+    response = _confirm(client, "SEM-ARCH-001", policy_version=opened_under)
+    assert response.status_code == 409 and response.json()["code"] == "freshness_policy_changed"
+    assert client.get("/api/drafts").json() == before
+    assert _confirm(client, "SEM-ARCH-001", policy_version=current).status_code == 201
+
+
+def test_disabled_freshness_keeps_a_future_review_date_ok(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    knowledge = tmp_path / "off-future" / "knowledge"
+    knowledge.mkdir(parents=True)
+    for path in sorted(M12_DOCS.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        if path.name == "SEM-DEC-005.md":
+            text = text.replace("reviewed_at: 2026-10-01", "reviewed_at: 2026-12-10")
+        (knowledge / path.name).write_text(text, encoding="utf-8")
+    client = client_factory(local_knowledge_dir=knowledge, freshness_enabled=False)
+    client.app.state.container.knowledge.today = lambda: TODAY  # type: ignore[attr-defined]
+    by_id = {i["id"]: i for i in _items(client)}
+    assert by_id["SEM-DEC-005"]["reviewed_at"] == "2026-12-10"
+    assert by_id["SEM-DEC-005"]["review_state"] == "ok"  # as before M12
+
+
 def test_the_policy_setting_is_validated(settings_factory: Callable[..., Any]) -> None:
     with pytest.raises(ValueError):
         settings_factory(freshness_policy_days="t1=90")
