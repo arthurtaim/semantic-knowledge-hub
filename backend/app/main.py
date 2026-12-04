@@ -21,6 +21,7 @@ from app.api import (
     entity_graph,
     freshness,
     graph,
+    impact,
     importance,
     knowledge,
     links,
@@ -155,6 +156,7 @@ def create_app(
         (entity_graph.router, "entity_graph"),
         (relationship_discovery.router, "relationship_discovery"),
         (freshness.router, "freshness"),
+        (impact.router, "impact_preview"),
     ):
         app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app

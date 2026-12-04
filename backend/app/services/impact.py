@@ -1,0 +1,1069 @@
+"""«Влияние изменений» (M12-G2, docs/DOCUMENT_IMPACT.md): what a proposed text of a document MAY affect, before review.
+
+A READ-ONLY projection of the reader's snapshot. It compares the document at its base revision with the proposed text
+(both parsed by the same `build_record` as the sync) and lists:
+
+- the structural changes: text by section, WikiLinks, `related_ids`, typed relations, front-matter fields and — when
+  the M9 entity graph is on — the entities and entity relations the projection gains, loses or re-rates (the graph is
+  built for the snapshot as it is and as it would be with the proposed text; every difference is caused by the change);
+- the visible documents that EXPLICITLY link to the document (WikiLink, `related_ids`, typed relation) or whose entity
+  declarations name an entity the change removes — each with the evidence that put it there (kind, source document,
+  its revision, field, line, excerpt). «Может потребовать проверки» only with a reason that can be shown: a quote of a
+  term the change removes from the document, a link to a section that disappears, a status change to deprecated or a
+  lost entity. Nothing is added by a similar title or text;
+- the tasks linked to the document (only from projects the reader may view; supplied by the caller).
+
+Nothing is written: no proposal, task, graph edge or GitLab call. The same inputs give the same result; the
+fingerprint binds the document, the base revision, the proposed text, the depth and the reader's snapshot. A base
+revision that is no longer the reader's current one is `409 impact_stale_revision`. Documents the reader cannot see do
+not exist here: they are neither items nor counts, and a link to one reads exactly like a link to a missing document.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import difflib
+import hashlib
+import json
+import re
+import unicodedata
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Literal
+from urllib.parse import quote
+
+from pydantic import BaseModel, Field
+
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.adapters.knowledge.records import build_record
+from app.domain.models import DocStatus, DocumentRecord, LoadIssue, SourceType, UserContext
+from app.domain.text import STOPWORDS, fold, split_sentences, stem
+from app.errors import ApiError
+from app.services.entity_graph import EntityGraph, EvidenceRef
+from app.services.graph import reader_scope
+from app.services.knowledge import KnowledgeService
+from app.services.proposals import ProposalService
+from app.work.models import DocumentTaskRef
+
+IMPACT_ALGORITHM = "impact/1"
+MAX_OBJECTS = 200  # documents + entities in one preview (depth 2 included); the rest is cut and said so
+MAX_TEXT_CHANGES = 50
+MAX_CHANGE_TEXT = 1000
+MAX_QUOTES = 3
+MIN_TERM_CHARS = 5  # a removed word shorter than this is too common to suggest a review
+MIN_TERM_STEM = 4
+HIDDEN_OR_MISSING = "не найден среди доступных"
+NO_HIDDEN_WARNING = "Только явно видимые связи; скрытые документы не учитываются и не перечисляются."
+
+ImpactLabel = Literal["may_require_review", "related_only"]
+EvidenceKind = Literal[
+    "wikilink_backlink", "related_ids", "typed_relation", "entity_reference", "entity_declaration"
+]
+ChangeKind = Literal[
+    "text_change",
+    "link_added",
+    "link_removed",
+    "field_changed",
+    "entity_added",
+    "entity_removed",
+    "entity_changed",
+    "entity_status_changed",
+    "entity_source_removed",
+    "entity_relation_added",
+    "entity_relation_removed",
+    "entity_relation_status_changed",
+    "entity_relation_source_removed",
+]
+LinkVia = Literal["wikilink", "related_ids", "typed_relation"]
+EntitiesState = Literal["available", "disabled", "unavailable"]
+TasksState = Literal["available", "not_permitted", "disabled", "unavailable"]
+Operation = Literal["create", "update"]
+
+# The front-matter fields reported one by one (relations and entities are diffed structurally, the body by section).
+_FIELDS: tuple[str, ...] = (
+    "title",
+    "type",
+    "status",
+    "owner",
+    "importance",
+    "reviewed_at",
+    "version",
+    "summary",
+    "tags",
+    "aliases",
+    "template_id",
+    "template_version",
+    "source_refs",
+    "synthetic",
+)
+_EVIDENCE_PRIORITY: dict[str, int] = {
+    "wikilink_backlink": 0,
+    "typed_relation": 1,
+    "related_ids": 2,
+    "entity_reference": 3,
+    "entity_declaration": 4,
+}
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_WIKILINK_RE = re.compile(r"\[\[[^\]\n]*\]\]")
+_WORD_RE = re.compile(r"[\w][\w-]*", re.UNICODE)
+_STATUS_RU = {"draft": "Черновик", "in_review": "На ревью", "approved": "Утверждён", "deprecated": "Устарел"}
+
+
+class ImpactRequest(BaseModel):
+    base_revision: str = Field(min_length=1, max_length=128)
+    proposed_content: str = Field(
+        min_length=1, max_length=10 * 1024 * 1024
+    )  # bounded again by MAX_DOCUMENT_BYTES
+    depth: Literal[1, 2] = 1
+
+
+class ImpactEvidence(BaseModel):
+    kind: EvidenceKind
+    source_document_id: str
+    source_revision: str
+    field: str  # body | related_ids | relations.<type> | entities[i] | entity_relations[i]
+    location: str  # the field, and the line of a WikiLink: «body:12»
+    relation: str | None = None  # references | depends_on | … | the entity predicate
+    line: int | None = None
+    excerpt: str | None = None
+
+
+class ImpactQuote(BaseModel):
+    term: str  # the word as the change removes it
+    text: str  # the sentence of the affected document, verbatim
+    section: str | None = None
+
+
+class EntityProvenance(BaseModel):
+    document_id: str
+    revision: str
+    status: str
+    field: str
+    excerpt: str | None = None
+
+
+class ImpactChange(BaseModel):
+    kind: ChangeKind
+    # text_change
+    section: str | None = None
+    before: str | None = None
+    after: str | None = None
+    # link_added / link_removed
+    via: LinkVia | None = None
+    relation: str | None = None
+    target_id: str | None = None
+    target_title: str | None = None  # only when the reader can see the target
+    target_found: bool | None = None
+    line: int | None = None
+    note: str | None = None
+    # field_changed
+    field: str | None = None
+    # entity_* / entity_relation_*
+    entity_id: str | None = None
+    entity_kind: str | None = None
+    name: str | None = None
+    relation_id: str | None = None
+    subject: str | None = None
+    predicate: str | None = None
+    object: str | None = None
+    status_before: str | None = None
+    status_after: str | None = None
+    remaining_sources: list[str] = []
+    provenance: list[EntityProvenance] = []
+
+
+class AffectedItem(BaseModel):
+    kind: Literal["document", "entity"]
+    id: str
+    title: str
+    status: str
+    type: str  # the document type or the entity kind
+    revision: str | None = None  # the document's revision in the reader's snapshot
+    source_revision: str | None = None  # the revision of the evidence's source (the affected document itself)
+    depth: int
+    via: str | None = None  # depth 2: the depth-1 document it links to
+    evidence_kind: EvidenceKind
+    evidence: list[ImpactEvidence]
+    label: ImpactLabel
+    why: str
+    quotes: list[ImpactQuote] = []
+    app_path: str
+
+
+class ImpactSummary(BaseModel):
+    documents: int
+    entities: int
+    tasks: int
+    may_require_review: int
+
+
+class ImpactSideEffects(BaseModel):
+    drafts_created: Literal[0] = 0
+    tasks_modified: Literal[0] = 0
+    gitlab_writes: Literal[0] = 0
+
+
+class ImpactPreview(BaseModel):
+    mode: Literal["read_only_preview"] = "read_only_preview"
+    algorithm: str = IMPACT_ALGORITHM
+    document_id: str
+    document_title: str
+    operation: Operation
+    base_revision: str | None  # null for a new document
+    proposed_revision: str  # sha256 of the proposed text
+    depth: int
+    generation: str
+    snapshot_fingerprint: str
+    source_stale: bool
+    entities_state: EntitiesState
+    tasks_state: TasksState
+    truncated: bool
+    limit: int = MAX_OBJECTS
+    summary: ImpactSummary
+    changes: list[ImpactChange]
+    potentially_affected: list[AffectedItem]
+    visible_task_links: list[DocumentTaskRef]
+    warnings: list[str]
+    side_effects: ImpactSideEffects = ImpactSideEffects()
+
+
+TasksProvider = Callable[[str], Awaitable[tuple[TasksState, list[DocumentTaskRef]]]]
+GraphBuilder = Callable[[KnowledgeSnapshot, str], EntityGraph]
+
+
+@dataclass
+class _Candidate:
+    doc: DocumentRecord
+    depth: int
+    via: str | None = None
+    evidence: list[ImpactEvidence] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)  # «may require review» reasons, already in Russian
+    quotes: list[ImpactQuote] = field(default_factory=list)
+
+
+def _norm(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().replace("ё", "е").split())
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= MAX_CHANGE_TEXT else text[: MAX_CHANGE_TEXT - 1] + "…"
+
+
+def _headings(lines: list[str]) -> list[str | None]:
+    """The section (nearest heading at or above) of every line, code fences respected."""
+    current: str | None = None
+    fenced = False
+    out: list[str | None] = []
+    for line in lines:
+        if _FENCE_RE.match(line):
+            fenced = not fenced
+        elif not fenced:
+            match = _HEADING_RE.match(line)
+            if match:
+                current = match.group(2).strip()
+        out.append(current)
+    return out
+
+
+def _via_kind(field_name: str) -> Literal["wikilink_backlink", "related_ids", "typed_relation"]:
+    if field_name == "body":
+        return "wikilink_backlink"
+    return "related_ids" if field_name == "related_ids" else "typed_relation"
+
+
+def _link_via(field_name: str) -> LinkVia:
+    if field_name == "body":
+        return "wikilink"
+    return "related_ids" if field_name == "related_ids" else "typed_relation"
+
+
+def _value(doc: DocumentRecord | None, name: str) -> str | None:
+    if doc is None:
+        return None
+    value = getattr(doc, name)
+    if value is None:
+        return None
+    if isinstance(value, tuple):
+        return ", ".join(str(v) for v in value) if value else None
+    if hasattr(value, "value"):
+        return str(value.value)
+    return str(value)
+
+
+def _doc_path(doc_id: str) -> str:
+    return f"/documents/{quote(doc_id, safe='')}"
+
+
+class ImpactService:
+    def __init__(
+        self,
+        knowledge: KnowledgeService,
+        proposals: ProposalService,
+        *,
+        graph_builder: GraphBuilder | None,
+        max_document_bytes: int,
+    ) -> None:
+        self._knowledge = knowledge
+        self._proposals = proposals
+        self._graph_builder = graph_builder  # None: the M9 entity graph is switched off on this stand
+        self._max_bytes = max_document_bytes
+
+    # --- entry points -------------------------------------------------------------------------------------------
+
+    async def for_document(
+        self, user: UserContext, document_id: str, req: ImpactRequest, tasks: TasksProvider
+    ) -> ImpactPreview:
+        snapshot = await self._knowledge.snapshot(user)
+        base = snapshot.get(document_id)
+        if base is None or document_id.lower() in snapshot.duplicates:
+            raise ApiError(404, "document_not_found", f"Документ {document_id} не найден.")
+        return await self._preview(
+            user,
+            snapshot,
+            document_id=base.id,
+            operation="update",
+            base=base,
+            base_revision=req.base_revision,
+            content=req.proposed_content,
+            path=base.path,
+            source=base.source,
+            depth=req.depth,
+            tasks=tasks,
+        )
+
+    async def for_proposal(
+        self, user: UserContext, draft_id: str, depth: int, tasks: TasksProvider
+    ) -> ImpactPreview:
+        detail = await self._proposals.get(user, draft_id)  # 404 for a draft the reader may not read
+        snapshot = await self._knowledge.snapshot(user)
+        creating = detail.operation == "create"
+        base = None if creating else snapshot.get(detail.document_id)
+        if not creating and base is None:
+            raise ApiError(404, "document_not_found", f"Документ {detail.document_id} не найден.")
+        return await self._preview(
+            user,
+            snapshot,
+            document_id=detail.document_id,
+            operation=detail.operation,
+            base=base,
+            base_revision=None if creating else detail.base_revision,
+            content=detail.proposed_content,
+            path=detail.document_path,
+            source=detail.source,
+            depth=depth,
+            tasks=tasks,
+        )
+
+    # --- the preview ------------------------------------------------------------------------------------------------
+
+    async def _preview(
+        self,
+        user: UserContext,
+        snapshot: KnowledgeSnapshot,
+        *,
+        document_id: str,
+        operation: Operation,
+        base: DocumentRecord | None,
+        base_revision: str | None,
+        content: str,
+        path: str,
+        source: SourceType,
+        depth: int,
+        tasks: TasksProvider,
+    ) -> ImpactPreview:
+        if base is not None and base_revision != base.revision:
+            raise ApiError(
+                409,
+                "impact_stale_revision",
+                "Документ изменился после того, как вы открыли его: влияние посчитано для прежней ревизии. "
+                "Обновите документ и посмотрите влияние снова.",
+                {"current_revision": base.revision, "base_revision": base_revision or ""},
+            )
+        if base is None and snapshot.get(document_id) is not None:
+            raise ApiError(
+                409,
+                "impact_stale_revision",
+                f"Документ {document_id} уже существует: предложение о новом документе устарело.",
+                {"current_revision": "", "base_revision": ""},
+            )
+        data = content.encode("utf-8")
+        if len(data) > self._max_bytes:
+            raise ApiError(
+                422, "impact_invalid_content", "Предложенный текст больше допустимого размера документа."
+            )
+        sha = hashlib.sha256(data).hexdigest()
+        proposed_revision = f"sha256:{sha}"
+        issues: list[LoadIssue] = []
+        proposed = build_record(
+            data,
+            path=path,
+            source=source,
+            source_uri_for=base.source_uri if base is not None else f"{source}://{{id}}",
+            revision=proposed_revision,
+            updated_at=None,
+            is_demo=base.is_demo if base is not None else False,
+            issues=issues,
+        )
+        if proposed is None:
+            problem = issues[0].message if issues else "Текст не разобран как документ."
+            raise ApiError(
+                422, "impact_invalid_content", f"Предложенный текст не является документом: {problem}"
+            )
+        if proposed.id.lower() != document_id.lower():
+            raise ApiError(
+                422,
+                "impact_document_id_changed",
+                f"Идентификатор документа не меняется: {document_id}, а в тексте — {proposed.id}.",
+            )
+        generation = self._knowledge.generation_label(snapshot)
+        stale = document_id.lower() in self._knowledge.stale_ids(snapshot)
+        after = KnowledgeSnapshot(
+            version=f"{snapshot.version}+impact:{sha[:16]}",
+            documents={**snapshot.documents, document_id.lower(): proposed},
+            issues=list(snapshot.issues),
+            duplicates=dict(snapshot.duplicates),
+            stale_ids=snapshot.stale_ids,
+        )
+
+        changes: list[ImpactChange] = []
+        changes += _text_changes(base, proposed)
+        changes += _link_changes(snapshot, base, proposed)
+        changes += _field_changes(base, proposed)
+
+        entities_state: EntitiesState = "disabled"
+        graph_before: EntityGraph | None = None
+        graph_after: EntityGraph | None = None
+        if self._graph_builder is not None:
+            builder = self._graph_builder
+            try:
+                graph_before, graph_after = await asyncio.gather(
+                    asyncio.to_thread(builder, snapshot, generation),
+                    asyncio.to_thread(builder, after, generation),
+                )
+                entities_state = "available"
+            except Exception:  # a broken projection is said, never guessed around
+                entities_state = "unavailable"
+        entity_items: list[AffectedItem] = []
+        reference_candidates: dict[str, _Candidate] = {}
+        if graph_before is not None and graph_after is not None:
+            entity_changes, entity_items = _entity_changes(graph_before, graph_after, snapshot)
+            changes += entity_changes
+            reference_candidates = _entity_references(graph_before, graph_after, snapshot, document_id)
+
+        removed_terms = _removed_terms(base, proposed)
+        lost_sections = _lost_sections(base, proposed)
+        deprecating = (
+            base is not None
+            and base.status != DocStatus.deprecated
+            and proposed.status == DocStatus.deprecated
+        )
+        reverse = _reverse(snapshot)
+        first = _incoming(reverse, snapshot, document_id, depth=1, exclude={document_id.lower()})
+        for key, ref in reference_candidates.items():
+            slot = first.setdefault(key, _Candidate(doc=ref.doc, depth=1))
+            slot.evidence += ref.evidence
+            slot.reasons += ref.reasons
+        for cand in first.values():
+            _judge(cand, document_id, removed_terms, lost_sections, deprecating)
+        candidates = sorted(first.values(), key=lambda c: (not c.reasons, c.doc.id))
+        second: list[_Candidate] = []
+        if depth >= 2:
+            seen = {document_id.lower(), *first}
+            for hop in candidates:
+                nxt = _incoming(reverse, snapshot, hop.doc.id, depth=2, exclude=seen, via=hop.doc.id)
+                for key in sorted(nxt, key=lambda k: nxt[k].doc.id):
+                    seen.add(key)
+                    second.append(nxt[key])
+
+        doc_items = [_document_item(c) for c in candidates] + [_document_item(c) for c in second]
+        items = sorted(
+            [i for i in doc_items if i.depth == 1] + entity_items,
+            key=lambda i: (i.label != "may_require_review", i.kind != "document", i.id),
+        ) + [i for i in doc_items if i.depth == 2]
+        truncated = len(items) > MAX_OBJECTS
+        items = items[:MAX_OBJECTS]
+
+        tasks_state, task_links = ("available", []) if base is None else await tasks(base.id)
+        warnings = [NO_HIDDEN_WARNING]
+        if stale:
+            warnings.append(
+                "Индекс источника временно устарел: влияние посчитано по последней прочитанной ревизии документа."
+            )
+        if truncated:
+            warnings.append(f"Показаны первые {MAX_OBJECTS} объектов; остальные связи не показаны.")
+        if entities_state == "disabled":
+            warnings.append(
+                "Предметные сущности выключены на этом стенде: влияние на граф сущностей не считалось."
+            )
+        elif entities_state == "unavailable":
+            warnings.append("Граф сущностей сейчас не построен: влияние на сущности не посчитано.")
+        if tasks_state == "disabled":
+            warnings.append("Задачи на этом стенде выключены.")
+        elif tasks_state == "unavailable":
+            warnings.append("Связанные задачи сейчас недоступны.")
+        if len(changes) > MAX_TEXT_CHANGES + 200:
+            changes = changes[: MAX_TEXT_CHANGES + 200]
+
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "algorithm": IMPACT_ALGORITHM,
+                    "document_id": document_id.lower(),
+                    "operation": operation,
+                    "base_revision": base_revision,
+                    "proposed": sha,
+                    "depth": depth,
+                    "snapshot": snapshot.version,
+                    "generation": generation,
+                    "scope": reader_scope(snapshot),
+                    "user": user.user_id,
+                },
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        return ImpactPreview(
+            document_id=proposed.id,
+            document_title=proposed.title,
+            operation=operation,
+            base_revision=base_revision if base is not None else None,
+            proposed_revision=proposed_revision,
+            depth=depth,
+            generation=generation,
+            snapshot_fingerprint=fingerprint,
+            source_stale=stale,
+            entities_state=entities_state,
+            tasks_state=tasks_state,
+            truncated=truncated,
+            summary=ImpactSummary(
+                documents=sum(1 for i in items if i.kind == "document"),
+                entities=sum(1 for i in items if i.kind == "entity"),
+                tasks=len(task_links),
+                may_require_review=sum(1 for i in items if i.label == "may_require_review"),
+            ),
+            changes=changes,
+            potentially_affected=items,
+            visible_task_links=task_links,
+            warnings=warnings,
+        )
+
+
+# --- the structural diff ------------------------------------------------------------------------------------------
+
+
+def _text_changes(base: DocumentRecord | None, proposed: DocumentRecord) -> list[ImpactChange]:
+    if base is None:
+        return []
+    old, new = base.body.splitlines(), proposed.body.splitlines()
+    old_sections, new_sections = _headings(old), _headings(new)
+    out: list[ImpactChange] = []
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        before = "\n".join(line.strip() for line in old[i1:i2] if line.strip())
+        after = "\n".join(line.strip() for line in new[j1:j2] if line.strip())
+        if not before and not after:
+            continue  # blank lines only
+        section = new_sections[j1] if j1 < j2 else (old_sections[i1] if i1 < i2 else None)
+        if before and i1 < i2 and old_sections[i1] is not None and j1 >= j2:
+            section = old_sections[i1]
+        out.append(
+            ImpactChange(
+                kind="text_change", section=section, before=_clip(before) or None, after=_clip(after) or None
+            )
+        )
+        if len(out) >= MAX_TEXT_CHANGES:
+            break
+    return out
+
+
+def _relation_keys(doc: DocumentRecord | None) -> dict[tuple[str, str, str], list[int | None]]:
+    keys: dict[tuple[str, str, str], list[int | None]] = {}
+    for rel in doc.relations if doc is not None else ():
+        via = _link_via(rel.field)
+        keys.setdefault((via, rel.type.value, rel.target.lower()), []).append(rel.line)
+    return keys
+
+
+def _link_changes(
+    snapshot: KnowledgeSnapshot, base: DocumentRecord | None, proposed: DocumentRecord
+) -> list[ImpactChange]:
+    before, after = _relation_keys(base), _relation_keys(proposed)
+    written: dict[str, str] = {}
+    for doc in (base, proposed):
+        for rel in doc.relations if doc is not None else ():
+            written.setdefault(rel.target.lower(), rel.target)
+    out: list[ImpactChange] = []
+    for kind, mine, other in (("link_removed", before, after), ("link_added", after, before)):
+        for key in sorted(set(mine) - set(other)):
+            via, relation, target_key = key
+            target = snapshot.get(target_key)
+            if target is not None and target.id.lower() == proposed.id.lower():
+                target = None
+            lines = sorted(line for line in mine[key] if line)
+            out.append(
+                ImpactChange(
+                    kind=kind,
+                    via=via,
+                    relation=relation,
+                    target_id=target.id if target is not None else written[target_key],
+                    target_title=target.title if target is not None else None,
+                    target_found=target is not None,
+                    line=lines[0] if lines else None,
+                    note=None if target is not None else HIDDEN_OR_MISSING,
+                )
+            )
+    return out
+
+
+def _field_changes(base: DocumentRecord | None, proposed: DocumentRecord) -> list[ImpactChange]:
+    if base is None:
+        return []
+    out: list[ImpactChange] = []
+    for name in _FIELDS:
+        before, after = _value(base, name), _value(proposed, name)
+        if before != after:
+            out.append(ImpactChange(kind="field_changed", field=name, before=before, after=after))
+    for key in sorted(set(base.extra_metadata) | set(proposed.extra_metadata)):
+        before, after = base.extra_metadata.get(key), proposed.extra_metadata.get(key)
+        if before != after:
+            out.append(ImpactChange(kind="field_changed", field=key, before=before, after=after))
+    return out
+
+
+# --- removed terms, lost sections ------------------------------------------------------------------------------------
+
+
+def _removed_terms(base: DocumentRecord | None, proposed: DocumentRecord) -> dict[str, str]:
+    """Words the change removes from the document ENTIRELY (stem → the word as written): a linking document that
+    still uses one may need a look. WikiLink markup is not prose (link changes are reported structurally)."""
+    if base is None:
+        return {}
+    old, new = base.body.splitlines(), proposed.body.splitlines()
+    removed_text: list[str] = []
+    for tag, i1, i2, _, _ in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            removed_text += old[i1:i2]
+    kept = {stem(m.group(0)) for m in _WORD_RE.finditer(_WIKILINK_RE.sub(" ", proposed.body))}
+    terms: dict[str, str] = {}
+    for line in removed_text:
+        for match in _WORD_RE.finditer(_WIKILINK_RE.sub(" ", line)):
+            word = match.group(0)
+            token = fold(word)
+            if len(token) < MIN_TERM_CHARS or token in STOPWORDS or any(ch.isdigit() for ch in token):
+                continue
+            root = stem(token)
+            if len(root) >= MIN_TERM_STEM and root not in kept:
+                terms.setdefault(root, word)
+    return terms
+
+
+def _section_keys(doc: DocumentRecord | None) -> set[str]:
+    keys: set[str] = set()
+    for section in doc.sections if doc is not None else ():
+        keys.add(_norm(section.heading))
+        keys.add(_norm(section.anchor))
+    return keys
+
+
+def _lost_sections(base: DocumentRecord | None, proposed: DocumentRecord) -> set[str]:
+    return _section_keys(base) - _section_keys(proposed)
+
+
+def _quotes(doc: DocumentRecord, removed: dict[str, str]) -> list[ImpactQuote]:
+    if not removed:
+        return []
+    lines = doc.body.splitlines()
+    sections = _headings(lines)
+    out: list[ImpactQuote] = []
+    for line, section in zip(lines, sections, strict=True):
+        if _HEADING_RE.match(line):
+            continue
+        for sentence in split_sentences(line):
+            hit = next(
+                (
+                    removed[stem(fold(m.group(0)))]
+                    for m in _WORD_RE.finditer(sentence)
+                    if stem(fold(m.group(0))) in removed
+                ),
+                None,
+            )
+            if hit is not None:
+                out.append(ImpactQuote(term=hit, text=sentence, section=section))
+                if len(out) >= MAX_QUOTES:
+                    return out
+    return out
+
+
+# --- the documents that link to it -----------------------------------------------------------------------------------
+
+
+def _reverse(snapshot: KnowledgeSnapshot) -> dict[str, list[tuple[DocumentRecord, int]]]:
+    """target id (lower) → (source document, index of the relation in its `relations`)."""
+    rev: dict[str, list[tuple[DocumentRecord, int]]] = {}
+    for doc in sorted(snapshot.documents.values(), key=lambda d: d.id):
+        for index, rel in enumerate(doc.relations):
+            rev.setdefault(rel.target.lower(), []).append((doc, index))
+    return rev
+
+
+def _incoming(
+    reverse: dict[str, list[tuple[DocumentRecord, int]]],
+    snapshot: KnowledgeSnapshot,
+    target_id: str,
+    *,
+    depth: int,
+    exclude: set[str],
+    via: str | None = None,
+) -> dict[str, _Candidate]:
+    found: dict[str, _Candidate] = {}
+    for source, index in reverse.get(target_id.lower(), []):
+        key = source.id.lower()
+        if key in exclude or snapshot.get(source.id) is None:
+            continue
+        rel = source.relations[index]
+        kind = _via_kind(rel.field)
+        excerpt = None
+        if rel.field == "body":
+            excerpt = next(
+                (
+                    w.excerpt
+                    for w in source.wikilinks
+                    if w.id_like and w.target.lower() == target_id.lower() and w.line == rel.line
+                ),
+                None,
+            )
+        evidence = ImpactEvidence(
+            kind=kind,
+            source_document_id=source.id,
+            source_revision=source.revision,
+            field=rel.field,
+            location=f"{rel.field}:{rel.line}" if rel.line else rel.field,
+            relation=rel.type.value,
+            line=rel.line,
+            excerpt=excerpt,
+        )
+        cand = found.setdefault(key, _Candidate(doc=source, depth=depth, via=via))
+        if all(
+            (e.kind, e.field, e.line) != (evidence.kind, evidence.field, evidence.line) for e in cand.evidence
+        ):
+            cand.evidence.append(evidence)
+    return found
+
+
+def _judge(
+    cand: _Candidate,
+    document_id: str,
+    removed: dict[str, str],
+    lost_sections: set[str],
+    deprecating: bool,
+) -> None:
+    """Only provable reasons make a linking document «может потребовать проверки»."""
+    links = [e for e in cand.evidence if e.kind != "entity_reference"]
+    if not links:
+        return
+    cand.quotes = _quotes(cand.doc, removed)
+    if cand.quotes:
+        terms = ", ".join(dict.fromkeys(f"«{q.term}»" for q in cand.quotes))
+        cand.reasons.append(f"Упоминает {terms} — изменение убирает это из документа {document_id}.")
+    for wl in cand.doc.wikilinks:
+        if (
+            wl.id_like
+            and wl.target.lower() == document_id.lower()
+            and wl.anchor
+            and _norm(wl.anchor) in lost_sections
+        ):
+            cand.reasons.append(
+                f"Ссылается на раздел «{wl.anchor}» (строка {wl.line}), которого после изменения не будет."
+            )
+    if deprecating:
+        cand.reasons.append(
+            f"Ссылается на документ, который изменение переводит в статус «{_STATUS_RU['deprecated']}»."
+        )
+
+
+def _describe_links(cand: _Candidate, target: str) -> str:
+    kinds = []
+    for evidence in sorted(cand.evidence, key=lambda e: _EVIDENCE_PRIORITY[e.kind]):
+        if evidence.kind == "wikilink_backlink":
+            text = f"WikiLink в тексте (строка {evidence.line})" if evidence.line else "WikiLink в тексте"
+        elif evidence.kind == "related_ids":
+            text = "related_ids"
+        elif evidence.kind == "typed_relation":
+            text = f"связь «{evidence.relation}»"
+        else:
+            continue
+        if text not in kinds:
+            kinds.append(text)
+    return f"Ссылается на {target}: " + ", ".join(kinds) + "." if kinds else ""
+
+
+def _document_item(cand: _Candidate) -> AffectedItem:
+    evidence = sorted(cand.evidence, key=lambda e: (_EVIDENCE_PRIORITY[e.kind], e.field, e.line or 0))
+    primary = evidence[0]
+    target = cand.via if cand.depth == 2 and cand.via else "изменяемый документ"
+    link_text = _describe_links(cand, target)
+    if cand.depth == 2:
+        why = f"{link_text} {cand.via} сам ссылается на изменяемый документ.".strip()
+    elif cand.reasons:
+        why = " ".join(dict.fromkeys([*cand.reasons, link_text])).strip()
+    else:
+        why = f"{link_text} Изменённого текста не упоминает — показано как связанное.".strip()
+    return AffectedItem(
+        kind="document",
+        id=cand.doc.id,
+        title=cand.doc.title,
+        status=cand.doc.status.value,
+        type=cand.doc.type.value,
+        revision=cand.doc.revision,
+        source_revision=cand.doc.revision,
+        depth=cand.depth,
+        via=cand.via,
+        evidence_kind=primary.kind,
+        evidence=evidence,
+        label="may_require_review" if cand.reasons and cand.depth == 1 else "related_only",
+        why=why,
+        quotes=cand.quotes,
+        app_path=_doc_path(cand.doc.id),
+    )
+
+
+# --- M9 entities ---------------------------------------------------------------------------------------------------
+
+
+def _provenance(refs: tuple[EvidenceRef, ...]) -> list[EntityProvenance]:
+    return [
+        EntityProvenance(
+            document_id=r.document_id, revision=r.revision, status=r.status, field=r.field, excerpt=r.excerpt
+        )
+        for r in refs
+    ]
+
+
+def _sources(refs: tuple[EvidenceRef, ...]) -> list[str]:
+    return sorted({r.document_id for r in refs})
+
+
+def _entity_changes(
+    before: EntityGraph, after: EntityGraph, snapshot: KnowledgeSnapshot
+) -> tuple[list[ImpactChange], list[AffectedItem]]:
+    """Every difference of the two projections — only the document changed, so every difference is its effect."""
+    changes: list[ImpactChange] = []
+    items: list[AffectedItem] = []
+
+    def entity_item(ent_id: str, label: ImpactLabel, why: str) -> None:
+        ent = after.entities.get(ent_id) or before.entities[ent_id]
+        refs = ent.provenance
+        items.append(
+            AffectedItem(
+                kind="entity",
+                id=ent_id,
+                title=ent.canonical_name,
+                status=ent.status,
+                type=ent.kind,
+                depth=1,
+                evidence_kind="entity_declaration",
+                evidence=[
+                    ImpactEvidence(
+                        kind="entity_declaration",
+                        source_document_id=r.document_id,
+                        source_revision=r.revision,
+                        field=r.field,
+                        location=r.field,
+                        excerpt=r.excerpt,
+                    )
+                    for r in refs
+                ],
+                label=label,
+                why=why,
+                app_path=f"/graph/entities?entity={quote(ent_id, safe='')}",
+            )
+        )
+
+    for ent_id in sorted(set(before.entities) | set(after.entities)):
+        old, new = before.entities.get(ent_id), after.entities.get(ent_id)
+        if old is not None and new is None:
+            changes.append(
+                ImpactChange(
+                    kind="entity_removed",
+                    entity_id=ent_id,
+                    entity_kind=old.kind,
+                    name=old.canonical_name,
+                    status_before=old.status,
+                    provenance=_provenance(old.provenance),
+                )
+            )
+            entity_item(
+                ent_id,
+                "may_require_review",
+                "Сущность объявлена только в этом документе: после изменения её не будет в графе.",
+            )
+        elif old is None and new is not None:
+            changes.append(
+                ImpactChange(
+                    kind="entity_added",
+                    entity_id=ent_id,
+                    entity_kind=new.kind,
+                    name=new.canonical_name,
+                    status_after=new.status,
+                    provenance=_provenance(new.provenance),
+                )
+            )
+            entity_item(ent_id, "related_only", "Новая сущность, которую объявляет этот документ.")
+        elif old is not None and new is not None:
+            remaining = _sources(new.provenance)
+            if old.status != new.status:
+                changes.append(
+                    ImpactChange(
+                        kind="entity_status_changed",
+                        entity_id=ent_id,
+                        entity_kind=new.kind,
+                        name=new.canonical_name,
+                        status_before=old.status,
+                        status_after=new.status,
+                        remaining_sources=remaining,
+                        provenance=_provenance(new.provenance),
+                    )
+                )
+                entity_item(
+                    ent_id,
+                    "may_require_review",
+                    f"Статус сущности меняется: {old.status} → {new.status}; объявлена в: {', '.join(remaining)}.",
+                )
+            elif set(_sources(old.provenance)) - set(remaining):
+                changes.append(
+                    ImpactChange(
+                        kind="entity_source_removed",
+                        entity_id=ent_id,
+                        entity_kind=new.kind,
+                        name=new.canonical_name,
+                        status_before=old.status,
+                        status_after=new.status,
+                        remaining_sources=remaining,
+                        provenance=_provenance(new.provenance),
+                    )
+                )
+                entity_item(
+                    ent_id, "related_only", f"Сущность остаётся: объявлена также в {', '.join(remaining)}."
+                )
+            elif (old.canonical_name, old.aliases, old.description, old.scope) != (
+                new.canonical_name,
+                new.aliases,
+                new.description,
+                new.scope,
+            ) or set(remaining) - set(_sources(old.provenance)):
+                changes.append(
+                    ImpactChange(
+                        kind="entity_changed",
+                        entity_id=ent_id,
+                        entity_kind=new.kind,
+                        name=new.canonical_name,
+                        before=old.canonical_name,
+                        after=new.canonical_name,
+                        status_before=old.status,
+                        status_after=new.status,
+                        remaining_sources=remaining,
+                        provenance=_provenance(new.provenance),
+                    )
+                )
+                entity_item(ent_id, "related_only", "Меняется объявление сущности в этом документе.")
+
+    def key_of(graph: EntityGraph, ent_id: str) -> str:
+        ent = graph.entities.get(ent_id)
+        return ent.key if ent is not None else ent_id
+
+    old_rel = {(r.subject_id, r.predicate, r.object_id): r for r in before.relations}
+    new_rel = {(r.subject_id, r.predicate, r.object_id): r for r in after.relations}
+    for triple in sorted(set(old_rel) | set(new_rel)):
+        old_r, new_r = old_rel.get(triple), new_rel.get(triple)
+        graph = after if new_r is not None else before
+        rel = new_r or old_r
+        assert rel is not None
+        base = {
+            "relation_id": rel.id,
+            "subject": key_of(graph, triple[0]),
+            "predicate": triple[1],
+            "object": key_of(graph, triple[2]),
+        }
+        if old_r is not None and new_r is None:
+            changes.append(
+                ImpactChange(
+                    kind="entity_relation_removed",
+                    status_before=old_r.status,
+                    provenance=_provenance(old_r.evidence),
+                    **base,
+                )
+            )
+        elif old_r is None and new_r is not None:
+            changes.append(
+                ImpactChange(
+                    kind="entity_relation_added",
+                    status_after=new_r.status,
+                    remaining_sources=_sources(new_r.evidence),
+                    provenance=_provenance(new_r.evidence),
+                    **base,
+                )
+            )
+        elif old_r is not None and new_r is not None:
+            remaining = _sources(new_r.evidence)
+            if old_r.status != new_r.status:
+                kind: ChangeKind = "entity_relation_status_changed"
+            elif set(_sources(old_r.evidence)) - set(remaining):
+                kind = "entity_relation_source_removed"
+            else:
+                continue
+            changes.append(
+                ImpactChange(
+                    kind=kind,
+                    status_before=old_r.status,
+                    status_after=new_r.status,
+                    remaining_sources=remaining,
+                    provenance=_provenance(new_r.evidence),
+                    **base,
+                )
+            )
+    _ = snapshot
+    return changes, items
+
+
+def _entity_references(
+    before: EntityGraph, after: EntityGraph, snapshot: KnowledgeSnapshot, document_id: str
+) -> dict[str, _Candidate]:
+    """Documents whose entity relation declarations stop resolving (a lost entity) or become ambiguous."""
+    seen = {(d.code, d.document_id, d.field, d.label) for d in before.diagnostics}
+    found: dict[str, _Candidate] = {}
+    for diag in after.diagnostics:
+        if diag.code not in ("unresolved_reference", "ambiguous_reference") or diag.document_id is None:
+            continue
+        if (
+            diag.document_id.lower() == document_id.lower()
+            or (diag.code, diag.document_id, diag.field, diag.label) in seen
+        ):
+            continue
+        doc = snapshot.get(diag.document_id)
+        if doc is None:
+            continue
+        predicate = None
+        match = re.fullmatch(r"entity_relations\[(\d+)\]", diag.field or "")
+        if match:
+            index = int(match.group(1))
+            decl = next((r for r in doc.entity_relations if r.index == index), None)
+            predicate = decl.predicate.value if decl is not None else None
+        cand = found.setdefault(doc.id.lower(), _Candidate(doc=doc, depth=1))
+        cand.evidence.append(
+            ImpactEvidence(
+                kind="entity_reference",
+                source_document_id=doc.id,
+                source_revision=doc.revision,
+                field=diag.field or "entity_relations",
+                location=diag.field or "entity_relations",
+                relation=predicate,
+            )
+        )
+        what = "не будет объявлена" if diag.code == "unresolved_reference" else "станет неоднозначной"
+        cand.reasons.append(
+            f"Связь «{predicate or 'сущностей'}» ({diag.field}) называет сущность «{diag.label}», которая после "
+            f"изменения {what}."
+        )
+    return found
