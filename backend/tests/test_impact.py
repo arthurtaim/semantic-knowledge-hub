@@ -591,3 +591,13 @@ def test_g2_10_a_preview_on_gitlab_reads_only(gitlab: Any) -> None:
         mrs,
     )
     assert gitlab.client.get("/api/drafts").json()["total"] == 0
+
+
+def test_a_field_change_is_what_the_front_matter_says_not_a_derived_value(kb: Path, ic: TestClient) -> None:
+    # no `summary` in the YAML: the catalog derives one from the first paragraph — editing the text is not a field change
+    write_doc(kb, "SEM-PLAIN-014.md", _doc("SEM-PLAIN-014", "Модуль C ежедневно читает справочник."))
+    ic.post("/api/sync")
+    raw = _raw(ic, "SEM-PLAIN-014")
+    result = preview(ic, "SEM-PLAIN-014", raw.replace("ежедневно читает", "еженедельно читает"))
+    assert changes(result, "field_changed") == []
+    assert [c["section"] for c in changes(result, "text_change")] == ["Документ SEM-PLAIN-014"]

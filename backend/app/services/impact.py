@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, SourceType, UserContext
+from app.domain.schema import parse_document
 from app.domain.text import STOPWORDS, fold, split_sentences, stem
 from app.errors import ApiError
 from app.services.entity_graph import EntityGraph, EvidenceRef
@@ -278,17 +279,23 @@ def _link_via(field_name: str) -> LinkVia:
     return "related_ids" if field_name == "related_ids" else "typed_relation"
 
 
-def _value(doc: DocumentRecord | None, name: str) -> str | None:
-    if doc is None:
-        return None
-    value = getattr(doc, name)
+def _fmt(value: object) -> str | None:
     if value is None:
         return None
-    if isinstance(value, tuple):
-        return ", ".join(str(v) for v in value) if value else None
+    if isinstance(value, list | tuple):
+        return ", ".join(str(_fmt(v)) for v in value) if value else None
     if hasattr(value, "value"):
         return str(value.value)
     return str(value)
+
+
+def _front_matter(doc: DocumentRecord) -> dict[str, str | None]:
+    """The fields as the document's YAML states them — never a value the catalog derives (a `summary` taken from the
+    first paragraph is not a field the author changed)."""
+    parsed = parse_document(doc.raw)
+    fields = {name: _fmt(parsed.metadata.get(name)) for name in _FIELDS}
+    fields.update(parsed.extra_metadata)
+    return fields
 
 
 def _doc_path(doc_id: str) -> str:
@@ -620,15 +627,12 @@ def _link_changes(
 def _field_changes(base: DocumentRecord | None, proposed: DocumentRecord) -> list[ImpactChange]:
     if base is None:
         return []
+    old, new = _front_matter(base), _front_matter(proposed)
     out: list[ImpactChange] = []
-    for name in _FIELDS:
-        before, after = _value(base, name), _value(proposed, name)
+    for name in [*_FIELDS, *sorted((set(old) | set(new)) - set(_FIELDS))]:
+        before, after = old.get(name), new.get(name)
         if before != after:
             out.append(ImpactChange(kind="field_changed", field=name, before=before, after=after))
-    for key in sorted(set(base.extra_metadata) | set(proposed.extra_metadata)):
-        before, after = base.extra_metadata.get(key), proposed.extra_metadata.get(key)
-        if before != after:
-            out.append(ImpactChange(kind="field_changed", field=key, before=before, after=after))
     return out
 
 
