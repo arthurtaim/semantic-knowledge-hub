@@ -334,6 +334,36 @@ export const NARROW_HIDDEN: readonly ColumnKey[] = ["systems"];
 export const DEFAULT_HIDDEN: readonly ColumnKey[] = ["next_review"];
 
 /**
+ * The deadline view (sorted by «Следующая проверка», the reader never chose columns): «Раздел» and «Системы» step aside so
+ * «Название» keeps its room with nine possible columns.
+ */
+export const DEADLINE_HIDDEN: readonly ColumnKey[] = ["type", "systems"];
+
+/**
+ * The widest `col` widths of styles/app.css (rem, ≥ 1280 px) — only for the table's minimum width while «Следующая
+ * проверка» is shown (the layouts without it are unchanged): «Название» never gets less than TITLE_MIN_REM, the table
+ * scrolls sideways instead. Keep in step with `.docs-table__col-*`.
+ */
+export const COLUMN_REM: Record<Exclude<ColumnKey, "title">, number> = {
+  type: 10.25,
+  status: 8,
+  owner: 11.5,
+  importance: 7.5,
+  systems: 9,
+  reviewed: 9,
+  next_review: 10,
+  links: 4.5,
+};
+export const TITLE_MIN_REM = 16;
+const TABLE_MIN_REM = 46; // `.docs-table { min-width }`
+
+/** The table's minimum width for these columns (rem). */
+export function tableMinRem(columns: readonly ColumnKey[]): number {
+  const fixed = columns.reduce((sum, key) => sum + (key === "title" ? 0 : COLUMN_REM[key]), 0);
+  return Math.max(TABLE_MIN_REM, fixed + TITLE_MIN_REM);
+}
+
+/**
  * The columns the reader hid in this browser; null when they never chose (the width decides then). Storage may be
  * unavailable: then nothing was chosen.
  */

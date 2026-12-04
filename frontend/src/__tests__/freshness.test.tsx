@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, DocumentFreshness, DocumentTree, DocumentTreeEntry, SessionResponse } from "../api/types";
-import { FLAG_LABEL, matchesFilters, needsReview, parseSort, readFilters, reasonOptions, sortIdsBy, sortValue } from "../lib/docsTable";
+import { COLUMN_REM, FLAG_LABEL, matchesFilters, needsReview, parseSort, readFilters, reasonOptions, sortIdsBy, sortValue } from "../lib/docsTable";
 import { indexTree } from "../lib/docTree";
 import {
   canConfirmFreshness,
@@ -134,6 +134,16 @@ const ids = (filter: string) =>
     .filter((id) => matchesFilters(entry(id), readFilters(new URLSearchParams(filter))))
     .sort();
 
+/** The room the table's min-width leaves «Название» (rem): min-width minus the fixed widths of the other columns. */
+function minTitleRem(table: HTMLElement): number {
+  const min = Number.parseFloat(table.style.minWidth);
+  const fixed = [...table.querySelectorAll("col")]
+    .map((col) => col.className.replace("docs-table__col-", ""))
+    .filter((key) => key !== "title")
+    .reduce((sum, key) => sum + (COLUMN_REM[key as keyof typeof COLUMN_REM] ?? 0), 0);
+  return min - fixed;
+}
+
 describe("«Требует проверки» and its reasons in the catalog", () => {
   it("is the server's needs_review when the backend evaluates freshness, else the legacy review state", () => {
     expect(FLAG_LABEL.needs_review).toBe("Требует проверки");
@@ -183,6 +193,18 @@ describe("«Требует проверки» and its reasons in the catalog", (
     renderRoutes("/documents?view=table&sort=next_review", { "/documents": <ExplorerPage /> });
     const header = await screen.findByRole("columnheader", { name: /Следующая проверка/ });
     expect(header).toHaveAttribute("aria-sort", "ascending");
+    // the deadline view keeps «Название» readable: «Раздел» and «Системы» step aside until the reader shows them, and
+    // the table never squeezes the title below its minimum (it scrolls sideways instead)
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent?.replace(/[↑↓]/g, "").trim())).toEqual([
+      "Название",
+      "Состояние",
+      "Владелец",
+      "Важность",
+      "Проверен",
+      "Следующая проверка",
+      "Связи",
+    ]);
+    expect(minTitleRem(screen.getByRole("table"))).toBeGreaterThanOrEqual(16);
     const rows = screen.getAllByRole("row").slice(1);
     expect(within(rows[0] as HTMLElement).getByRole("link")).toHaveTextContent("Semantic Layer — demonstration architecture");
     expect(rows[0]).toHaveTextContent("30 мая 2026");

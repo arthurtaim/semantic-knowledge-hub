@@ -15,6 +15,7 @@ import {
   reasonOptions,
   LIST_FILTERS,
   matchesFilters,
+  DEADLINE_HIDDEN,
   DEFAULT_HIDDEN,
   NARROW_HIDDEN,
   nextSort,
@@ -26,6 +27,7 @@ import {
   rememberHiddenColumns,
   sectionOptions,
   sortIdsBy,
+  tableMinRem,
   SORT_PARAM,
   sortValue,
   sourceOptions,
@@ -267,7 +269,6 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
   const narrow = useMediaQuery(NARROW);
   // The reader's choice of columns (null: never chosen — then the width decides).
   const [chosen, setChosen] = useState<Set<ColumnKey> | null>(readHiddenColumns);
-  const hidden = chosen ?? new Set<ColumnKey>([...DEFAULT_HIDDEN, ...(narrow ? NARROW_HIDDEN : [])]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [focusId, setFocusId] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLAnchorElement>());
@@ -338,8 +339,12 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
   }
 
   const total = index.tree.total;
-  // «Следующая проверка» only when the server evaluates freshness (M12-G1); a link sorted by it shows it by itself.
+  // «Следующая проверка» only when the server evaluates freshness (M12-G1); a link sorted by it shows it by itself, and
+  // then «Раздел» and «Системы» step aside unless the reader chose the columns.
   const freshnessOn = Object.values(documents).some((entry) => entry.freshness);
+  const deadlineView = freshnessOn && sort.key === "next_review";
+  const hidden =
+    chosen ?? new Set<ColumnKey>([...DEFAULT_HIDDEN, ...(narrow ? NARROW_HIDDEN : []), ...(deadlineView ? DEADLINE_HIDDEN : [])]);
   const offered = TABLE_COLUMNS.filter((column) => column.key !== "next_review" || freshnessOn);
   const columns = offered.filter((column) => !hidden.has(column.key) || (column.key === "next_review" && sort.key === "next_review"));
   const groups = groupIds(rows, index, group);
@@ -696,7 +701,11 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
       {empty}
       {rows.length > 0 ? (
         <div className="docs-table-wrap">
-          <table className="docs-table">
+          <table
+            className="docs-table"
+            // with «Следующая проверка» «Название» keeps its minimum: the table scrolls sideways instead of squeezing it
+            style={columns.some((column) => column.key === "next_review") ? { minWidth: `${tableMinRem(columns.map((column) => column.key))}rem` } : undefined}
+          >
             <caption className="visually-hidden">
               Документы{grouped ? `, группировка: ${GROUP_LABEL[group].toLocaleLowerCase("ru")}` : ""}
               {singleSource ? `. Источник: ${sourceLabel(singleSource)}` : ""}
