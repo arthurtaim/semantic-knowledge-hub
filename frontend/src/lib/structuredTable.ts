@@ -20,6 +20,8 @@ export const MAX_COLUMNS = 20;
 export const MAX_GRID_CELLS = 2000;
 export const MAX_TEXT_CHARS = 1000;
 export const MAX_BLOCK_BYTES = 64 * 1024;
+/** Arrays / objects inside one another (a valid table needs 5); checked before parsing, as the server does. */
+export const MAX_NESTING = 8;
 
 export type CellAlign = "left" | "center" | "right";
 const ALIGNS: readonly CellAlign[] = ["left", "center", "right"];
@@ -72,6 +74,8 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const CONTROL_ALL_RE = new RegExp(CONTROL_RE.source, "g");
+/** Anything WikiLink-like in a cell: a conversion would turn a working link into plain text (refused, conservatively). */
+const WIKILINK_RE = /\[\[[^\]\n]+\]\]/;
 const SURROGATE_RE = /\p{Cs}/u;
 const TOP_KEYS = ["schema", "rows", "columns", "cells"];
 const CELL_REQUIRED = ["id", "r", "c", "rowspan", "colspan", "text"];
@@ -212,10 +216,30 @@ function readCell(raw: unknown, where: string, rows: number, columns: number, pa
   return { ...cell, mergedFrom: [...originals].sort(byReadingOrder) };
 }
 
+/** Whether brackets outside JSON strings nest deeper than MAX_NESTING — the same scan as the server's. */
+function tooDeep(source: string): boolean {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (const ch of source) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "[" || ch === "{") {
+      depth += 1;
+      if (depth > MAX_NESTING) return true;
+    } else if (ch === "]" || ch === "}") depth -= 1;
+  }
+  return false;
+}
+
 function parseOrThrow(source: string): StructuredTable {
   if (new TextEncoder().encode(source).length > MAX_BLOCK_BYTES) {
     fail("too_large", `блок больше ${MAX_BLOCK_BYTES / 1024} КБ — разделите таблицу на несколько.`);
   }
+  if (tooDeep(source)) fail("json", `блок вложен глубже ${MAX_NESTING} уровней — это не таблица ${SCHEMA}.`);
   let data: unknown;
   try {
     data = JSON.parse(source);
@@ -299,6 +323,21 @@ export function serializeStructuredTable(table: StructuredTable): string {
 /** A new block (without a trailing line break). */
 export function structuredBlock(table: StructuredTable): string {
   return `\`\`\`${FENCE_LANGUAGE}\n${serializeStructuredTable(table)}\n\`\`\``;
+}
+
+/**
+ * Why this table could not be written as a valid block (the server's own rules: 64 KB, 1000 characters per cell, …) —
+ * or null. Every editor operation and «Вставить / Обновить таблицу» check it first: the editor never writes a block
+ * the validator would refuse.
+ */
+export function blockProblem(table: StructuredTable): string | null {
+  const result = parseStructuredTable(serializeStructuredTable(table));
+  return result.ok ? null : result.message;
+}
+
+function checked(table: StructuredTable): OperationResult {
+  const result = parseStructuredTable(serializeStructuredTable(table));
+  return result.ok ? { ok: true, table } : { ok: false, code: result.code, message: result.message };
 }
 
 // --- operations ------------------------------------------------------------------------------------------------------
@@ -393,7 +432,7 @@ export function mergeCells(table: StructuredTable, ids: string[]): OperationResu
     mergedFrom: originals,
   };
   const chosen = new Set(selected.map((c) => c.id));
-  return { ok: true, table: { ...table, cells: [...table.cells.filter((c) => !chosen.has(c.id)), merged].sort(byReadingOrder) } };
+  return checked({ ...table, cells: [...table.cells.filter((c) => !chosen.has(c.id)), merged].sort(byReadingOrder) });
 }
 
 /**
@@ -439,7 +478,7 @@ export function appendRow(table: StructuredTable): OperationResult {
     used.add(id);
     return emptyCell(id, table.rows, c);
   });
-  return { ok: true, table: { ...table, rows: table.rows + 1, cells: [...table.cells, ...added].sort(byReadingOrder) } };
+  return checked({ ...table, rows: table.rows + 1, cells: [...table.cells, ...added].sort(byReadingOrder) });
 }
 
 /** A column of empty cells on the right. */
@@ -453,7 +492,7 @@ export function appendColumn(table: StructuredTable): OperationResult {
     used.add(id);
     return emptyCell(id, r, table.columns);
   });
-  return { ok: true, table: { ...table, columns: table.columns + 1, cells: [...table.cells, ...added].sort(byReadingOrder) } };
+  return checked({ ...table, columns: table.columns + 1, cells: [...table.cells, ...added].sort(byReadingOrder) });
 }
 
 // --- selection ---------------------------------------------------------------------------------------------------------
@@ -532,10 +571,20 @@ export function fromMarkdownTable(table: MarkdownTable): { ok: true; table: Stru
       if (CONTROL_RE.test(text)) {
         return { ok: false, message: `В ${where} есть табуляция или другой управляющий символ — замените его пробелом.` };
       }
+      const link = WIKILINK_RE.exec(text);
+      if (link) {
+        return {
+          ok: false,
+          message: `В ${where} есть WikiLink ${link[0]}: в таблице с объединением ссылки не работают — ссылка и обратная ссылка документа пропали бы. Оставьте таблицу Markdown или перенесите ссылку в текст под таблицей.`,
+        };
+      }
       cells.push({ id: `r${r}c${c}`, r, c, rowspan: 1, colspan: 1, text, header: r === 0, align: table.align[c] ?? null, mergedFrom: [] });
     }
   }
-  return { ok: true, table: { rows, columns, cells } };
+  const converted: StructuredTable = { rows, columns, cells };
+  const problem = blockProblem(converted);
+  if (problem) return { ok: false, message: `Без потерь преобразовать нельзя: ${problem}` };
+  return { ok: true, table: converted };
 }
 
 // --- blocks in Markdown text -----------------------------------------------------------------------------------------------

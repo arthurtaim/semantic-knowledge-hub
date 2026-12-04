@@ -38,6 +38,9 @@ MAX_COLUMNS = 20
 MAX_GRID_CELLS = 2000  # rows × columns
 MAX_TEXT_CHARS = 1000  # per cell, in Unicode code points
 MAX_BLOCK_BYTES = 64 * 1024  # the JSON content of one block, UTF-8
+# arrays / objects inside one another; a valid table needs 5 (table → cells → cell → merged_from → cell). Checked BEFORE
+# the JSON is decoded: a deeply nested block must be one block's error, never a RecursionError that breaks the snapshot
+MAX_NESTING = 8
 
 Align = Literal["left", "center", "right"]
 ALIGNS: tuple[Align, ...] = ("left", "center", "right")
@@ -227,14 +230,41 @@ def _reading_order(cell: TableCell) -> tuple[int, int]:
     return (cell.r, cell.c)
 
 
+def _too_deep(source: str) -> bool:
+    """Whether brackets outside JSON strings nest deeper than MAX_NESTING (the frontend mirrors this scan)."""
+    depth = 0
+    in_string = escaped = False
+    for ch in source:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "[{":
+            depth += 1
+            if depth > MAX_NESTING:
+                return True
+        elif ch in "]}":
+            depth -= 1
+    return False
+
+
 def parse_table(source: str) -> StructuredTable:
     """The validated table of a block's content, or `StructuredTableError` with the FIRST problem found."""
     if len(source.encode("utf-8", "surrogatepass")) > MAX_BLOCK_BYTES:
         _fail("too_large", f"блок больше {MAX_BLOCK_BYTES // 1024} КБ — разделите таблицу на несколько.")
+    if _too_deep(source):
+        _fail("json", f"блок вложен глубже {MAX_NESTING} уровней — это не таблица {SCHEMA}.")
     try:
         data = json.loads(
             source, object_pairs_hook=_no_duplicates, parse_float=_no_float, parse_constant=_no_constant
         )
+    except RecursionError:  # unreachable after the scan above; kept so one block can never break a snapshot
+        _fail("json", f"блок вложен глубже {MAX_NESTING} уровней — это не таблица {SCHEMA}.")
     except json.JSONDecodeError as exc:
         _fail("json", f"блок не является корректным JSON (строка {exc.lineno}, позиция {exc.colno}).")
     except ValueError as exc:
@@ -410,7 +440,12 @@ def merge(table: StructuredTable, cell_ids: Sequence[str]) -> StructuredTable:
     )
     chosen = {c.id for c in selected}
     rest = [cell for cell in table.cells if cell.id not in chosen]
-    return replace(table, cells=tuple(sorted((*rest, merged), key=_reading_order)))
+    result = replace(table, cells=tuple(sorted((*rest, merged), key=_reading_order)))
+    try:  # the kept originals add text: a merge never produces a block the validator refuses (as in the editor)
+        parse_table(serialize(result))
+    except StructuredTableError as exc:
+        raise TableOperationError(exc.code, exc.message) from None
+    return result
 
 
 def unmerge(table: StructuredTable, cell_id: str, *, keep_text: bool = False) -> StructuredTable:

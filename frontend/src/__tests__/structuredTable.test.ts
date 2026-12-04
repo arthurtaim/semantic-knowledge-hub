@@ -3,6 +3,7 @@ import vectorsSource from "../../../fixtures/m12_governance/tables/vectors.json?
 import { parseTable } from "../lib/markdownTable";
 import {
   MAX_BLOCK_BYTES,
+  MAX_NESTING,
   MAX_COLUMNS,
   MAX_GRID_CELLS,
   MAX_ROWS,
@@ -10,6 +11,7 @@ import {
   MAX_TEXT_CHARS,
   appendColumn,
   appendRow,
+  blockProblem,
   findStructuredBlockAt,
   findStructuredBlocks,
   fromMarkdownTable,
@@ -61,6 +63,7 @@ describe("skh-table/1: the shared vectors", () => {
       max_grid_cells: MAX_GRID_CELLS,
       max_text_chars: MAX_TEXT_CHARS,
       max_block_bytes: MAX_BLOCK_BYTES,
+      max_nesting: MAX_NESTING,
     });
   });
 
@@ -271,5 +274,69 @@ describe("GFM → skh-table conversion", () => {
     expect(result.ok ? "" : result.message).toMatch(/21 столб.*не больше 20/);
     const tab = fromMarkdownTable({ header: ["a\tb"], rows: [], align: [null] });
     expect(tab.ok ? "" : tab.message).toMatch(/табуляц/);
+  });
+
+  it("refuses a table whose block would be larger than 64 KB — never writes a block the server rejects (G4 review F2)", () => {
+    const header = Array.from({ length: 10 }, (_, c) => `Поле ${c}`);
+    const rows = Array.from({ length: 110 }, (_, r) => header.map((_, c) => `v${r}-${c}`));
+    const result = fromMarkdownTable({ header, rows, align: header.map(() => null) });
+    expect(result.ok ? "" : result.message).toMatch(/64 КБ/);
+  });
+
+  it("refuses a table with a WikiLink in a cell: the link and its backlink would be lost (G4 review F3)", () => {
+    const result = fromMarkdownTable({ header: ["Документ", "Роль"], rows: [["[[SEM-ARCH-001]]", "архитектура"]], align: [null, null] });
+    expect(result.ok ? "" : result.message).toMatch(/WikiLink.*\[\[SEM-ARCH-001\]\]/);
+  });
+});
+
+describe("skh-table/1: every editor operation keeps the block within the format (G4 review F2)", () => {
+  /** A 10-column table grown with «Строка в конец» until the next row would not fit. */
+  function nearTheLimit(): StructuredTable {
+    const header = Array.from({ length: 10 }, (_, c) => `Поле ${c}`.padEnd(40, "."));
+    const start = fromMarkdownTable({ header, rows: [header.map((h) => h.replace("Поле", "Знач"))], align: header.map(() => null) });
+    if (!start.ok) throw new Error(start.message);
+    let table = start.table;
+    for (;;) {
+      const next = appendRow(table);
+      if (!next.ok) {
+        expect(next.code).toBe("too_large");
+        expect(next.message).toMatch(/64 КБ/);
+        return table;
+      }
+      expect(parseStructuredTable(serializeStructuredTable(next.table)).ok).toBe(true);
+      table = next.table;
+    }
+  }
+
+  it("«Строка в конец» / «Столбец в конец» stop before the block would be larger than 64 KB", () => {
+    const table = nearTheLimit();
+    expect(table.rows).toBeLessThan(MAX_ROWS); // the byte limit is reached long before the row limit
+    const column = appendColumn(table);
+    expect(column.ok ? "" : column.message).toMatch(/64 КБ/);
+  });
+
+  it("«Объединить» refuses a merge whose kept originals would push the block past 64 KB", () => {
+    // the largest 10-column GFM table of 40-character texts that still converts: less than one such row (~1 KB) is left
+    const header = Array.from({ length: 10 }, (_, c) => `Поле ${c}`);
+    const convert = (n: number) =>
+      fromMarkdownTable({
+        header,
+        rows: Array.from({ length: n }, (_, r) => header.map((_, c) => `${r}-${c}`.padEnd(40, "x"))),
+        align: header.map(() => null),
+      });
+    let n = 1;
+    while (convert(n + 1).ok) n += 1;
+    const full = convert(n);
+    if (!full.ok) throw new Error(full.message);
+    // three rows of 10 texts merged: the merged text (~1.2 K characters) is added, the originals are kept
+    const ids = full.table.cells.filter((c) => c.r >= 1 && c.r <= 3).map((c) => c.id);
+    const merged = mergeCells(full.table, ids);
+    expect(merged.ok ? "" : merged.message).toMatch(/64 КБ/);
+  });
+
+  it("names the problem of a table the dialog holds — a cell text over the limit", () => {
+    const table = parsed(V1);
+    expect(blockProblem(table)).toBeNull();
+    expect(blockProblem(setCellText(table, "b", "x".repeat(MAX_TEXT_CHARS + 1)))).toMatch(/длиннее 1000 символов/);
   });
 });

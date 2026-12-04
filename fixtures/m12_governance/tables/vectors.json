@@ -7,7 +7,8 @@
   "max_columns": 20,
   "max_grid_cells": 2000,
   "max_text_chars": 1000,
-  "max_block_bytes": 65536
+  "max_block_bytes": 65536,
+  "max_nesting": 8
  },
  "valid": [
   {
@@ -261,6 +262,11 @@
    "name": "merged_from_duplicate_id",
    "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
    "code": "duplicate_id"
+  },
+  {
+   "name": "nested_too_deep",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[[[[[[[[[[[[1]]]]]]]]]]]]}",
+   "code": "json"
   }
  ],
  "operations": [

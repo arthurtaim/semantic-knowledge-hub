@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import make_doc, write_doc
 from tests.support.gitlab_env import BASE_URL, DOC, DOC_PATH, GITLAB_SETTINGS, Env, patch_gitlab_transport
 from tests.support.gitlab_mock import GitLabMock, MockState
 from tests.test_onboarding import batch_of, by_path, confirm, preview
@@ -245,3 +246,27 @@ def test_the_local_workspace_file_is_untouched_by_a_draft(
     before = source.read_bytes()
     draft(client, with_tables(doc(client)["raw"]))
     assert source.read_bytes() == before
+
+
+# --- G4 review F1: a deeply nested block is an error of THAT block, never a broken knowledge base ---------------------
+DEEP = "```skh-table\n" + "[" * 20000 + "]" * 20000 + "\n```"
+
+
+def test_a_deeply_nested_block_never_breaks_the_knowledge_base(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    root = tmp_path / "deep" / "knowledge"
+    write_doc(
+        root, "DEEP-X-001.md", make_doc("DEEP-X-001", body=f"# Глубокий блок\n\nСинтетика.\n\n{DEEP}\n")
+    )
+    write_doc(root, "PLAIN-X-002.md", make_doc("PLAIN-X-002", title="Обычный документ"))
+    client = client_factory(local_knowledge_dir=root)  # the flag is OFF: the parser still runs on every block
+    assert client.get("/api/documents/PLAIN-X-002").status_code == 200
+    assert client.get("/api/documents/DEEP-X-001").status_code == 200
+    assert client.get("/api/search", params={"q": "Обычный"}).status_code == 200
+    check = client.post(
+        "/api/authoring/check",
+        json={"metadata": {"title": "Синтетика"}, "body": f"# Синтетика\n\n{DEEP}\n", "origin": "manual"},
+    )
+    assert check.status_code == 200, check.text
+    assert any(i["code"] == "structured_table_invalid" for i in check.json()["validation"])

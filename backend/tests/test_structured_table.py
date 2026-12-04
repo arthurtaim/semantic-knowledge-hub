@@ -15,6 +15,7 @@ from app.domain.structured_table import (
     MAX_BLOCK_BYTES,
     MAX_COLUMNS,
     MAX_GRID_CELLS,
+    MAX_NESTING,
     MAX_ROWS,
     MAX_SPAN,
     MAX_TEXT_CHARS,
@@ -51,7 +52,15 @@ def test_limits_are_the_ones_the_frontend_mirrors() -> None:
         "max_grid_cells": MAX_GRID_CELLS,
         "max_text_chars": MAX_TEXT_CHARS,
         "max_block_bytes": MAX_BLOCK_BYTES,
+        "max_nesting": MAX_NESTING,
     }
+
+
+def test_a_deeply_nested_block_is_refused_not_a_crash() -> None:
+    """G4 review F1: 20 000 nested brackets (40 KB, under the block limit) used to raise RecursionError."""
+    with pytest.raises(StructuredTableError) as caught:
+        parse_table("[" * 20000 + "]" * 20000)
+    assert caught.value.code == "json" and "вложен" in caught.value.message
 
 
 @pytest.mark.parametrize("case", VECTORS["valid"], ids=lambda c: str(c["name"]))
@@ -198,3 +207,36 @@ def test_operations_are_pure() -> None:
 def test_fence_block_wraps_the_canonical_json() -> None:
     source = next(c for c in VECTORS["valid"] if c["name"] == "fixture_one_line")["canonical"]
     assert fence_block(parse_table(source)) == f"```skh-table\n{source}\n```"
+
+
+def test_a_merge_that_would_push_the_block_past_64_kb_is_refused_like_the_editor() -> None:
+    """G4 review F2 parity: the editor refuses this merge; the server operation gives the same code."""
+
+    def table_of(n: int) -> StructuredTable | None:
+        """n rows × 10 columns of 40-character texts, or None when its canonical block is over 64 KB."""
+        cells = [
+            {"id": f"r{r}c{c}", "r": r, "c": c, "rowspan": 1, "colspan": 1, "text": f"{r}-{c}".ljust(40, "x")}
+            for r in range(n)
+            for c in range(10)
+        ]
+        compact = json.dumps(
+            {"schema": "skh-table/1", "rows": n, "columns": 10, "cells": cells},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        try:
+            table = parse_table(compact)
+        except StructuredTableError:
+            return None
+        return table if len(serialize(table).encode()) <= MAX_BLOCK_BYTES else None
+
+    n = 1
+    while table_of(n + 1) is not None:
+        n += 1
+    table = table_of(n)
+    assert table is not None
+    # three rows of 10 texts merged: the merged text (~1.2 K characters) is added, the originals are kept
+    ids = [cell.id for cell in table.cells if 1 <= cell.r <= 3]
+    with pytest.raises(TableOperationError) as caught:
+        merge(table, ids)
+    assert caught.value.code == "too_large" and "64 КБ" in caught.value.message
