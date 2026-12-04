@@ -1,4 +1,4 @@
-"""DEF-53 feature gates for M8 / M9 / M10 routes (applied where the routers are included, see app/main.py)."""
+"""DEF-53 feature gates for M8 / M9 / M10 / M12 routes (applied where the routers are included, see app/main.py)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,10 @@ FEATURES: dict[str, tuple[str, str]] = {
     "onboarding": ("onboarding_enabled", "«Массовый импорт» (M8)"),
     "entity_graph": ("entity_graph_enabled", "«Предметные сущности» (M9)"),
     "relationship_discovery": ("relationship_discovery_enabled", "«Связи на проверке» (M10)"),
+    "freshness": ("freshness_enabled", "«Актуальность документов» (M12)"),
+    "impact_preview": ("impact_preview_enabled", "«Влияние изменений» (M12)"),
+    "quality_review": ("quality_review_enabled", "«Проверка качества» (M12)"),
+    "decision_history": ("decision_history_enabled", "«История решений» (M12)"),
 }
 
 

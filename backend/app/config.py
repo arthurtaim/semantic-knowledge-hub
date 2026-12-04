@@ -20,6 +20,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
+    from app.domain.freshness import FreshnessPolicy
     from app.extensions.registry import Discovered
 
 _DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,22 @@ class Settings(BaseSettings):
     local_content_is_demo: bool = True
     max_document_bytes: int = Field(default=512 * 1024, ge=1024, le=10 * 1024 * 1024)
     review_stale_days: int = Field(default=180, ge=1)
+    # M12-G1 «Актуальность» (docs/DOCUMENT_FRESHNESS.md): the review interval per MANUAL importance level, applied
+    # to `reviewed_at`. A document without a level has no level deadline; `review_stale_days` stays the general limit
+    # for it. Off: the pre-M12 rule (`review_stale_days` for every document), no `freshness` in the API, 503 routes.
+    freshness_enabled: bool = True
+    freshness_policy_days: str = "t1=90,t2=180,t3=365,t4=730"
+    # M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md): a read-only preview of what a proposed text may affect.
+    # Off: the routes answer 503 feature_disabled and the UI hides «Посмотреть влияние»; nothing is stored either way.
+    impact_preview_enabled: bool = True
+    # M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md): findings a person decides; nothing is written to a
+    # document. Off: the routes answer 503 feature_disabled and the UI hides the section (stored reviews stay unused).
+    quality_review_enabled: bool = True
+    # The optional model layer of the review. Off by default: only the deterministic rules run. On, it still needs an
+    # AIProvider with the capability (the mock has none) and a SYNTHETIC document (DEF-06): nothing else is ever sent.
+    quality_review_model_enabled: bool = False
+    # M12-G5 «История решений» (docs/DECISION_HISTORY.md): read-only, nothing stored. Off: 503 feature_disabled.
+    decision_history_enabled: bool = True
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)
     # Directory with document templates (*.md). Empty: the built-in app/document_templates.
     document_templates_dir: str = ""
@@ -284,6 +301,22 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name.upper()} и {name.upper()}_FILE заданы одновременно; оставьте один.")
             setattr(self, name, SecretStr(read_secret_file(self.resolve_path(Path(file_value)))))
         return self
+
+    @field_validator("freshness_policy_days")
+    @classmethod
+    def _valid_freshness_policy(cls, value: str) -> str:
+        from app.domain.freshness import parse_policy_days
+
+        parse_policy_days(value)  # ValueError: a partial or invalid policy is refused at start
+        return value
+
+    def freshness_policy(self) -> FreshnessPolicy:
+        """`freshness_policy/1` with this deployment's intervals; the pre-M12 rule when freshness is off."""
+        from app.domain.freshness import legacy_policy, parse_policy_days, policy_for
+
+        if not self.freshness_enabled:
+            return legacy_policy(self.review_stale_days)
+        return policy_for(parse_policy_days(self.freshness_policy_days), self.review_stale_days)
 
     @field_validator("log_level")
     @classmethod

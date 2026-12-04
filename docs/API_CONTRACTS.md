@@ -63,8 +63,10 @@ These are proposed MVP HTTP contracts. Claude Code may refine field details but 
     a document the reader cannot see is neither an entry nor counted, and a source system document the reader
     cannot see names no group and no system. `link_count` is the catalog's (§2 above).
   - **`review_state` / `reviewed_at`.** The catalog's values, unchanged: `reviewed_at` is the front-matter date;
-    `review_state` is `ok`, `stale` (the review is older than `REVIEW_STALE_DAYS`, 180 by default — the catalog's
-    «Проверка устарела»), `never_reviewed` (approved or in review without `reviewed_at`) or `not_required` (a draft or
+    `review_state` is `ok`, `stale` (the review is older than its interval — for an approved document or one in
+    review by the importance level under `freshness_policy/1`, where a future `reviewed_at` is `stale` too; else, and
+    for drafts, deprecated documents and with freshness switched off, the pre-M12 `REVIEW_STALE_DAYS`, 180 by default —
+    the catalog's «Проверка устарела»; M12-G1, `docs/DOCUMENT_FRESHNESS.md`), `never_reviewed` (approved or in review without `reviewed_at`) or `not_required` (a draft or
     a deprecated document without `reviewed_at`). It depends on today's date.
   - **`attention`** (per document; `attention` of a section / group and `attention_total` count them): `status` ∈
     {`in_review`, `draft`, `deprecated`} **or** `review_state` ∈ {`stale`, `never_reviewed`} **or** `owner_missing`.
@@ -1085,6 +1087,152 @@ AI-created drafts (`draft_from_prompt`, chat skills) never get a level; an AI pr
 A draft of a NEW document saves its level with the draft itself (`PUT /api/drafts/{id}` `metadata.importance`) — no
 second proposal. Tests: `backend/tests/test_document_importance*.py`, `frontend/src/__tests__/importance.test.tsx`,
 `frontend/e2e/importance.spec.ts`.
+
+## Implemented contract (v0.16, M12-G1 document freshness — `docs/DOCUMENT_FRESHNESS.md`)
+
+Additive; `FRESHNESS_ENABLED=false` restores the v0.15 behaviour (`freshness: null`, the new parameters and routes
+`503 feature_disabled`, `review_state` by `REVIEW_STALE_DAYS` for every level).
+
+**Read models.** `freshness: DocumentFreshness | null` on `DocumentSummary` / `DocumentDetail` and `DocumentTreeEntry`:
+`state` (`current` | `overdue_for_review` | `never_reviewed` | `needs_classification` | `review_date_invalid` |
+`deprecated_document` | `not_applicable` | `source_stale`), `reasons[]` (`source_stale`, `status_deprecated`,
+`review_date_missing`, `review_date_future`, `importance_missing`, `review_deadline_passed`,
+`review_older_than_general_limit`, `owner_missing` — in this order), `needs_review` (a due, missing or future human
+review date only), `reviewed_at`, `next_review_at` (only for a deadline by the importance level — never invented),
+`interval_days`, `deadline_basis` (`importance` | null), `policy_version` (`freshness_policy/1` for the proposed intervals, `freshness_policy/1+<12 hex>` for any other set of intervals or general limit), `source_revision`,
+`evaluated_on` (UTC day). `review_state` is the projection of the same evaluation.
+
+**Catalog.** `GET /api/documents?needs_review=true|false`, `freshness_reason=<reason>[,…]` (any of; unknown →
+`400 invalid_filter`), `sort=next_review` (earliest deadline first, ties by title; documents without a deadline last).
+Built from the reader's snapshot: a hidden document is neither a row nor a count.
+
+**`GET /api/documents/{id}/freshness`** (`read_knowledge`) → `FreshnessDetail {document_id, title, status, importance,
+owner, revision, freshness, policy: {version, days, general_limit_days}, status_changes_automatically: false}`; a
+hidden or missing document `404 document_not_found`.
+
+**`POST /api/documents/{id}/freshness/confirm`** (`create_proposal`) — body `{base_revision, policy_version, reason
+(3…1500), reviewed_at?: YYYY-MM-DD}` (extra fields refused) → `201 ProposalDetail` (operation `update`, status
+`draft`, origin `manual`) whose content is the current file with ONLY the `reviewed_at` line replaced or inserted.
+Errors: `409 revision_conflict` (`details.current_revision`), `409 freshness_policy_changed`
+(`details.current_policy_version`), `422 freshness_not_applicable` (draft / deprecated), `422 review_date_future`,
+`422 review_date_unchanged`, `422 invalid_request`, `422 freshness_invalid_document`. The document never changes here;
+the date counts only after the MR is merged and synced.
+
+**Session.** `SessionResponse.features.freshness: bool`.
+
+## Implemented contract (v0.17, M12-G2 impact preview — `docs/DOCUMENT_IMPACT.md`)
+
+Additive and read-only; `IMPACT_PREVIEW_ENABLED=false` answers `503 feature_disabled` on both routes.
+
+**`POST /api/documents/{id}/impact`** (`read_knowledge`) — body `{base_revision, proposed_content, depth?: 1|2}` →
+`ImpactPreview`. **`GET /api/drafts/{id}/impact?depth=1|2`** (`read_knowledge`; a draft the reader may not read is
+`404 proposal_not_found`) → the same preview for a change proposal (`operation` `update` or `create`).
+
+`ImpactPreview {mode: "read_only_preview", algorithm: "impact/1", document_id, document_title, operation, base_revision
+(null for a new document), proposed_revision ("sha256:<hex>"), depth, generation, snapshot_fingerprint (sha256 of the
+document, operation, base revision, proposed text, depth, snapshot version, generation, reader scope, user,
+entities_state, tasks_state and the visible task link ids),
+source_stale, entities_state (available | disabled | unavailable), tasks_state (available | not_permitted | disabled |
+unavailable; also said for a new document), truncated (objects past 200, text fragments past 50 or links past 200
+were cut — a warning names which), limit (200), summary {documents, entities, tasks, may_require_review} (counted
+before the cut), changes[],
+potentially_affected[], visible_task_links[] (DocumentTaskRef), warnings[], side_effects {drafts_created: 0,
+tasks_modified: 0, gitlab_writes: 0}}`.
+
+`changes[]`: `ImpactChange {kind, …}` — `text_change {section, before, after}`; `link_added | link_removed {via
+(wikilink | related_ids | typed_relation), relation, target_id, target_title (only when visible), target_found, line,
+note ("не найден среди доступных" for a hidden or missing target alike)}`; `field_changed {field, before, after}` (the
+front matter as written); `entity_added | entity_removed | entity_changed | entity_status_changed |
+entity_source_removed {entity_id, entity_kind, name, status_before, status_after, remaining_sources, provenance[]}`;
+`entity_relation_added | entity_relation_removed | entity_relation_status_changed | entity_relation_source_removed
+{relation_id, subject, predicate, object, status_before, status_after, remaining_sources, provenance[]}`.
+
+`potentially_affected[]`: `AffectedItem {kind (document | entity), id, title, status, type, revision, source_revision,
+depth (1 | 2), via (the depth-1 document of a depth-2 item), evidence_kind, evidence[] {kind (wikilink_backlink |
+related_ids | typed_relation | entity_reference | entity_declaration), source_document_id, source_revision, field,
+location, relation, line, excerpt}, label (may_require_review | related_only), why, quotes[] {term, text, section},
+app_path}` — only documents the reader can see, only explicit links.
+
+Errors: `404 document_not_found`, `409 impact_stale_revision` (`details.current_revision`), `422 impact_invalid_content`,
+`422 impact_document_id_changed`, `422` for `depth` outside 1…2 or `proposed_content` over 512 Ki characters (the draft
+bound, refused before parsing), `503 feature_disabled`. Nothing is written.
+
+**Session.** `SessionResponse.features.impact_preview: bool`.
+
+## Implemented contract (v0.18, M12-G3 quality review — `docs/DOCUMENT_QUALITY_REVIEW.md`)
+
+Additive. `QUALITY_REVIEW_ENABLED=false` answers `503 feature_disabled` on every route; all routes need `read_knowledge`.
+No route writes a document, a proposal, a status or GitLab; a review and its decisions are stored per reader in
+`app_state.sqlite3` (tables `quality_reviews`, `quality_finding_decisions`, the last 20 reviews per reader and target).
+
+- **`GET /api/documents/{id}/quality-review`** → `QualityReviewState`; **`POST`** with `QualityReviewRun` →
+  `QualityReview` (`409 quality_review_stale_revision`, `details {current_revision, base_revision}`, when
+  `base_revision` is not the current one; `404 document_not_found` for a hidden or missing document).
+- **`GET` / `POST /api/drafts/{id}/quality-review`** — the same for the text of a change proposal (`base_revision`
+  not needed; a proposal the reader may not read is `404 proposal_not_found`). `possible_impact` comes from the G2 preview
+  at depth 1 and only while `IMPACT_PREVIEW_ENABLED=true`.
+- **`POST /api/quality-reviews/{review_id}/findings/{finding_id}/decision`** with `{decision: confirmed | rejected |
+  needs_clarification}` → the updated `QualityReview`. `404 quality_review_not_found` (also another reader's review),
+  `404 finding_not_found`, `409 quality_review_stale` (`details {current_revision, reviewed_revision}`); a review pruned
+  while the decision was being recorded is `404 quality_review_not_found` too.
+
+`QualityReviewRun {base_revision?, mode: rules | ai = rules, scope: linked | document = linked}` (extra fields refused).
+
+`QualityReviewState {target: document | draft, target_id, document_id, current_revision, model {available, reason},
+modes[], latest: QualityReview | null}` — `latest` as the reader may see it now (`stale`, hidden evidence omitted).
+
+`QualityReview {review_id, policy_version ("quality_review/1"), target, target_id, document_id, document_title,
+reviewed_revision (a document revision, or "sha256:<hex>" of the proposal's text), generation, scope, requested_mode,
+mode (rules_only | rules_and_ai), degraded, degradation (model_unavailable | not_synthetic | model_failed | null),
+model_id, prompt_version ("skh-quality/1" when the model ran), status (completed_with_findings | completed_no_findings),
+stale, created_at, created_by, findings[], summary {total, errors, warnings, suggestions, decided}, model_rejected
+{reason: count} (no text; withdrawn once a document the model read is hidden), model_context[] (the linked documents
+the model read), notes[], note_sources {note: [document ids]} (a note that counts other documents is withdrawn once
+one of them is hidden), warnings[], changes_written: 0, approved_documents_modified: 0}`.
+
+`QualityFinding {id ("QF-" + 12 hex, stable for the same finding), category (schema_error | incomplete_section |
+broken_reference | stale_evidence | possible_contradiction | unclear_definition | possible_impact), severity (error |
+warning | suggestion), origin (rules | ai), rule, code, status (pending_human_review | confirmed | rejected |
+needs_clarification), evidence_state (verified | insufficient_evidence), hypothesis, statement, evidence[]
+{document_id, title, status, revision, quote, section, line, field, verified_quote}, template {id, version, pinned} |
+null, impact {draft_id, may_require_review, snapshot_fingerprint} | null, confidence (the model's own estimate, origin
+ai only), decided_by, decided_at, automatically_applied: false, sources[] (every other document the finding drew on —
+a successor named in its text, every document the model read, the documents behind a `possible_impact` count; the
+finding is omitted once any of them is hidden from the reader)}`.
+
+**AI provider capability (optional).** A provider with `supports_quality_review = True` implements
+`async review_quality(QualityReviewRequest) -> str` (`QualityReviewRequest {documents: (QualityReviewDocument {document_id,
+title, revision, text}, …)}`, the reviewed document first). `internal_api` and `claude_cli` have it; `mock` and
+`disabled` do not. The reply is parsed by `app/adapters/ai/quality_protocol.py` and every quote is verified by the
+server before a finding is shown.
+
+**Session.** `SessionResponse.features.quality_review: bool`.
+## Implemented contract (v0.19, M12-G5 decision history — `docs/DECISION_HISTORY.md`)
+
+Additive and read-only; `DECISION_HISTORY_ENABLED=false` answers `503 feature_disabled`. (v0.17 is M12-G2, v0.18 is
+M12-G3; the numbers follow the recommended merge order.)
+
+**`GET /api/documents/{id}/decisions`** (`read_knowledge`) → `DecisionHistory {mode: "read_only", algorithm:
+"decision_history/1", document_id, document_title, document_status, document_type, source, revision, generation,
+source_stale, current_revision, events[], summary {decisions, supersedes, superseded_by}, notes[], warnings[]}`. A
+hidden or missing document is `404 document_not_found` alike.
+
+`current_revision: RevisionAttribution {revision, revision_date (the commit date for source gitlab, else null), state
+(verified_merge_request | not_verified), merge_request_url, proposal_id, proposed_by (the SKH author of the proposal),
+approved_by (always null — the GitLab merger is not known), merge_synced_at (when SKH recorded the merge), note}` —
+`verified_merge_request` only by the strict match `ProposalService.merged_approvals` (exactly one merged draft
+recorded exactly this revision, its text equals the revision's text, the reader may read the draft); otherwise every
+MR field is null.
+
+`events[]: DecisionEvent {kind (document_declared | supersedes | superseded_by | related_decision), document
+{id, title, status, type, revision, app_path, stale}, direction (self | outgoing | incoming | both), links[] {direction,
+relation, via[] (inline | related_ids | typed), lines[], excerpts[]}, supersedes_confirmed (true only for an explicit
+typed supersedes in an approved / deprecated document), evidence_eligible (the declaring document is approved or
+deprecated; false: shown for information, not counted in `summary`), merge_request_url (the strict MR of the event
+document's current revision; null also when `document.stale`), proposed_by, why}` — from the reader's snapshot only;
+`related_ids` and WikiLinks are never a replacement.
+
+**Session.** `SessionResponse.features.decision_history: bool`.
 
 ## Implemented contract (v0.20, M12-G4 tables with merged cells — `docs/ADR_M12_STRUCTURED_TABLES.md`)
 

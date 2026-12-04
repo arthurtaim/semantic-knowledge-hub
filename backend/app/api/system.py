@@ -39,6 +39,10 @@ class SessionFeatures(BaseModel):
     onboarding: bool = True
     entity_graph: bool = True
     relationship_discovery: bool = True
+    freshness: bool = True  # M12-G1 «Актуальность»
+    impact_preview: bool = True  # M12-G2 «Влияние изменений»
+    quality_review: bool = True  # M12-G3 «Проверка качества»
+    decision_history: bool = True  # M12-G5 «История решений»
     # M12-G4: merged cells (```skh-table) rendered and editable; off by default (STRUCTURED_TABLES_ENABLED)
     structured_tables: bool = False
 
@@ -82,6 +86,10 @@ async def session(
             onboarding=container.settings.onboarding_enabled,
             entity_graph=container.settings.entity_graph_enabled,
             relationship_discovery=container.settings.relationship_discovery_enabled,
+            freshness=container.settings.freshness_enabled,
+            impact_preview=container.settings.impact_preview_enabled,
+            quality_review=container.settings.quality_review_enabled,
+            decision_history=container.settings.decision_history_enabled,
             structured_tables=container.settings.structured_tables_enabled,
         ),
     )

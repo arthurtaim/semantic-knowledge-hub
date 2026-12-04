@@ -15,6 +15,9 @@ import { DocumentLinksPanel } from "../components/DocumentLinks";
 import { DocumentTasksPanel } from "../components/work/DocumentTasks";
 import { PublicationSection } from "../components/DocumentPublication";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { DecisionHistorySection } from "../components/DecisionHistory";
+import { CONFIRM_FRESHNESS_LABEL } from "../components/DocumentFreshness";
+import { FreshnessConfirmDialog } from "../components/FreshnessConfirmDialog";
 import { ImportanceDialog } from "../components/ImportanceDialog";
 import { ImportanceMark } from "../components/ImportanceMark";
 import { ProposalStateLabel } from "../components/ProposalState";
@@ -41,6 +44,7 @@ import {
   TYPE_LABEL,
 } from "../lib/labels";
 import { placeOf, type TreeIndex } from "../lib/docTree";
+import { canConfirmFreshness } from "../lib/freshness";
 import { importanceLabel } from "../lib/importance";
 import type { Crumb } from "../lib/routes";
 import { blockOf, clearQuoteMark, findQuote, markQuote, occurrenceAt, plainText, readQuoteTarget } from "../lib/quoteLink";
@@ -49,15 +53,17 @@ import { useSession } from "../lib/session";
 import { useDocumentTree } from "../lib/useDocumentTree";
 import { readPreference, writePreference } from "../lib/storage";
 import { onTabListKeyDown } from "../lib/tabs";
+import { QualityReviewSection } from "../components/QualityReviewSection";
 import { useAsync } from "../lib/useAsync";
 
-/** The four segments of a document (docs/ui-v2/specs/03_SCREENS.md §3). */
-export type DocumentView = "text" | "links" | "history" | "raw";
+/** The segments of a document (docs/ui-v2/specs/03_SCREENS.md §3; «Проверка качества» — M12-G3, behind its feature). */
+export type DocumentView = "text" | "links" | "history" | "quality" | "raw";
 
 const VIEWS: { value: DocumentView; label: string }[] = [
   { value: "text", label: "Текст" },
   { value: "links", label: "Связи" },
   { value: "history", label: "История" },
+  { value: "quality", label: "Проверка качества" },
   { value: "raw", label: "Markdown" },
 ];
 
@@ -67,6 +73,7 @@ const VIEW_BY_HASH: Record<string, DocumentView> = {
   publication: "history",
   "doc-history": "history",
   "doc-raw": "raw",
+  "doc-quality": "quality",
 };
 
 function viewForHash(hash: string): DocumentView {
@@ -227,10 +234,12 @@ function DocumentHistory({
   doc,
   proposals,
   publication,
+  decisions,
 }: {
   doc: DocumentDetail;
   proposals: ProposalSummary[];
   publication: { data: DocumentPublicationStatus | null; failed: boolean };
+  decisions: boolean;
 }) {
   const publisherOff = publication.data?.publisher.mode === "disabled";
   return (
@@ -271,6 +280,8 @@ function DocumentHistory({
           ) : null}
         </p>
       </section>
+
+      {decisions ? <DecisionHistorySection documentId={doc.id} revision={doc.revision} /> : null}
 
       <section className="doc-history__block" aria-labelledby="history-proposals-title">
         <h2 id="history-proposals-title">Предложения изменений</h2>
@@ -341,16 +352,27 @@ function DocumentBody({
   const session = useSession();
   const aiMode = session?.features.ai_mode;
   // M6: the document's tasks (back-links of task ↔ document links) when the work module is on.
+
   const workOn = Boolean(session?.features.work_management) && session?.features.work_management !== "disabled";
   const aiOff = aiMode === "disabled";
   // The assistant panel, its ⌘J and the selection bar exist only when the assistant can be asked.
   const aiOn = canAsk(aiMode);
   const panelMode = useSidePanelMode();
-  const [view, setView] = useState<DocumentView>(() => viewForHash(location.hash));
+  const [chosenView, setView] = useState<DocumentView>(() => viewForHash(location.hash));
+  const qualityOn = Boolean(session?.features.quality_review);
+  // «Проверка качества» exists only behind its feature: a link to it on another stand opens «Текст»
+  const view: DocumentView = chosenView === "quality" && !qualityOn ? "text" : chosenView;
   // Closed by default; a docked panel the reader left open opens again (a sheet never opens by itself).
   const [panel, setPanel] = useState<DocumentPanel | null>(() => (panelMode === "inline" ? rememberedPanel(aiOn) : null));
   // A panel reopened on load is not the reader's action: it does not take the focus from the page.
   const [restored, setRestored] = useState(panel !== null);
+  const [seenSearch, setSeenSearch] = useState(location.search);
+  if (location.search !== seenSearch) {
+    // A link to a quote of this same document («Открыть цитату» from «Проверка качества») stays on the page: the
+    // quote is found and marked only in «Текст», so that segment opens.
+    setSeenSearch(location.search);
+    if (readQuoteTarget(location.search)) setView("text");
+  }
   const [seenHash, setSeenHash] = useState(location.hash);
   if (location.hash !== seenHash) {
     // A link to an anchor (a citation, «Подробнее о публикации») opens the segment that holds it; a sheet over
@@ -488,6 +510,9 @@ function DocumentBody({
   const [applyOpen, setApplyOpen] = useState(false);
   // «Изменить важность»: the same — a change proposal of the `importance` line, reviewed and merged in GitLab.
   const [importanceOpen, setImportanceOpen] = useState(false);
+  // «Подтвердить актуальность» (M12-G1): a change proposal of the `reviewed_at` line — never a direct write.
+  const [freshnessOpen, setFreshnessOpen] = useState(false);
+  const confirmable = canConfirmFreshness(doc);
   const more: MenuItem[] = [
     {
       id: "details",
@@ -508,6 +533,17 @@ function DocumentBody({
       description: `Сейчас: ${importanceLabel(doc.importance)}`,
       onSelect: () => setImportanceOpen(true),
     },
+    ...(confirmable
+      ? [
+          {
+            id: "freshness",
+            label: CONFIRM_FRESHNESS_LABEL,
+            icon: "check" as const,
+            description: doc.reviewed_at ? `Проверен: ${formatDate(doc.reviewed_at)}` : "Дата проверки не указана",
+            onSelect: () => setFreshnessOpen(true),
+          },
+        ]
+      : []),
     {
       id: "apply-template",
       label: "Применить шаблон",
@@ -627,7 +663,7 @@ function DocumentBody({
           ) : null}
 
           <div className="tabs doc-tabs" role="tablist" aria-label="Представление документа" onKeyDown={onTabListKeyDown}>
-            {VIEWS.map((option) => (
+            {VIEWS.filter((option) => option.value !== "quality" || qualityOn).map((option) => (
               <button
                 key={option.value}
                 type="button"
@@ -678,7 +714,14 @@ function DocumentBody({
                 extra={workOn ? <DocumentTasksPanel documentId={doc.id} /> : null}
               />
             ) : view === "history" ? (
-              <DocumentHistory doc={doc} proposals={proposals.items} publication={publication} />
+              <DocumentHistory
+                doc={doc}
+                proposals={proposals.items}
+                publication={publication}
+                decisions={Boolean(session?.features.decision_history)}
+              />
+            ) : view === "quality" ? (
+              <QualityReviewSection target={{ kind: "document", id: doc.id, revision: doc.revision }} />
             ) : (
               <pre className="raw-source" id="doc-raw">
                 <code>{doc.raw}</code>
@@ -699,6 +742,7 @@ function DocumentBody({
               doc={doc}
               publication={{ status: publication.data, failed: publication.failed }}
               onChangeImportance={() => setImportanceOpen(true)}
+              onConfirmFreshness={confirmable ? () => setFreshnessOpen(true) : undefined}
             />
           </SidePanel>
         ) : panel === "assistant" && aiOn && aiMode ? (
@@ -718,6 +762,14 @@ function DocumentBody({
         <ImportanceDialog
           doc={doc}
           onClose={() => setImportanceOpen(false)}
+          onCreated={(proposal) => navigate(`/proposals/${encodeURIComponent(proposal.id)}`)}
+          onReload={reloadDocument}
+        />
+      ) : null}
+      {freshnessOpen ? (
+        <FreshnessConfirmDialog
+          doc={doc}
+          onClose={() => setFreshnessOpen(false)}
           onCreated={(proposal) => navigate(`/proposals/${encodeURIComponent(proposal.id)}`)}
           onReload={reloadDocument}
         />

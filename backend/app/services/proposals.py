@@ -584,6 +584,9 @@ class MergedApproval:
     proposal_id: str
     merge_request_url: str
     synced_at: datetime | None
+    author: str | None = (
+        None  # the SKH user who proposed exactly this text (M12-G5); not who merged it in GitLab
+    )
 
 
 class ProposalService:
@@ -727,7 +730,7 @@ class ProposalService:
             if full is None or _normalize_newlines(full["proposed_content"]) != _normalize_newlines(doc.raw):
                 continue
             found[(doc_id, revision)] = MergedApproval(
-                row["id"], str(row["external_url"]), _dt(row["synced_at"])
+                row["id"], str(row["external_url"]), _dt(row["synced_at"]), author=row["author"] or None
             )
         return found
 

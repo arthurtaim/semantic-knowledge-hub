@@ -51,7 +51,8 @@ There is no SQL, URL, file, shell, git or "call any method" tool.
 - `needs_attention` is «Требуют внимания» of «Документы» — the SAME rule and code as `GET /api/documents/tree`
   (`app/domain/doc_tree.py` `attention_reasons`, called through `KnowledgeService.attention_reasons` with the
   status, today's `review_state` and `owner_missing`): `in_review` / `draft` / `deprecated`, or a review that is
-  stale (older than `REVIEW_STALE_DAYS`, 180) or missing on an approved / in-review document, or no owner. `true`
+  stale (older than its interval — by the importance level under M12-G1 `freshness_policy/1`, else
+  `REVIEW_STALE_DAYS`, 180) or missing on an approved / in-review document, or no owner. `true`
   keeps those documents, `false` the others. The fact's `definition` states the rule in Russian with the date;
   `count` adds `documents_per_reason` (and `breakdown.attention` for the card), `list` rows carry `attention:
   [reasons]` and the card's item detail says «требует внимания: черновик, без владельца», `facets` adds
