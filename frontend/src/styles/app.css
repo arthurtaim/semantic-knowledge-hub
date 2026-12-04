@@ -3771,6 +3771,18 @@ h1 a:hover {
   overflow-wrap: anywhere;
 }
 
+/* A declaration of a draft / in-review document: shown, never evidence (M12-G5 review I-1). */
+.decision-event__unapproved {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+  font-size: var(--fs-small);
+}
+
 .decision-event__links,
 .decision-event__quotes,
 .decision-history__notes {

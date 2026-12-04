@@ -21,6 +21,7 @@ const doc = (id: string, overrides: Partial<DecisionHistory["events"][number]["d
   type: "decision" as const,
   revision: `sha256:${id.toLowerCase().replace(/[^a-z0-9]/g, "")}00000000`,
   app_path: `/documents/${id}`,
+  stale: false,
   ...overrides,
 });
 
@@ -53,6 +54,7 @@ const BASE: DecisionHistory = {
       direction: "outgoing",
       links: [{ direction: "outgoing", relation: "supersedes", via: ["typed"], lines: [], excerpts: [] }],
       supersedes_confirmed: true,
+      evidence_eligible: true,
       merge_request_url: null,
       proposed_by: null,
       why: "Этот документ явно объявляет замену (relations: supersedes).",
@@ -63,6 +65,7 @@ const BASE: DecisionHistory = {
       direction: "incoming",
       links: [{ direction: "incoming", relation: "references", via: ["inline", "related_ids"], lines: [30], excerpts: ["Документы [[SEM-INT-ARIS-001]] описывают обмен."] }],
       supersedes_confirmed: false,
+      evidence_eligible: true,
       merge_request_url: "https://gitlab.example/semantic/knowledge/-/merge_requests/5",
       proposed_by: "bob",
       why: "Решение (ADR) связано с этим документом объявленной ссылкой.",
@@ -91,7 +94,7 @@ describe("«История решений»", () => {
     mockApi(routes(BASE));
     renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
     const section = await openHistory();
-    const current = await within(section).findByRole("region", { name: "Текущая ревизия" });
+    const current = await within(section).findByRole("region", { name: "MR текущей ревизии" });
     expect(within(current).getByRole("link", { name: "Открыть MR" })).toHaveAttribute(
       "href",
       "https://gitlab.example/semantic/knowledge/-/merge_requests/7",
@@ -147,11 +150,53 @@ describe("«История решений»", () => {
     expect(within(section).getByText("Нет связанных решений.")).toBeInTheDocument();
   });
 
-  it("warns that a stale source is not current", async () => {
+  it("warns that a stale source is not current and never calls its revision current", async () => {
     mockApi(routes({ ...BASE, source_stale: true, warnings: ["Индекс этого документа не обновлялся после последней синхронизации."] }));
     renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
     const section = await openHistory();
     expect(await within(section).findByText(/не обновлялся после последней синхронизации/)).toBeInTheDocument();
+    expect(within(section).getByRole("region", { name: "MR последней прочитанной ревизии" })).toBeInTheDocument();
+    expect(within(section).queryByRole("region", { name: "MR текущей ревизии" })).toBeNull();
+  });
+
+  it("marks a declaration of an unapproved document as no evidence", async () => {
+    const draftAdr = {
+      ...BASE.events[1]!,
+      document: doc("SEM-DEC-098", { title: "Черновик ADR", status: "draft" }),
+      evidence_eligible: false,
+      merge_request_url: null,
+      proposed_by: null,
+      why: "Объявлено в документе со статусом «Черновик»: пока он не утверждён, это не подтверждение.",
+    };
+    mockApi(routes({ ...BASE, events: [...BASE.events, draftAdr] }));
+    renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
+    const section = await openHistory();
+    const decisions = await within(section).findByRole("region", { name: "Связанные решения (ADR)" });
+    const draft = within(decisions)
+      .getAllByRole("listitem")
+      .find((li) => li.classList.contains("decision-event") && li.textContent?.includes("SEM-DEC-098")) as HTMLElement;
+    expect(within(draft).getByText("Не утверждено — не подтверждение")).toBeInTheDocument();
+    expect(within(draft).getByText(/пока он не утверждён, это не подтверждение/)).toBeInTheDocument();
+    const approved = within(decisions)
+      .getAllByRole("listitem")
+      .find((li) => li.classList.contains("decision-event") && li.textContent?.includes("SEM-DEC-005")) as HTMLElement;
+    expect(within(approved).queryByText("Не утверждено — не подтверждение")).toBeNull();
+  });
+
+  it("says when an ADR's MR is not confirmed and when its index is stale", async () => {
+    const unconfirmed = { ...BASE.events[1]!, merge_request_url: null, proposed_by: null };
+    const stale = {
+      ...BASE.events[1]!,
+      document: doc("SEM-DEC-006", { title: "ADR с устаревшим индексом", stale: true }),
+      merge_request_url: null,
+      proposed_by: null,
+    };
+    mockApi(routes({ ...BASE, events: [BASE.events[0]!, unconfirmed, stale] }));
+    renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
+    const section = await openHistory();
+    const decisions = await within(section).findByRole("region", { name: "Связанные решения (ADR)" });
+    expect(within(decisions).getByText("MR текущей ревизии ADR не подтверждён.")).toBeInTheDocument();
+    expect(within(decisions).getByText("Индекс ADR устарел: MR его текущей ревизии не показывается.")).toBeInTheDocument();
   });
 
   it("is absent when the stand switched it off", async () => {

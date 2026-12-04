@@ -49,7 +49,9 @@ function EventRow({ event }: { event: DecisionEvent }) {
           {" "}
           · {STATUS_LABEL[d.status] ?? d.status} · ревизия {shortRevision(d.revision)}
         </span>
+        {event.evidence_eligible ? null : <span className="decision-event__unapproved">Не утверждено — не подтверждение</span>}
       </div>
+      {event.evidence_eligible ? null : <p className="muted">{event.why}</p>}
       <ul className="decision-event__links">
         {event.links.map((link) => (
           <li key={`${link.direction}-${link.relation}`}>{linkSentence(event, link)}</li>
@@ -66,7 +68,9 @@ function EventRow({ event }: { event: DecisionEvent }) {
       ) : null}
       {event.kind === "related_decision" ? (
         <p className="muted decision-event__mr">
-          {event.merge_request_url ? (
+          {d.stale ? (
+            "Индекс ADR устарел: MR его текущей ревизии не показывается."
+          ) : event.merge_request_url ? (
             <a href={event.merge_request_url} target="_blank" rel="noreferrer" className="text-link">
               MR текущей ревизии ADR
             </a>
@@ -110,7 +114,8 @@ function Result({ data }: { data: DecisionHistory }) {
         </Notice>
       ) : null}
       <section className="decision-history__group" aria-labelledby="decisions-current-title">
-        <h3 id="decisions-current-title">Текущая ревизия</h3>
+        {/* «Текущая ревизия» is the page's own block; a stale index means the revision is only the last one read */}
+        <h3 id="decisions-current-title">{data.source_stale ? "MR последней прочитанной ревизии" : "MR текущей ревизии"}</h3>
         {current.state === "verified_merge_request" && current.merge_request_url ? (
           <>
             <dl className="doc-history__facts">

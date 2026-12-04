@@ -1138,9 +1138,11 @@ recorded exactly this revision, its text equals the revision's text, the reader 
 MR field is null.
 
 `events[]: DecisionEvent {kind (document_declared | supersedes | superseded_by | related_decision), document
-{id, title, status, type, revision, app_path}, direction (self | outgoing | incoming), links[] {direction, relation,
-via[] (inline | related_ids | typed), lines[], excerpts[]}, supersedes_confirmed (true only for an explicit typed
-supersedes), merge_request_url (the strict MR of the event document's current revision or null), proposed_by, why}` —
-from the reader's snapshot only; `related_ids` and WikiLinks are never a replacement.
+{id, title, status, type, revision, app_path, stale}, direction (self | outgoing | incoming | both), links[] {direction,
+relation, via[] (inline | related_ids | typed), lines[], excerpts[]}, supersedes_confirmed (true only for an explicit
+typed supersedes in an approved / deprecated document), evidence_eligible (the declaring document is approved or
+deprecated; false: shown for information, not counted in `summary`), merge_request_url (the strict MR of the event
+document's current revision; null also when `document.stale`), proposed_by, why}` — from the reader's snapshot only;
+`related_ids` and WikiLinks are never a replacement.
 
 **Session.** `SessionResponse.features.decision_history: bool`.

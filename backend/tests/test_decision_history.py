@@ -310,6 +310,138 @@ def test_g5_switched_off_is_503_and_absent_from_the_session(
     assert off.get("/api/session").json()["features"]["decision_history"] is False
 
 
+# --- independent review (docs: reports/m12/g5-decisions/REPORT.md) ----------------------------------------------------
+
+
+def _draft_adr(kb: Path, doc_id: str, status: str, front: str) -> None:
+    """A copy of SEM-DEC-005 under another id and status, declaring `front` instead of its related_ids."""
+    (kb / f"{doc_id}.md").write_text(
+        (kb / "SEM-DEC-005.md")
+        .read_text(encoding="utf-8")
+        .replace("id: SEM-DEC-005", f"id: {doc_id}")
+        .replace("status: approved", f"status: {status}")
+        .replace("related_ids: [SEM-ARCH-001, SEM-INT-002, SEM-DEC-007]", front),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("status", ["draft", "in_review"])
+def test_review_i1_a_declaration_in_an_unapproved_document_is_no_evidence(
+    kb: Path, dc: TestClient, status: str
+) -> None:
+    _draft_adr(
+        kb, "SEM-DEC-098", status, "related_ids: [SEM-INT-002]\nrelations:\n  supersedes: [SEM-DEC-007]"
+    )
+    old = history(dc, "SEM-DEC-007")
+    replaced = events(old, "superseded_by")["SEM-DEC-098"]
+    # shown, but marked: an unapproved declaration is not a confirmed replacement
+    assert replaced["supersedes_confirmed"] is False and replaced["evidence_eligible"] is False
+    assert "не утвержд" in replaced["why"]
+    assert old["summary"]["superseded_by"] == 0
+    assert any("замена не объявлена" in n for n in old["notes"])  # the draft does not silence the note
+    integration = history(dc, "SEM-INT-002")
+    related = events(integration, "related_decision")
+    assert related["SEM-DEC-098"]["evidence_eligible"] is False
+    assert related["SEM-DEC-005"]["evidence_eligible"] is True
+    assert integration["summary"]["decisions"] == 1  # only the approved ADR is counted
+
+
+def test_review_i1_the_document_itself_unapproved_declares_no_confirmed_replacement(
+    kb: Path, dc: TestClient
+) -> None:
+    _draft_adr(kb, "SEM-DEC-099", "draft", "relations:\n  supersedes: [SEM-DEC-007]")
+    own = history(dc, "SEM-DEC-099")
+    replaces = events(own, "supersedes")["SEM-DEC-007"]
+    assert replaces["supersedes_confirmed"] is False and replaces["evidence_eligible"] is False
+    assert own["summary"]["supersedes"] == 0
+    approved = history(dc, "SEM-DEC-005")
+    assert all(e["evidence_eligible"] for e in approved["events"])
+
+
+def test_review_m1_a_stale_linked_document_is_marked_and_its_mr_not_called_current(
+    kb: Path, dc: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = _Merged(dc, kb)
+    d = m.draft("SEM-DEC-005", "Правка ADR.")
+    m.merged(d["id"], m.land("SEM-DEC-005", d["proposed_content"]))
+    fresh = events(history(dc, "SEM-INT-002"), "related_decision")["SEM-DEC-005"]
+    assert fresh["document"]["stale"] is False and fresh["merge_request_url"] == MR_URL
+    knowledge = dc.app.state.container.knowledge  # type: ignore[attr-defined]
+    monkeypatch.setattr(knowledge, "stale_ids", lambda snapshot: frozenset({"sem-dec-005"}))
+    data = history(dc, "SEM-INT-002")
+    stale = events(data, "related_decision")["SEM-DEC-005"]
+    assert stale["document"]["stale"] is True and stale["merge_request_url"] is None
+    assert any("SEM-DEC-005" in w for w in data["warnings"])
+
+
+def test_review_m4_a_similar_text_at_the_recorded_revision_is_no_merge_request(
+    kb: Path, dc: TestClient
+) -> None:
+    m = _Merged(dc, kb)
+    d = m.draft("SEM-INT-002", "Уточнение из предложения.")
+    # the draft recorded exactly the current revision, but the text there is only similar to the draft's
+    revision = m.land("SEM-INT-002", d["proposed_content"].replace("Уточнение", "Уточнения"))
+    m.merged(d["id"], revision)
+    current = history(dc, "SEM-INT-002")["current_revision"]
+    assert current["state"] == "not_verified" and current["merge_request_url"] is None
+
+
+def test_review_m4_one_merge_request_with_two_files_is_checked_per_file(kb: Path, dc: TestClient) -> None:
+    m = _Merged(dc, kb)
+    a = m.draft("SEM-INT-002", "Правка A.")
+    b = m.draft("SEM-ARCH-001", "Правка B.")
+    m.merged(a["id"], m.land("SEM-INT-002", a["proposed_content"]))
+    m.merged(b["id"], m.land("SEM-ARCH-001", b["proposed_content"] + "\nдругой автор\n"))  # same MR URL
+    assert history(dc, "SEM-INT-002")["current_revision"]["state"] == "verified_merge_request"
+    assert history(dc, "SEM-ARCH-001")["current_revision"]["state"] == "not_verified"
+
+
+def test_review_m4_the_merge_request_is_the_one_that_recorded_this_revision(kb: Path, dc: TestClient) -> None:
+    # two merged changes of one document; the file returns to the first one's text — whose recorded revision it is
+    # again (a local revision is the content hash). The MR is the first one, never «the latest merged» one.
+    m = _Merged(dc, kb)
+    first = m.draft("SEM-INT-002", "Правка A.")
+    first_revision = m.land("SEM-INT-002", first["proposed_content"])
+    m.merged(first["id"], first_revision, url=MR_URL.replace("/7", "/71"))
+    second = m.draft("SEM-INT-002", "Правка B.")
+    m.merged(second["id"], m.land("SEM-INT-002", second["proposed_content"]), url=MR_URL.replace("/7", "/72"))
+    assert m.land("SEM-INT-002", first["proposed_content"]) == first_revision
+    current = history(dc, "SEM-INT-002")["current_revision"]
+    assert current["state"] == "verified_merge_request"
+    assert current["merge_request_url"].endswith("/merge_requests/71")
+
+
+def test_review_m4_a_hidden_successor_and_a_hidden_adrs_mr_leave_no_trace(kb: Path, dc: TestClient) -> None:
+    m = _Merged(dc, kb)
+    d = m.draft("SEM-DEC-005", "Правка ADR.")
+    m.merged(d["id"], m.land("SEM-DEC-005", d["proposed_content"]), url=MR_URL.replace("/7", "/77"))
+    edit(
+        kb,
+        "SEM-DEC-005",
+        "related_ids: [SEM-ARCH-001, SEM-INT-002, SEM-DEC-007]\n",
+        "related_ids: [SEM-ARCH-001, SEM-INT-002, SEM-DEC-007]\nrelations:\n  supersedes: [SEM-DEC-007]\n",
+    )
+    assert set(events(history(dc, "SEM-DEC-007"), "superseded_by")) == {"SEM-DEC-005"}
+    _hide(dc, {"SEM-DEC-005"})
+    for doc_id in ("SEM-DEC-007", "SEM-INT-002"):
+        dump = json.dumps(history(dc, doc_id), ensure_ascii=False)
+        assert "SEM-DEC-005" not in dump and "/merge_requests/77" not in dump, doc_id
+    assert history(dc, "SEM-DEC-007")["summary"]["superseded_by"] == 0
+
+
+def test_review_n2_links_both_ways_are_said_both(kb: Path, dc: TestClient) -> None:
+    # SEM-DEC-005 lists SEM-INT-002 in related_ids; SEM-INT-002 now links back with a WikiLink
+    edit(
+        kb,
+        "SEM-INT-002",
+        "См. [[SEM-DATA-003|описание набора данных]].",
+        "См. [[SEM-DATA-003]] и [[SEM-DEC-005]].",
+    )
+    event = events(history(dc, "SEM-INT-002"), "related_decision")["SEM-DEC-005"]
+    assert event["direction"] == "both"
+    assert {link["direction"] for link in event["links"]} == {"incoming", "outgoing"}
+
+
 # --- the GitLab test double: merged, then changed directly, then a closed MR --------------------------------------
 
 

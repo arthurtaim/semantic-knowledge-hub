@@ -3466,6 +3466,8 @@ export interface DecisionDocument {
   type: DocType;
   revision: string;
   app_path: string;
+  /** Its index did not refresh after the last sync: no MR of its «current» revision is claimed. */
+  stale: boolean;
 }
 
 /** One declared link between the document and the event's document, as the reader's snapshot holds it. */
@@ -3481,10 +3483,12 @@ export interface DecisionEventLink {
 export interface DecisionEvent {
   kind: DecisionEventKind;
   document: DecisionDocument;
-  direction: "self" | "outgoing" | "incoming";
+  direction: "self" | "outgoing" | "incoming" | "both";
   links: DecisionEventLink[];
-  /** Only an explicit typed `relations: supersedes`; a WikiLink or related_ids never. */
+  /** Only an explicit typed `relations: supersedes` in an approved / deprecated document; a WikiLink or related_ids never. */
   supersedes_confirmed: boolean;
+  /** The declaring document is approved or deprecated; false: shown for information, never counted or confirmed. */
+  evidence_eligible: boolean;
   /** The MR of the event document's CURRENT revision (strict match), or null. */
   merge_request_url: string | null;
   proposed_by: string | null;

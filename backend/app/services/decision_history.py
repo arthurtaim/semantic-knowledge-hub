@@ -44,9 +44,26 @@ WARNING_STALE = (
     "Индекс этого документа не обновлялся после последней синхронизации: история показана по последней прочитанной "
     "ревизии и может быть неполной."
 )
+NOTE_UNAPPROVED = (
+    "Документы в статусе «Черновик» или «На ревью» показаны для сведения: пока их не утвердят, они не подтверждают "
+    "ни замену, ни решение и не учитываются в итогах."
+)
+# A declaration is evidence only in a document that passed review: approved, or deprecated (approved once, kept for
+# history). A draft or a document in review may say anything — it is shown, marked, and never confirms (AGENTS.md:
+# «status is eligibility»).
+EVIDENCE_STATUSES = frozenset({DocStatus.approved, DocStatus.deprecated})
+_STATUS_RU = {"draft": "Черновик", "in_review": "На ревью", "approved": "Утверждён", "deprecated": "Устарел"}
+
+
+def _warning_stale_linked(doc_id: str) -> str:
+    return (
+        f"Индекс документа {doc_id} не обновлялся после последней синхронизации: MR его текущей ревизии не "
+        "показывается."
+    )
+
 
 EventKind = Literal["document_declared", "supersedes", "superseded_by", "related_decision"]
-Direction = Literal["self", "outgoing", "incoming"]
+Direction = Literal["self", "outgoing", "incoming", "both"]
 
 
 class DecisionDocument(BaseModel):
@@ -56,6 +73,8 @@ class DecisionDocument(BaseModel):
     type: DocType
     revision: str
     app_path: str
+    # its index did not refresh after the last sync: its «current» revision is not claimed
+    stale: bool = False
 
 
 class EventLink(BaseModel):
@@ -73,7 +92,11 @@ class DecisionEvent(BaseModel):
     document: DecisionDocument
     direction: Direction
     links: list[EventLink] = []
-    supersedes_confirmed: bool = False  # only an explicit typed `supersedes`
+    # only an explicit typed `supersedes` in an approved / deprecated document
+    supersedes_confirmed: bool = False
+    # the document that declares the event (this one for `supersedes` / `document_declared`, the other one otherwise) is
+    # approved or deprecated; false: shown for information, never counted or treated as confirmed
+    evidence_eligible: bool = True
     merge_request_url: str | None = (
         None  # the MR of the event document's CURRENT revision (strict match) or null
     )
@@ -119,7 +142,7 @@ class DecisionHistory(BaseModel):
     warnings: list[str]
 
 
-def _ref(doc: DocumentRecord) -> DecisionDocument:
+def _ref(doc: DocumentRecord, *, stale: bool = False) -> DecisionDocument:
     return DecisionDocument(
         id=doc.id,
         title=doc.title,
@@ -127,7 +150,13 @@ def _ref(doc: DocumentRecord) -> DecisionDocument:
         type=doc.type,
         revision=doc.revision,
         app_path=f"/documents/{doc.id}",
+        stale=stale,
     )
+
+
+def _why_unapproved(declaring: DocumentRecord) -> str:
+    status = _STATUS_RU.get(declaring.status.value, declaring.status.value)
+    return f"Объявлено в документе со статусом «{status}»: пока он не утверждён, это не подтверждение."
 
 
 def _attribution(doc: DocumentRecord, approval: MergedApproval | None) -> RevisionAttribution:
@@ -196,9 +225,10 @@ class DecisionHistoryService:
                 )
             )
 
-        drafted: list[tuple[EventKind, DocumentRecord, Direction, list[EventLink], bool]] = []
+        # (kind, event document, direction, links, the document whose declaration this is)
+        drafted: list[tuple[EventKind, DocumentRecord, Direction, list[EventLink], DocumentRecord]] = []
         if doc.type == DocType.decision:
-            drafted.append(("document_declared", doc, "self", [], False))
+            drafted.append(("document_declared", doc, "self", [], doc))
         for other_id in sorted(by_other):
             other = snapshot.get(other_id)
             if other is None or other.id == doc.id:
@@ -207,45 +237,57 @@ class DecisionHistoryService:
             replaces = any(x.relation == "supersedes" and x.direction == "outgoing" for x in pair)
             replaced = any(x.relation == "supersedes" and x.direction == "incoming" for x in pair)
             if replaces:
-                drafted.append(("supersedes", other, "outgoing", pair, True))
+                drafted.append(("supersedes", other, "outgoing", pair, doc))
             if replaced:
-                drafted.append(("superseded_by", other, "incoming", pair, True))
+                drafted.append(("superseded_by", other, "incoming", pair, other))
             if not replaces and not replaced and other.type == DocType.decision:
                 directions = {x.direction for x in pair}
-                direction: Direction = "outgoing" if directions == {"outgoing"} else "incoming"
-                drafted.append(("related_decision", other, direction, pair, False))
+                direction: Direction = "both" if len(directions) > 1 else next(iter(directions))
+                drafted.append(("related_decision", other, direction, pair, other))
 
         approvals = await self._proposals.merged_approvals(
             user, [(doc.id, doc.revision), *((d.id, d.revision) for _, d, *_ in drafted)]
         )
+        stale_ids = self._knowledge.stale_ids(snapshot)
         events: list[DecisionEvent] = []
-        for kind, target, direction, pair, confirmed in drafted:
-            approval = approvals.get((target.id, target.revision))
+        warnings: list[str] = []
+        for kind, target, direction, pair, declaring in drafted:
+            # that the document IS an ADR is its type, whatever its status (shown next to it)
+            eligible = kind == "document_declared" or declaring.status in EVIDENCE_STATUSES
+            stale = target.id != doc.id and target.id.lower() in stale_ids
+            # a stale event document: its «current» revision is not known, so no MR is claimed for it
+            approval = None if stale else approvals.get((target.id, target.revision))
+            if stale:
+                warnings.append(_warning_stale_linked(target.id))
             events.append(
                 DecisionEvent(
                     kind=kind,
-                    document=_ref(target),
+                    document=_ref(target, stale=stale),
                     direction=direction,
                     links=pair,
-                    supersedes_confirmed=confirmed,
+                    supersedes_confirmed=eligible and kind in ("supersedes", "superseded_by"),
+                    evidence_eligible=eligible,
                     merge_request_url=approval.merge_request_url if approval else None,
                     proposed_by=approval.author if approval else None,
-                    why=_WHY[kind],
+                    why=_WHY[kind] if eligible else _why_unapproved(declaring),
                 )
             )
         events.sort(key=lambda e: (_ORDER[e.kind], e.document.id))
 
+        counted = [e for e in events if e.evidence_eligible]
         summary = DecisionSummary(
-            decisions=sum(1 for e in events if e.kind == "related_decision"),
-            supersedes=sum(1 for e in events if e.kind == "supersedes"),
-            superseded_by=sum(1 for e in events if e.kind == "superseded_by"),
+            decisions=sum(1 for e in counted if e.kind == "related_decision"),
+            supersedes=sum(1 for e in counted if e.kind == "supersedes"),
+            superseded_by=sum(1 for e in counted if e.kind == "superseded_by"),
         )
         notes: list[str] = []
         if summary.decisions:
             notes.append(NOTE_LINK_IS_NOT_SUPERSEDES)
         if doc.status == DocStatus.deprecated and not summary.superseded_by:
             notes.append(NOTE_DEPRECATED_WITHOUT_SUCCESSOR)
-        source_stale = doc.id.lower() in self._knowledge.stale_ids(snapshot)
+        if len(counted) < len(events):
+            notes.append(NOTE_UNAPPROVED)
+        source_stale = doc.id.lower() in stale_ids
         return DecisionHistory(
             document_id=doc.id,
             document_title=doc.title,
@@ -259,5 +301,5 @@ class DecisionHistoryService:
             events=events,
             summary=summary,
             notes=notes,
-            warnings=[WARNING_STALE] if source_stale else [],
+            warnings=([WARNING_STALE] if source_stale else []) + warnings,
         )
