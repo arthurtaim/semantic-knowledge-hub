@@ -124,8 +124,12 @@ class KnowledgeService:
         *,
         review_stale_days: int,
         dictionary: SearchDictionary | None = None,
+        structured_tables: bool = False,
     ) -> None:
         self._repository = repository
+        # M12-G4 (STRUCTURED_TABLES_ENABLED): every server rendering of a body — the document, the editor preview, the
+        # import preview, Confluence — reads this one switch, so the app never shows one block two ways.
+        self.structured_tables = structured_tables
         self._search = search
         self._stale_days = review_stale_days
         self.retrieval = RetrievalService(search, dictionary or load_dictionary())
@@ -340,7 +344,9 @@ class KnowledgeService:
             related=related,
             source_refs=list(doc.source_refs),
             content_markdown=doc.body,
-            content_html=render_html(doc.body, self.wikilink_resolver(snapshot)),
+            content_html=render_html(
+                doc.body, self.wikilink_resolver(snapshot), structured_tables=self.structured_tables
+            ),
             template_id=doc.template_id,
             template_version=doc.template_version,
             wikilink_count=len(doc.wikilinks),

@@ -39,6 +39,8 @@ class SessionFeatures(BaseModel):
     onboarding: bool = True
     entity_graph: bool = True
     relationship_discovery: bool = True
+    # M12-G4: merged cells (```skh-table) rendered and editable; off by default (STRUCTURED_TABLES_ENABLED)
+    structured_tables: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -80,6 +82,7 @@ async def session(
             onboarding=container.settings.onboarding_enabled,
             entity_graph=container.settings.entity_graph_enabled,
             relationship_discovery=container.settings.relationship_discovery_enabled,
+            structured_tables=container.settings.structured_tables_enabled,
         ),
     )
 

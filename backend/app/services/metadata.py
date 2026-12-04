@@ -422,7 +422,7 @@ class MetadataService:
             templates=recommendations,
             issues=issues,
             body=body.strip("\n") + "\n",
-            preview_html=render_html(body, resolver),
+            preview_html=render_html(body, resolver, structured_tables=self._knowledge.structured_tables),
             content=content,
             source_path=req.path,
             keeps_original_metadata=state in ("ready", "conflict"),

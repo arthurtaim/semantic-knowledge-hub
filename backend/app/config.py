@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     onboarding_enabled: bool = True  # M8 «Массовый импорт»
     entity_graph_enabled: bool = True  # M9 «Предметные сущности»
     relationship_discovery_enabled: bool = True  # M10 «Связи на проверке»
+    # M12-G4 structured tables (docs/ADR_M12_STRUCTURED_TABLES.md): a ```skh-table block is shown as a table with
+    # merged cells (app, editor preview, Confluence) and the editor offers «Объединить» / «Разъединить». Off: the
+    # block is an ordinary code block and the editor offers no merge — the validator and the search text are the same.
+    structured_tables_enabled: bool = False
     # M8 knowledge onboarding (docs/KNOWLEDGE_ONBOARDING.md): bounded batch upload of a ZIP / folder / files, staged
     # as extracted TEXT in the app-state SQLite until the person confirms drafts or the TTL ends.
     onboarding_upload_mb: int = Field(

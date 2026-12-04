@@ -533,7 +533,9 @@ class AuthoringService:
             path=result.path,
             validation=result.issues,
             preview_html=render_html(
-                body, self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user))
+                body,
+                self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user)),
+                structured_tables=self._knowledge.structured_tables,
             ),
             id_available=result.id_available,
             path_available=result.path_available,

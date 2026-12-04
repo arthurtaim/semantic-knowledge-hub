@@ -292,7 +292,9 @@ def _analyze_sync(
     ):  # staged once: the preview is a window, the draft gets the whole text
         snapshot = run_coroutine(metadata._knowledge.snapshot(user))
         preview_html = render_html(
-            preview.body[:PREVIEW_CHARS], metadata._knowledge.wikilink_resolver(snapshot)
+            preview.body[:PREVIEW_CHARS],
+            metadata._knowledge.wikilink_resolver(snapshot),
+            structured_tables=metadata._knowledge.structured_tables,
         )
         diagnostics.append(
             _diag(
