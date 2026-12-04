@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -378,7 +379,7 @@ def test_g2_06_more_than_200_objects_are_cut_and_said_so(
     client = client_factory(local_knowledge_dir=root, work_seed_demo=False)
     result = preview(client, "HUB-X-001", _raw(client, "HUB-X-001") + "\nДополнение.\n")
     assert len(result["potentially_affected"]) == 200 and result["truncated"] is True
-    assert result["summary"]["documents"] == 200
+    assert result["summary"]["documents"] == 205  # the real visible count; the list is cut
     assert any("200" in warning for warning in result["warnings"])
 
 
@@ -601,3 +602,146 @@ def test_a_field_change_is_what_the_front_matter_says_not_a_derived_value(kb: Pa
     result = preview(ic, "SEM-PLAIN-014", raw.replace("ежедневно читает", "еженедельно читает"))
     assert changes(result, "field_changed") == []
     assert [c["section"] for c in changes(result, "text_change")] == ["Документ SEM-PLAIN-014"]
+
+
+# --- independent review of G2 (findings 1–12): each fixed behaviour is pinned here -----------------------------------
+
+
+def _entity_kb(tmp_path: Path, client_factory: Callable[..., TestClient], docs: dict[str, str]) -> TestClient:
+    root = tmp_path / "ek" / "knowledge"
+    for doc_id, text in docs.items():
+        write_doc(root, f"{doc_id}.md", text)
+    return client_factory(local_knowledge_dir=root, work_seed_demo=False)
+
+
+PAIR = (
+    "entities:\n  - key: INT-PAIR-DEMO\n    kind: integration\n    name: Поток пары\n"
+    "  - key: SYS-PAIR-DEMO\n    kind: system\n    name: Система пары\n"
+)
+PAIR_USE = (
+    "entity_relations:\n  - subject: INT-PAIR-DEMO\n    predicate: reads_from\n    object: SYS-PAIR-DEMO\n"
+)
+
+
+def test_review_1_a_large_reworded_document_is_diffed_quickly(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    """Every paragraph reworded in a ~140 KB document (blank lines repeat): the line diff must not go cubic."""
+    root = tmp_path / "big" / "knowledge"
+    body = "\n\n".join(f"Абзац {n}: модуль ежедневно передаёт метаданные набора {n}." for n in range(1000))
+    write_doc(root, "BIG-X-001.md", _doc("BIG-X-001", body))
+    client = client_factory(local_knowledge_dir=root, work_seed_demo=False)
+    raw = _raw(client, "BIG-X-001")
+    started = time.monotonic()
+    result = preview(client, "BIG-X-001", raw.replace("ежедневно", "еженедельно"))
+    assert time.monotonic() - started < 4
+    assert changes(result, "text_change")
+
+
+def test_review_2_a_declaration_that_becomes_incompatible_may_require_review(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    client = _entity_kb(
+        tmp_path,
+        client_factory,
+        {
+            "KIND-X-001": _doc("KIND-X-001", "Объявляет поток и систему.", PAIR),
+            "KIND-Y-002": _doc("KIND-Y-002", "Поток пары читает систему пары.", PAIR_USE),
+        },
+    )
+    as_system = _raw(client, "KIND-X-001").replace(
+        "  - key: INT-PAIR-DEMO\n    kind: integration", "  - key: INT-PAIR-DEMO\n    kind: system"
+    )
+    result = preview(client, "KIND-X-001", as_system)
+    use = affected(result)["KIND-Y-002"]  # «INT-PAIR-DEMO reads_from SYS-PAIR-DEMO» no longer fits the kinds
+    assert (use["evidence_kind"], use["label"]) == ("entity_reference", "may_require_review")
+    assert use["evidence"][0]["field"] == "entity_relations[0]"
+    assert "INT-PAIR-DEMO" in use["why"]
+
+
+def test_review_6_7_depth_two_explains_truly_and_one_declaration_is_one_evidence(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    client = _entity_kb(
+        tmp_path,
+        client_factory,
+        {
+            "PAIR-X-001": _doc("PAIR-X-001", "Объявляет поток и систему.", PAIR),
+            "PAIR-Y-002": _doc("PAIR-Y-002", "Использует поток пары.", PAIR_USE),
+            "PAIR-Z-003": _doc("PAIR-Z-003", "См. [[PAIR-Y-002]]."),
+        },
+    )
+    result = preview(client, "PAIR-X-001", _raw(client, "PAIR-X-001").replace(PAIR, ""), depth=2)
+    docs = affected(result)
+    y = docs["PAIR-Y-002"]
+    assert len(y["evidence"]) == 1  # subject and object both lost: still ONE declaration
+    z = docs["PAIR-Z-003"]
+    assert z["depth"] == 2 and z["via"] == "PAIR-Y-002"
+    assert "сам ссылается на изменяемый документ" not in z["why"] and "PAIR-Y-002" in z["why"]
+
+
+def test_review_5_a_status_raised_by_the_change_is_only_related(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    client = _entity_kb(
+        tmp_path,
+        client_factory,
+        {"RISE-X-001": _doc("RISE-X-001", "Черновик объявляет поток.", PAIR, status="draft")},
+    )
+    raw = _raw(client, "RISE-X-001")
+    result = preview(client, "RISE-X-001", raw.replace("status: draft", "status: approved", 1))
+    raised = affected(result, "entity")["ent:integration:INT-PAIR-DEMO"]
+    assert raised["label"] == "related_only"  # declared → verified is not a loss
+    assert [c for c in result["changes"] if c["kind"] == "entity_status_changed"]
+
+
+def test_review_3_cut_changes_are_said_and_entity_changes_are_kept(
+    tmp_path: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    client = _entity_kb(
+        tmp_path, client_factory, {"CUT-X-001": _doc("CUT-X-001", "Объявляет поток и систему.", PAIR)}
+    )
+    raw = _raw(client, "CUT-X-001").replace(PAIR, "")
+    many = raw + "\n" + " ".join(f"[[MISS-{n:03d}]]" for n in range(260)) + "\n"
+    result = preview(client, "CUT-X-001", many)
+    assert [c for c in result["changes"] if c["kind"] == "entity_removed"]
+    assert result["truncated"] is True
+    assert any("изменени" in w and "не все" in w for w in result["warnings"])
+
+
+def test_review_4_template_and_updated_at_are_reported(ic: TestClient) -> None:
+    raw = _raw(ic, "SEM-GUIDE-008")
+    proposed = raw.replace(
+        "status: approved\n", "status: approved\ntemplate: dataset\nupdated_at: 2026-12-01\n", 1
+    )
+    fields = {c["field"] for c in changes(preview(ic, "SEM-GUIDE-008", proposed), "field_changed")}
+    assert {"template", "updated_at"} <= fields
+
+
+def test_review_8_a_new_document_says_the_real_task_state(
+    kb: Path, client_factory: Callable[..., TestClient]
+) -> None:
+    client = client_factory(local_knowledge_dir=kb, work_seed_demo=False, task_system="disabled")
+    templates = client.get("/api/authoring/templates").json()
+    skeleton = next(t["skeleton"] for t in templates if t["id"] == "architecture")
+    created = client.post(
+        "/api/authoring/drafts",
+        json={
+            "template_id": "architecture",
+            "metadata": {"id": "SEM-NEW-077", "title": "Новый документ", "owner": "demo-team"},
+            "body": f"# Новый документ\n\nСм. [[SEM-INT-002]].\n\n{skeleton}",
+            "reason": "Новый документ для проверки состояния задач",
+        },
+    )
+    assert created.status_code == 201, created.text
+    result = client.get(f"/api/drafts/{created.json()['id']}/impact").json()
+    assert result["operation"] == "create" and result["tasks_state"] == "disabled"
+
+
+def test_review_10_the_request_is_bounded_like_a_draft(ic: TestClient) -> None:
+    response = ic.post(
+        "/api/documents/SEM-INT-002/impact",
+        json={"base_revision": revision(ic, "SEM-INT-002"), "proposed_content": "x" * (512 * 1024 + 1)},
+    )
+    # refused unread: the request model bounds the text like a draft, before it is parsed
+    assert response.status_code == 422 and response.json()["code"] != "impact_invalid_content"

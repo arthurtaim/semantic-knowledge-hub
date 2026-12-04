@@ -6,6 +6,7 @@ IMPACT_PREVIEW_ENABLED=false (applied where the router is included, app/main.py)
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -20,6 +21,7 @@ from app.services.impact import ImpactPreview, ImpactRequest, ImpactService, Tas
 from app.work.models import DocumentTaskRef
 from app.work.permissions import WorkAccessMode
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["documents"])
 DocumentId = Annotated[str, Path(min_length=1, max_length=128)]
 DraftId = Annotated[str, Path(min_length=1, max_length=64)]
@@ -36,19 +38,23 @@ def _service(container: Container) -> ImpactService:
 
 
 def _tasks(request: Request, container: Container, user: UserContext) -> TasksProvider:
-    """The document's tasks exactly as its «Задачи» back-links show them: only projects this reader may view."""
+    """The document's tasks exactly as its «Задачи» back-links show them: only projects this reader may view. For a
+    document that does not exist yet (`None`) nothing can link to it — only the state of the task system is said."""
 
-    async def provider(document_id: str) -> tuple[TasksState, list[DocumentTaskRef]]:
+    async def provider(document_id: str | None) -> tuple[TasksState, list[DocumentTaskRef]]:
         if container.work.gate.mode == WorkAccessMode.disabled:
             return "disabled", []
         if not container.policy.allows(user, Action.view_tasks):
             return "not_permitted", []
         try:
             principal = await work_principal(request, container, user)
+            if document_id is None:
+                return "available", []
             return "available", container.work.document_tasks(principal, document_id).items
         except ApiError as exc:
             if exc.status_code in (401, 403):
                 return "not_permitted", []
+            logger.warning("impact: tasks unavailable (%s)", exc.code)
             return "unavailable", []
 
     return provider
