@@ -1,0 +1,575 @@
+{
+ "_note": "Synthetic cross-language test vectors for skh-table/1 (docs/ADR_M12_STRUCTURED_TABLES.md). Read by backend/tests/test_structured_table.py and frontend/src/__tests__/structuredTable.test.ts; both implementations must give exactly these results.",
+ "synthetic": true,
+ "limits": {
+  "max_span": 20,
+  "max_rows": 200,
+  "max_columns": 20,
+  "max_grid_cells": 2000,
+  "max_text_chars": 1000,
+  "max_block_bytes": 65536
+ },
+ "valid": [
+  {
+   "name": "fixture_one_line",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}]}",
+   "canonical": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}"
+  },
+  {
+   "name": "canonical_is_a_fixed_point",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "canonical": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}"
+  },
+  {
+   "name": "pretty_printed_defaults_and_order",
+   "source": "{\n  \"cells\": [\n    {\"text\": \"D\", \"align\": \"right\", \"colspan\": 1, \"rowspan\": 1, \"c\": 1, \"r\": 1, \"id\": \"d\", \"header\": false},\n    {\"id\": \"c\", \"r\": 1, \"c\": 0, \"rowspan\": 1, \"colspan\": 1, \"text\": \"C\", \"align\": null},\n    {\"id\": \"b\", \"r\": 0, \"c\": 1, \"rowspan\": 1, \"colspan\": 1, \"header\": true, \"text\": \"B\"},\n    {\"id\": \"a\", \"r\": 0, \"c\": 0, \"rowspan\": 1, \"colspan\": 1, \"header\": true, \"text\": \"A\"}\n  ],\n  \"columns\": 2,\n  \"rows\": 2,\n  \"schema\": \"skh-table/1\"\n}\n",
+   "canonical": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}"
+  },
+  {
+   "name": "escapes_and_markup_are_data",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"x\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"say \\\"hi\\\" \\\\ <script>alert(1)</script> \\u0041 😀\"},{\"id\":\"y\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"[ссылка](javascript:alert(1))\"}]}",
+   "canonical": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[\n{\"id\":\"x\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"say \\\"hi\\\" \\\\ <script>alert(1)</script> A 😀\"},\n{\"id\":\"y\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"[ссылка](javascript:alert(1))\"}\n]}"
+  },
+  {
+   "name": "merged_from_round_trip",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"m2\",\"r\":0,\"c\":0,\"rowspan\":3,\"colspan\":2,\"text\":\"1 2 3 5 6\",\"merged_from\":[{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}]}\n]}",
+   "canonical": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"m2\",\"r\":0,\"c\":0,\"rowspan\":3,\"colspan\":2,\"text\":\"1 2 3 5 6\",\"merged_from\":[{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}]}\n]}"
+  }
+ ],
+ "invalid": [
+  {
+   "name": "not_json",
+   "source": "{not json",
+   "code": "json"
+  },
+  {
+   "name": "empty",
+   "source": "",
+   "code": "json"
+  },
+  {
+   "name": "duplicate_key",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "json"
+  },
+  {
+   "name": "float_number",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1.0,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "json"
+  },
+  {
+   "name": "exponent_number",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1e0,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "json"
+  },
+  {
+   "name": "nan",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":NaN,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "json"
+  },
+  {
+   "name": "array_top_level",
+   "source": "[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]",
+   "code": "schema"
+  },
+  {
+   "name": "wrong_schema",
+   "source": "{\"schema\":\"skh-table/2\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "schema"
+  },
+  {
+   "name": "unknown_top_field",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"_fixture_note\":\"x\"}",
+   "code": "unknown_field"
+  },
+  {
+   "name": "missing_cells",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1}",
+   "code": "missing_field"
+  },
+  {
+   "name": "rows_zero",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":0,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "size"
+  },
+  {
+   "name": "columns_21",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":21,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "size"
+  },
+  {
+   "name": "rows_string",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":\"1\",\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "size"
+  },
+  {
+   "name": "grid_too_big",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":200,\"columns\":20,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "size"
+  },
+  {
+   "name": "cells_empty",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[]}",
+   "code": "cells"
+  },
+  {
+   "name": "cells_not_list",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":{}}",
+   "code": "cells"
+  },
+  {
+   "name": "cell_not_object",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[\"a\"]}",
+   "code": "cells"
+  },
+  {
+   "name": "cell_missing_text",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1}]}",
+   "code": "missing_field"
+  },
+  {
+   "name": "cell_unknown_field",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"style\":\"color:red\",\"text\":\"x\"}]}",
+   "code": "unknown_field"
+  },
+  {
+   "name": "bad_id",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a b\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "id"
+  },
+  {
+   "name": "id_not_string",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":7,\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "id"
+  },
+  {
+   "name": "negative_row",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":-1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "position"
+  },
+  {
+   "name": "column_outside",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":5,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "position"
+  },
+  {
+   "name": "rowspan_zero",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":0,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "span"
+  },
+  {
+   "name": "colspan_21",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":20,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":21,\"text\":\"x\"}]}",
+   "code": "span"
+  },
+  {
+   "name": "rowspan_string",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":\"1\",\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "span"
+  },
+  {
+   "name": "rowspan_bool",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":true,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "span"
+  },
+  {
+   "name": "span_out_of_range",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "out_of_range"
+  },
+  {
+   "name": "text_control",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"a\\u0007b\"}]}",
+   "code": "text"
+  },
+  {
+   "name": "text_newline",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"a\\nb\"}]}",
+   "code": "text"
+  },
+  {
+   "name": "text_too_long",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя\"}]}",
+   "code": "text"
+  },
+  {
+   "name": "text_not_string",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":5}]}",
+   "code": "text"
+  },
+  {
+   "name": "lone_surrogate",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"\\ud800\"}]}",
+   "code": "text"
+  },
+  {
+   "name": "header_not_bool",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":1,\"text\":\"x\"}]}",
+   "code": "header"
+  },
+  {
+   "name": "align_justify",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"align\":\"justify\",\"text\":\"x\"}]}",
+   "code": "align"
+  },
+  {
+   "name": "duplicate_id",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"a\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "duplicate_id"
+  },
+  {
+   "name": "overlap",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "overlap"
+  },
+  {
+   "name": "hole",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "hole"
+  },
+  {
+   "name": "merged_from_one",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_not_list",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":{},\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_nested",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"merged_from\":[],\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_outside",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"},{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_hole",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":3,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":3,\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_overlap",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
+   "code": "merged_from"
+  },
+  {
+   "name": "merged_from_duplicate_id",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":2,\"cells\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"merged_from\":[{\"id\":\"m\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}],\"text\":\"x\"}]}",
+   "code": "duplicate_id"
+  }
+ ],
+ "operations": [
+  {
+   "name": "merge_header_pair",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"m1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"A B\",\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"}]},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}"
+  },
+  {
+   "name": "merge_ids_in_any_order",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "b",
+      "a"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"m1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"A B\",\"merged_from\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"}]},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}"
+  },
+  {
+   "name": "merge_body_pair_keeps_original_align",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "c",
+      "d"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"m1\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":2,\"text\":\"C D\",\"merged_from\":[{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}]}\n]}"
+  },
+  {
+   "name": "merge_then_unmerge_restores",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "op": "unmerge",
+     "id": "m1"
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}"
+  },
+  {
+   "name": "merge_mixed_header",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a",
+      "c"
+     ]
+    }
+   ],
+   "error": "mixed_header"
+  },
+  {
+   "name": "merge_not_rectangular",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a",
+      "d"
+     ]
+    }
+   ],
+   "error": "not_rectangular"
+  },
+  {
+   "name": "merge_one_cell",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a"
+     ]
+    }
+   ],
+   "error": "need_two"
+  },
+  {
+   "name": "merge_unknown_cell",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":2,\"columns\":2,\"cells\":[\n{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"A\"},\n{\"id\":\"b\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"B\"},\n{\"id\":\"c\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"C\"},\n{\"id\":\"d\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"align\":\"right\",\"text\":\"D\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "a",
+      "zz"
+     ]
+    }
+   ],
+   "error": "unknown_cell"
+  },
+  {
+   "name": "merge_block_skips_empty_text",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "q",
+      "s",
+      "t"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"m1\",\"r\":0,\"c\":0,\"rowspan\":2,\"colspan\":2,\"text\":\"1 2 3\",\"merged_from\":[{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"}]},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}"
+  },
+  {
+   "name": "merge_l_shape",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "s",
+      "t"
+     ]
+    }
+   ],
+   "error": "not_rectangular"
+  },
+  {
+   "name": "merge_merged_flattens",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "q",
+      "s",
+      "t"
+     ]
+    },
+    {
+     "op": "merge",
+     "ids": [
+      "m1",
+      "u",
+      "v"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"m2\",\"r\":0,\"c\":0,\"rowspan\":3,\"colspan\":2,\"text\":\"1 2 3 5 6\",\"merged_from\":[{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}]}\n]}"
+  },
+  {
+   "name": "merge_merged_then_unmerge_restores_leaves",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "q",
+      "s",
+      "t"
+     ]
+    },
+    {
+     "op": "merge",
+     "ids": [
+      "m1",
+      "u",
+      "v"
+     ]
+    },
+    {
+     "op": "unmerge",
+     "id": "m2"
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}"
+  },
+  {
+   "name": "edited_then_unmerge_restores_originals",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "q",
+      "s",
+      "t"
+     ]
+    },
+    {
+     "op": "set_text",
+     "id": "m1",
+     "text": "новый текст"
+    },
+    {
+     "op": "unmerge",
+     "id": "m1"
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}"
+  },
+  {
+   "name": "edited_then_unmerge_keep_text",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"1\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"2\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"3\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "p",
+      "q",
+      "s",
+      "t"
+     ]
+    },
+    {
+     "op": "set_text",
+     "id": "m1",
+     "text": "новый текст"
+    },
+    {
+     "op": "unmerge",
+     "id": "m1",
+     "keep_text": true
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":2,\"cells\":[\n{\"id\":\"p\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"новый текст\"},\n{\"id\":\"q\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"s\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"t\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"u\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"5\"},\n{\"id\":\"v\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"6\"}\n]}"
+  },
+  {
+   "name": "unmerge_rowspan_without_originals",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "steps": [
+    {
+     "op": "unmerge",
+     "id": "a"
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"c1\",\"r\":2,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}"
+  },
+  {
+   "name": "unmerge_header_colspan_without_originals",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "steps": [
+    {
+     "op": "unmerge",
+     "id": "h1"
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"c1\",\"r\":0,\"c\":1,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}"
+  },
+  {
+   "name": "merge_column_pair_next_to_rowspan",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "steps": [
+    {
+     "op": "merge",
+     "ids": [
+      "b",
+      "d"
+     ]
+    }
+   ],
+   "result": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"m1\",\"r\":1,\"c\":1,\"rowspan\":2,\"colspan\":1,\"text\":\"Частота Идентификатор\",\"merged_from\":[{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"}]},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}"
+  },
+  {
+   "name": "unmerge_plain_cell",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "steps": [
+    {
+     "op": "unmerge",
+     "id": "b"
+    }
+   ],
+   "error": "not_merged"
+  },
+  {
+   "name": "unmerge_unknown_cell",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":3,\"columns\":3,\"cells\":[\n{\"id\":\"h1\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":2,\"header\":true,\"text\":\"Параметр\"},\n{\"id\":\"h2\",\"r\":0,\"c\":2,\"rowspan\":1,\"colspan\":1,\"header\":true,\"text\":\"Значение\"},\n{\"id\":\"a\",\"r\":1,\"c\":0,\"rowspan\":2,\"colspan\":1,\"text\":\"Модуль A\"},\n{\"id\":\"b\",\"r\":1,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Частота\"},\n{\"id\":\"c\",\"r\":1,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"Ежедневно\"},\n{\"id\":\"d\",\"r\":2,\"c\":1,\"rowspan\":1,\"colspan\":1,\"text\":\"Идентификатор\"},\n{\"id\":\"e\",\"r\":2,\"c\":2,\"rowspan\":1,\"colspan\":1,\"text\":\"process_id\"}\n]}",
+   "steps": [
+    {
+     "op": "unmerge",
+     "id": "zz"
+    }
+   ],
+   "error": "unknown_cell"
+  }
+ ]
+}
