@@ -232,6 +232,23 @@ describe("flag on: the structured editor", () => {
     expect(cell(/^Строка 3, столбец 2: пусто$/)).toBeInTheDocument();
   });
 
+  it("a table the server would refuse is not written: «Обновить таблицу» is disabled and says why (G4 review F2)", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={DOC} />);
+    await openAt("Модуль A", user);
+    await user.click(cell(/^Строка 2, столбец 3:/));
+    const field = within(dialog()).getByRole("textbox", { name: /Текст ячейки/ });
+    await user.clear(field);
+    await user.click(field);
+    await user.paste("x".repeat(1001));
+    const apply = button("Обновить таблицу");
+    expect(apply).toBeDisabled();
+    expect(description(apply)).toMatch(/длиннее 1000 символов/);
+    await user.click(button("Отменить"));
+    await user.click(button("Отменить"));
+    expect(button("Обновить таблицу")).toBeEnabled();
+  });
+
   it("«Отмена» leaves the text untouched", async () => {
     const user = userEvent.setup();
     render(<Harness initial={DOC} />);

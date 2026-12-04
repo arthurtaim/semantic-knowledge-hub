@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent
 import {
   appendColumn,
   appendRow,
+  blockProblem,
   mergeCells,
   mergedTextEdited,
   ownerAt,
@@ -111,6 +112,8 @@ export function StructuredTableDialog({ initial, existing, conversion = null, on
   const currentCell = useRef<HTMLTableCellElement>(null);
   const textId = useId();
   const noteId = useId();
+  const applyHintId = useId();
+  const sizeHintId = useId();
   const mergeHintId = useId();
   const unmergeHintId = useId();
 
@@ -130,6 +133,16 @@ export function StructuredTableDialog({ initial, existing, conversion = null, on
   const isMerged = active.rowspan > 1 || active.colspan > 1;
   const canUnmerge = single && isMerged;
   const edited = canUnmerge && mergedTextEdited(active);
+  // the editor never writes a block the server would refuse (64 KB, 1000 characters per cell, …): each is checked first
+  const problem = blockProblem(table);
+  const addRow = appendRow(table);
+  const addColumn = appendColumn(table);
+  const sizeHint = [
+    addRow.ok ? "" : `Добавить строку нельзя: ${addRow.message}`,
+    addColumn.ok ? "" : `Добавить столбец нельзя: ${addColumn.message}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   useEffect(() => {
     if (!focusCell) return;
@@ -272,7 +285,13 @@ export function StructuredTableDialog({ initial, existing, conversion = null, on
               Преобразовать
             </button>
           ) : (
-            <button type="button" className={buttonClass("primary")} onClick={() => onApply(table)}>
+            <button
+              type="button"
+              className={buttonClass("primary")}
+              disabled={problem !== null}
+              aria-describedby={problem ? applyHintId : undefined}
+              onClick={() => onApply(table)}
+            >
               {applyLabel}
             </button>
           )}
@@ -348,14 +367,18 @@ export function StructuredTableDialog({ initial, existing, conversion = null, on
                 <button
                   type="button"
                   className={buttonClass("secondary", "sm")}
-                  onClick={() => run(appendRow(table), { r: table.rows, c: clampedFocus.c })}
+                  disabled={!addRow.ok}
+                  aria-describedby={addRow.ok ? undefined : sizeHintId}
+                  onClick={() => run(addRow, { r: table.rows, c: clampedFocus.c })}
                 >
                   Строка в конец
                 </button>
                 <button
                   type="button"
                   className={buttonClass("secondary", "sm")}
-                  onClick={() => run(appendColumn(table), { r: clampedFocus.r, c: table.columns })}
+                  disabled={!addColumn.ok}
+                  aria-describedby={addColumn.ok ? undefined : sizeHintId}
+                  onClick={() => run(addColumn, { r: clampedFocus.r, c: table.columns })}
                 >
                   Столбец в конец
                 </button>
@@ -365,6 +388,16 @@ export function StructuredTableDialog({ initial, existing, conversion = null, on
               <p id={mergeHintId} className={merge.ok ? "structured-editor__hint" : "structured-editor__hint muted"}>
                 {mergeHint}
               </p>
+              {sizeHint ? (
+                <p id={sizeHintId} className="structured-editor__hint muted">
+                  {sizeHint}
+                </p>
+              ) : null}
+              {problem ? (
+                <p id={applyHintId} className="structured-editor__hint structured-editor__hint--warning">
+                  «{applyLabel}» недоступно: {problem} Исправьте таблицу или отмените последнее действие.
+                </p>
+              ) : null}
               <p
                 id={unmergeHintId}
                 className={edited ? "structured-editor__hint structured-editor__hint--warning" : canUnmerge ? "structured-editor__hint" : "structured-editor__hint muted"}
