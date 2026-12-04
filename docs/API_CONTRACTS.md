@@ -1210,7 +1210,7 @@ server before a finding is shown.
 ## Implemented contract (v0.19, M12-G5 decision history — `docs/DECISION_HISTORY.md`)
 
 Additive and read-only; `DECISION_HISTORY_ENABLED=false` answers `503 feature_disabled`. (v0.17 is M12-G2, v0.18 is
-reserved for M12-G3; the numbers follow the recommended merge order.)
+M12-G3; the numbers follow the recommended merge order.)
 
 **`GET /api/documents/{id}/decisions`** (`read_knowledge`) → `DecisionHistory {mode: "read_only", algorithm:
 "decision_history/1", document_id, document_title, document_status, document_type, source, revision, generation,

@@ -3673,6 +3673,8 @@ export interface QualityReviewRun {
   base_revision?: string;
   mode: QualityRequestedMode;
   scope: QualityScope;
+}
+
 // --- M12-G5 «История решений» (docs/DECISION_HISTORY.md) ---------------------------------------------------------
 
 export type DecisionEventKind = "document_declared" | "supersedes" | "superseded_by" | "related_decision";
