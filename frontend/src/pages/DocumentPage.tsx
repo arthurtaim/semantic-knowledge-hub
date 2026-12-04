@@ -52,15 +52,17 @@ import { useSession } from "../lib/session";
 import { useDocumentTree } from "../lib/useDocumentTree";
 import { readPreference, writePreference } from "../lib/storage";
 import { onTabListKeyDown } from "../lib/tabs";
+import { QualityReviewSection } from "../components/QualityReviewSection";
 import { useAsync } from "../lib/useAsync";
 
-/** The four segments of a document (docs/ui-v2/specs/03_SCREENS.md §3). */
-export type DocumentView = "text" | "links" | "history" | "raw";
+/** The segments of a document (docs/ui-v2/specs/03_SCREENS.md §3; «Проверка качества» — M12-G3, behind its feature). */
+export type DocumentView = "text" | "links" | "history" | "quality" | "raw";
 
 const VIEWS: { value: DocumentView; label: string }[] = [
   { value: "text", label: "Текст" },
   { value: "links", label: "Связи" },
   { value: "history", label: "История" },
+  { value: "quality", label: "Проверка качества" },
   { value: "raw", label: "Markdown" },
 ];
 
@@ -70,6 +72,7 @@ const VIEW_BY_HASH: Record<string, DocumentView> = {
   publication: "history",
   "doc-history": "history",
   "doc-raw": "raw",
+  "doc-quality": "quality",
 };
 
 function viewForHash(hash: string): DocumentView {
@@ -344,6 +347,7 @@ function DocumentBody({
   const session = useSession();
   const aiMode = session?.features.ai_mode;
   // M6: the document's tasks (back-links of task ↔ document links) when the work module is on.
+  const qualityOn = Boolean(session?.features.quality_review);
   const workOn = Boolean(session?.features.work_management) && session?.features.work_management !== "disabled";
   const aiOff = aiMode === "disabled";
   // The assistant panel, its ⌘J and the selection bar exist only when the assistant can be asked.
@@ -644,7 +648,7 @@ function DocumentBody({
           ) : null}
 
           <div className="tabs doc-tabs" role="tablist" aria-label="Представление документа" onKeyDown={onTabListKeyDown}>
-            {VIEWS.map((option) => (
+            {VIEWS.filter((option) => option.value !== "quality" || qualityOn).map((option) => (
               <button
                 key={option.value}
                 type="button"
@@ -696,6 +700,8 @@ function DocumentBody({
               />
             ) : view === "history" ? (
               <DocumentHistory doc={doc} proposals={proposals.items} publication={publication} />
+            ) : view === "quality" && qualityOn ? (
+              <QualityReviewSection target={{ kind: "document", id: doc.id, revision: doc.revision }} />
             ) : (
               <pre className="raw-source" id="doc-raw">
                 <code>{doc.raw}</code>
