@@ -1086,7 +1086,9 @@ A draft of a NEW document saves its level with the draft itself (`PUT /api/draft
 second proposal. Tests: `backend/tests/test_document_importance*.py`, `frontend/src/__tests__/importance.test.tsx`,
 `frontend/e2e/importance.spec.ts`.
 
-## Implemented contract (v0.16, M12-G4 tables with merged cells — `docs/ADR_M12_STRUCTURED_TABLES.md`)
+## Implemented contract (v0.20, M12-G4 tables with merged cells — `docs/ADR_M12_STRUCTURED_TABLES.md`)
+
+(The number follows the recommended merge order G1 v0.16 → G2 v0.17 → G3 v0.18 → G5 v0.19 → G4 v0.20.)
 
 No new route, request field or response field except the session flag. Everything below is additive. Format: a
 fenced block ```` ```skh-table ```` with one JSON object `skh-table/1`, see `docs/DOCUMENT_SCHEMA.md` «Body format».
