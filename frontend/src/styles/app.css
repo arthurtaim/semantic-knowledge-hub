@@ -6490,6 +6490,145 @@ a.fact-item__title:hover {
   font-size: var(--fs-small);
 }
 
+/* «Влияние изменений» (M12-G2): a read-only preview under the diff. Amber marks only what may need a review. */
+.impact__controls {
+  align-items: center;
+}
+
+.impact__depth {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.impact__summary {
+  margin-top: var(--space-4);
+}
+
+.impact__group {
+  margin-top: var(--space-5);
+}
+
+.impact__group > h3 {
+  margin-bottom: var(--space-2);
+}
+
+.impact__changes,
+.impact__items,
+.impact__tasks,
+.impact__warnings {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.impact-change,
+.impact-item {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.impact-change__title {
+  margin: 0;
+}
+
+.impact-change__text {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+}
+
+.impact-change__text > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.impact-change__text dt {
+  color: var(--text-secondary);
+}
+
+.impact-change__text dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.impact-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.impact-item__meta {
+  font-size: var(--fs-small);
+}
+
+.impact-label {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  font-size: var(--fs-small);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+}
+
+.impact-label--may_require_review {
+  background: var(--demo-bg);
+  color: var(--demo-text);
+  border-color: transparent;
+}
+
+.impact-item__why {
+  margin: var(--space-2) 0 0;
+}
+
+.impact-item__why-term {
+  color: var(--text-secondary);
+}
+
+.impact-item__quotes {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+}
+
+.impact-item__quotes blockquote {
+  display: inline;
+  margin: 0;
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--demo-dot);
+}
+
+.impact-item__evidence {
+  margin-top: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.impact-item__evidence ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2rem;
+}
+
+.impact-item__excerpt {
+  display: block;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.impact__tasks li {
+  padding: var(--space-1) 0;
+}
+
+.impact__footer {
+  margin-top: var(--space-4);
+  font-size: var(--fs-small);
+}
+
 /* Action rail: the next step, editing, then destructive actions behind a rule. Ruled, not boxed. */
 .proposal__rail > section:first-child {
   margin-top: var(--space-6);
