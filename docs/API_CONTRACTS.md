@@ -1085,3 +1085,48 @@ AI-created drafts (`draft_from_prompt`, chat skills) never get a level; an AI pr
 A draft of a NEW document saves its level with the draft itself (`PUT /api/drafts/{id}` `metadata.importance`) — no
 second proposal. Tests: `backend/tests/test_document_importance*.py`, `frontend/src/__tests__/importance.test.tsx`,
 `frontend/e2e/importance.spec.ts`.
+
+## Implemented contract (v0.16, M12-G4 tables with merged cells — `docs/ADR_M12_STRUCTURED_TABLES.md`)
+
+No new route, request field or response field except the session flag. Everything below is additive. Format: a
+fenced block ```` ```skh-table ```` with one JSON object `skh-table/1`, see `docs/DOCUMENT_SCHEMA.md` «Body format».
+
+**Session.** `GET /api/session` → `features.structured_tables: bool` — `STRUCTURED_TABLES_ENABLED`, default `false`.
+A client treats an absent field as `false` (older backends). The UI offers conversion and merge / unmerge only when it
+is `true`.
+
+**Rendered HTML** (`DocumentDetail.content_html`, `POST /api/authoring/check` → `preview_html`, the import and M8
+item previews; template previews in Template Hub / Template Studio always show the block as code):
+- flag off — byte for byte what it was before: the block is `<pre><code class="language-skh-table">…`;
+- flag on — a valid block is `<table><tbody><tr><th|td rowspan? colspan? class="md-align-left|center|right"?>…`.
+  `rowspan` / `colspan` appear only for values 2…20, and the sanitizer drops any other value. The cell text is inline
+  Markdown rendered without raw HTML. `merged_from` is never rendered;
+- flag on, invalid block — `<p><span class="md-table-error">Таблица skh-table № N не показана: <причина> Исходный блок
+  — ниже.</span></p>` followed by the code block.
+
+**Validation** (independent of the flag). An invalid block is a `ValidationIssue`:
+`{code: "structured_table_invalid", severity: "error", field: "body", message: "Таблица skh-table № N: <причина>"}`.
+The reason names the cell and its position. It appears in:
+- `ProposalDetail.validation` (`can_mark_ready: false`);
+- `POST /api/drafts/{id}/mark-ready` and `…/submit` → `422 validation_failed`;
+- `POST /api/authoring/check` (`error_count`);
+- M8 item diagnostics;
+- the knowledge snapshot's load issues (`GET /api/knowledge/issues`) — the error is load-tolerated, the document stays
+  visible.
+
+Drafts store the text exactly as sent; nothing is repaired or rewritten.
+
+**Sections, search, assistant** (independent of the flag):
+- `DocumentDetail.sections[].text`, excerpts, citations and the FTS index contain the cell texts in reading order;
+- the JSON keys, positions and `merged_from` are never indexed;
+- `section_blocks` returns the table as a grid.
+
+**Confluence publication** (`PublicationJobDetail` storage and issues):
+- flag off — the code macro, as before;
+- flag on — `<table><tbody><tr><th|td rowspan colspan>…` with the same spans as the app;
+- an invalid block is the publication issue `structured_table_invalid` (severity `error`), and publication is blocked;
+- raw HTML in a cell is the warning `raw_html_as_text`;
+- a `javascript:` link in a cell is `unsafe_link` (an error), as anywhere else.
+
+Tests: `backend/tests/test_structured_table*.py`, `frontend/src/__tests__/structuredTable*.test.ts(x)`,
+`frontend/e2e/structuredTables.spec.ts`.

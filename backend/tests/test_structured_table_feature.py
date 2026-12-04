@@ -173,6 +173,20 @@ def test_bulk_import_keeps_the_structured_block_intact(client_factory: Callable[
     assert not [i for i in stored["validation"] if i["severity"] == "error"]
 
 
+def test_bulk_import_names_an_invalid_block_in_the_item_diagnostics(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    client = client_factory(structured_tables_enabled=True)
+    broken = IMPORTED.replace('"rowspan":2', '"rowspan":0')
+    batch = batch_of(client, {"tables/DEMO-IMP-TBL-1.md": broken})
+    item = by_path(batch)["tables/DEMO-IMP-TBL-1.md"]
+    detail = client.get(f"/api/onboarding/batches/{batch['batch_id']}/items/{item['item_id']}").json()
+    found = [d for d in detail["diagnostics"] if d["code"] == "structured_table_invalid"]
+    assert len(found) == 1 and found[0]["severity"] == "error", detail["diagnostics"]
+    assert "rowspan" in found[0]["message"] and "от 1 до 20" in found[0]["message"]
+    assert "<table" not in detail["preview_html"] and "не показана" in detail["preview_html"]
+
+
 # --- M12-G4-07: GitLab test double round-trip ------------------------------------------------------------------------
 @pytest.fixture
 def gitlab_tables(
