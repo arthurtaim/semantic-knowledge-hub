@@ -44,6 +44,7 @@
 | [DOCUMENT_SCHEMA.md](DOCUMENT_SCHEMA.md) | Схема документа: поля, статусы, жизненный цикл |
 | [METADATA_AND_LINKS.md](METADATA_AND_LINKS.md) | Метаданные без YAML, WikiLinks, обратные ссылки |
 | [DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md) | M12-G1 «Актуальность»: сроки проверки по уровню важности, «Требует проверки», «Подтвердить актуальность» через MR |
+| [DECISION_HISTORY.md](DECISION_HISTORY.md) | M12-G5 «История решений»: MR текущей ревизии только при точном совпадении, ADR и явные замены `supersedes`, «неизвестно» вместо догадок |
 | [DOCUMENT_TABLES.md](DOCUMENT_TABLES.md) | Таблицы в документах: редактор таблиц, выравнивание столбцов, решение по объединённым ячейкам |
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Шаблоны и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |

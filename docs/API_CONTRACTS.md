@@ -1119,3 +1119,28 @@ Errors: `409 revision_conflict` (`details.current_revision`), `409 freshness_pol
 the date counts only after the MR is merged and synced.
 
 **Session.** `SessionResponse.features.freshness: bool`.
+
+## Implemented contract (v0.19, M12-G5 decision history — `docs/DECISION_HISTORY.md`)
+
+Additive and read-only; `DECISION_HISTORY_ENABLED=false` answers `503 feature_disabled`. (v0.17 is M12-G2, v0.18 is
+reserved for M12-G3; the numbers follow the recommended merge order.)
+
+**`GET /api/documents/{id}/decisions`** (`read_knowledge`) → `DecisionHistory {mode: "read_only", algorithm:
+"decision_history/1", document_id, document_title, document_status, document_type, source, revision, generation,
+source_stale, current_revision, events[], summary {decisions, supersedes, superseded_by}, notes[], warnings[]}`. A
+hidden or missing document is `404 document_not_found` alike.
+
+`current_revision: RevisionAttribution {revision, revision_date (the commit date for source gitlab, else null), state
+(verified_merge_request | not_verified), merge_request_url, proposal_id, proposed_by (the SKH author of the proposal),
+approved_by (always null — the GitLab merger is not known), merge_synced_at (when SKH recorded the merge), note}` —
+`verified_merge_request` only by the strict match `ProposalService.merged_approvals` (exactly one merged draft
+recorded exactly this revision, its text equals the revision's text, the reader may read the draft); otherwise every
+MR field is null.
+
+`events[]: DecisionEvent {kind (document_declared | supersedes | superseded_by | related_decision), document
+{id, title, status, type, revision, app_path}, direction (self | outgoing | incoming), links[] {direction, relation,
+via[] (inline | related_ids | typed), lines[], excerpts[]}, supersedes_confirmed (true only for an explicit typed
+supersedes), merge_request_url (the strict MR of the event document's current revision or null), proposed_by, why}` —
+from the reader's snapshot only; `related_ids` and WikiLinks are never a replacement.
+
+**Session.** `SessionResponse.features.decision_history: bool`.
