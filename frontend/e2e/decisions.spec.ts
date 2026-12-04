@@ -73,7 +73,7 @@ test("@gitlab decisions: verified MR, «неизвестно» for the merger, t
   await page.goto(`/documents/${integration}`);
   await page.getByRole("tab", { name: "История" }).click();
   const section = page.getByRole("region", { name: "История решений" });
-  const current = section.getByRole("region", { name: "Текущая ревизия" });
+  const current = section.getByRole("region", { name: "MR текущей ревизии" });
   await expect(current.getByRole("link", { name: "Открыть MR" })).toHaveAttribute("href", mrUrl);
   await expect(current.getByText("неизвестно")).toBeVisible();
   const decisions = section.getByRole("region", { name: "Связанные решения (ADR)" });
