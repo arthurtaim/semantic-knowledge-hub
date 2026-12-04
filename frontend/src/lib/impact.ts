@@ -1,5 +1,5 @@
 import type { ImpactChange, ImpactEvidence, ImpactEvidenceKind, ImpactLabel, ImpactPreview } from "../api/types";
-import { ENTITY_STATUS_LABEL } from "./entityGraph";
+import { ENTITY_KIND_LABEL, ENTITY_STATUS_LABEL, PREDICATE_LABEL } from "./entityGraph";
 import { pluralRu, shortRevision } from "./labels";
 
 /*
@@ -41,14 +41,24 @@ export function impactSummary(summary: ImpactPreview["summary"]): string {
 export function evidenceText(evidence: ImpactEvidence): string {
   let kind = EVIDENCE_LABEL[evidence.kind];
   if (evidence.kind === "typed_relation" && evidence.relation) kind += ` «${evidence.relation}»`;
-  if (evidence.kind === "entity_reference" && evidence.relation) kind += ` «${evidence.relation}»`;
+  if (evidence.kind === "entity_reference" && evidence.relation) kind += ` «${predicate(evidence.relation)}»`;
   const where = evidence.line ? `строка ${evidence.line}` : evidence.field;
   return `${kind}, ${where} · ${evidence.source_document_id}, ревизия ${shortRevision(evidence.source_revision)}`;
 }
 
-function entityStatus(status: string | null | undefined): string {
+export function entityStatus(status: string | null | undefined): string {
   if (!status) return "—";
   return ENTITY_STATUS_LABEL[status as keyof typeof ENTITY_STATUS_LABEL] ?? status;
+}
+
+export function entityKind(kind: string | null | undefined): string {
+  if (!kind) return "—";
+  return ENTITY_KIND_LABEL[kind as keyof typeof ENTITY_KIND_LABEL] ?? kind;
+}
+
+function predicate(value: string | null | undefined): string {
+  if (!value) return "—";
+  return PREDICATE_LABEL[value] ?? value;
 }
 
 function target(change: ImpactChange): string {
@@ -59,7 +69,7 @@ function target(change: ImpactChange): string {
 /** The title of a structural change (and, for text, its section; the text itself is shown as «Было / Стало»). */
 export function describeChange(change: ImpactChange): { title: string } {
   const via = change.via ? VIA_LABEL[change.via] : "";
-  const triple = `${change.subject} ${change.predicate} ${change.object}`;
+  const triple = `${change.subject} ${predicate(change.predicate)} ${change.object}`;
   const name = `«${change.name ?? change.entity_id}»`;
   switch (change.kind) {
     case "text_change":
@@ -71,7 +81,7 @@ export function describeChange(change: ImpactChange): { title: string } {
     case "field_changed":
       return { title: `Поле «${change.field}»: ${change.before ?? "—"} → ${change.after ?? "—"}` };
     case "entity_added":
-      return { title: `Новая сущность ${name} (${change.entity_kind})` };
+      return { title: `Новая сущность ${name} (${entityKind(change.entity_kind)})` };
     case "entity_removed":
       return { title: `Сущность ${name} исчезнет из графа` };
     case "entity_changed":

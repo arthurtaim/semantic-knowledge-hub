@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { ImpactAffectedItem, ImpactChange, ImpactPreview, SessionResponse } from "../api/types";
-import { describeChange, IMPACT_COPY, impactSummary } from "../lib/impact";
+import { describeChange, evidenceText, IMPACT_COPY, impactSummary } from "../lib/impact";
 import { ProposalDetailPage } from "../pages/ProposalDetailPage";
 import { proposal, session } from "./fixtures";
 import { mockApi, renderRoutes } from "./helpers";
@@ -138,7 +138,28 @@ describe("lib/impact", () => {
     expect(describeChange(change({ kind: "field_changed", field: "importance", before: "t2", after: "t1" })).title).toBe("Поле «importance»: t2 → t1");
     expect(
       describeChange(change({ kind: "entity_relation_source_removed", subject: "INT-A", predicate: "reads_from", object: "SYS-B", remaining_sources: ["DOC-2"] })).title,
-    ).toBe("Связь INT-A reads_from SYS-B остаётся: подтверждена также в DOC-2");
+    ).toBe("Связь INT-A читает из SYS-B остаётся: подтверждена также в DOC-2");
+  });
+
+  it("names entity kinds, predicates and statuses in Russian, never the raw identifiers", () => {
+    expect(describeChange(change({ kind: "entity_added", entity_id: "ent:integration:INT-A", entity_kind: "integration", name: "Поток" })).title).toBe(
+      "Новая сущность «Поток» (Интеграция)",
+    );
+    expect(describeChange(change({ kind: "entity_relation_removed", subject: "INT-A", predicate: "writes_to", object: "DS-B" })).title).toBe(
+      "Связь INT-A записывает в DS-B исчезнет из графа",
+    );
+    expect(
+      evidenceText({
+        kind: "entity_reference",
+        source_document_id: "DOC-2",
+        source_revision: "sha256:doc2000000000000",
+        field: "entity_relations[0]",
+        location: "entity_relations[0]",
+        relation: "reads_from",
+        line: null,
+        excerpt: null,
+      }),
+    ).toBe("Объявление связи сущностей «читает из», entity_relations[0] · DOC-2, ревизия sha256:doc20000");
   });
 });
 
@@ -189,6 +210,45 @@ describe("«Посмотреть влияние» on a change proposal", () => {
     await userEvent.click(within(section).getByRole("button", { name: "Посмотреть влияние" }));
     await within(section).findByText(/Изменение может затронуть/);
     expect(calls.filter((c) => c.url.includes("/impact")).map((c) => c.url)).toEqual([`/api/drafts/${ID}/impact?depth=2`]);
+  });
+
+  it("shows an entity with its kind and status in Russian", async () => {
+    const entity: ImpactAffectedItem = {
+      ...DATA,
+      kind: "entity",
+      id: "ent:integration:INT-A",
+      title: "Поток A",
+      status: "declared",
+      type: "integration",
+      revision: null,
+      evidence_kind: "entity_declaration",
+      label: "may_require_review",
+      why: "Сущность объявлена только в этом документе: после изменения её не будет в графе.",
+      app_path: "/graph/entities?entity=ent%3Aintegration%3AINT-A",
+    };
+    mockApi([
+      { path: `/api/drafts/${ID}`, body: proposal() },
+      { path: `/api/drafts/${ID}/impact`, body: { ...PREVIEW, potentially_affected: [entity] } },
+    ]);
+    renderRoutes(`/proposals/${ID}`, ROUTES, on);
+    const section = await screen.findByRole("region", { name: "Влияние изменений" });
+    await userEvent.click(within(section).getByRole("button", { name: "Посмотреть влияние" }));
+    expect(await within(section).findByText(/сущность · Интеграция · Объявлено, не утверждено/)).toBeInTheDocument();
+    expect(within(section).queryByText(/· integration|declared/)).toBeNull(); // the id itself stays as written
+  });
+
+  it("a changed depth drops the shown result: no preview of the other depth stays on screen", async () => {
+    mockApi([
+      { path: `/api/drafts/${ID}`, body: proposal() },
+      { path: `/api/drafts/${ID}/impact`, body: PREVIEW },
+    ]);
+    renderRoutes(`/proposals/${ID}`, ROUTES, on);
+    const section = await screen.findByRole("region", { name: "Влияние изменений" });
+    await userEvent.click(within(section).getByRole("button", { name: "Посмотреть влияние" }));
+    await within(section).findByText(/Изменение может затронуть/);
+    await userEvent.click(within(section).getByRole("checkbox", { name: /вторые связи/ }));
+    expect(within(section).queryByText(/Изменение может затронуть/)).toBeNull();
+    expect(within(section).getByRole("button", { name: "Посмотреть влияние" })).toBeInTheDocument();
   });
 
   it("a moved document is named; nothing stale is shown", async () => {

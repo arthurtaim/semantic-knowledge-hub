@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type { ImpactAffectedItem, ImpactChange, ImpactPreview } from "../api/types";
-import { describeChange, evidenceText, IMPACT_COPY, IMPACT_LABEL, IMPACT_READ_ONLY, impactSummary } from "../lib/impact";
+import { describeChange, entityKind, entityStatus, evidenceText, IMPACT_COPY, IMPACT_LABEL, IMPACT_READ_ONLY, impactSummary } from "../lib/impact";
 import { shortRevision, STATUS_LABEL } from "../lib/labels";
 import { ErrorState, Loading, Notice } from "./Feedback";
 import { Button } from "./ui/Button";
@@ -36,7 +36,10 @@ function ChangeRow({ change }: { change: ImpactChange }) {
 }
 
 function ItemRow({ item }: { item: ImpactAffectedItem }) {
-  const status = item.kind === "document" ? (STATUS_LABEL[item.status as keyof typeof STATUS_LABEL] ?? item.status) : item.status;
+  const status =
+    item.kind === "document"
+      ? (STATUS_LABEL[item.status as keyof typeof STATUS_LABEL] ?? item.status)
+      : `сущность · ${entityKind(item.type)} · ${entityStatus(item.status)}`;
   return (
     <li className={`impact-item impact-item--${item.label}`}>
       <div className="impact-item__head">
@@ -45,7 +48,7 @@ function ItemRow({ item }: { item: ImpactAffectedItem }) {
           <code className="doc-id">{item.id}</code> {item.title}
         </Link>
         <span className="muted impact-item__meta">
-          {item.kind === "entity" ? `сущность · ${item.type}` : status}
+          {status}
           {item.revision ? ` · текущая ревизия ${shortRevision(item.revision)}` : ""}
           {item.depth === 2 && item.via ? ` · через ${item.via}` : ""}
         </span>
@@ -166,6 +169,13 @@ export function ImpactSection({ draftId }: { draftId: string }) {
   const [preview, setPreview] = useState<ImpactPreview | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
+  /** A result of the other depth is not this depth's: it is dropped, the person asks again. */
+  function changeDepth(next: boolean) {
+    setDeep(next);
+    setPreview(null);
+    setError(null);
+  }
+
   async function load() {
     setLoading(true);
     setError(null);
@@ -191,7 +201,7 @@ export function ImpactSection({ draftId }: { draftId: string }) {
           {preview ? "Обновить" : "Посмотреть влияние"}
         </Button>
         <label className="impact__depth">
-          <input type="checkbox" checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={loading} /> Показать и
+          <input type="checkbox" checked={deep} onChange={(event) => changeDepth(event.target.checked)} disabled={loading} /> Показать и
           вторые связи (глубина 2)
         </label>
       </div>
