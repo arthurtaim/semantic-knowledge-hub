@@ -96,10 +96,15 @@ class _Reverse:
     by_target: dict[str, dict[str, dict[str, list[tuple[str, int | None]]]]] = field(default_factory=dict)
 
 
-def unresolved_links(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[UnresolvedLink]:
-    """The WikiLinks of `doc` that do not resolve in the READER's snapshot. A hidden target is exactly a missing one."""
+def unresolved_links(
+    snapshot: KnowledgeSnapshot, doc: DocumentRecord, limit: int | None = None
+) -> list[UnresolvedLink]:
+    """The WikiLinks of `doc` that do not resolve in the READER's snapshot. A hidden target is exactly a missing one.
+    `limit` stops after that many (a caller that shows only the first ones need not resolve thousands)."""
     unresolved: list[UnresolvedLink] = []
     for wl in doc.wikilinks:
+        if limit is not None and len(unresolved) >= limit:
+            break
         if wl.id_like and wl.target.lower() == doc.id.lower():
             reason: Literal["missing", "title_link", "ambiguous_title", "self"] = "self"
             candidates: list[DocumentRecord] = []

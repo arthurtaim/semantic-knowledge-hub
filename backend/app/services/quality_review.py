@@ -23,6 +23,7 @@ a link to a missing document, and a stored finding whose source became hidden is
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -37,7 +38,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.adapters.ai.base import QualityReviewDocument, QualityReviewRequest
 from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse_reply
@@ -179,6 +180,9 @@ class QualityFinding(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     automatically_applied: Literal[False] = False
+    # every document besides the reviewed one this finding drew on — a successor named in its text, every document
+    # the model read; the finding is omitted as soon as any of them is no longer visible to the reader
+    sources: list[str] = []
 
 
 class ReviewSummary(BaseModel):
@@ -212,7 +216,11 @@ class QualityReview(BaseModel):
     findings: list[QualityFinding]
     summary: ReviewSummary
     model_rejected: dict[str, int] = {}  # model findings dropped, by reason (no text, no ids)
+    model_context: list[str] = []  # the linked documents the model read next to the reviewed one
     notes: list[str] = []
+    note_sources: dict[
+        str, list[str]
+    ] = {}  # a note that counts other documents → their ids (withdrawn if hidden)
     warnings: list[str] = []
     changes_written: Literal[0] = 0
     approved_documents_modified: Literal[0] = 0
@@ -317,7 +325,7 @@ class QualityReviewStore:
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (actor, target, target_id),
             ).fetchone()
-        return self._with_decisions(QualityReview.model_validate_json(row[0])) if row else None
+        return self._load(row[0]) if row else None
 
     def get(self, actor: str, review_id: str) -> QualityReview | None:
         with self._lock:
@@ -325,15 +333,29 @@ class QualityReviewStore:
                 "SELECT review_json FROM quality_reviews WHERE review_id = ? AND actor = ?",
                 (review_id, actor),
             ).fetchone()
-        return self._with_decisions(QualityReview.model_validate_json(row[0])) if row else None
+        return self._load(row[0]) if row else None
 
-    def decide(self, actor: str, review_id: str, finding_id: str, decision: Decision, at: datetime) -> None:
+    def _load(self, data: str) -> QualityReview | None:
+        """A stored review, or None when it does not fit this version's shape (a row written by a newer version, kept
+        through a rollback): it is skipped, never a 500."""
+        try:
+            review = QualityReview.model_validate_json(data)
+        except ValidationError:
+            logger.warning("quality review row skipped: it does not fit this version")
+            return None
+        return self._with_decisions(review)
+
+    def decide(self, actor: str, review_id: str, finding_id: str, decision: Decision, at: datetime) -> bool:
+        """Record a decision only while the reader's review still exists (pruning runs under the same lock): False if
+        it was pruned meanwhile — no orphaned decision row."""
         with self._lock, self._conn:
-            self._conn.execute(
+            cursor = self._conn.execute(
                 "INSERT OR REPLACE INTO quality_finding_decisions (review_id, finding_id, actor, decision, decided_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (review_id, finding_id, actor, decision, at.isoformat()),
+                "SELECT ?, ?, ?, ?, ? WHERE EXISTS "
+                "(SELECT 1 FROM quality_reviews WHERE review_id = ? AND actor = ?)",
+                (review_id, finding_id, actor, decision, at.isoformat(), review_id, actor),
             )
+            return cursor.rowcount > 0
 
     def _with_decisions(self, review: QualityReview) -> QualityReview:
         with self._lock:
@@ -465,12 +487,43 @@ def _evidence(doc: DocumentRecord, **values: object) -> FindingEvidence:
     )
 
 
-def _section_of(doc: DocumentRecord, number: int | None) -> str | None:
-    if number is None:
-        return None
-    for line in _lines(doc.body):
-        if line.number == number:
-            return line.section
+def _section_map(doc: DocumentRecord) -> dict[int, str | None]:
+    """Body line → the heading it stands under, built once per document (a lookup per link would be quadratic)."""
+    return {line.number: line.section for line in _lines(doc.body)}
+
+
+_SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
+_UNIT_RE = re.compile(r"^(?:\||>|[-*+]\s|\d+[.)]\s)")
+
+
+def _sentence_around(body: str, quote: str) -> str | None:
+    """The whole sentence(s) of the paragraph a quote was cut from: a negation or a condition around a fragment
+    belongs to what the fragment says."""
+    wanted = _norm(quote)
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for line in _lines(body):
+        text = line.text.strip()
+        # a heading, a table row, a list item or a quote line stands alone; prose lines join into a paragraph
+        if not text or _HEADING_RE.match(line.text) or _UNIT_RE.match(text):
+            if current:
+                paragraphs.append(" ".join(current))
+                current = []
+            if text:
+                paragraphs.append(_norm(text))
+            continue
+        current.append(_norm(text))
+    if current:
+        paragraphs.append(" ".join(current))
+    for paragraph in paragraphs:
+        at = paragraph.find(wanted)
+        if at < 0:
+            continue
+        start = 0
+        for end in _SENTENCE_END.finditer(paragraph, 0, at):
+            start = end.end()
+        after = _SENTENCE_END.search(paragraph, at + len(wanted))
+        return paragraph[start : after.end() if after else len(paragraph)].strip()
     return None
 
 
@@ -550,15 +603,18 @@ def _sections(doc: DocumentRecord, templates: TemplateRegistry, notes: list[str]
                 )
             required = {s.casefold() for s in template.sections}
             lines = _lines(doc.body)
+            raw = doc.body.splitlines()  # a code block counts as content: `_lines` blanks fenced lines
             for index, line in enumerate(lines):
                 heading = _HEADING_RE.match(line.text)
                 if not heading or heading.group(2).strip().casefold() not in required:
                     continue
+                level = len(heading.group(1))
                 rest: list[str] = []
                 for after in lines[index + 1 :]:
-                    if _HEADING_RE.match(after.text):
-                        break
-                    rest.append(after.text)
+                    sub = _HEADING_RE.match(after.text)
+                    if sub and len(sub.group(1)) <= level:
+                        break  # the next section; a deeper heading is part of this one
+                    rest.append(raw[after.number - 1])
                 if not any(text.strip() for text in rest):
                     name = heading.group(2).strip()
                     found.append(
@@ -582,7 +638,7 @@ def _sections(doc: DocumentRecord, templates: TemplateRegistry, notes: list[str]
                         )
                     )
     for line in _lines(doc.body):
-        if PLACEHOLDER in line.text and len(found) < MAX_PER_RULE:
+        if PLACEHOLDER in line.text and len(found) <= MAX_PER_RULE:
             found.append(
                 _finding(
                     category="incomplete_section",
@@ -602,7 +658,7 @@ def _sections(doc: DocumentRecord, templates: TemplateRegistry, notes: list[str]
                     ],
                 )
             )
-    return found[:MAX_PER_RULE]
+    return found[: MAX_PER_RULE + 1]
 
 
 _UNRESOLVED_TEXT = {
@@ -614,8 +670,10 @@ _UNRESOLVED_TEXT = {
 
 
 def _broken(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[QualityFinding]:
+    """Up to MAX_PER_RULE + 1 findings (one past the cap, so the cut is said)."""
     found: list[QualityFinding] = []
-    for link in unresolved_links(snapshot, doc):
+    sections = _section_map(doc)
+    for link in unresolved_links(snapshot, doc, limit=MAX_PER_RULE + 1):
         found.append(
             _finding(
                 category="broken_reference",
@@ -629,7 +687,7 @@ def _broken(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[QualityFin
                         doc,
                         quote=link.excerpt[:MAX_QUOTE_CHARS],
                         line=link.line,
-                        section=_section_of(doc, link.line),
+                        section=sections.get(link.line) if link.line is not None else None,
                         verified_quote=True,
                     )
                 ],
@@ -637,6 +695,8 @@ def _broken(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[QualityFin
         )
     seen: set[tuple[str, str]] = set()
     for rel in doc.relations:
+        if len(found) > MAX_PER_RULE:
+            break
         if (
             rel.field == "body"
             or rel.target.lower() == doc.id.lower()
@@ -658,7 +718,7 @@ def _broken(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[QualityFin
                 evidence=[_evidence(doc, field=rel.field)],
             )
         )
-    return found[:MAX_PER_RULE]
+    return found[: MAX_PER_RULE + 1]
 
 
 def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[QualityFinding]:
@@ -666,6 +726,7 @@ def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> lis
         return []  # a deprecated document pointing at another deprecated one is history, not a defect
     first: dict[str, FindingEvidence] = {}
     targets: dict[str, DocumentRecord] = {}
+    sections = _section_map(doc)
     for rel in doc.relations:
         target = snapshot.get(rel.target)
         if target is None or target.id == doc.id or target.status != DocStatus.deprecated:
@@ -680,13 +741,13 @@ def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> lis
                 doc,
                 quote=excerpt[:MAX_QUOTE_CHARS] if excerpt else None,
                 line=rel.line,
-                section=_section_of(doc, rel.line),
+                section=sections.get(rel.line) if rel.line is not None else None,
                 verified_quote=excerpt is not None,
             )
         else:
             first[key] = _evidence(doc, field=rel.field)
     found: list[QualityFinding] = []
-    for key, target in sorted(targets.items()):
+    for key, target in sorted(targets.items())[: MAX_PER_RULE + 1]:
         successors = sorted(
             (
                 d
@@ -710,9 +771,10 @@ def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> lis
                 code="link_to_deprecated",
                 statement=f"Ссылается на документ {target.id} «{target.title}» в статусе «Устарел».{replaced}",
                 evidence=[first[key], _evidence(target)],
+                sources=[target.id, *([successors[0].id] if successors else [])],
             )
         )
-    return found[:MAX_PER_RULE]
+    return found
 
 
 @dataclass(frozen=True)
@@ -758,16 +820,18 @@ def _linked(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[DocumentRe
     return sorted(linked, key=lambda d: d.id)[:MAX_LINKED]
 
 
-def _frequency(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> tuple[list[QualityFinding], int]:
+def _frequency(
+    snapshot: KnowledgeSnapshot, doc: DocumentRecord
+) -> tuple[list[QualityFinding], list[tuple[str, str]]]:
     """frequency_mismatch/1: the reviewed document and an explicitly linked APPROVED document each state a single
     frequency about the same key in one sentence, and the frequencies differ. Two exact quotes; a negation in either
     sentence is no contradiction (counted, not shown); a conditional one is a hypothesis."""
     mine = _claims(doc)
     if not mine:
-        return [], 0
+        return [], []
     found: list[QualityFinding] = []
-    suppressed = 0
-    seen: set[tuple[str, str]] = set()
+    suppressed: set[tuple[str, str]] = set()  # (other document, subject) pairs with only negated mismatches
+    seen: set[tuple[str, str]] = set()  # pairs already reported
     for other in _linked(snapshot, doc):
         if other.status not in EVIDENCE_STATUSES:
             continue
@@ -782,8 +846,7 @@ def _frequency(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> tuple[list[Q
                 if key in seen:
                     continue
                 if claim.negated or theirs.negated:
-                    suppressed += 1
-                    seen.add(key)
+                    suppressed.add(key)  # a later plain mismatch about the same subject is still reported
                     continue
                 seen.add(key)
                 hypothesis = claim.conditional or theirs.conditional
@@ -820,7 +883,7 @@ def _frequency(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> tuple[list[Q
                         ],
                     )
                 )
-    return found[:MAX_PER_RULE], suppressed
+    return found[: MAX_PER_RULE + 1], sorted(suppressed - seen)
 
 
 # --- the model layer -------------------------------------------------------------------------------------------------
@@ -832,6 +895,7 @@ def _verify(
     """Every quote is located verbatim in the document it names (one of those the model was given); what cannot be
     grounded is dropped and counted. Nothing the model says is a fact."""
     by_id = {d.id.lower(): d for d in context}
+    read = [d.id for d in context if d.id.lower() != reviewed.id.lower()]
     rejected: Counter[str] = Counter()
     found: list[QualityFinding] = []
     for reply in replies:
@@ -839,6 +903,9 @@ def _verify(
             rejected["category_not_allowed"] += 1
             continue
         evidence: list[FindingEvidence] = []
+        sentences: list[
+            str
+        ] = []  # the whole sentence each quote was cut from: negation and condition live there
         reasons: set[str] = set()
         for quote in reply.quotes:
             doc = by_id.get(quote.document_id.lower())
@@ -849,14 +916,18 @@ def _verify(
             if place is None:
                 reasons.add("quote_not_found")
                 continue
-            text = _norm(quote.quote)[:MAX_QUOTE_CHARS]
+            sentence = _sentence_around(doc.body, quote.quote) or _norm(quote.quote)
+            # the person sees the whole sentence (verbatim from the same revision) unless it is too long to show
+            text = sentence if len(sentence) <= MAX_QUOTE_CHARS else _norm(quote.quote)[:MAX_QUOTE_CHARS]
             if any(e.document_id == doc.id and e.quote == text for e in evidence):
                 continue
             evidence.append(
                 _evidence(doc, quote=text, section=place.section, line=place.number, verified_quote=True)
             )
+            sentences.append(sentence)
         if reply.category == "unclear_definition":
-            evidence = [e for e in evidence if e.document_id == reviewed.id]
+            kept = [(e, t) for e, t in zip(evidence, sentences, strict=True) if e.document_id == reviewed.id]
+            evidence, sentences = [e for e, _ in kept], [t for _, t in kept]
         if not evidence:
             reason = (
                 "unknown_source"
@@ -868,14 +939,14 @@ def _verify(
             rejected[reason] += 1
             continue
         state: EvidenceState = "verified"
-        hypothesis = reply.conditional or any(CONDITIONAL_RE.search(e.quote or "") for e in evidence)
+        hypothesis = reply.conditional or any(CONDITIONAL_RE.search(t) for t in sentences)
         statement = reply.statement
         if reply.category == "possible_contradiction":
             documents = {e.document_id for e in evidence}
             if reviewed.id not in documents or len(documents) < 2:
                 state = "insufficient_evidence"
                 statement += " — недостаточно доказательств: нет двух проверенных цитат из разных документов."
-            elif any(NEGATION_RE.search(e.quote or "") for e in evidence):
+            elif any(NEGATION_RE.search(t) for t in sentences):
                 state = "insufficient_evidence"
                 statement += " — в цитате есть отрицание: расхождение не подтверждено."
         severity: Severity = (
@@ -894,9 +965,41 @@ def _verify(
                 statement=statement,
                 evidence=evidence,
                 confidence=reply.confidence,
+                sources=read,  # the model's own words may draw on any document it read
             )
         )
     return found, rejected
+
+
+def _capped(found: list[QualityFinding], rule: str, notes: list[str]) -> list[QualityFinding]:
+    if len(found) > MAX_PER_RULE:
+        notes.append(f"Показаны первые {MAX_PER_RULE} замечаний правила {rule}: остальные не показаны.")
+    return found[:MAX_PER_RULE]
+
+
+def _rules(
+    snapshot: KnowledgeSnapshot,
+    subject: _Subject,
+    scope: Scope,
+    templates: TemplateRegistry,
+    notes: list[str],
+) -> tuple[list[QualityFinding], list[tuple[str, str]]]:
+    """Every deterministic rule over the subject; each rule's cut is said in the notes."""
+    record = subject.record
+    if record is None:
+        notes.append("Текст не разобран как документ — остальные проверки не выполнялись.")
+        return _load_issues(subject.path, subject.load_issues, subject.document_id, subject.revision), []
+    findings = _schema(record)
+    findings += _capped(_sections(record, templates, notes), "template_sections/1", notes)
+    findings += _capped(_broken(snapshot, record), "links/1", notes)
+    findings += _capped(_deprecated_targets(snapshot, record), "deprecated_target/1", notes)
+    suppressed: list[tuple[str, str]] = []
+    if scope == "linked":
+        contradictions, suppressed = _frequency(snapshot, record)
+        findings += _capped(contradictions, "frequency_mismatch/1", notes)
+    else:
+        notes.append("Глубина «Только документ»: связанные документы не сравнивались.")
+    return findings, suppressed
 
 
 # --- the service -----------------------------------------------------------------------------------------------------
@@ -912,6 +1015,9 @@ class _Subject:
     record: DocumentRecord | None  # None: the proposal's text does not parse
     load_issues: list[LoadIssue]
     path: str
+    # the document as it stands in the reader's snapshot (for a proposal: the one it changes; None for a new one)
+    base: DocumentRecord | None = None
+    creates: bool = False  # a proposal of a NEW document
 
 
 class QualityReviewService:
@@ -936,7 +1042,11 @@ class QualityReviewService:
 
     # --- availability ----------------------------------------------------------------------------------------------
 
-    def model_state(self, record: DocumentRecord | None) -> tuple[ModelAvailability, Degradation | None]:
+    def model_state(self, subject: _Subject) -> tuple[ModelAvailability, Degradation | None]:
+        """The model only when switched on, the provider has the capability, and EVERY real text it would read is
+        synthetic: the reviewed text AND, for a proposal, the document it changes — a proposal cannot make a real
+        document synthetic by adding the flag to its own text (DEF-06)."""
+        record = subject.record
         if not self._model_enabled:
             return ModelAvailability(
                 available=False,
@@ -949,7 +1059,22 @@ class QualityReviewService:
                 available=False,
                 reason=f"Языковая модель не подключена (режим {mode}) — доступна только проверка по правилам.",
             ), "model_unavailable"
-        if record is None or not record.synthetic:
+        if record is None:
+            return ModelAvailability(
+                available=False,
+                reason="Текст предложения не разобран как документ — доступна только проверка по правилам.",
+            ), "model_unavailable"
+        base_real = subject.base is not None and not subject.base.synthetic
+        base_unknown = (
+            subject.base is None and not subject.creates
+        )  # the changed document is not visible: fail closed
+        if subject.kind == "draft" and (base_real or base_unknown):
+            return ModelAvailability(
+                available=False,
+                reason="Расширенная проверка доступна только для синтетических документов: документ, который меняет "
+                "это предложение, не помечен synthetic: true — реальные материалы в модель не отправляются (DEF-06).",
+            ), "not_synthetic"
+        if not record.synthetic:
             return ModelAvailability(
                 available=False,
                 reason="Расширенная проверка доступна только для синтетических документов (synthetic: true): "
@@ -964,7 +1089,9 @@ class QualityReviewService:
         doc = snapshot.get(document_id)
         if doc is None or document_id.lower() in snapshot.duplicates:
             raise ApiError(404, "document_not_found", f"Документ {document_id} не найден.")
-        return snapshot, _Subject("document", doc.id, doc.id, doc.title, doc.revision, doc, [], doc.path)
+        return snapshot, _Subject(
+            "document", doc.id, doc.id, doc.title, doc.revision, doc, [], doc.path, base=doc
+        )
 
     async def _draft(self, user: UserContext, draft_id: str) -> tuple[KnowledgeSnapshot, _Subject]:
         detail = await self._proposals.get(user, draft_id)  # 404 for a proposal the reader may not read
@@ -994,7 +1121,16 @@ class QualityReviewService:
             record = None
         title = record.title if record is not None else detail.document_id
         return snapshot, _Subject(
-            "draft", detail.id, detail.document_id, title, revision, record, issues, detail.document_path
+            "draft",
+            detail.id,
+            detail.document_id,
+            title,
+            revision,
+            record,
+            issues,
+            detail.document_path,
+            base=base,
+            creates=detail.operation == "create",
         )
 
     async def _subject(
@@ -1008,7 +1144,7 @@ class QualityReviewService:
 
     async def state(self, user: UserContext, target: Target, target_id: str) -> QualityReviewState:
         snapshot, subject = await self._subject(user, target, target_id)
-        model, _ = self.model_state(subject.record)
+        model, _ = self.model_state(subject)
         latest = self.store.latest(user.user_id, target, subject.target_id)
         return QualityReviewState(
             target=target,
@@ -1036,42 +1172,40 @@ class QualityReviewService:
                 "Документ изменился после того, как вы открыли его. Обновите документ и запустите проверку снова.",
                 {"current_revision": subject.revision, "base_revision": request.base_revision or ""},
             )
-        findings: list[QualityFinding] = []
         notes: list[str] = []
+        note_sources: dict[str, list[str]] = {}
         warnings: list[str] = []
         record = subject.record
-        if record is None:
-            findings += _load_issues(subject.path, subject.load_issues, subject.document_id, subject.revision)
-            notes.append("Текст не разобран как документ — остальные проверки не выполнялись.")
-        else:
-            findings += _schema(record)
-            findings += _sections(record, self._templates, notes)
-            findings += _broken(snapshot, record)
-            findings += _deprecated_targets(snapshot, record)
-            if request.scope == "linked":
-                contradictions, suppressed = _frequency(snapshot, record)
-                findings += contradictions
-                if suppressed:
-                    notes.append(
-                        f"Не считаются противоречием ({suppressed}): в одной из цитат есть отрицание — правила не "
-                        "могут подтвердить смысл."
-                    )
-                if target == "draft" and impact is not None:
-                    findings += await self._impact(impact, subject.target_id, notes)
-            else:
-                notes.append("Глубина «Только документ»: связанные документы не сравнивались.")
-            if target == "document" and record.id.lower() in self._knowledge.stale_ids(snapshot):
-                warnings.append(
-                    "Индекс этого документа не обновлялся после последней синхронизации: проверена последняя "
-                    "прочитанная ревизия."
-                )
+        # the rules are pure CPU over an immutable snapshot: off the event loop, so a large text blocks no one
+        findings, suppressed = await asyncio.to_thread(
+            _rules, snapshot, subject, request.scope, self._templates, notes
+        )
+        if suppressed:
+            note = (
+                f"Не считаются противоречием ({len(suppressed)}): в одной из цитат есть отрицание — правила не "
+                "могут подтвердить смысл."
+            )
+            notes.append(note)
+            note_sources[note] = sorted({other for other, _ in suppressed})
+        if record is not None and request.scope == "linked" and target == "draft" and impact is not None:
+            findings += await self._impact(impact, subject.target_id, notes)
+        if (
+            record is not None
+            and target == "document"
+            and record.id.lower() in self._knowledge.stale_ids(snapshot)
+        ):
+            warnings.append(
+                "Индекс этого документа не обновлялся после последней синхронизации: проверена последняя "
+                "прочитанная ревизия."
+            )
 
         mode: Mode = "rules_only"
         degradation: Degradation | None = None
         model_id: str | None = None
+        model_context: list[str] = []
         rejected: Counter[str] = Counter()
         if request.mode == "ai":
-            availability, why = self.model_state(record)
+            availability, why = self.model_state(subject)
             if not availability.available or record is None:
                 degradation = why
                 warnings.append(
@@ -1107,13 +1241,17 @@ class QualityReviewService:
                         if (f.category, tuple((e.document_id, e.quote) for e in f.evidence)) not in known
                     ]
                     mode = "rules_and_ai"
+                    model_context = [d.id for d in context[1:]]
                     name = getattr(self.provider, "model", None) or getattr(self.provider, "_model", None)
                     model_id = str(name) if name else type(self.provider).__name__
 
         findings = sorted(
             {f.id: f for f in findings}.values(),
             key=lambda f: (_SEVERITY_ORDER[f.severity], _CATEGORY_ORDER[f.category], f.origin, f.id),
-        )[:MAX_FINDINGS]
+        )
+        if len(findings) > MAX_FINDINGS:
+            notes.append(f"Показаны первые {MAX_FINDINGS} замечаний из {len(findings)} (по серьёзности).")
+            findings = findings[:MAX_FINDINGS]
         result = QualityReview(
             review_id=uuid.uuid4().hex,
             target=target,
@@ -1135,7 +1273,9 @@ class QualityReviewService:
             findings=findings,
             summary=_summary(findings),
             model_rejected=dict(sorted(rejected.items())),
+            model_context=model_context,
             notes=notes,
+            note_sources=note_sources,
             warnings=warnings,
         )
         self.store.save(user.user_id, result)
@@ -1166,9 +1306,10 @@ class QualityReviewService:
                 "Документ изменился после проверки: решение по замечанию не сохраняется. Запустите проверку заново.",
                 {"current_revision": subject.revision, "reviewed_revision": stored.reviewed_revision},
             )
-        self.store.decide(user.user_id, review_id, finding_id, decision, self._clock())
-        updated = self.store.get(user.user_id, review_id)
-        assert updated is not None
+        recorded = self.store.decide(user.user_id, review_id, finding_id, decision, self._clock())
+        updated = self.store.get(user.user_id, review_id) if recorded else None
+        if updated is None:  # pruned by a newer review meanwhile
+            raise ApiError(404, "quality_review_not_found", "Проверка качества не найдена.")
         return self._visible(updated, snapshot, subject)
 
     # --- helpers ---------------------------------------------------------------------------------------------------
@@ -1178,19 +1319,28 @@ class QualityReviewService:
         """A stored review as the reader may see it NOW: findings whose evidence names a document the reader can no
         longer see are omitted (no id, no title, no count); `stale` when the subject moved since the review."""
         own = subject.document_id.lower()
+
+        def visible(document_id: str) -> bool:
+            return document_id.lower() == own or snapshot.get(document_id) is not None
+
         findings = [
             f
             for f in review.findings
-            if all(
-                e.document_id.lower() == own or snapshot.get(e.document_id) is not None for e in f.evidence
-            )
+            if all(visible(e.document_id) for e in f.evidence) and all(visible(d) for d in f.sources)
         ]
+        # a count that relied on a document now hidden is withdrawn, never recomputed into a hint
+        model_hidden = not all(visible(d) for d in review.model_context)
+        notes = [n for n in review.notes if all(visible(d) for d in review.note_sources.get(n, []))]
         return review.model_copy(
             update={
                 "findings": findings,
                 "summary": _summary(findings),
                 "status": "completed_with_findings" if findings else "completed_no_findings",
                 "stale": review.reviewed_revision != subject.revision,
+                "model_context": [d for d in review.model_context if visible(d)],
+                "model_rejected": {} if model_hidden else review.model_rejected,
+                "notes": notes,
+                "note_sources": {n: ids for n, ids in review.note_sources.items() if n in notes},
             }
         )
 
@@ -1212,9 +1362,14 @@ class QualityReviewService:
         except ApiError as exc:
             notes.append(f"Влияние изменений не посчитано: {exc.message}")
             return []
+        except Exception as exc:  # the G2 preview failing never fails the review: the rules stand
+            logger.warning("quality review impact failed error=%s", type(exc).__name__)
+            notes.append("Влияние изменений не посчитано: техническая ошибка расчёта.")
+            return []
         if preview.summary.may_require_review <= 0:
             return []
         count = preview.summary.may_require_review
+        flagged = [i for i in preview.potentially_affected if i.label == "may_require_review"]
         return [
             _finding(
                 category="possible_impact",
@@ -1230,6 +1385,13 @@ class QualityReviewService:
                     draft_id=draft_id,
                     may_require_review=count,
                     snapshot_fingerprint=preview.snapshot_fingerprint,
+                ),
+                # the count stands only while every document behind it is visible
+                sources=sorted(
+                    {
+                        *(i.id for i in flagged if i.kind == "document"),
+                        *(e.source_document_id for i in flagged for e in i.evidence),
+                    }
                 ),
             )
         ]

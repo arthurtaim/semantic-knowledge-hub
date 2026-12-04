@@ -3620,6 +3620,8 @@ export interface QualityFinding {
   decided_by: string | null;
   decided_at: string | null;
   automatically_applied: false;
+  /** Documents besides the reviewed one this finding drew on (all visible; the finding is omitted once one is hidden). */
+  sources: string[];
 }
 
 export interface QualityReview {
@@ -3646,7 +3648,10 @@ export interface QualityReview {
   findings: QualityFinding[];
   summary: { total: number; errors: number; warnings: number; suggestions: number; decided: number };
   model_rejected: Record<string, number>;
+  /** The linked documents the model read next to the reviewed one. */
+  model_context: string[];
   notes: string[];
+  note_sources: Record<string, string[]>;
   warnings: string[];
   changes_written: 0;
   approved_documents_modified: 0;

@@ -1173,7 +1173,8 @@ No route writes a document, a proposal, a status or GitLab; a review and its dec
   at depth 1 and only while `IMPACT_PREVIEW_ENABLED=true`.
 - **`POST /api/quality-reviews/{review_id}/findings/{finding_id}/decision`** with `{decision: confirmed | rejected |
   needs_clarification}` → the updated `QualityReview`. `404 quality_review_not_found` (also another reader's review),
-  `404 finding_not_found`, `409 quality_review_stale` (`details {current_revision, reviewed_revision}`).
+  `404 finding_not_found`, `409 quality_review_stale` (`details {current_revision, reviewed_revision}`); a review pruned
+  while the decision was being recorded is `404 quality_review_not_found` too.
 
 `QualityReviewRun {base_revision?, mode: rules | ai = rules, scope: linked | document = linked}` (extra fields refused).
 
@@ -1185,7 +1186,9 @@ reviewed_revision (a document revision, or "sha256:<hex>" of the proposal's text
 mode (rules_only | rules_and_ai), degraded, degradation (model_unavailable | not_synthetic | model_failed | null),
 model_id, prompt_version ("skh-quality/1" when the model ran), status (completed_with_findings | completed_no_findings),
 stale, created_at, created_by, findings[], summary {total, errors, warnings, suggestions, decided}, model_rejected
-{reason: count} (no text), notes[], warnings[], changes_written: 0, approved_documents_modified: 0}`.
+{reason: count} (no text; withdrawn once a document the model read is hidden), model_context[] (the linked documents
+the model read), notes[], note_sources {note: [document ids]} (a note that counts other documents is withdrawn once
+one of them is hidden), warnings[], changes_written: 0, approved_documents_modified: 0}`.
 
 `QualityFinding {id ("QF-" + 12 hex, stable for the same finding), category (schema_error | incomplete_section |
 broken_reference | stale_evidence | possible_contradiction | unclear_definition | possible_impact), severity (error |
@@ -1193,7 +1196,9 @@ warning | suggestion), origin (rules | ai), rule, code, status (pending_human_re
 needs_clarification), evidence_state (verified | insufficient_evidence), hypothesis, statement, evidence[]
 {document_id, title, status, revision, quote, section, line, field, verified_quote}, template {id, version, pinned} |
 null, impact {draft_id, may_require_review, snapshot_fingerprint} | null, confidence (the model's own estimate, origin
-ai only), decided_by, decided_at, automatically_applied: false}`.
+ai only), decided_by, decided_at, automatically_applied: false, sources[] (every other document the finding drew on —
+a successor named in its text, every document the model read, the documents behind a `possible_impact` count; the
+finding is omitted once any of them is hidden from the reader)}`.
 
 **AI provider capability (optional).** A provider with `supports_quality_review = True` implements
 `async review_quality(QualityReviewRequest) -> str` (`QualityReviewRequest {documents: (QualityReviewDocument {document_id,

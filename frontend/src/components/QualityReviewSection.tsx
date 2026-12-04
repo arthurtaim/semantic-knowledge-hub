@@ -191,6 +191,9 @@ function Result({
           ))}
         </ul>
       )}
+      {review.model_context.length > 0 ? (
+        <p className="muted">{`Модель прочитала, кроме этого документа: ${review.model_context.join(", ")}.`}</p>
+      ) : null}
       {rejected > 0 ? <p className="muted">{`Отброшено замечаний модели без проверенной цитаты: ${rejected}.`}</p> : null}
       {review.notes.length > 0 ? (
         <ul className="muted quality__notes">

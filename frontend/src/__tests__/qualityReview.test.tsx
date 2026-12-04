@@ -49,6 +49,7 @@ const finding = (overrides: Partial<QualityFinding>): QualityFinding => ({
   decided_by: null,
   decided_at: null,
   automatically_applied: false,
+  sources: [],
   ...overrides,
 });
 
@@ -87,7 +88,9 @@ const review = (overrides: Partial<QualityReview> = {}): QualityReview => {
     findings,
     summary: { total: findings.length, errors: 0, warnings: findings.length, suggestions: 0, decided: 0 },
     model_rejected: {},
+    model_context: [],
     notes: [],
+    note_sources: {},
     warnings: [],
     changes_written: 0,
     approved_documents_modified: 0,
@@ -274,6 +277,29 @@ describe("«Проверка качества» on a document", () => {
     const section = await openQuality();
     expect((await within(section).findAllByText(hostile)).length).toBe(2);
     expect(section.querySelector("img, script")).toBeNull();
+  });
+
+  it("«Открыть цитату» of the document itself switches to «Текст», where the quote is shown", async () => {
+    mockApi(documentRoutes([{ path: `/api/documents/${DOC}/quality-review`, body: state({ latest: review() }) }]));
+    renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
+    const section = await openQuality();
+    await userEvent.click(within(section).getAllByRole("link", { name: "Открыть цитату" })[0]!);
+    expect(await screen.findByRole("tab", { name: "Текст" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names the documents the model read next to this one", async () => {
+    const ai = review({ mode: "rules_and_ai", requested_mode: "ai", model_id: "scripted-quality", model_context: ["SEM-ARCH-001"] });
+    mockApi(documentRoutes([{ path: `/api/documents/${DOC}/quality-review`, body: state({ latest: ai }) }]));
+    renderAt(`/documents/${DOC}`, "/documents/:id", <DocumentPage />, on);
+    const section = await openQuality();
+    expect(within(section).getByText("Модель прочитала, кроме этого документа: SEM-ARCH-001.")).toBeInTheDocument();
+  });
+
+  it("a link to #doc-quality on a stand without the feature opens «Текст», never the raw Markdown", async () => {
+    mockApi(documentRoutes());
+    renderAt(`/documents/${DOC}#doc-quality`, "/documents/:id", <DocumentPage />, session);
+    expect(await screen.findByRole("tab", { name: "Текст" })).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelector(".raw-source")).toBeNull();
   });
 
   it("is absent when the stand switched it off", async () => {
