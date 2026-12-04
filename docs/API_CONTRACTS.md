@@ -1130,9 +1130,12 @@ Additive and read-only; `IMPACT_PREVIEW_ENABLED=false` answers `503 feature_disa
 
 `ImpactPreview {mode: "read_only_preview", algorithm: "impact/1", document_id, document_title, operation, base_revision
 (null for a new document), proposed_revision ("sha256:<hex>"), depth, generation, snapshot_fingerprint (sha256 of the
-document, operation, base revision, proposed text, depth, snapshot version, generation, reader scope and user),
+document, operation, base revision, proposed text, depth, snapshot version, generation, reader scope, user,
+entities_state, tasks_state and the visible task link ids),
 source_stale, entities_state (available | disabled | unavailable), tasks_state (available | not_permitted | disabled |
-unavailable), truncated, limit (200), summary {documents, entities, tasks, may_require_review}, changes[],
+unavailable; also said for a new document), truncated (objects past 200, text fragments past 50 or links past 200
+were cut — a warning names which), limit (200), summary {documents, entities, tasks, may_require_review} (counted
+before the cut), changes[],
 potentially_affected[], visible_task_links[] (DocumentTaskRef), warnings[], side_effects {drafts_created: 0,
 tasks_modified: 0, gitlab_writes: 0}}`.
 
@@ -1151,6 +1154,7 @@ location, relation, line, excerpt}, label (may_require_review | related_only), w
 app_path}` — only documents the reader can see, only explicit links.
 
 Errors: `404 document_not_found`, `409 impact_stale_revision` (`details.current_revision`), `422 impact_invalid_content`,
-`422 impact_document_id_changed`, `422` for `depth` outside 1…2, `503 feature_disabled`. Nothing is written.
+`422 impact_document_id_changed`, `422` for `depth` outside 1…2 or `proposed_content` over 512 Ki characters (the draft
+bound, refused before parsing), `503 feature_disabled`. Nothing is written.
 
 **Session.** `SessionResponse.features.impact_preview: bool`.
