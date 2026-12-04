@@ -185,6 +185,43 @@ def test_hidden_documents_are_neither_rows_nor_counts_of_needs_review() -> None:
     assert set(tree.documents) == {"PUB-A-001"} and tree.total == 1
 
 
+def test_a_hidden_document_is_404_like_a_missing_one_before_any_409_or_422(m12_client: TestClient) -> None:
+    """`GET …/freshness` and the confirmation read the reader's snapshot: a document the reader cannot see answers
+    exactly like a missing one — before the revision (409) and the body (422) are looked at — and creates nothing."""
+    container = m12_client.app.state.container  # type: ignore[attr-defined]
+    revision = m12_client.get("/api/documents/SEM-ARCH-001").json()["revision"]
+    original = container.repository.snapshot
+
+    async def without_arch(user: UserContext) -> KnowledgeSnapshot:
+        snapshot: KnowledgeSnapshot = await original(user)
+        docs = {k: v for k, v in snapshot.documents.items() if k != "sem-arch-001"}
+        return KnowledgeSnapshot(version=f"{snapshot.version}-hidden", documents=docs)
+
+    container.repository.snapshot = without_arch
+    drafts = m12_client.get("/api/drafts").json()
+    for doc_id in ("SEM-ARCH-001", "SEM-NOPE-404"):
+        detail = m12_client.get(f"/api/documents/{doc_id}/freshness")
+        assert detail.status_code == 404 and detail.json()["code"] == "document_not_found"
+        # the right revision, a stale one (else 409) and a future date (else 422): all the same 404
+        for overrides in ({}, {"base_revision": "0" * 16}, {"reviewed_at": "2999-01-01"}):
+            body = {
+                "base_revision": revision,
+                "reviewed_at": "2026-12-04",
+                "reason": "Перечитал архитектуру, расхождений с текущей схемой нет.",
+                "policy_version": "freshness_policy/1",
+            } | overrides
+            response = m12_client.post(f"/api/documents/{doc_id}/freshness/confirm", json=body)
+            assert response.status_code == 404 and response.json()["code"] == "document_not_found", (
+                response.text
+            )
+    hidden = m12_client.get("/api/documents/SEM-ARCH-001/freshness").json()
+    missing = m12_client.get("/api/documents/SEM-NOPE-404/freshness").json()
+    # the same answer as for a missing id (the message only repeats the id the reader typed)
+    del hidden["request_id"], missing["request_id"]
+    assert str(hidden).replace("SEM-ARCH-001", "SEM-NOPE-404") == str(missing)
+    assert m12_client.get("/api/drafts").json() == drafts
+
+
 # --- «Подтвердить актуальность»: an ordinary proposal -------------------------------------------------------------
 
 
