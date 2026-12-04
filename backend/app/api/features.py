@@ -16,6 +16,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "entity_graph": ("entity_graph_enabled", "«Предметные сущности» (M9)"),
     "relationship_discovery": ("relationship_discovery_enabled", "«Связи на проверке» (M10)"),
     "freshness": ("freshness_enabled", "«Актуальность документов» (M12)"),
+    "decision_history": ("decision_history_enabled", "«История решений» (M12)"),
 }
 
 

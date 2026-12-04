@@ -40,6 +40,7 @@ class SessionFeatures(BaseModel):
     entity_graph: bool = True
     relationship_discovery: bool = True
     freshness: bool = True  # M12-G1 «Актуальность»
+    decision_history: bool = True  # M12-G5 «История решений»
 
 
 class SessionResponse(BaseModel):
@@ -82,6 +83,7 @@ async def session(
             entity_graph=container.settings.entity_graph_enabled,
             relationship_discovery=container.settings.relationship_discovery_enabled,
             freshness=container.settings.freshness_enabled,
+            decision_history=container.settings.decision_history_enabled,
         ),
     )
 

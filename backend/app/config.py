@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     # for it. Off: the pre-M12 rule (`review_stale_days` for every document), no `freshness` in the API, 503 routes.
     freshness_enabled: bool = True
     freshness_policy_days: str = "t1=90,t2=180,t3=365,t4=730"
+    # M12-G5 «История решений» (docs/DECISION_HISTORY.md): read-only, nothing stored. Off: 503 feature_disabled.
+    decision_history_enabled: bool = True
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)
     # Directory with document templates (*.md). Empty: the built-in app/document_templates.
     document_templates_dir: str = ""

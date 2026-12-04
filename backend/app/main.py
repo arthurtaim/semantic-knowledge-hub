@@ -16,6 +16,7 @@ from app.api import (
     ai,
     assistant,
     authoring,
+    decisions,
     discovery,
     drafts,
     entity_graph,
@@ -155,6 +156,7 @@ def create_app(
         (entity_graph.router, "entity_graph"),
         (relationship_discovery.router, "relationship_discovery"),
         (freshness.router, "freshness"),
+        (decisions.router, "decision_history"),
     ):
         app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app
