@@ -1,6 +1,7 @@
 # M12-G4 «Таблицы с объединением ячеек» — отчёт этапа
 
-Ветка `feature/m12-g4-structured-tables`, база — `feature/m12-g0-baseline` (`f5b2807`, от `main` `ad390be`). Решение и
+Ветка `feature/m12-g4-structured-tables`. Разрабатывалась от `feature/m12-g0-baseline` (`f5b2807`, от `main`
+`ad390be`); база PR — `feature/m12-g5-decision-history`, вершина стопки M12 (см. «Интеграция в стопку M12»). Решение и
 контракт формата — `docs/ADR_M12_STRUCTURED_TABLES.md`, для людей — `docs/DOCUMENT_TABLES.md`.
 
 ## Что сделано
@@ -96,6 +97,23 @@
 - Откат после включения — `STRUCTURED_TABLES_ENABLED=false`. Документы с блоками остаются валидным Markdown; GitLab
   показывает их как код.
 - Откат кода — revert merge-коммита. Блоки в документах остаются кодом в заборе ` ```skh-table `: данные не теряются.
+
+## Интеграция в стопку M12
+
+G4 — последняя фаза стопки, поэтому в ветку обычными merge-коммитами влиты G0 (`8a04a19`) и G5 со всеми
+предыдущими фазами (`c72a45b`, `cd73203`). Все SHA выше остаются в истории.
+
+- Конфликты — добавления в одних и тех же местах. Флаги сессии (`system.py`, тест сессии, `types.ts`),
+  конструктор `KnowledgeService` с обоими параметрами (`freshness_policy` и `structured_tables`), `API_CONTRACTS.md`
+  (v0.16–v0.19 перед v0.20), `README.md` (без повтора строки `DOCUMENT_TABLES.md`). В матрице строки G4 взяты из G4,
+  остальные из G1–G5. В таблице флагов строка G4 взята из G4. Ни одна добавленная строка обеих сторон не потеряна
+  (скрипт сравнения вне репозитория).
+- Вершина `cd73203` — вся программа M12 целиком.
+
+| Проверка | Где | Результат |
+|---|---|---|
+| `make check` всей стопки | `cd73203` | exit 0: ruff «All checks passed!», mypy «Success: no issues found in 225 source files», **pytest 2859 passed, 6 skipped** (2736 + 123 G4), **vitest 1080 passed (92 файла)** (976 + 104 G4) |
+| E2E пяти сценариев M12 (`freshness`, `impact`, `quality`, `decisions`, `structuredTables`), проект `gitlab-mock` | `cd73203` | **7 passed (21.0 s)** |
 
 ## Матрица приёмки (G4)
 
