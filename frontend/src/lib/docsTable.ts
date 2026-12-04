@@ -1,5 +1,6 @@
 import type { DocStatus, DocumentTreeEntry } from "../api/types";
 import { compactDate, reviewMark, sectionRank, type ReviewMark, type TreeIndex } from "./docTree";
+import { hasReviewReason, REVIEW_REASON_FILTERS } from "./freshness";
 import { IMPORTANCE_VALUES, importanceLabel, importanceRank, UNDEFINED_IMPORTANCE, UNDEFINED_NAME } from "./importance";
 import { STATUS_ORDER } from "./labels";
 import { readPreference, writePreference } from "./storage";
@@ -11,7 +12,10 @@ import { readPreference, writePreference } from "./storage";
  *
  *   type       Раздел — section keys (document types)
  *   status     Состояние — document statuses (approved, in_review, draft, deprecated)
- *   flag       Состояние — what needs doing: `needs_review` (a stale or missing review), `no_owner`
+ *   flag       Состояние — what needs doing: `needs_review` («Требует проверки»: the server's freshness, M12-G1),
+ *              `no_owner`
+ *   reason     Состояние — why a review is needed (lib/freshness.ts REVIEW_REASON_FILTERS): `overdue`, `never`,
+ *              `future`, `importance`, `owner`, `index`; only when the server evaluates freshness
  *   owner      Владелец — owners; `unassigned` is every document without an owner
  *   system     Система — systems the document is about
  *   source     Источник — local, gitlab…
@@ -19,7 +23,8 @@ import { readPreference, writePreference } from "./storage";
  *   tag        Тег — answered by the server (GET /api/documents?tag=), the tree has no tags
  *   q          the toolbar search — answered by the server, the table keeps the matching rows
  *   attention  `1`: only the documents that need attention (the tree's `attention`)
- *   sort       `reviewed` (default, oldest first), `-reviewed`, `title`, `-links`, `importance` (T1 → T4)…
+ *   sort       `reviewed` (default, oldest first), `-reviewed`, `title`, `-links`, `importance` (T1 → T4),
+ *              `next_review` (the earliest deadline of the review policy first)…
  *   group      `type`, `owner`, `system` (none by default)
  *
  * Values of one key combine with «или», keys with «и»: `status=approved&flag=needs_review` is an approved document
@@ -33,13 +38,14 @@ export const OWNER_PARAM = "owner";
 export const SYSTEM_PARAM = "system";
 export const SOURCE_PARAM = "source";
 export const IMPORTANCE_PARAM = "importance";
+export const REASON_PARAM = "reason";
 export const TAG_PARAM = "tag";
 export const ATTENTION_PARAM = "attention";
 export const SORT_PARAM = "sort";
 export const GROUP_PARAM = "group";
 
 /** The filters with several values (comma-separated in the URL). */
-export const LIST_FILTERS = [TYPE_PARAM, STATUS_PARAM, FLAG_PARAM, OWNER_PARAM, SYSTEM_PARAM, SOURCE_PARAM, TAG_PARAM, IMPORTANCE_PARAM] as const;
+export const LIST_FILTERS = [TYPE_PARAM, STATUS_PARAM, FLAG_PARAM, REASON_PARAM, OWNER_PARAM, SYSTEM_PARAM, SOURCE_PARAM, TAG_PARAM, IMPORTANCE_PARAM] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 
 /** Every key of the table: a link with one of them (and no view) opens «Таблица». */
@@ -48,7 +54,7 @@ export const TABLE_KEYS: readonly string[] = [...LIST_FILTERS, ATTENTION_PARAM, 
 export type DocFlag = "needs_review" | "no_owner";
 export const DOC_FLAGS: readonly DocFlag[] = ["needs_review", "no_owner"];
 export const FLAG_LABEL: Record<DocFlag, string> = {
-  needs_review: "Нужна проверка",
+  needs_review: "Требует проверки",
   no_owner: "Без владельца",
 };
 
@@ -56,12 +62,16 @@ export const FLAG_LABEL: Record<DocFlag, string> = {
 export const UNASSIGNED_OWNER = "unassigned";
 export const UNASSIGNED_LABEL = "не назначен";
 
-/** «Нужна проверка»: the review is overdue or the document was never reviewed. */
-export function needsReview(entry: Pick<DocumentTreeEntry, "review_state">): boolean {
+/**
+ * «Требует проверки»: the server's `freshness.needs_review` (the human review date is due, missing or in the future —
+ * M12-G1); an older backend without freshness: the review is overdue or the document was never reviewed.
+ */
+export function needsReview(entry: Pick<DocumentTreeEntry, "review_state" | "freshness">): boolean {
+  if (entry.freshness) return entry.freshness.needs_review;
   return entry.review_state === "stale" || entry.review_state === "never_reviewed";
 }
 
-export function hasFlag(entry: Pick<DocumentTreeEntry, "review_state" | "owner_missing">, flag: DocFlag): boolean {
+export function hasFlag(entry: Pick<DocumentTreeEntry, "review_state" | "owner_missing" | "freshness">, flag: DocFlag): boolean {
   return flag === "needs_review" ? needsReview(entry) : entry.owner_missing;
 }
 
@@ -112,6 +122,7 @@ export function matchesFilters(entry: DocumentTreeEntry, filters: TableFilters):
   if (filters.flag.length && !filters.flag.some((flag) => (DOC_FLAGS as readonly string[]).includes(flag) && hasFlag(entry, flag as DocFlag))) {
     return false;
   }
+  if (filters.reason.length && !filters.reason.some((value) => hasReviewReason(entry.freshness, value))) return false;
   if (filters.owner.length && !filters.owner.some((owner) => (owner === UNASSIGNED_OWNER ? entry.owner_missing : entry.owner === owner))) {
     return false;
   }
@@ -130,7 +141,7 @@ export function toggled(values: string[], value: string): string | null {
 
 // --- sort ---------------------------------------------------------------------------------------------------------
 
-export type SortKey = "title" | "type" | "status" | "owner" | "reviewed" | "links" | "importance";
+export type SortKey = "title" | "type" | "status" | "owner" | "reviewed" | "links" | "importance" | "next_review";
 export type SortDir = "asc" | "desc";
 export interface TableSort {
   key: SortKey;
@@ -139,7 +150,7 @@ export interface TableSort {
 
 /** «Проверен ↑»: the oldest review first. */
 export const DEFAULT_SORT: TableSort = { key: "reviewed", dir: "asc" };
-const SORT_KEYS: readonly SortKey[] = ["title", "type", "status", "owner", "reviewed", "links", "importance"];
+const SORT_KEYS: readonly SortKey[] = ["title", "type", "status", "owner", "reviewed", "links", "importance", "next_review"];
 
 /** `reviewed`, `-links`…; an unknown value (the old catalog's `updated`) is the default. */
 export function parseSort(value: string | null): TableSort {
@@ -193,6 +204,8 @@ function compareBy(key: SortKey, a: DocumentTreeEntry, b: DocumentTreeEntry): nu
       return a.link_count - b.link_count;
     case "importance":
       return importanceRank(a.importance) - importanceRank(b.importance);
+    case "next_review":
+      return (a.freshness?.next_review_at ?? "").localeCompare(b.freshness?.next_review_at ?? "");
     default:
       return 0;
   }
@@ -203,6 +216,8 @@ function compareBy(key: SortKey, a: DocumentTreeEntry, b: DocumentTreeEntry): nu
  * «не требуется» comes last in both directions (the owner's decision): ascending — «не проверялся», the oldest
  * review … the newest, then «не требуется»; descending — the newest … the oldest, «не проверялся», then «не требуется».
  * By «Важность» («По важности»): T1 → T2 → T3 → T4, descending T4 → T1, «Не определён» last in both directions.
+ * By «Следующая проверка»: the earliest deadline first; a document without a deadline (no level, never reviewed, outside
+ * the review cycle, or freshness off) last in both directions.
  */
 export function sortIdsBy(ids: string[], documents: Record<string, DocumentTreeEntry>, sort: TableSort): string[] {
   const sign = sort.dir === "asc" ? 1 : -1;
@@ -216,7 +231,9 @@ export function sortIdsBy(ids: string[], documents: Record<string, DocumentTreeE
           ? Number(noReviewNeeded(a)) - Number(noReviewNeeded(b))
           : sort.key === "importance"
             ? Number(!a.importance) - Number(!b.importance)
-            : 0;
+            : sort.key === "next_review"
+              ? Number(!a.freshness?.next_review_at) - Number(!b.freshness?.next_review_at)
+              : 0;
       return last || sign * compareBy(sort.key, a, b) || byTitle(a, b) || x.localeCompare(y);
     });
 }
@@ -279,7 +296,7 @@ export function groupIds(ids: string[], index: TreeIndex, group: TableGroup): Ro
 
 // --- columns ------------------------------------------------------------------------------------------------------
 
-export type ColumnKey = "title" | "type" | "status" | "owner" | "importance" | "systems" | "reviewed" | "links";
+export type ColumnKey = "title" | "type" | "status" | "owner" | "importance" | "systems" | "reviewed" | "next_review" | "links";
 
 export interface TableColumn {
   key: ColumnKey;
@@ -298,6 +315,7 @@ export const TABLE_COLUMNS: readonly TableColumn[] = [
   { key: "importance", label: "Важность", sort: "importance", hideable: true },
   { key: "systems", label: "Системы", sort: null, hideable: true },
   { key: "reviewed", label: "Проверен", sort: "reviewed", hideable: true },
+  { key: "next_review", label: "Следующая проверка", sort: "next_review", hideable: true },
   { key: "links", label: "Связи", sort: "links", hideable: true },
 ];
 
@@ -310,6 +328,12 @@ export const COLUMNS_KEY = "skh.documents.columns";
 export const NARROW_HIDDEN: readonly ColumnKey[] = ["systems"];
 
 /**
+ * «Следующая проверка» (M12-G1) starts hidden at every width (the table keeps its eight columns); «Колонки» shows it, and
+ * a link sorted by it (`sort=next_review`) shows it by itself. Without freshness on the server it is never offered.
+ */
+export const DEFAULT_HIDDEN: readonly ColumnKey[] = ["next_review"];
+
+/**
  * The columns the reader hid in this browser; null when they never chose (the width decides then). Storage may be
  * unavailable: then nothing was chosen.
  */
@@ -318,8 +342,13 @@ export function readHiddenColumns(): Set<ColumnKey> | null {
     const raw = readPreference(COLUMNS_KEY);
     if (raw === null) return null;
     const stored = JSON.parse(raw) as unknown;
+    const values = Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : [];
     const hideable = TABLE_COLUMNS.filter((c) => c.hideable).map((c) => c.key as string);
-    return new Set(Array.isArray(stored) ? (stored.filter((v) => typeof v === "string" && hideable.includes(v)) as ColumnKey[]) : []);
+    const hidden = new Set(values.filter((v) => hideable.includes(v)) as ColumnKey[]);
+    // A column hidden by default stays hidden unless the reader showed it (`+key`): a choice made before the column
+    // existed does not show it.
+    for (const key of DEFAULT_HIDDEN) if (!values.includes(`+${key}`)) hidden.add(key);
+    return hidden;
   } catch {
     return null;
   }
@@ -327,7 +356,9 @@ export function readHiddenColumns(): Set<ColumnKey> | null {
 
 /** Remembers the reader's choice, an empty one too (every column shown, whatever the width). */
 export function rememberHiddenColumns(hidden: Set<ColumnKey>): void {
-  writePreference(COLUMNS_KEY, JSON.stringify([...hidden]));
+  const kept = [...hidden].filter((key) => !DEFAULT_HIDDEN.includes(key));
+  const shown = DEFAULT_HIDDEN.filter((key) => !hidden.has(key)).map((key) => `+${key}`);
+  writePreference(COLUMNS_KEY, JSON.stringify([...kept, ...shown]));
 }
 
 // --- cells --------------------------------------------------------------------------------------------------------
@@ -393,6 +424,20 @@ export function systemOptions(index: TreeIndex): FilterOption[] {
  * «Важность»: T1…T4, then «Не определён», each with its number of documents in the tree (the reader's visible base —
  * a count never includes a document the reader cannot see). A level nobody uses is still offered (count 0).
  */
+/**
+ * «Почему нужна проверка» (M12-G1): the pack's reasons with the number of documents of each in the reader's tree. Empty
+ * when the server does not evaluate freshness (an older backend or FRESHNESS_ENABLED=false): nothing to filter by.
+ */
+export function reasonOptions(index: TreeIndex): FilterOption[] {
+  const entries = Object.values(index.tree.documents);
+  if (!entries.some((entry) => entry.freshness)) return [];
+  return REVIEW_REASON_FILTERS.map((filter) => ({
+    value: filter.value,
+    label: filter.label,
+    count: entries.filter((entry) => hasReviewReason(entry.freshness, filter.value)).length,
+  }));
+}
+
 export function importanceOptions(index: TreeIndex): FilterOption[] {
   const counts = counted(Object.values(index.tree.documents), (entry) => [entry.importance ?? UNDEFINED_IMPORTANCE]);
   return [

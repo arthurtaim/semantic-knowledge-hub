@@ -11323,6 +11323,10 @@ html.is-editor-expanded body {
   width: 9rem;
 }
 
+.docs-table__col-next_review {
+  width: 10rem;
+}
+
 .docs-table__col-links {
   width: 4.5rem;
 }
@@ -11579,6 +11583,10 @@ html.is-editor-expanded body {
 
   .docs-table__col-reviewed {
     width: 8.25rem;
+  }
+
+  .docs-table__col-next_review {
+    width: 9rem;
   }
 
   .docs-table__col-links {

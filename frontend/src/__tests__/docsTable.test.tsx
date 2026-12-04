@@ -294,8 +294,8 @@ describe("Таблица: filters", () => {
     await userEvent.click(screen.getByRole("button", { name: "Состояние: все" }));
     const state = screen.getByRole("menu", { name: "Состояние" });
     expect(within(state).getByRole("group", { name: "Статус" })).toBeInTheDocument();
-    await userEvent.click(within(state).getByRole("menuitemcheckbox", { name: /Нужна проверка/ }));
-    // Раздел (Интеграции или Домен) и Нужна проверка: one of each section
+    await userEvent.click(within(state).getByRole("menuitemcheckbox", { name: /Требует проверки/ }));
+    // Раздел (Интеграции или Домен) и Требует проверки: one of each section
     expect(ids().sort()).toEqual(["DEMO-INT-018", "SEM-DOM-001"]);
     await userEvent.keyboard("{Escape}");
 

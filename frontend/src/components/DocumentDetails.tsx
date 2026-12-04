@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { DocumentDetail, DocumentPublicationStatus } from "../api/types";
 import { IMPORTANCE_NOTE, importanceMeaning } from "../lib/importance";
 import { formatDate, formatDateTime, REVIEW_LABEL, SOURCE_LABEL, TYPE_LABEL } from "../lib/labels";
+import { DocumentFreshnessSection } from "./DocumentFreshness";
 import { ImportanceMark } from "./ImportanceMark";
 import { PublicationPassportRow } from "./DocumentPublication";
 import { StaleMark } from "./StaleMark";
@@ -40,6 +41,8 @@ interface DocumentDetailsProps {
   publication: { status: DocumentPublicationStatus | null; failed: boolean };
   /** «Изменить важность»: opens the dialog that creates a change proposal (absent: the row is read-only). */
   onChangeImportance?: () => void;
+  /** «Предложить подтверждение актуальности» (M12-G1): opens the dialog that creates a change proposal. */
+  onConfirmFreshness?: () => void;
 }
 
 /**
@@ -47,7 +50,7 @@ interface DocumentDetailsProps {
  * (the server owns them; neither people nor AI edit them directly) and author fields (changed only through a
  * reviewed change — by hand or by accepting an AI proposal), then validation remarks.
  */
-export function DocumentDetails({ doc, publication, onChangeImportance }: DocumentDetailsProps) {
+export function DocumentDetails({ doc, publication, onChangeImportance, onConfirmFreshness }: DocumentDetailsProps) {
   return (
     <div className="doc-details">
       {doc.is_demo ? (
@@ -105,6 +108,8 @@ export function DocumentDetails({ doc, publication, onChangeImportance }: Docume
           <PublicationPassportRow status={publication.status} failed={publication.failed} />
         </dl>
       </section>
+
+      <DocumentFreshnessSection doc={doc} onConfirm={onConfirmFreshness} />
 
       <section className="doc-details__group" aria-labelledby="meta-human-title">
         <h3 id="meta-human-title">Поля автора</h3>

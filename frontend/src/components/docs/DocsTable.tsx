@@ -1,18 +1,21 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
-import type { DocumentTreeEntry, SourceType } from "../../api/types";
+import type { DocumentTreeEntry, FreshnessState, SourceType } from "../../api/types";
 import { canAsk } from "../../lib/aiMode";
 import {
   ATTENTION_PARAM,
   filterCount,
   flagOptions,
+  fullDate,
   GROUP_LABEL,
   GROUP_PARAM,
   groupIds,
   importanceOptions,
+  reasonOptions,
   LIST_FILTERS,
   matchesFilters,
+  DEFAULT_HIDDEN,
   NARROW_HIDDEN,
   nextSort,
   ownerOptions,
@@ -207,6 +210,39 @@ function Review({ entry }: { entry: DocumentTreeEntry }) {
   );
 }
 
+/** «Следующая проверка» (M12-G1): the deadline of the review policy, or why there is none (no deadline is invented). */
+function NextReview({ entry }: { entry: DocumentTreeEntry }) {
+  const freshness = entry.freshness;
+  const next = freshness?.next_review_at;
+  if (next) {
+    const text = fullDate(next);
+    const overdue = freshness.state === "overdue_for_review";
+    const description = overdue ? `Срок проверки истёк ${text}` : `Следующая проверка до ${text}`;
+    return (
+      <span className={`docs-table__review docs-table__review--${overdue ? "warn" : "normal"}`} title={description}>
+        {overdue ? <Icon name="clock" size={13} /> : null}
+        <span aria-hidden="true">{text}</span>
+        <span className="visually-hidden">{description}</span>
+      </span>
+    );
+  }
+  const description = freshness ? NO_DEADLINE[freshness.state] ?? "Срок не рассчитан" : "Срок не рассчитан";
+  return (
+    <span className="docs-table__review docs-table__review--muted" title={description}>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">{description}</span>
+    </span>
+  );
+}
+
+const NO_DEADLINE: Partial<Record<FreshnessState, string>> = {
+  needs_classification: "Срок не рассчитан: нет уровня важности",
+  never_reviewed: "Срок не рассчитан: документ не проверялся",
+  review_date_invalid: "Срок не рассчитан: дата проверки в будущем",
+  deprecated_document: "Проверка не требуется: документ устарел",
+  not_applicable: "Проверка не требуется",
+};
+
 const SORT_NAME: Record<SortKey, string> = {
   title: "Название",
   type: "Раздел",
@@ -215,6 +251,7 @@ const SORT_NAME: Record<SortKey, string> = {
   reviewed: "Проверен",
   links: "Связи",
   importance: "По важности",
+  next_review: "Следующая проверка",
 };
 
 /** The phone sheet's two orders of «По важности» («Не определён» is last in both). */
@@ -230,7 +267,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
   const narrow = useMediaQuery(NARROW);
   // The reader's choice of columns (null: never chosen — then the width decides).
   const [chosen, setChosen] = useState<Set<ColumnKey> | null>(readHiddenColumns);
-  const hidden = chosen ?? new Set<ColumnKey>(narrow ? NARROW_HIDDEN : []);
+  const hidden = chosen ?? new Set<ColumnKey>([...DEFAULT_HIDDEN, ...(narrow ? NARROW_HIDDEN : [])]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [focusId, setFocusId] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLAnchorElement>());
@@ -284,7 +321,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
   }
 
   function toggleColumn(key: ColumnKey) {
-    const next = new Set(hidden);
+    const next = new Set(TABLE_COLUMNS.filter((column) => column.hideable && !columns.includes(column)).map((column) => column.key));
     if (next.has(key)) next.delete(key);
     else next.add(key);
     rememberHiddenColumns(next);
@@ -301,7 +338,10 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
   }
 
   const total = index.tree.total;
-  const columns = TABLE_COLUMNS.filter((column) => !hidden.has(column.key));
+  // «Следующая проверка» only when the server evaluates freshness (M12-G1); a link sorted by it shows it by itself.
+  const freshnessOn = Object.values(documents).some((entry) => entry.freshness);
+  const offered = TABLE_COLUMNS.filter((column) => column.key !== "next_review" || freshnessOn);
+  const columns = offered.filter((column) => !hidden.has(column.key) || (column.key === "next_review" && sort.key === "next_review"));
   const groups = groupIds(rows, index, group);
   const grouped = group !== "none";
   const visibleIds = groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.ids));
@@ -329,6 +369,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
       .map((tag) => ({ value: tag, label: tag, count: (facets.data?.tags ?? []).find((f) => f.value === tag)?.count ?? 0 })),
   ];
 
+  const reasons = reasonOptions(index);
   const panelFilters: { title: string; idle: string; groups: FilterGroup[] }[] = [
     { title: "Раздел", idle: "Раздел: все", groups: [{ key: "type", options: sectionOptions(index) }] },
     {
@@ -337,6 +378,8 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
       groups: [
         { key: "status", label: "Статус", options: statusOptions(index, STATUS_LABEL) },
         { key: "flag", label: "Проверка и владелец", options: flagOptions(index) },
+        // M12-G1: why a review is needed (only when the server evaluates freshness)
+        ...(reasons.length > 0 ? [{ key: "reason" as const, label: "Почему нужна проверка", options: reasons }] : []),
       ],
     },
     { title: "Владелец", idle: "Владелец", groups: [{ key: "owner", options: ownerOptions(index) }] },
@@ -424,10 +467,10 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
       groups={[
         {
           multi: true,
-          items: TABLE_COLUMNS.filter((column) => column.hideable).map((column) => ({
+          items: offered.filter((column) => column.hideable).map((column) => ({
             id: column.key,
             label: column.label,
-            checked: !hidden.has(column.key),
+            checked: columns.includes(column),
             onSelect: () => toggleColumn(column.key),
           })),
         },
@@ -528,7 +571,7 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
             )),
           )}
           <SheetGroup title="Сортировка">
-            {TABLE_COLUMNS.filter((column) => column.sort).flatMap((column) => {
+            {offered.filter((column) => column.sort).flatMap((column) => {
               const key = column.sort as SortKey;
               return (["asc", "desc"] as const).map((dir) => (
                 <SheetOption
@@ -806,6 +849,12 @@ function Row({ id, entry, index, columns, mixedSources, tabStop, linkRef, onOpen
         return (
           <td key={key}>
             <Review entry={entry} />
+          </td>
+        );
+      case "next_review":
+        return (
+          <td key={key}>
+            <NextReview entry={entry} />
           </td>
         );
       case "links":
