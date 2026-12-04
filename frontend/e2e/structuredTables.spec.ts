@@ -14,6 +14,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 const GITLAB = "http://127.0.0.1:8929";
 const CONFLUENCE = "http://127.0.0.1:8931";
 const HEADERS = { "X-SKH-Client": "e2e" };
+const SHOTS = "../reports/m12/g4-tables/screenshots";
 
 const GFM = [
   "| Сводка | выгрузки |",
@@ -116,6 +117,7 @@ test("@gitlab M12-G4 GFM → convert → merge → save → reopen → unmerge/u
   const dialog = page.getByRole("dialog", { name: "Преобразование таблицы" });
   await expect(dialog.getByText("Было: таблица Markdown")).toBeVisible();
   await expect(dialog.getByText("Станет: блок skh-table")).toBeVisible();
+  await dialog.screenshot({ path: `${SHOTS}/01-convert-dialog.png`, animations: "disabled" });
   await dialog.getByRole("button", { name: "Преобразовать", exact: true }).click();
 
   // M12-G4-05: merge the header row and two body cells; the text of every merged cell is kept
@@ -129,6 +131,7 @@ test("@gitlab M12-G4 GFM → convert → merge → save → reopen → unmerge/u
   await expect(dialog.getByRole("button", { name: "Объединить", exact: true })).toBeEnabled();
   await dialog.getByRole("button", { name: "Объединить", exact: true }).click();
   await expect(cell(/^Строка 2, столбец 1, объединена 2 × 1: Синтетический модуль Резервный модуль$/)).toBeVisible();
+  await dialog.screenshot({ path: `${SHOTS}/02-editor-merged.png`, animations: "disabled" });
   await dialog.getByRole("button", { name: "Обновить таблицу" }).click();
   await expect(dialog).toHaveCount(0);
 
@@ -178,12 +181,21 @@ test("@gitlab M12-G4 GFM → convert → merge → save → reopen → unmerge/u
   await expect(prose.locator('td[rowspan="2"]')).toHaveText("Синтетический модуль Резервный модуль");
   await expect(prose.locator("td code")).toHaveText("demo_key");
   await expect(prose).not.toContainText('"schema"');
+  await prose.locator("table").first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/03-document-table.png`, animations: "disabled" });
 
   // M12-G4-08: found by the cell text, never by the JSON keys
   const hits = async (q: string) =>
     ((await (await page.request.get(`/api/search?q=${encodeURIComponent(q)}`, { headers: HEADERS })).json()).items as { id: string }[]).map((h) => h.id);
   expect(await hits("Резервный модуль")).toContain(id);
   expect(await hits("merged_from")).not.toContain(id);
+
+  // the narrow screen: the same spans
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(prose.locator('td[rowspan="2"]')).toHaveText("Синтетический модуль Резервный модуль");
+  await prose.locator("table").first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/06-mobile-document-table.png`, animations: "disabled" });
 });
 
 test("@gitlab M12-G4 an approved document publishes its merged cells to Confluence (double) with the same spans", async ({ page, request }) => {
@@ -223,6 +235,7 @@ test("@gitlab M12-G4 an approved document publishes its merged cells to Confluen
   const content = page.getByRole("table", { name: "Содержимое новой страницы" });
   await expect(content).toContainText('<th colspan="2">Сводка выгрузки</th>');
   await expect(content).toContainText('<td rowspan="2">Синтетический модуль Резервный модуль</td>');
+  await page.screenshot({ path: `${SHOTS}/05-confluence-preview.png`, animations: "disabled" });
   await page.getByRole("button", { name: "Опубликовать в Confluence" }).click();
   await expect(page.getByText("Опубликовано в Confluence").first()).toBeVisible();
   const state = (await (await request.get(`${CONFLUENCE}/__mock__/state`)).json()) as { pages: { title: string; storage: string }[] };
@@ -249,13 +262,15 @@ test("@gitlab M12-G4 an invalid block: a descriptive message, no table in the pr
   const preview = page.locator(".authoring__prose");
   await expect(preview.locator(".md-table-error")).toContainText("Таблица skh-table № 1 не показана");
   await expect(preview.locator("table")).toHaveCount(0);
+  await preview.locator(".md-table-error").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/04-invalid-block.png`, animations: "disabled" });
 
   // the editor does not open a block it cannot read without loss
   await setSelection(body, (await body.inputValue()).indexOf("Частота: ежедневно"));
   await toolbarTable(page).click();
   const refusal = page.getByRole("dialog", { name: "Таблицу нельзя открыть в редакторе" });
   await expect(refusal).toContainText("rowspan — целое число от 1 до 20");
-  await refusal.getByRole("button", { name: "Закрыть" }).click();
+  await refusal.getByRole("button", { name: "Закрыть", exact: true }).click();
 
   // M12-G4-03: the draft is stored as typed; «Готово к ревью» answers 422
   await page.getByRole("button", { name: "Сохранить черновик" }).click();
