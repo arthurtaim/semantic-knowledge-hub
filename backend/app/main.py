@@ -28,6 +28,7 @@ from app.api import (
     metadata,
     onboarding,
     publications,
+    quality_review,
     relationship_discovery,
     system,
     template_apply,
@@ -157,6 +158,7 @@ def create_app(
         (relationship_discovery.router, "relationship_discovery"),
         (freshness.router, "freshness"),
         (impact.router, "impact_preview"),
+        (quality_review.router, "quality_review"),
     ):
         app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app

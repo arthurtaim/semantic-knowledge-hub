@@ -96,6 +96,36 @@ class _Reverse:
     by_target: dict[str, dict[str, dict[str, list[tuple[str, int | None]]]]] = field(default_factory=dict)
 
 
+def unresolved_links(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[UnresolvedLink]:
+    """The WikiLinks of `doc` that do not resolve in the READER's snapshot. A hidden target is exactly a missing one."""
+    unresolved: list[UnresolvedLink] = []
+    for wl in doc.wikilinks:
+        if wl.id_like and wl.target.lower() == doc.id.lower():
+            reason: Literal["missing", "title_link", "ambiguous_title", "self"] = "self"
+            candidates: list[DocumentRecord] = []
+        elif wl.id_like:
+            if snapshot.get(wl.target) is not None:
+                continue
+            reason, candidates = (
+                "missing",
+                LinkService.title_candidates(snapshot, wl.label) if wl.label else [],
+            )
+        else:
+            candidates = LinkService.title_candidates(snapshot, wl.target)
+            reason = "ambiguous_title" if len(candidates) > 1 else "title_link"
+        unresolved.append(
+            UnresolvedLink(
+                raw_target=wl.target,
+                label=wl.label,
+                line=wl.line,
+                excerpt=wl.excerpt,
+                reason=reason,
+                candidates=[_doc(c) for c in candidates[:10]],
+            )
+        )
+    return unresolved
+
+
 class LinkService:
     def __init__(self, knowledge: KnowledgeService) -> None:
         self._knowledge = knowledge
@@ -170,28 +200,7 @@ class LinkService:
                     )
                 )
         backlinks.sort(key=lambda b: (b.source.document_id, b.relation))
-        unresolved: list[UnresolvedLink] = []
-        for wl in doc.wikilinks:
-            if wl.id_like and wl.target.lower() == doc.id.lower():
-                reason: Literal["missing", "title_link", "ambiguous_title", "self"] = "self"
-                candidates: list[DocumentRecord] = []
-            elif wl.id_like:
-                if snapshot.get(wl.target) is not None:
-                    continue
-                reason, candidates = "missing", self.title_candidates(snapshot, wl.label) if wl.label else []
-            else:
-                candidates = self.title_candidates(snapshot, wl.target)
-                reason = "ambiguous_title" if len(candidates) > 1 else "title_link"
-            unresolved.append(
-                UnresolvedLink(
-                    raw_target=wl.target,
-                    label=wl.label,
-                    line=wl.line,
-                    excerpt=wl.excerpt,
-                    reason=reason,
-                    candidates=[_doc(c) for c in candidates[:10]],
-                )
-            )
+        unresolved = unresolved_links(snapshot, doc)
         return DocumentLinks(
             document_id=doc.id,
             generation=self._knowledge.generation_label(snapshot),

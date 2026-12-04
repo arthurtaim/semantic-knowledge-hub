@@ -17,6 +17,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "relationship_discovery": ("relationship_discovery_enabled", "«Связи на проверке» (M10)"),
     "freshness": ("freshness_enabled", "«Актуальность документов» (M12)"),
     "impact_preview": ("impact_preview_enabled", "«Влияние изменений» (M12)"),
+    "quality_review": ("quality_review_enabled", "«Проверка качества» (M12)"),
 }
 
 

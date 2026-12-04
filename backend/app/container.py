@@ -57,6 +57,7 @@ from app.services.onboarding.store import OnboardingStore
 from app.services.onboarding.suggest import OnboardingSuggester
 from app.services.proposals import ProposalService, ProposalStore
 from app.services.publications import PublicationService, PublicationStore
+from app.services.quality_review import QualityReviewService, QualityReviewStore
 from app.services.query_rewrite import QueryRewriter, RewriteSettings
 from app.services.relationship_discovery.service import DiscoveryLimits, RelationshipDiscoveryService
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
@@ -117,6 +118,7 @@ class Container:
     entity_graph: EntityGraphService
     relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
+    quality_review: QualityReviewService
     # Optional modules (docs/OPTIONAL_MODULES.md): the allowlisted ones that are installed, and the enabled runtimes.
     extensions: ExtensionHost
     discovery: DiscoveryStore | None = None
@@ -134,6 +136,7 @@ class Container:
         self.publication_store.close()
         self.attachments.close()
         self.conversations.close()
+        self.quality_review.store.close()
 
 
 def demo_operator() -> UserContext:
@@ -545,6 +548,16 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
             model_calls=settings.relationship_discovery_model_calls,
         ),
     )
+    # M12-G3 «Проверка качества»: rules over the reader's snapshot; the optional model only when switched on, capable
+    # and the documents are synthetic (DEF-06). Nothing is written to a document.
+    quality_review = QualityReviewService(
+        QualityReviewStore(settings.app_state_file),
+        knowledge=knowledge,
+        proposals=proposal_service,
+        templates=templates,
+        provider=ai,
+        model_enabled=settings.quality_review_model_enabled,
+    )
     ai_workflows = AiWorkflowService(
         store=AiProposalStore(settings.app_state_file),
         ai=ai,
@@ -666,6 +679,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         onboarding=onboarding,
         entity_graph=entity_graph,
         relationship_discovery=relationship_discovery,
+        quality_review=quality_review,
         conversations=conversations,
         discovery=discovery,
         external=external,

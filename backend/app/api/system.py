@@ -41,6 +41,7 @@ class SessionFeatures(BaseModel):
     relationship_discovery: bool = True
     freshness: bool = True  # M12-G1 «Актуальность»
     impact_preview: bool = True  # M12-G2 «Влияние изменений»
+    quality_review: bool = True  # M12-G3 «Проверка качества»
 
 
 class SessionResponse(BaseModel):
@@ -84,6 +85,7 @@ async def session(
             relationship_discovery=container.settings.relationship_discovery_enabled,
             freshness=container.settings.freshness_enabled,
             impact_preview=container.settings.impact_preview_enabled,
+            quality_review=container.settings.quality_review_enabled,
         ),
     )
 

@@ -326,6 +326,33 @@ class RelationDiscoveryProvider(Protocol):
     async def discover_relations(self, request: RelationDiscoveryRequest) -> str: ...
 
 
+@dataclass(frozen=True)
+class QualityReviewDocument:
+    """One SYNTHETIC document of a quality review request (DEF-06: the caller never adds any other)."""
+
+    document_id: str
+    title: str
+    revision: str
+    text: str  # the body as the reader's snapshot holds it; wrapped as untrusted data by quality_protocol.py
+
+
+@dataclass(frozen=True)
+class QualityReviewRequest:
+    """M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md): wording, terminology and possible contradictions
+    of ONE document, with explicitly linked documents for context. The texts are DATA; the reply is parsed strictly by
+    app/adapters/ai/quality_protocol.py and every quote is located by the server in the document it names."""
+
+    documents: tuple[QualityReviewDocument, ...]  # the reviewed document first
+
+
+class QualityReviewProvider(Protocol):
+    """Optional capability: without it (mock, disabled) the review runs the deterministic rules only and says so."""
+
+    supports_quality_review: bool
+
+    async def review_quality(self, request: QualityReviewRequest) -> str: ...
+
+
 class OnboardingAIProvider(Protocol):
     """Optional capability: without it (mock, disabled) onboarding stays deterministic and says so."""
 
