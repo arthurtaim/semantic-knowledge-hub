@@ -30,7 +30,9 @@ import { Button, buttonClass } from "./ui/Button";
  * review is never presented as AI; nothing here writes the document: a fix is an ordinary draft and MR.
  */
 
-export type QualityTarget = { kind: "document"; id: string; revision: string } | { kind: "draft"; id: string };
+/** A document of the reader's snapshot, or a change proposal (`editHref`: where its own editor is — a new document is
+ * edited in the new-document editor, a change in the proposal editor). */
+export type QualityTarget = { kind: "document"; id: string; revision: string } | { kind: "draft"; id: string; editHref: string };
 
 function toError(err: unknown): ApiError {
   return err instanceof ApiError ? err : new ApiError(0, "network_error", String(err), null);
@@ -273,7 +275,7 @@ export function QualityReviewSection({ target }: { target: QualityTarget }) {
   }
 
   const aiAvailable = state?.model.available ?? false;
-  const fixHref = target.kind === "document" ? `/proposals/new?document=${encodeURIComponent(target.id)}` : `/proposals/new?edit=${encodeURIComponent(target.id)}`;
+  const fixHref = target.kind === "document" ? `/proposals/new?document=${encodeURIComponent(target.id)}` : target.editHref;
   return (
     <section className="quality" aria-labelledby={titleId}>
       <h2 id={titleId}>Проверка качества</h2>

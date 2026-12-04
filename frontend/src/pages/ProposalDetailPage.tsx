@@ -697,7 +697,7 @@ export function ProposalDetailPage() {
 
         {session?.features.impact_preview && !settled && p.status !== "conflict" ? <ImpactSection draftId={p.id} /> : null}
         {session?.features.quality_review && !settled && p.status !== "conflict" ? (
-          <QualityReviewSection target={{ kind: "draft", id: p.id }} />
+          <QualityReviewSection target={{ kind: "draft", id: p.id, editHref }} />
         ) : null}
 
         <section className="proposal__history" aria-labelledby="history-title">

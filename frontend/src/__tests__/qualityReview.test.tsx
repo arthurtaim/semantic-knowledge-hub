@@ -355,4 +355,17 @@ describe("«Проверка качества» on a change proposal", () => {
     expect(within(items[1] as HTMLElement).getByRole("link", { name: "Открыть «Влияние изменений»" })).toHaveAttribute("href", "#impact-title");
     expect(within(section).getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/proposals/new?edit=${DRAFT}`);
   });
+
+  it("a proposal of a NEW document is fixed in the new-document editor", async () => {
+    mockApi([
+      { path: `/api/drafts/${DRAFT}`, body: { ...proposal(), operation: "create" } },
+      { path: `/api/drafts/${DRAFT}/quality-review`, body: state({ target: "draft", target_id: DRAFT }) },
+    ]);
+    renderRoutes(`/proposals/${DRAFT}`, { "/proposals/:id": <ProposalDetailPage /> }, onBoth);
+    const section = await screen.findByRole("region", { name: "Проверка качества" });
+    expect(await within(section).findByRole("link", { name: "Исправить в черновике" })).toHaveAttribute(
+      "href",
+      `/documents/new?draft=${DRAFT}`,
+    );
+  });
 });
