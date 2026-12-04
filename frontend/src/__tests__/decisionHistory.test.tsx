@@ -9,7 +9,7 @@ import { mockApi, renderAt } from "./helpers";
 /*
  * M12-G5 «История решений» (docs/DECISION_HISTORY.md) on the «История» tab: the merge request of the current revision
  * only when the server verified it, «неизвестно» for who merged it, replacements only from a declared
- * `relations: supersedes`, linked decisions with the link that ties them — and an honest empty state.
+ * relations: supersedes, linked decisions with the link that ties them — and an honest empty state.
  */
 
 const on: SessionResponse = { ...session, features: { ...session.features, decision_history: true } };
@@ -55,7 +55,7 @@ const BASE: DecisionHistory = {
       supersedes_confirmed: true,
       merge_request_url: null,
       proposed_by: null,
-      why: "Этот документ явно объявляет замену (`relations: supersedes`).",
+      why: "Этот документ явно объявляет замену (relations: supersedes).",
     },
     {
       kind: "related_decision",
@@ -69,7 +69,7 @@ const BASE: DecisionHistory = {
     },
   ],
   summary: { decisions: 1, supersedes: 1, superseded_by: 0 },
-  notes: ["Ссылка (WikiLink, related_ids) не доказывает, что одно решение заменяет другое: замена — только явное `relations: supersedes` в документе."],
+  notes: ["Ссылка (WikiLink, related_ids) не доказывает, что одно решение заменяет другое: замена — только явное relations: supersedes в документе."],
   warnings: [],
 };
 

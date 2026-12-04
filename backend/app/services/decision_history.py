@@ -5,7 +5,7 @@ Evidence, and nothing else:
 - the merge request of a revision: the strict R-7 match `ProposalService.merged_approvals` (exactly one merged draft
   recorded exactly this revision, the text at that revision is exactly the draft's text, the reader may read the
   draft). No similar commit, no title, no second guess; GitLab's merger is not stored and is never named;
-- a replacement: an explicit typed `relations: supersedes` declared by a person in a document — never `related_ids`,
+- a replacement: an explicit typed relations: supersedes declared by a person in a document — never `related_ids`,
   a WikiLink or a title (they are `references`);
 - a decision: a visible document of type `decision` linked to this one by a declared link (either direction).
 
@@ -34,10 +34,10 @@ VERIFIED = (
 )
 NOTE_LINK_IS_NOT_SUPERSEDES = (
     "Ссылка (WikiLink, related_ids) не доказывает, что одно решение заменяет другое: замена — только явное "
-    "`relations: supersedes` в документе."
+    "relations: supersedes в документе."
 )
 NOTE_DEPRECATED_WITHOUT_SUCCESSOR = (
-    "Документ устарел, но замена не объявлена: ни один доступный вам документ не указывает `relations: supersedes` "
+    "Документ устарел, но замена не объявлена: ни один доступный вам документ не указывает relations: supersedes "
     "на него."
 )
 WARNING_STALE = (
@@ -151,8 +151,8 @@ def _attribution(doc: DocumentRecord, approval: MergedApproval | None) -> Revisi
 
 _WHY: dict[EventKind, str] = {
     "document_declared": "Документ — решение (ADR); его текст и статус — из утверждённого Markdown.",
-    "supersedes": "Этот документ явно объявляет замену (`relations: supersedes`).",
-    "superseded_by": "Этот документ явно объявлен заменённым (`relations: supersedes` в документе-преемнике).",
+    "supersedes": "Этот документ явно объявляет замену (relations: supersedes).",
+    "superseded_by": "Этот документ явно объявлен заменённым (relations: supersedes в документе-преемнике).",
     "related_decision": "Решение (ADR) связано с этим документом объявленной ссылкой.",
 }
 

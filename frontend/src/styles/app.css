@@ -3741,6 +3741,10 @@ h1 a:hover {
   gap: var(--space-3);
 }
 
+.decision-history .text-link {
+  margin-top: 0;
+}
+
 .decision-history h3 {
   font-size: var(--fs-small);
   font-weight: 600;

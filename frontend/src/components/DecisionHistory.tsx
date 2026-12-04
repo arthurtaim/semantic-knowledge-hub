@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type { DecisionEvent, DecisionEventLink, DecisionHistory } from "../api/types";
-import { formatDateTime, shortRevision, STATUS_LABEL, TYPE_LABEL } from "../lib/labels";
+import { formatDateTime, shortRevision, STATUS_LABEL } from "../lib/labels";
 import { ErrorState, Loading, Notice } from "./Feedback";
 
 /*
@@ -47,7 +47,7 @@ function EventRow({ event }: { event: DecisionEvent }) {
         </Link>
         <span className="muted">
           {" "}
-          · {TYPE_LABEL[d.type] ?? d.type} · {STATUS_LABEL[d.status] ?? d.status} · ревизия {shortRevision(d.revision)}
+          · {STATUS_LABEL[d.status] ?? d.status} · ревизия {shortRevision(d.revision)}
         </span>
       </div>
       <ul className="decision-event__links">
