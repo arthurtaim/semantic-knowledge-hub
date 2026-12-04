@@ -32,6 +32,14 @@ This page is a documentation-template example, not a bank architecture fact.
 
 Required fields: `id`, `title`, `type`, `status`, `owner`, `tags`. Optional: `importance` (`t1`…`t4`, below), `reviewed_at`, `updated_at` (`YYYY-MM-DD`, the date the document was last changed — the catalog's «Обновлён»; a value that is not a date is a warning, never a load error), `related_ids`, `source_refs`, `confluence_page_id` (prefer separate sync-state mapping to avoid putting platform-specific IDs in content), `summary`. Since M5 the publisher **ignores** `confluence_page_id` (warning `frontmatter_page_id_ignored`): the target page comes only from the application's mapping (`docs/CONFLUENCE_MAPPING.md`). New documents get their front matter generated from templates (`docs/DOCUMENT_TEMPLATES.md`).
 
+### Review date (`reviewed_at`, optional)
+
+`reviewed_at: YYYY-MM-DD` is the day a **person** last re-read the document and confirmed it — not the commit date
+and not `updated_at`. M12-G1 «Актуальность» (`docs/DOCUMENT_FRESHNESS.md`) applies the review interval of the
+importance level to it (T1 90, T2 180, T3 365, T4 730 days; without a level the general `REVIEW_STALE_DAYS`). A future
+date is a warning (`review_date_future`), never «reviewed today». SKH changes it only through «Подтвердить
+актуальность» — a change proposal of ONLY this line, merged by a person in GitLab; overdue never changes `status`.
+
 ### Importance (`importance`, optional)
 
 How important the document is for understanding and working in the team — a **person's manual judgement**. It is

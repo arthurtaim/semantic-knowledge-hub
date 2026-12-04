@@ -231,6 +231,8 @@ cd frontend && npx playwright test                             # нужен за
 | `AI_TOOLS_ENABLED` | `true` | Инструменты системы для ассистента (каталог, поиск, граф, шаблоны) у провайдеров с моделью; лимиты — `AI_TOOLS_*` |
 | `ATTACHMENTS_TTL_HOURS` | `24` | Сколько хранятся вложения диалога (только текст, не индексируются) |
 | `RELATIONSHIP_DISCOVERY_*` | 200 / 40 | M10: документов и вызовов модели за прогон поиска связей |
+| `FRESHNESS_ENABLED` | `true` | M12-G1 «Актуальность документов» (`docs/DOCUMENT_FRESHNESS.md`). `false` — поле `freshness` пустое, фильтры и подтверждение отвечают `503 feature_disabled`, `review_state` считается по `REVIEW_STALE_DAYS` |
+| `FRESHNESS_POLICY_DAYS` | `t1=90,t2=180,t3=365,t4=730` | Интервалы проверки по уровню важности (от `reviewed_at`); нужны все четыре, 1…3650 дней, иначе backend не стартует. Документ без уровня — по `REVIEW_STALE_DAYS` |
 | `ONBOARDING_ENABLED`, `ENTITY_GRAPH_ENABLED`, `RELATIONSHIP_DISCOVERY_ENABLED` | `true` | Флаги включения M8, M9, M10. `false` — раздел скрыт в интерфейсе, его API отвечает `503 feature_disabled` с именем флага; граф документов работает всегда. Поиск связей без графа сущностей не стартует |
 | `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 подсказок модели на пакет |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |
