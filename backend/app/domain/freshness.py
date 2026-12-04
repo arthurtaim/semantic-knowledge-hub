@@ -51,16 +51,17 @@ FreshnessReason = Literal[
     "review_older_than_general_limit",
     "owner_missing",
 ]
-# The reasons that put a document into «Требует проверки» (a deprecated status is the lifecycle, not a review need).
+# The reasons that put a document into «Требует проверки»: its HUMAN REVIEW DATE is due, missing or not a real date —
+# what a person has to re-read. A missing level, a missing owner and a stale index are reasons of their own (shown and
+# filterable through `freshness_reason`) but never flag a document by themselves: an unclassified corpus would
+# otherwise be «Требует проверки» as a whole. A deprecated status is the lifecycle, not a review need. Inside the review
+# cycle this is exactly the legacy flag `review_state ∈ {stale, never_reviewed}` (tests/test_freshness.py).
 NEEDS_REVIEW_REASONS: frozenset[str] = frozenset(
     {
-        "source_stale",
         "review_date_missing",
         "review_date_future",
-        "importance_missing",
         "review_deadline_passed",
         "review_older_than_general_limit",
-        "owner_missing",
     }
 )
 REASON_ORDER: tuple[FreshnessReason, ...] = (

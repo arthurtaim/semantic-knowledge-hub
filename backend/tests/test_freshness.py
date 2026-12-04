@@ -94,14 +94,15 @@ def test_missing_importance_needs_classification_without_an_invented_deadline() 
     assert f.state == "needs_classification"
     assert f.reasons == ["importance_missing"]
     assert f.next_review_at is None and f.interval_days is None and f.deadline_basis is None
-    assert f.needs_review is True
+    # a missing level is a reason of its own, not «Требует проверки»: the document was reviewed a month ago
+    assert f.needs_review is False
 
 
 def test_an_unclassified_review_older_than_the_general_limit_says_so_without_a_level_deadline() -> None:
     f = _eval(importance=None, reviewed_at=date(2026, 1, 1))
     assert f.state == "needs_classification"
     assert f.reasons == ["importance_missing", "review_older_than_general_limit"]
-    assert f.next_review_at is None
+    assert f.next_review_at is None and f.needs_review is True
 
 
 def test_deprecated_is_the_lifecycle_not_overdue() -> None:
@@ -134,9 +135,41 @@ def test_a_stale_index_shows_uncertainty_and_keeps_the_underlying_reasons() -> N
     assert f.needs_review is True
 
 
-def test_owner_missing_alone_needs_review_on_a_current_document() -> None:
+def test_owner_missing_alone_is_a_reason_but_not_a_review_need() -> None:
     f = _eval(importance="t2", reviewed_at=date(2026, 10, 1), owner_missing=True)
-    assert (f.state, f.reasons, f.needs_review) == ("current", ["owner_missing"], True)
+    assert (f.state, f.reasons, f.needs_review) == ("current", ["owner_missing"], False)
+
+
+def test_a_stale_index_alone_is_uncertainty_not_a_review_need() -> None:
+    f = _eval(importance="t2", reviewed_at=date(2026, 10, 1), index_stale=True)
+    assert (f.state, f.reasons, f.needs_review) == ("source_stale", ["source_stale"], False)
+
+
+@pytest.mark.parametrize(
+    ("status", "importance", "reviewed_at"),
+    [
+        ("approved", "t1", date(2026, 3, 1)),
+        ("approved", "t4", date(2025, 3, 1)),
+        ("approved", None, date(2026, 1, 1)),
+        ("approved", None, date(2026, 11, 1)),
+        ("approved", "t2", None),
+        ("in_review", None, None),
+        ("approved", "t1", date(2026, 12, 10)),
+        ("draft", None, None),
+    ],
+)
+def test_needs_review_is_the_legacy_review_flag_inside_the_review_cycle(
+    status: str, importance: str | None, reviewed_at: date | None
+) -> None:
+    f = _eval(status=status, importance=importance, reviewed_at=reviewed_at)
+    legacy = review_state_of(
+        status=status,
+        importance=importance,  # type: ignore[arg-type]
+        reviewed_at=reviewed_at,
+        today=TODAY,
+        policy=DEFAULT_POLICY,
+    )
+    assert f.needs_review == (legacy in {"stale", "never_reviewed"})
 
 
 # --- the legacy review_state is a projection of the same evaluation ------------------------------------------------

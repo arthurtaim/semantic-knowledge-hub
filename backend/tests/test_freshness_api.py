@@ -25,7 +25,9 @@ from .conftest import PROJECT_ROOT
 
 TODAY = date(2026, 12, 4)
 M12_DOCS = PROJECT_ROOT / "fixtures" / "m12_governance" / "docs"
-NEEDS_REVIEW = ["SEM-ARCH-001", "SEM-GUIDE-008", "SEM-NOTE-006", "SEM-RUN-004"]
+# «Требует проверки» = the human review date is due, missing or invalid; a missing level or owner is its own reason
+# (filterable through `freshness_reason`), so an unclassified but recently reviewed document is not flagged.
+NEEDS_REVIEW = ["SEM-ARCH-001", "SEM-NOTE-006", "SEM-RUN-004"]
 
 
 @pytest.fixture
@@ -70,6 +72,7 @@ def test_every_summary_carries_the_freshness_of_its_revision(m12_client: TestCli
     assert by_id["SEM-DEC-005"]["review_state"] == "ok"
     assert by_id["SEM-DEC-007"]["freshness"]["state"] == "deprecated_document"
     assert by_id["SEM-GUIDE-008"]["freshness"]["state"] == "needs_classification"
+    assert by_id["SEM-GUIDE-008"]["freshness"]["needs_review"] is False
     # status and importance are untouched by the evaluation
     assert (by_id["SEM-DEC-007"]["status"], by_id["SEM-GUIDE-008"]["importance"]) == ("deprecated", None)
 
