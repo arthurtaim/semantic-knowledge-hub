@@ -987,6 +987,8 @@ export interface SessionResponse {
     relationship_discovery?: boolean;
     /** M12-G1 «Актуальность документов» (FRESHNESS_ENABLED); absent on older backends. */
     freshness?: boolean;
+    /** M12-G5 «История решений» (docs/DECISION_HISTORY.md); absent from an older server: off. */
+    decision_history?: boolean;
   };
 }
 
@@ -3451,4 +3453,73 @@ export interface ExtensionInfo {
 
 export interface ExtensionsResponse {
   items: ExtensionInfo[];
+}
+
+// --- M12-G5 «История решений» (docs/DECISION_HISTORY.md) ---------------------------------------------------------
+
+export type DecisionEventKind = "document_declared" | "supersedes" | "superseded_by" | "related_decision";
+
+export interface DecisionDocument {
+  id: string;
+  title: string;
+  status: DocStatus;
+  type: DocType;
+  revision: string;
+  app_path: string;
+}
+
+/** One declared link between the document and the event's document, as the reader's snapshot holds it. */
+export interface DecisionEventLink {
+  direction: "outgoing" | "incoming";
+  relation: string;
+  via: LinkVia[];
+  lines: number[];
+  /** The linking lines of the OTHER document's text (incoming links only). */
+  excerpts: string[];
+}
+
+export interface DecisionEvent {
+  kind: DecisionEventKind;
+  document: DecisionDocument;
+  direction: "self" | "outgoing" | "incoming";
+  links: DecisionEventLink[];
+  /** Only an explicit typed `relations: supersedes`; a WikiLink or related_ids never. */
+  supersedes_confirmed: boolean;
+  /** The MR of the event document's CURRENT revision (strict match), or null. */
+  merge_request_url: string | null;
+  proposed_by: string | null;
+  why: string;
+}
+
+export interface DecisionRevision {
+  revision: string;
+  /** The commit date the source reports (GitLab); null when the source has none. */
+  revision_date: string | null;
+  state: "verified_merge_request" | "not_verified";
+  merge_request_url: string | null;
+  proposal_id: string | null;
+  /** The SKH user who proposed exactly this text. */
+  proposed_by: string | null;
+  /** Who merged in GitLab is not known to SKH: always null («неизвестно»). */
+  approved_by: null;
+  merge_synced_at: string | null;
+  note: string;
+}
+
+export interface DecisionHistory {
+  mode: "read_only";
+  algorithm: string;
+  document_id: string;
+  document_title: string;
+  document_status: DocStatus;
+  document_type: DocType;
+  source: string;
+  revision: string;
+  generation: string;
+  source_stale: boolean;
+  current_revision: DecisionRevision;
+  events: DecisionEvent[];
+  summary: { decisions: number; supersedes: number; superseded_by: number };
+  notes: string[];
+  warnings: string[];
 }

@@ -15,6 +15,7 @@ import { DocumentLinksPanel } from "../components/DocumentLinks";
 import { DocumentTasksPanel } from "../components/work/DocumentTasks";
 import { PublicationSection } from "../components/DocumentPublication";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { DecisionHistorySection } from "../components/DecisionHistory";
 import { CONFIRM_FRESHNESS_LABEL } from "../components/DocumentFreshness";
 import { FreshnessConfirmDialog } from "../components/FreshnessConfirmDialog";
 import { ImportanceDialog } from "../components/ImportanceDialog";
@@ -230,10 +231,12 @@ function DocumentHistory({
   doc,
   proposals,
   publication,
+  decisions,
 }: {
   doc: DocumentDetail;
   proposals: ProposalSummary[];
   publication: { data: DocumentPublicationStatus | null; failed: boolean };
+  decisions: boolean;
 }) {
   const publisherOff = publication.data?.publisher.mode === "disabled";
   return (
@@ -274,6 +277,8 @@ function DocumentHistory({
           ) : null}
         </p>
       </section>
+
+      {decisions ? <DecisionHistorySection documentId={doc.id} revision={doc.revision} /> : null}
 
       <section className="doc-history__block" aria-labelledby="history-proposals-title">
         <h2 id="history-proposals-title">Предложения изменений</h2>
@@ -695,7 +700,12 @@ function DocumentBody({
                 extra={workOn ? <DocumentTasksPanel documentId={doc.id} /> : null}
               />
             ) : view === "history" ? (
-              <DocumentHistory doc={doc} proposals={proposals.items} publication={publication} />
+              <DocumentHistory
+                doc={doc}
+                proposals={proposals.items}
+                publication={publication}
+                decisions={Boolean(session?.features.decision_history)}
+              />
             ) : (
               <pre className="raw-source" id="doc-raw">
                 <code>{doc.raw}</code>

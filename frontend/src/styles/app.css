@@ -3735,6 +3735,56 @@ h1 a:hover {
   margin: 0;
 }
 
+/* M12-G5 «История решений»: evidence only — the verified MR, declared replacements, linked decisions. */
+.decision-history {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.decision-history h3 {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-2);
+}
+
+.decision-history__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.decision-event {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-small);
+}
+
+.decision-event__head {
+  overflow-wrap: anywhere;
+}
+
+.decision-event__links,
+.decision-event__quotes,
+.decision-history__notes {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--text-secondary);
+}
+
+.decision-event__quotes q {
+  color: var(--text);
+}
+
+.decision-event__mr,
+.decision-history__declared {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
 /* «Сведения о документе»: every former passport / metadata field, by trust class. */
 .doc-details {
   display: grid;

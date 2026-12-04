@@ -1,6 +1,7 @@
 import type {
   CandidatePage,
   CandidateReview,
+  DecisionHistory,
   DiscoveryRun,
   DiscoveryStatus,
   EntityDetail,
@@ -779,6 +780,8 @@ export const api = {
 
   // --- M5.6.3: links (WikiLinks, backlinks, `[[` autocomplete) ---
   documentLinks: (id: string) => request<DocumentLinks>(`/documents/${encodeURIComponent(id)}/links`),
+  /** M12-G5 «История решений»: read-only, from the reader's snapshot and the strict MR match. */
+  documentDecisions: (id: string) => request<DecisionHistory>(`/documents/${encodeURIComponent(id)}/decisions`),
   /** `[[` autocomplete over visible IDs, titles and aliases; never picks a target by itself. */
   linkSuggest: (q: string, limit = 8, options: { signal?: AbortSignal } = {}) =>
     request<LinkSuggestion[]>(`/links/suggest${query({ q, limit })}`, { signal: options.signal }),
