@@ -930,6 +930,8 @@ export interface SessionResponse {
     onboarding?: boolean;
     entity_graph?: boolean;
     relationship_discovery?: boolean;
+    /** M12-G4 merged table cells (```skh-table): rendered and editable; absent or false = off. */
+    structured_tables?: boolean;
   };
 }
 
