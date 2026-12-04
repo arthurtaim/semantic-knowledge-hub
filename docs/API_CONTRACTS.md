@@ -1207,6 +1207,7 @@ title, revision, text}, …)}`, the reviewed document first). `internal_api` and
 server before a finding is shown.
 
 **Session.** `SessionResponse.features.quality_review: bool`.
+
 ## Implemented contract (v0.19, M12-G5 decision history — `docs/DECISION_HISTORY.md`)
 
 Additive and read-only; `DECISION_HISTORY_ENABLED=false` answers `503 feature_disabled`. (v0.17 is M12-G2, v0.18 is
