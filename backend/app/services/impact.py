@@ -260,8 +260,11 @@ class ImpactPreview(BaseModel):
     side_effects: ImpactSideEffects = ImpactSideEffects()
 
 
-# The document's tasks — or, for a document that does not exist yet (None), only the state of the task system.
-TasksProvider = Callable[[str | None], Awaitable[tuple[TasksState, list[DocumentTaskRef]]]]
+# The document's tasks — or, for a document that does not exist yet (None), only the state of the task system — read
+# against the preview's own snapshot and its generation label (one snapshot per preview, DEF-M12-014).
+TasksProvider = Callable[
+    [str | None, KnowledgeSnapshot, str], Awaitable[tuple[TasksState, list[DocumentTaskRef]]]
+]
 GraphBuilder = Callable[[KnowledgeSnapshot, str], EntityGraph]
 
 
@@ -461,7 +464,8 @@ class ImpactService:
             source=source,
             depth=depth,
         )
-        tasks_state, task_links = await tasks(base.id if base is not None else None)
+        # the tasks against the SAME snapshot: their states describe the revision this preview reports (DEF-M12-014)
+        tasks_state, task_links = await tasks(base.id if base is not None else None, snapshot, generation)
         warnings = [NO_HIDDEN_WARNING]
         if stale:
             warnings.append(

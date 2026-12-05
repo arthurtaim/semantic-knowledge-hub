@@ -7,10 +7,12 @@ IMPACT_PREVIEW_ENABLED=false (applied where the router is included, app/main.py)
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.api.deps import get_container
 from app.api.work import work_principal
 from app.authz import Action, require
@@ -18,6 +20,7 @@ from app.container import Container
 from app.domain.models import UserContext
 from app.errors import ApiError
 from app.services.impact import ImpactPreview, ImpactRequest, ImpactService, TasksProvider, TasksState
+from app.work.links import DocumentScope
 from app.work.models import DocumentTaskRef
 from app.work.permissions import WorkAccessMode
 
@@ -38,18 +41,24 @@ def _service(container: Container) -> ImpactService:
 
 
 def _tasks(request: Request, container: Container, user: UserContext) -> TasksProvider:
-    """The document's tasks exactly as its «Задачи» back-links show them: only projects this reader may view. For a
-    document that does not exist yet (`None`) nothing can link to it — only the state of the task system is said."""
+    """The document's tasks exactly as its «Задачи» back-links show them: only projects this reader may view, link states
+    against the preview's snapshot. For a document that does not exist yet (`None`) nothing can link to it — only the
+    state of the task system is said."""
 
-    async def provider(document_id: str | None) -> tuple[TasksState, list[DocumentTaskRef]]:
+    async def provider(
+        document_id: str | None, snapshot: KnowledgeSnapshot, generation: str
+    ) -> tuple[TasksState, list[DocumentTaskRef]]:
         if container.work.gate.mode == WorkAccessMode.disabled:
             return "disabled", []
         if not container.policy.allows(user, Action.view_tasks):
             return "not_permitted", []
         try:
-            principal = await work_principal(request, container, user)
+            principal = await work_principal(request, container, user, with_documents=False)
             if document_id is None:
                 return "available", []
+            # the documents of the preview's own snapshot — never a newer one read meanwhile (DEF-M12-014); the route
+            # requires `read_knowledge`, so this is exactly what `reader_documents` would give for that snapshot
+            principal = replace(principal, documents=DocumentScope.from_snapshot(snapshot, generation))
             return "available", container.work.document_tasks(principal, document_id).items
         except ApiError as exc:
             if exc.status_code in (401, 403):
