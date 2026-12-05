@@ -509,6 +509,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         on_merged=lambda: knowledge.refresh(),
         authoring=authoring,
         after_sync=publications.on_document_merged,
+        structured_tables=settings.structured_tables_enabled,
     )
     graph_service = GraphService(knowledge, templates.graph_entries)
     entity_graph = EntityGraphService(knowledge)

@@ -116,7 +116,9 @@ Format, limits, validation codes, the canonical one-cell-per-line form and merge
 - The file stores the block as typed; the server never rewrites it. GitLab shows it as code (JSON).
 - An invalid block is the document error `structured_table_invalid` (`field: body`, «Таблица skh-table № N: …»). A
   draft keeps its text, but «Готово к ревью» is refused until the block is fixed. In the knowledge snapshot the error
-  is load-tolerated: the document stays visible, with the error as a remark.
+  is load-tolerated: the document stays visible, with the error as a remark. With the flag OFF, an invalid block
+  that a change proposal leaves byte for byte as in the base document (a pre-M12 code block in the language
+  `skh-table`) is a warning, not an error, so it never blocks an edit elsewhere (DEF-M12-025, ADR §10).
 - Sections, citations, the assistant and FTS see the cell texts only (reading order), never the JSON keys —
   independent of the display flag.
 - `STRUCTURED_TABLES_ENABLED` (default off) only decides whether SKH and the Confluence publisher SHOW the block as a

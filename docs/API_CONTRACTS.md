@@ -1258,7 +1258,9 @@ item previews; template previews in Template Hub / Template Studio always show t
 **Validation** (independent of the flag). An invalid block is a `ValidationIssue`:
 `{code: "structured_table_invalid", severity: "error", field: "body", message: "Таблица skh-table № N: <причина>"}`.
 The reason names the cell and its position. It appears in:
-- `ProposalDetail.validation` (`can_mark_ready: false`);
+- `ProposalDetail.validation` (`can_mark_ready: false`). With the flag OFF, in a CHANGE proposal an invalid block left
+  byte for byte as in the base document is the same issue with `severity: "warning"` and the note «Блок не изменён
+  правкой…» — it does not block «Готово к ревью» (DEF-M12-025); a new or edited block is an error;
 - `POST /api/drafts/{id}/mark-ready` and `…/submit` → `422 validation_failed`;
 - `POST /api/authoring/check` (`error_count`);
 - M8 item diagnostics;

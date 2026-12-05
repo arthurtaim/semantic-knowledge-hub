@@ -56,6 +56,7 @@ from app.domain.importance import (
     importance_changed,
     restore_importance,
 )
+from app.domain.markdown import structured_blocks
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
@@ -80,7 +81,8 @@ from app.domain.proposals import (
     SuggestRequest,
     SuggestResponse,
 )
-from app.domain.schema import FrontmatterError, is_valid_document_id, parse_document
+from app.domain.schema import FrontmatterError, is_valid_document_id, parse_document, split_frontmatter
+from app.domain.structured_table import STRUCTURED_TABLE_INVALID
 from app.domain.templates import suggest_path
 from app.errors import ApiError
 
@@ -166,6 +168,40 @@ def repository_path_problem(path: str, knowledge_prefix: str = "") -> str | None
     return None
 
 
+UNCHANGED_TABLE_NOTE = " Блок не изменён правкой, а показ таблиц skh-table выключен: правку это не блокирует."
+
+
+def _tolerate_unchanged_tables(
+    issues: list[ValidationIssue], base_raw: str, proposed_body: str
+) -> list[ValidationIssue]:
+    """DEF-M12-025 (docs/ADR_M12_STRUCTURED_TABLES.md §10): with STRUCTURED_TABLES_ENABLED off, an invalid ```skh-table
+    block that a change proposal leaves byte for byte as it is in the base document (a code block written before
+    M12-G4, say) is a warning, not an error — it does not block an edit elsewhere. Each base block excuses one block
+    of the proposal; a new or edited invalid block stays an error."""
+    if not any(i.code == STRUCTURED_TABLE_INVALID and i.severity == "error" for i in issues):
+        return issues
+    try:
+        base_body = split_frontmatter(base_raw)[1]
+    except FrontmatterError:
+        return issues
+    unchanged: list[str] = [b.content for b in structured_blocks(base_body) if b.table is None]
+    # the issues of invalid blocks come in document order, as the blocks do (parse_markdown, the same parser)
+    invalid = iter(b for b in structured_blocks(proposed_body) if b.table is None)
+    result: list[ValidationIssue] = []
+    for issue in issues:
+        if issue.code != STRUCTURED_TABLE_INVALID or issue.severity != "error":
+            result.append(issue)
+            continue
+        block = next(invalid, None)
+        if block is not None and block.content in unchanged:
+            unchanged.remove(block.content)
+            issue = issue.model_copy(
+                update={"severity": "warning", "message": issue.message + UNCHANGED_TABLE_NOTE}
+            )
+        result.append(issue)
+    return result
+
+
 def validate_proposal(
     doc: DocumentRecord,
     proposed: str,
@@ -173,10 +209,14 @@ def validate_proposal(
     *,
     max_bytes: int | None = None,
     knowledge_prefix: str = "",
+    structured_tables: bool = True,
 ) -> list[ValidationIssue]:
-    """Markdown + YAML front matter + required fields + unchanged id + path + size + no-op check."""
+    """Markdown + YAML front matter + required fields + unchanged id + path + size + no-op check.
+    `structured_tables` is STRUCTURED_TABLES_ENABLED: off, an unchanged invalid ```skh-table block is a warning."""
     parsed = parse_document(proposed, expected_id=doc.id)
     issues = list(parsed.issues)
+    if not structured_tables:
+        issues = _tolerate_unchanged_tables(issues, doc.raw, parsed.body)
     if max_bytes is not None and len(proposed.encode("utf-8")) > max_bytes:
         issues.append(
             ValidationIssue(
@@ -603,8 +643,11 @@ class ProposalService:
         on_merged: Callable[[], Awaitable[object]] | None = None,
         authoring: AuthoringService | None = None,
         after_sync: Callable[[UserContext, str, str, str], Awaitable[None]] | None = None,
+        structured_tables: bool = False,
     ) -> None:
         self._store = store
+        # STRUCTURED_TABLES_ENABLED: decides validate_proposal's rule for unchanged invalid blocks (DEF-M12-025)
+        self.structured_tables = structured_tables
         self._repository = repository
         self._publisher = publisher
         self._ai = ai
@@ -952,7 +995,12 @@ class ProposalService:
             )
         proposed = _normalize_newlines(payload.proposed_content)
         issues = validate_proposal(
-            doc, proposed, payload.origin, max_bytes=self._max_bytes, knowledge_prefix=self._prefix
+            doc,
+            proposed,
+            payload.origin,
+            max_bytes=self._max_bytes,
+            knowledge_prefix=self._prefix,
+            structured_tables=self.structured_tables,
         )
         diff = compute_diff(doc.raw, proposed, doc.path)
         proposal_id = uuid.uuid4().hex
@@ -1243,6 +1291,7 @@ class ProposalService:
                 origin,
                 max_bytes=self._max_bytes,
                 knowledge_prefix=self._prefix,
+                structured_tables=self.structured_tables,
             )
             diff = compute_diff(row["base_content"], proposed, row["document_path"])
             fields.update(
@@ -1427,6 +1476,7 @@ class ProposalService:
                 row["origin"],
                 max_bytes=self._max_bytes,
                 knowledge_prefix=self._prefix,
+                structured_tables=self.structured_tables,
             )
             if any(i.severity == "error" for i in issues):
                 raise ApiError(
