@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from app.adapters.publishers.base import (
+    MergeEvidence,
     MergeRequestRef,
     ProposalForPublication,
     PublicationError,
@@ -23,6 +24,11 @@ class DisabledProposalPublisher:
         self, proposal_id: str, document_id: str, iid: str | None
     ) -> MergeRequestRef | None:
         return None
+
+    async def merged_revision_evidence(
+        self, merge_request: MergeRequestRef, revision: str
+    ) -> MergeEvidence | None:
+        return None  # no GitLab: nothing is ever proven
 
     async def publish_proposal(self, proposal: ProposalForPublication, user: UserContext) -> PublishResult:
         raise PublicationError(

@@ -196,7 +196,8 @@ export function DecisionHistorySection({ documentId, revision }: { documentId: s
     <section className="doc-history__block decision-history" aria-labelledby="history-decisions-title">
       <h2 id="history-decisions-title">История решений</h2>
       <p className="muted">
-        Только подтверждённое: MR — при точном совпадении текста ревизии, замена — только по явному relations: supersedes,
+        Только подтверждённое: MR — если GitLab подтверждает, что ревизия получена через него, и её текст в точности
+        совпадает с текстом предложения; замена — только по явному relations: supersedes,
         решения — по объявленным ссылкам.
       </p>
       {error ? (

@@ -281,7 +281,10 @@ class KnowledgeService:
         link_count: int | None = None,
         systems: list[str] | None = None,
         with_summary: bool = False,
+        today: date | None = None,
     ) -> DocumentSummary:
+        """`today`: the evaluation day of the whole response (read once per request, DEF-M12-012)."""
+        today = today or self.today()
         excerpt = hit.excerpt if hit and hit.excerpt else (doc.summary or "")
         return DocumentSummary(
             id=doc.id,
@@ -298,11 +301,11 @@ class KnowledgeService:
             reviewed_at=doc.reviewed_at,
             updated_at=doc.updated_at,
             metadata_updated_at=doc.metadata_updated_at,
-            review_state=self.review_state(doc),
+            review_state=self.review_state(doc, today),
             owner_missing=owner_missing(doc),
             web_url=doc.web_url,
             index_state="stale" if stale else "current",
-            freshness=self.freshness(doc, stale=stale),
+            freshness=self.freshness(doc, stale=stale, today=today),
             highlights=hit.segments if hit and hit.segments else None,
             match_reasons=ranked.reasons if ranked else None,
             related_via=ranked.via if ranked else None,
@@ -370,6 +373,7 @@ class KnowledgeService:
                 link_count=links.get(d.id.lower(), 0),
                 systems=document_systems(d, systems),
                 with_summary=True,
+                today=today,
             )
             for d in page
         ]

@@ -26,7 +26,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -56,6 +56,7 @@ from app.domain.importance import (
     importance_changed,
     restore_importance,
 )
+from app.domain.line_endings import match_line_format
 from app.domain.markdown import structured_blocks
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
@@ -294,6 +295,10 @@ _NEW_COLUMNS = {
     "edit_version": "INTEGER NOT NULL DEFAULT 1",
     "merged_revision": "TEXT",
     "synced_at": "TEXT",
+    # DEF-M12-001: the document's revision at the post-merge sync when its text was exactly this proposal's text but
+    # GitLab did NOT show that revision as part of this MR (a direct commit, another MR's commit with the same text).
+    # Never this proposal's merged revision; a competing claim on that revision, so `merged_approvals` names no MR.
+    "unproven_revision": "TEXT",
     "client_request_id": "TEXT",
 }
 _UPDATABLE = frozenset(_NEW_COLUMNS) - {"operation", "template_id", "template_version", "edit_version"} | {
@@ -592,12 +597,15 @@ class ProposalStore:
             )
 
     def merged_rows(self) -> list[sqlite3.Row]:
-        """Merged drafts with a recorded merged revision — the metadata only (no texts), read-only (R-7)."""
+        """Merged drafts with a recorded merged revision or an unproven claim on one (DEF-M12-001) — the metadata
+        only (no texts), read-only (R-7)."""
         with self._lock:
             return list(
                 self._conn.execute(
-                    "SELECT id, document_id, author, operation, status, merged_revision, external_url, synced_at "
-                    "FROM proposals WHERE status = ? AND merged_revision IS NOT NULL AND merged_revision != ''",
+                    "SELECT id, document_id, author, operation, status, merged_revision, unproven_revision, "
+                    "external_url, synced_at FROM proposals WHERE status = ? AND ("
+                    "(merged_revision IS NOT NULL AND merged_revision != '') OR "
+                    "(unproven_revision IS NOT NULL AND unproven_revision != ''))",
                     (ProposalStatus.merged.value,),
                 ).fetchall()
             )
@@ -627,6 +635,19 @@ class MergedApproval:
     author: str | None = (
         None  # the SKH user who proposed exactly this text (M12-G5); not who merged it in GitLab
     )
+
+
+@dataclass(frozen=True)
+class SnapshotRevisions:
+    """(document id, revision) pairs read from ONE reader snapshot, to be judged in exactly that snapshot: a caller
+    that already holds the reader's snapshot passes it here instead of letting `merged_approvals` read another one
+    (one snapshot per request, DEF-M12-007). Iterates like the plain pairs it carries."""
+
+    snapshot: KnowledgeSnapshot
+    pairs: tuple[tuple[str, str], ...]
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        return iter(self.pairs)
 
 
 class ProposalService:
@@ -660,6 +681,10 @@ class ProposalService:
         self._authoring = authoring
         self._after_sync = after_sync
         self._create_lock = asyncio.Lock()
+        # Serialises a check-then-create of a proposal that must stay unique — one open «Подтверждение актуальности»
+        # of a document revision (app/services/freshness_confirm.py, DEF-M12-011) — within this process, like the
+        # ID allocation above.
+        self.unique_proposal_lock = asyncio.Lock()
 
     @property
     def authoring(self) -> AuthoringService:
@@ -709,6 +734,16 @@ class ProposalService:
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
 
+    def open_update_rows(self, document_id: str) -> list[Any]:
+        """The open change proposals (operation `update`, OPEN_STATUSES) of one existing document, oldest first — rows
+        with their texts. For a caller that has already read the document from the reader's snapshot: an update draft
+        is readable by every reader of its document (`may_read_draft`)."""
+        rows = self._store.list_rows(None, document_id, open_only=True)
+        return sorted(
+            (row for row in rows if (row["operation"] or "update") == "update"),
+            key=lambda row: (row["created_at"], row["id"]),
+        )
+
     # --- reader isolation (DEF-36): every read of a draft is decided for THIS reader ----------------------------
     async def _reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:
         """The reader's own snapshot; None while the source is unreachable (fail closed: only their own drafts)."""
@@ -740,11 +775,13 @@ class ProposalService:
     ) -> dict[tuple[str, str], MergedApproval]:
         """Read-only, no GitLab call (R-7 / DEF-19): for each (document id, revision) the merge request that approved
         exactly that revision, or nothing. A revision gets an approval only when ALL of this holds:
-        - it is the document's revision in the READER's snapshot;
-        - exactly one merged draft of that document recorded it as its `merged_revision` (two drafts recording the
-          same revision — a late status refresh after another merge — cannot be told apart: nothing is guessed);
-        - the document text at that revision is exactly the draft's proposed text (a refresh that ran after another
-          commit landed records that commit; its text is not the draft's);
+        - it is the document's revision in the READER's snapshot (when `wanted` is a `SnapshotRevisions`, exactly
+          that snapshot — no second read, DEF-M12-007);
+        - exactly one merged draft of that document has a claim on it, and that claim is its `merged_revision`: a
+          revision GitLab itself showed as part of the draft's MR at the post-merge sync (DEF-M12-001). Two claims —
+          two drafts recording it, or another merged draft whose identical text sat on it without GitLab proof
+          (`unproven_revision`) — cannot be told apart: nothing is guessed;
+        - the document text at that revision is exactly the draft's proposed text;
         - the draft has an MR url and the reader may read the draft (`may_read_draft`, DEF-36).
         Computed per request from the store, so a later status refresh is never hidden by a cached projection."""
         keys = {(doc_id, revision) for doc_id, revision in wanted if doc_id and revision}
@@ -752,12 +789,15 @@ class ProposalService:
             return {}
         by_revision: dict[tuple[str, str], list[Any]] = {}
         for row in self._store.merged_rows():
-            key = (str(row["document_id"]).lower(), str(row["merged_revision"]))
-            by_revision.setdefault(key, []).append(row)
+            document = str(row["document_id"]).lower()
+            for claimed in {row["merged_revision"], row["unproven_revision"]} - {None, ""}:
+                by_revision.setdefault((document, str(claimed)), []).append(row)
         candidates = {key: by_revision.get((key[0].lower(), key[1]), []) for key in keys}
         if not any(candidates.values()):
             return {}
-        snapshot = await self._reader_snapshot(user)
+        snapshot = (
+            wanted.snapshot if isinstance(wanted, SnapshotRevisions) else await self._reader_snapshot(user)
+        )
         if snapshot is None:  # the source is unreachable: fail closed
             return {}
         found: dict[tuple[str, str], MergedApproval] = {}
@@ -765,6 +805,8 @@ class ProposalService:
             if len(matches) != 1:
                 continue
             row, doc = matches[0], snapshot.get(doc_id)
+            if row["merged_revision"] != revision:  # the only claim is an unproven one: no MR
+                continue
             if doc is None or doc.revision != revision or not row["external_url"]:
                 continue
             if not self._may_read(user, row, snapshot):
@@ -993,7 +1035,8 @@ class ProposalService:
                 "Документ изменился после начала редактирования. Обновите страницу и повторите правку.",
                 {"current_revision": doc.revision, "base_revision": payload.base_revision},
             )
-        proposed = _normalize_newlines(payload.proposed_content)
+        # Committed in the line endings and with the BOM of the file it changes: the MR diff is the diff shown here.
+        proposed = match_line_format(doc.raw, payload.proposed_content)
         issues = validate_proposal(
             doc,
             proposed,
@@ -1284,7 +1327,7 @@ class ProposalService:
                     422, "validation_failed", "Для изменения документа нужно поле proposed_content."
                 )
             doc = await self._document(row["document_id"], user)
-            proposed = _normalize_newlines(payload.proposed_content)
+            proposed = match_line_format(row["base_content"], payload.proposed_content)
             issues = validate_proposal(
                 doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
                 proposed,
@@ -1641,9 +1684,9 @@ class ProposalService:
                     row["base_revision"],
                     S.merged.value,
                 )
-                await self._sync_after_merge(user, proposal_id)
+                await self._sync_after_merge(user, proposal_id, mr)
         elif status == S.merged and not row["merged_revision"] and not row["synced_at"]:
-            await self._sync_after_merge(user, proposal_id)  # an earlier sync failed: try again
+            await self._sync_after_merge(user, proposal_id, mr)  # an earlier sync failed: try again
         elif status == S.submitted_to_gitlab and mr.state == "closed":
             if self._store.transition(
                 proposal_id,
@@ -1670,10 +1713,10 @@ class ProposalService:
             )
         return await self._detail(self._row(proposal_id), user)
 
-    async def _sync_after_merge(self, user: UserContext, proposal_id: str) -> None:
+    async def _sync_after_merge(self, user: UserContext, proposal_id: str, mr: MergeRequestRef) -> None:
         """After GitLab confirmed the merge: re-sync the knowledge base and the search index, record
-        the revision the document now has on the knowledge branch, then hand over to publication.
-        A failure here never undoes the merge; the next status check retries."""
+        the revision the document now has on the knowledge branch — only when GitLab proves it is this MR's — then
+        hand over to publication. A failure here never undoes the merge; the next status check retries."""
         row = self._row(proposal_id)
         try:
             if self._on_merged is not None:
@@ -1697,18 +1740,38 @@ class ProposalService:
                 proposal_id,
             )
             return
-        # The revision the document has NOW is this draft's merged revision only when its text is the draft's text.
-        # A status refresh that runs after another commit changed the file would otherwise record THAT commit as
-        # this draft's merge (G-3b on real GitLab, d905d42). Then nothing is attributed: the sync is done, the merged
-        # revision stays unknown and is never guessed later.
-        attributable = _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
-        if attributable:
+        # The revision the document has NOW is this draft's merged revision only when BOTH hold (DEF-M12-001):
+        # - its text is exactly the draft's text (a reviewer who amended the MR merged another text, G-3b);
+        # - GitLab itself shows the revision as part of this MR: its merge commit, its squash commit, or one of its
+        #   own commits. Equal text proves nothing — a direct commit with the same text, another MR's commit with
+        #   the same text, a rename or a change-and-revert landing before this status check all have it.
+        # Otherwise nothing is attributed: the sync is done, the merged revision stays unknown, never guessed later.
+        text_matches = _normalize_newlines(record.raw) == _normalize_newlines(row["proposed_content"])
+        evidence = None
+        if text_matches:
+            try:
+                evidence = await self._publisher.merged_revision_evidence(mr, revision)
+            except PublicationError:
+                # GitLab could not be asked: not a verdict — the proposal stays merged_pending_sync, the next status
+                # check retries (as after an unavailable knowledge branch).
+                logger.warning(
+                    "GitLab could not confirm the merged revision of %s; next status check retries",
+                    proposal_id,
+                )
+                return
+        if evidence is not None:
             self._store.update(proposal_id, merged_revision=revision, synced_at=_now().isoformat())
             self._store.audit(
                 user.user_id, "knowledge_synced", proposal_id, row["document_id"], revision, S.merged.value
             )
+            logger.info("merged revision of %s attributed by GitLab evidence: %s", proposal_id, evidence)
         else:
-            self._store.update(proposal_id, synced_at=_now().isoformat())
+            # Equal text without GitLab's proof is still a claim on that revision: no other draft is named for it.
+            self._store.update(
+                proposal_id,
+                synced_at=_now().isoformat(),
+                unproven_revision=revision if text_matches else None,
+            )
             self._store.audit(
                 user.user_id,
                 "knowledge_synced_revision_not_attributed",
@@ -1718,8 +1781,9 @@ class ProposalService:
                 S.merged.value,
             )
             logger.info(
-                "merged document of %s changed after the merge; its current revision is not attributed",
+                "current revision of the merged document of %s is not attributed (%s)",
                 proposal_id,
+                "GitLab does not show it in the MR" if text_matches else "its text is not the proposal's",
             )
         if self._after_sync is not None:
             try:
@@ -1751,6 +1815,11 @@ class ProposalService:
             warnings.append(
                 "ИИ предложил изменить уровень важности — это изменение отклонено: в предложении оставлен прежний "
                 "уровень. Важность выбирает человек («Изменить важность» на странице документа)."
+                if not importance_changed(doc.raw, proposed)
+                # The line could not be put back on its own (an unusual YAML layout, never re-serialised): the
+                # validation refuses the proposal until the person restores the level.
+                else "ИИ предложил изменить уровень важности — это изменение недопустимо, и автоматически вернуть "
+                "прежний уровень не удалось: верните строку `importance` вручную перед созданием предложения."
             )
         return SuggestResponse(
             document_id=doc.id,

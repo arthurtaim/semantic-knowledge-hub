@@ -3,14 +3,18 @@ what replaced it, and the merge request that approved its current revision — f
 
 Evidence, and nothing else:
 - the merge request of a revision: the strict R-7 match `ProposalService.merged_approvals` (exactly one merged draft
-  recorded exactly this revision, the text at that revision is exactly the draft's text, the reader may read the
-  draft). No similar commit, no title, no second guess; GitLab's merger is not stored and is never named;
+  has a claim on exactly this revision and it is that draft's merged revision — a commit GitLab itself showed as part
+  of its MR, DEF-M12-001 —, the text at that revision is exactly the draft's text, the reader may read the draft). No
+  similar commit, no equal text alone, no title, no second guess; GitLab's merger is not stored and is never named;
 - a replacement: an explicit typed relations: supersedes declared by a person in a document — never `related_ids`,
-  a WikiLink or a title (they are `references`);
+  a WikiLink or a title (they are `references`). Two reviewed documents declaring it on EACH OTHER contradict each
+  other: neither replacement is confirmed and a note says so (DEF-M12-019);
 - a decision: a visible document of type `decision` linked to this one by a declared link (either direction).
 
-Everything is computed per request from the READER's snapshot (`LinkService` already drops what the reader cannot
-see), keyed by the stable document id, so a renamed file keeps its history. Nothing is stored or written.
+Everything is computed per request from ONE READER's snapshot, read once (DEF-M12-007): the document, its links
+(`LinkService.links_in` drops what the reader cannot see), the MR matches and the generation label all come from that
+same snapshot, so a sync landing mid-request can never mix two snapshots into one answer. Keyed by the stable document
+id, so a renamed file keeps its history. Nothing is stored or written.
 """
 
 from __future__ import annotations
@@ -24,13 +28,13 @@ from app.domain.models import DocStatus, DocType, DocumentRecord, UserContext
 from app.errors import ApiError
 from app.services.knowledge import KnowledgeService
 from app.services.links import LinkService, LinkVia
-from app.services.proposals import MergedApproval, ProposalService
+from app.services.proposals import MergedApproval, ProposalService, SnapshotRevisions
 
 DECISION_ALGORITHM = "decision_history/1"
 NOT_VERIFIED = "Для этой ревизии не удалось подтвердить связь с MR."
 VERIFIED = (
-    "Текст этой ревизии в точности совпадает с текстом предложения, слитого через этот MR. Это не значит, что "
-    "каждую строку документа написал автор предложения."
+    "GitLab подтверждает, что эта ревизия получена через этот MR, и её текст в точности совпадает с текстом "
+    "предложения. Это не значит, что каждую строку документа написал автор предложения."
 )
 NOTE_LINK_IS_NOT_SUPERSEDES = (
     "Ссылка (WikiLink, related_ids) не доказывает, что одно решение заменяет другое: замена — только явное "
@@ -43,6 +47,20 @@ NOTE_DEPRECATED_WITHOUT_SUCCESSOR = (
 WARNING_STALE = (
     "Индекс этого документа не обновлялся после последней синхронизации: история показана по последней прочитанной "
     "ревизии и может быть неполной."
+)
+
+
+def _note_reciprocal(other_ids: list[str]) -> str:
+    return (
+        f"Этот документ и {', '.join(other_ids)} объявляют замену друг друга (relations: supersedes в обе стороны). "
+        "Это противоречие: ни одна из этих замен не подтверждена и не учитывается в итогах, пока объявление не "
+        "исправят в одном из документов."
+    )
+
+
+WHY_RECIPROCAL = (
+    "Документы объявляют замену друг друга (relations: supersedes в обе стороны) — противоречие: замена не "
+    "подтверждена."
 )
 NOTE_UNAPPROVED = (
     "Документы в статусе «Черновик» или «На ревью» показаны для сведения: пока их не утвердят, они не подтверждают "
@@ -200,9 +218,13 @@ class DecisionHistoryService:
         self._proposals = proposals
 
     async def history(self, user: UserContext, document_id: str) -> DecisionHistory:
+        # ONE snapshot for the whole answer (DEF-M12-007): its generation label and the stale set are taken right
+        # after the read, before any other await; links and MR matches are computed from this snapshot only.
         snapshot = await self._knowledge.snapshot(user)
+        generation = self._knowledge.generation_label(snapshot)
+        stale_ids = self._knowledge.stale_ids(snapshot)
         doc = snapshot.get(document_id)
-        links = await self._links.links(user, document_id) if doc is not None else None
+        links = None if doc is None else self._links.links_in(snapshot, document_id, generation=generation)
         if doc is None or links is None:  # hidden and missing are the same answer
             raise ApiError(404, "document_not_found", f"Документ {document_id} не найден.")
 
@@ -227,6 +249,8 @@ class DecisionHistoryService:
 
         # (kind, event document, direction, links, the document whose declaration this is)
         drafted: list[tuple[EventKind, DocumentRecord, Direction, list[EventLink], DocumentRecord]] = []
+        # reviewed documents that declare supersedes on this one AND are declared superseded by it (DEF-M12-019)
+        reciprocal: set[str] = set()
         if doc.type == DocType.decision:
             drafted.append(("document_declared", doc, "self", [], doc))
         for other_id in sorted(by_other):
@@ -236,6 +260,8 @@ class DecisionHistoryService:
             pair = sorted(by_other[other_id], key=lambda link: (link.direction, link.relation))
             replaces = any(x.relation == "supersedes" and x.direction == "outgoing" for x in pair)
             replaced = any(x.relation == "supersedes" and x.direction == "incoming" for x in pair)
+            if replaces and replaced and {doc.status, other.status} <= EVIDENCE_STATUSES:
+                reciprocal.add(other.id)
             if replaces:
                 drafted.append(("supersedes", other, "outgoing", pair, doc))
             if replaced:
@@ -246,30 +272,35 @@ class DecisionHistoryService:
                 drafted.append(("related_decision", other, direction, pair, other))
 
         approvals = await self._proposals.merged_approvals(
-            user, [(doc.id, doc.revision), *((d.id, d.revision) for _, d, *_ in drafted)]
+            user,
+            SnapshotRevisions(
+                snapshot, ((doc.id, doc.revision), *((d.id, d.revision) for _, d, *_ in drafted))
+            ),
         )
-        stale_ids = self._knowledge.stale_ids(snapshot)
         events: list[DecisionEvent] = []
         warnings: list[str] = []
         for kind, target, direction, pair, declaring in drafted:
             # that the document IS an ADR is its type, whatever its status (shown next to it)
             eligible = kind == "document_declared" or declaring.status in EVIDENCE_STATUSES
+            conflict = kind in ("supersedes", "superseded_by") and target.id in reciprocal
             stale = target.id != doc.id and target.id.lower() in stale_ids
             # a stale event document: its «current» revision is not known, so no MR is claimed for it
             approval = None if stale else approvals.get((target.id, target.revision))
             if stale:
                 warnings.append(_warning_stale_linked(target.id))
+            confirmed = eligible and kind in ("supersedes", "superseded_by") and not conflict
+            why = WHY_RECIPROCAL if conflict else (_WHY[kind] if eligible else _why_unapproved(declaring))
             events.append(
                 DecisionEvent(
                     kind=kind,
                     document=_ref(target, stale=stale),
                     direction=direction,
                     links=pair,
-                    supersedes_confirmed=eligible and kind in ("supersedes", "superseded_by"),
+                    supersedes_confirmed=confirmed,
                     evidence_eligible=eligible,
                     merge_request_url=approval.merge_request_url if approval else None,
                     proposed_by=approval.author if approval else None,
-                    why=_WHY[kind] if eligible else _why_unapproved(declaring),
+                    why=why,
                 )
             )
         events.sort(key=lambda e: (_ORDER[e.kind], e.document.id))
@@ -277,13 +308,15 @@ class DecisionHistoryService:
         counted = [e for e in events if e.evidence_eligible]
         summary = DecisionSummary(
             decisions=sum(1 for e in counted if e.kind == "related_decision"),
-            supersedes=sum(1 for e in counted if e.kind == "supersedes"),
-            superseded_by=sum(1 for e in counted if e.kind == "superseded_by"),
+            supersedes=sum(1 for e in counted if e.kind == "supersedes" and e.supersedes_confirmed),
+            superseded_by=sum(1 for e in counted if e.kind == "superseded_by" and e.supersedes_confirmed),
         )
         notes: list[str] = []
         if summary.decisions:
             notes.append(NOTE_LINK_IS_NOT_SUPERSEDES)
-        if doc.status == DocStatus.deprecated and not summary.superseded_by:
+        if reciprocal:
+            notes.append(_note_reciprocal(sorted(reciprocal)))
+        if doc.status == DocStatus.deprecated and not summary.superseded_by and not reciprocal:
             notes.append(NOTE_DEPRECATED_WITHOUT_SUCCESSOR)
         if len(counted) < len(events):
             notes.append(NOTE_UNAPPROVED)
@@ -295,7 +328,7 @@ class DecisionHistoryService:
             document_type=doc.type,
             source=doc.source,
             revision=doc.revision,
-            generation=links.generation,
+            generation=generation,
             source_stale=source_stale,
             current_revision=_attribution(doc, approvals.get((doc.id, doc.revision))),
             events=events,

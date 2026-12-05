@@ -103,8 +103,10 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
  * (`merged_revision` is null; "refresh status" retries the sync);
- * `changed_after_merge`: merged and synced, but the document's current text is not this proposal's text (changed
- * after the merge, or the MR was amended in GitLab) — no revision is attributed to the proposal (G-3b).
+ * `changed_after_merge`: merged and synced, but the document's current revision is not attributed to the proposal:
+ * its text is not this proposal's text (changed after the merge, or the MR was amended in GitLab — G-3b), or GitLab
+ * does not show that revision as part of this MR (a direct commit or another MR's commit with the same text,
+ * DEF-M12-001).
  */
 export type SourceDocumentState =
   | "unchanged"

@@ -551,9 +551,10 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         ),
     )
     # M12-G3 «Проверка качества»: rules over the reader's snapshot; the optional model only when switched on, capable
-    # and the documents are synthetic (DEF-06). Nothing is written to a document.
+    # and the documents are synthetic (DEF-06). Nothing is written to a document. Switched off, not even its tables
+    # are created (DEF-M12-016); its routes answer 503 before reaching the store.
     quality_review = QualityReviewService(
-        QualityReviewStore(settings.app_state_file),
+        QualityReviewStore(settings.app_state_file, create_schema=settings.quality_review_enabled),
         knowledge=knowledge,
         proposals=proposal_service,
         templates=templates,
