@@ -29,7 +29,8 @@ def test_ra3_02_impact_preview_with_a_long_blank_heading_line_is_fast(
     revision = client.get("/api/documents/DEMO-INT-001").json()["revision"]
     head, separator, body = raw.partition("\n---\n")
     assert separator
-    proposed = head + separator + "\n# a" + " " * blanks + "b\n" + body  # the heading stands before the quoted relations
+    # the heading stands before the quoted relations
+    proposed = head + separator + "\n# a" + " " * blanks + "b\n" + body
     started = time.perf_counter()
     response = client.post(
         "/api/documents/DEMO-INT-001/impact", json={"base_revision": revision, "proposed_content": proposed}
