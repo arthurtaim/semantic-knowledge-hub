@@ -21,9 +21,10 @@ from typing import Any, cast
 from urllib.parse import quote
 
 from app.adapters.gitlab.client import GitLabClient, GitLabError, json_body
-from app.adapters.gitlab.repository import GitLabKnowledgeRepository
+from app.adapters.gitlab.repository import COMMIT_SHA_RE, GitLabKnowledgeRepository
 from app.adapters.knowledge.base import RepositoryUnavailableError
 from app.adapters.publishers.base import (
+    MergeEvidence,
     MergeRequestRef,
     ProposalForPublication,
     PublicationError,
@@ -51,6 +52,11 @@ def branch_name(proposal_id: str, document_id: str = "") -> str:
 
 def _trailer(proposal_id: str) -> str:
     return f"{TRAILER}: {proposal_id}"
+
+
+def _sha(value: Any) -> str | None:
+    """A commit SHA exactly as GitLab reported it, or None (null, missing or not a SHA)."""
+    return value if isinstance(value, str) and COMMIT_SHA_RE.fullmatch(value) else None
 
 
 # GitLab rejects MR titles longer than 255 characters; a commit subject stays short by git convention.
@@ -177,6 +183,8 @@ class GitLabMRPublisher:
             state=cast(MergeRequestState, state if state in _MR_STATES else "unknown"),
             source_branch=str(item.get("source_branch") or branch),
             target_branch=str(item.get("target_branch") or self.target_branch),
+            merge_commit_sha=_sha(item.get("merge_commit_sha")),
+            squash_commit_sha=_sha(item.get("squash_commit_sha")),
         )
 
     async def _find_mr(self, branch: str) -> MergeRequestRef | None:
@@ -210,6 +218,34 @@ class GitLabMRPublisher:
             return await self._find_mr(branch)
         except GitLabError as exc:
             raise PublicationError(exc.code, exc.message, retryable=True) from exc
+
+    async def merged_revision_evidence(
+        self, merge_request: MergeRequestRef, revision: str
+    ) -> MergeEvidence | None:
+        """GitLab's own evidence that `revision` (the document's commit on the knowledge branch) is part of this
+        MERGED MR (DEF-M12-001). Accepted, in this order: the MR's `merge_commit_sha` (merge commit), its
+        `squash_commit_sha` (squash), or GitLab relating the commit to this MR and to no other merged MR
+        (`GET .../repository/commits/:sha/merge_requests` — the MR's own commits, also after a fast-forward).
+        Anything else — a direct commit with the same text, another MR's commit, a list GitLab pages further,
+        an MR that is not merged into the knowledge branch — is None: never attributed, never guessed."""
+        if (
+            merge_request.state != "merged"
+            or merge_request.target_branch != self.target_branch
+            or not merge_request.iid
+            or not COMMIT_SHA_RE.fullmatch(revision)
+        ):
+            return None
+        if revision == merge_request.merge_commit_sha:
+            return "merge_commit"
+        if revision == merge_request.squash_commit_sha:
+            return "squash_commit"
+        try:
+            iids, complete = await self._repository.merged_merge_request_iids(revision)
+        except RepositoryUnavailableError as exc:
+            raise PublicationError(exc.code, exc.message, retryable=True) from exc
+        if complete and iids == {merge_request.iid}:
+            return "merge_request_commit"
+        return None
 
     # --- writes --------------------------------------------------------------------------------
     async def _create_branch(self, branch: str) -> None:

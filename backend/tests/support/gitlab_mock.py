@@ -25,6 +25,17 @@ Test controls (no GitLab equivalent): /__mock__/reset, /__mock__/state, /__mock_
 /__mock__/merge-requests/:iid/merge|close, /__mock__/faults (status errors, timeouts and
 "applied, but the answer was lost").
 
+Merge strategies of /__mock__/merge-requests/:iid/merge (body, all optional), modelled on GitLab's merge methods:
+  {"method": "merge"}               (default) a merge commit [target, source]; `merge_commit_sha` = that commit;
+  {"method": "merge", "squash": true}  the source squashed into ONE commit on the merge base, then a merge commit;
+                                     `squash_commit_sha` = the squash commit, `merge_commit_sha` = the merge commit;
+  {"method": "ff"}                  fast-forward: the target moves to the source head, no merge commit
+                                     (`merge_commit_sha` stays null — the strictest case); refused (406) when the
+                                     source does not contain the target head (GitLab asks for a rebase);
+  {"method": "ff", "squash": true}  one squash commit on the target head, no merge commit.
+The MRs a commit belongs to (`GET .../commits/:sha/merge_requests`) are the MR's source commits, its merge commit
+and its squash commit, as GitLab relates them.
+
 Run for E2E:  python -m tests.support.gitlab_mock --port 8929   (binds 127.0.0.1 only)
 """
 
@@ -294,7 +305,11 @@ class GitLabMock:
             if sha not in state.commits:
                 return _error(404, "404 Commit Not Found")
             found = [
-                m for m in state.mrs if sha in m.get("commit_shas", []) or m.get("merge_commit_sha") == sha
+                m
+                for m in state.mrs
+                if sha in m.get("commit_shas", [])
+                or m.get("merge_commit_sha") == sha
+                or m.get("squash_commit_sha") == sha
             ]
             return JSONResponse([state.mr_json(m) for m in found])
         if rest.startswith("/repository/commits/") and method == "GET":
@@ -451,6 +466,8 @@ class GitLabMock:
             "source_branch": source,
             "target_branch": target,
             "merge_commit_sha": None,
+            "squash_commit_sha": None,
+            "squash": False,
             "remove_source_branch": bool(body.get("remove_source_branch")),
         }
         state.mrs.append(mr)
@@ -499,23 +516,9 @@ class GitLabMock:
                 elif action == "merge":
                     if mr["state"] != "opened":
                         return _error(405, "MR is not open")
-                    source = state.commits[state.branches[mr["source_branch"]]]
-                    target = state.commits[state.branches[mr["target_branch"]]]
-                    known = set(state.ancestry(target.id))
-                    mr["commit_shas"] = [c for c in state.ancestry(source.id) if c not in known]
-                    merged = state.new_commit(
-                        [target.id, source.id],
-                        f"Merge branch '{mr['source_branch']}' into '{mr['target_branch']}'",
-                        {
-                            **target.files,
-                            **{p: c for p, c in source.files.items() if target.files.get(p) != c},
-                        },
-                    )
-                    state.branches[mr["target_branch"]] = merged.id
-                    mr["state"], mr["merge_commit_sha"] = "merged", merged.id
-                    mr["merged_at"] = merged.committed_date.isoformat().replace("+00:00", "Z")
-                    if mr.get("remove_source_branch"):
-                        state.branches.pop(mr["source_branch"], None)
+                    refused = self.merge(mr, str(body.get("method", "merge")), bool(body.get("squash")))
+                    if refused is not None:
+                        return refused
                 return JSONResponse(state.mr_json(mr))
             if raw_path == "/__mock__/faults":
                 if request.method == "DELETE":
@@ -524,6 +527,51 @@ class GitLabMock:
                 state.faults.append(Fault(**body))
                 return JSONResponse({"ok": True, "faults": len(state.faults)})
         return _error(404, "unknown control endpoint")
+
+    def merge(self, mr: dict[str, Any], method: str, squash: bool) -> Response | None:
+        """Merge `mr` with one of GitLab's merge methods (see the module docstring); None on success."""
+        state = self.state
+        if method not in ("merge", "ff"):
+            return _error(400, "method must be merge or ff")
+        source = state.commits[state.branches[mr["source_branch"]]]
+        target = state.commits[state.branches[mr["target_branch"]]]
+        known = set(state.ancestry(target.id))
+        if method == "ff" and target.id not in state.ancestry(source.id):
+            return _error(406, "Fast-forward merge is not possible. Rebase the source branch first.")
+        mr["commit_shas"] = [c for c in state.ancestry(source.id) if c not in known]
+        title = f"{mr.get('title') or mr['source_branch']}"
+        merged_files = {**target.files, **{p: c for p, c in source.files.items() if target.files.get(p) != c}}
+        squashed: Commit | None = None
+        if method == "ff":
+            if squash:
+                squashed = state.new_commit([target.id], title, dict(source.files))
+                head = squashed
+            else:
+                head = source
+            mr["merge_commit_sha"] = None
+        else:
+            if squash:
+                base = next((c for c in state.ancestry(source.id) if c in known), target.id)
+                squashed = state.new_commit([base], title, dict(source.files))
+                head = state.new_commit(
+                    [target.id, squashed.id],
+                    f"Merge branch '{mr['source_branch']}' into '{mr['target_branch']}'",
+                    merged_files,
+                )
+            else:
+                head = state.new_commit(
+                    [target.id, source.id],
+                    f"Merge branch '{mr['source_branch']}' into '{mr['target_branch']}'",
+                    merged_files,
+                )
+            mr["merge_commit_sha"] = head.id
+        state.branches[mr["target_branch"]] = head.id
+        mr["state"], mr["squash"] = "merged", squash
+        mr["squash_commit_sha"] = squashed.id if squashed else None
+        mr["merged_at"] = state.commits[head.id].committed_date.isoformat().replace("+00:00", "Z")
+        if mr.get("remove_source_branch"):
+            state.branches.pop(mr["source_branch"], None)
+        return None
 
 
 def create_app(base_url: str, token: str = DEFAULT_TOKEN, fixtures: Path = DEFAULT_FIXTURES) -> GitLabMock:

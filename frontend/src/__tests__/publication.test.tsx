@@ -417,7 +417,7 @@ describe("Publication job page", () => {
 describe("Proposal after merge", () => {
   const ID = "a".repeat(32);
 
-  it("says the document changed after the merge and attributes no revision (G-3b)", async () => {
+  it("says the current revision is not attributed to the merged proposal (G-3b, DEF-M12-001)", async () => {
     mockApi([
       {
         path: `/api/drafts/${ID}`,
@@ -433,8 +433,12 @@ describe("Proposal after merge", () => {
       { path: "/api/publications/jobs?document_id=SEM-INT-ARIS-001", body: { items: [], total: 0 } },
     ]);
     renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> });
-    expect(await screen.findByText("Изменение принято в GitLab; после merge документ изменился ещё раз.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Изменение принято в GitLab, но текущая ревизия документа этому предложению не приписана."),
+    ).toBeInTheDocument();
     expect(screen.getByText(/не приписывает этому предложению текущую ревизию/)).toBeInTheDocument();
+    // equal text is no proof: the reason names both the other text and the missing GitLab evidence
+    expect(screen.getByText(/GitLab не подтвердил, что она получена через этот MR/)).toBeInTheDocument();
     expect(screen.queryByText(/больше не найден в базе знаний/)).toBeNull();
     expect(screen.queryByText(/база знаний ещё не синхронизирована/)).toBeNull();
   });
@@ -477,6 +481,51 @@ describe("Proposal after merge", () => {
     await userEvent.click(screen.getByRole("button", { name: "Проверить статус в GitLab" }));
     expect(await screen.findByText("GitLab подтвердил merge.")).toBeInTheDocument();
     expect(screen.getByText("Синхронизировано с базой знаний:")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`/api/drafts/${ID}/refresh-status`]);
+  });
+
+  it("re-checks with GitLab a revision an earlier build recorded from equal text alone (re-audit NEW-1)", async () => {
+    const calls = mockApi([
+      {
+        path: `/api/drafts/${ID}`,
+        body: submittedProposal({
+          status: "merged",
+          merge_request_state: "merged",
+          source_document_state: "merged_pending_sync",
+          can_refresh_status: true,
+          merged_revision: null,
+          synced_at: "2026-12-01T10:00:00Z",
+        }),
+      },
+      {
+        method: "POST",
+        path: `/api/drafts/${ID}/refresh-status`,
+        body: submittedProposal({
+          status: "merged",
+          merge_request_state: "merged",
+          source_document_state: "changed_after_merge",
+          can_refresh_status: false,
+          merged_revision: null,
+          synced_at: "2026-12-01T10:00:00Z",
+          history: [
+            { at: "2026-12-05T10:00:00Z", actor: "demo", action: "merged_revision_not_confirmed", status: "merged" },
+          ],
+        }),
+      },
+    ]);
+    renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> }, gitlabSession);
+    expect(
+      await screen.findByText("Merge подтверждён GitLab; связь текущей ревизии документа с этим MR ещё не подтверждена."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/только по совпадению текста/)).toBeInTheDocument();
+    expect(screen.getByText(/До подтверждения ревизия этому предложению не приписывается/)).toBeInTheDocument();
+    expect(screen.queryByText(/база знаний ещё не синхронизирована/)).toBeNull();
+    expect(screen.getByText(/связь ревизии с MR ещё не проверена$/, { selector: ".lifecycle__state" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Проверить статус в GitLab" }));
+    expect(await screen.findByText(/GitLab не подтвердил, что она получена через этот MR/)).toBeInTheDocument();
+    expect(screen.getByText(/GitLab не подтвердил связь ревизии с этим MR — ревизия не приписана/)).toBeInTheDocument();
+    expect(screen.queryByText("Изменение принято в GitLab и попало в базу знаний.")).toBeNull();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`/api/drafts/${ID}/refresh-status`]);
   });
 

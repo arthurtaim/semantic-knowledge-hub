@@ -46,6 +46,7 @@
 | [DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md) | M12-G1 «Актуальность»: сроки проверки по уровню важности, «Требует проверки», «Подтвердить актуальность» через MR |
 | [DOCUMENT_QUALITY_REVIEW.md](DOCUMENT_QUALITY_REVIEW.md) | M12-G3 «Проверка качества»: замечания правил и (на синтетике) модели с проверенными цитатами; решение по каждому — за человеком |
 | [DOCUMENT_IMPACT.md](DOCUMENT_IMPACT.md) | M12-G2 «Влияние изменений»: какие видимые документы, сущности и задачи может затронуть правка — с доказательствами, только чтение |
+| [DECISION_HISTORY.md](DECISION_HISTORY.md) | M12-G5 «История решений»: MR текущей ревизии только при точном совпадении, ADR и явные замены `supersedes`, «неизвестно» вместо догадок |
 | [DOCUMENT_TABLES.md](DOCUMENT_TABLES.md) | Таблицы в документах: редактор таблиц, выравнивание столбцов, решение по объединённым ячейкам |
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Шаблоны и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
