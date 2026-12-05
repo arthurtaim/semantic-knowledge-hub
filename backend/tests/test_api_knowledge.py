@@ -232,4 +232,5 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "entity_graph": True,
         "relationship_discovery": True,
         "freshness": True,
+        "impact_preview": True,
     }

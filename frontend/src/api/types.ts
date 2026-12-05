@@ -987,6 +987,8 @@ export interface SessionResponse {
     relationship_discovery?: boolean;
     /** M12-G1 «Актуальность документов» (FRESHNESS_ENABLED); absent on older backends. */
     freshness?: boolean;
+    /** M12-G2 «Влияние изменений» (absent on an older backend: treated as off). */
+    impact_preview?: boolean;
   };
 }
 
@@ -3451,4 +3453,116 @@ export interface ExtensionInfo {
 
 export interface ExtensionsResponse {
   items: ExtensionInfo[];
+}
+
+// --- M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md) ----------------------------------------------------------------
+
+export type ImpactLabel = "may_require_review" | "related_only";
+export type ImpactEvidenceKind = "wikilink_backlink" | "related_ids" | "typed_relation" | "entity_reference" | "entity_declaration";
+export type ImpactChangeKind =
+  | "text_change"
+  | "link_added"
+  | "link_removed"
+  | "field_changed"
+  | "entity_added"
+  | "entity_removed"
+  | "entity_changed"
+  | "entity_status_changed"
+  | "entity_source_removed"
+  | "entity_relation_added"
+  | "entity_relation_removed"
+  | "entity_relation_status_changed"
+  | "entity_relation_source_removed";
+
+export interface ImpactEvidence {
+  kind: ImpactEvidenceKind;
+  source_document_id: string;
+  source_revision: string;
+  field: string;
+  location: string;
+  relation: string | null;
+  line: number | null;
+  excerpt: string | null;
+}
+
+export interface ImpactQuote {
+  term: string;
+  text: string;
+  section: string | null;
+}
+
+export interface ImpactEntityProvenance {
+  document_id: string;
+  revision: string;
+  status: string;
+  field: string;
+  excerpt: string | null;
+}
+
+export interface ImpactChange {
+  kind: ImpactChangeKind;
+  section?: string | null;
+  before?: string | null;
+  after?: string | null;
+  via?: "wikilink" | "related_ids" | "typed_relation" | null;
+  relation?: string | null;
+  target_id?: string | null;
+  target_title?: string | null;
+  target_found?: boolean | null;
+  line?: number | null;
+  note?: string | null;
+  field?: string | null;
+  entity_id?: string | null;
+  entity_kind?: string | null;
+  name?: string | null;
+  relation_id?: string | null;
+  subject?: string | null;
+  predicate?: string | null;
+  object?: string | null;
+  status_before?: string | null;
+  status_after?: string | null;
+  remaining_sources: string[];
+  provenance: ImpactEntityProvenance[];
+}
+
+export interface ImpactAffectedItem {
+  kind: "document" | "entity";
+  id: string;
+  title: string;
+  status: string;
+  type: string;
+  revision: string | null;
+  source_revision: string | null;
+  depth: number;
+  via: string | null;
+  evidence_kind: ImpactEvidenceKind;
+  evidence: ImpactEvidence[];
+  label: ImpactLabel;
+  why: string;
+  quotes: ImpactQuote[];
+  app_path: string;
+}
+
+export interface ImpactPreview {
+  mode: "read_only_preview";
+  algorithm: string;
+  document_id: string;
+  document_title: string;
+  operation: "create" | "update";
+  base_revision: string | null;
+  proposed_revision: string;
+  depth: number;
+  generation: string;
+  snapshot_fingerprint: string;
+  source_stale: boolean;
+  entities_state: "available" | "disabled" | "unavailable";
+  tasks_state: "available" | "not_permitted" | "disabled" | "unavailable";
+  truncated: boolean;
+  limit: number;
+  summary: { documents: number; entities: number; tasks: number; may_require_review: number };
+  changes: ImpactChange[];
+  potentially_affected: ImpactAffectedItem[];
+  visible_task_links: DocumentTaskRef[];
+  warnings: string[];
+  side_effects: { drafts_created: number; tasks_modified: number; gitlab_writes: number };
 }

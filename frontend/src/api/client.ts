@@ -39,6 +39,7 @@ import type {
   BlankDocumentInfo,
   DocumentTemplateApply,
   FreshnessConfirmRequest,
+  ImpactPreview,
   ImportanceChangeRequest,
   DraftTemplateApply,
   TemplateApplyPreview,
@@ -633,6 +634,12 @@ export const api = {
       method: "POST",
       body: json(payload),
     }),
+  /**
+   * «Посмотреть влияние» (M12-G2): what a change proposal may affect — read-only, nothing is written. 409
+   * `impact_stale_revision` once the document moved past the proposal's base.
+   */
+  draftImpact: (draftId: string, depth: 1 | 2 = 1) =>
+    request<ImpactPreview>(`/drafts/${encodeURIComponent(draftId)}/impact${depth === 2 ? "?depth=2" : ""}`),
   /** «Изменить важность»: a change proposal for ONLY the `importance` line; the document itself never changes here. */
   proposeImportance: (documentId: string, payload: ImportanceChangeRequest) =>
     request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/importance`, {

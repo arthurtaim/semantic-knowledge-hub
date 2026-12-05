@@ -1128,3 +1128,42 @@ Another open proposal of the document does not block (docs/DOCUMENT_FRESHNESS.md
 here; the date counts only after the MR is merged and synced.
 
 **Session.** `SessionResponse.features.freshness: bool`.
+
+## Implemented contract (v0.17, M12-G2 impact preview — `docs/DOCUMENT_IMPACT.md`)
+
+Additive and read-only; `IMPACT_PREVIEW_ENABLED=false` answers `503 feature_disabled` on both routes.
+
+**`POST /api/documents/{id}/impact`** (`read_knowledge`) — body `{base_revision, proposed_content, depth?: 1|2}` →
+`ImpactPreview`. **`GET /api/drafts/{id}/impact?depth=1|2`** (`read_knowledge`; a draft the reader may not read is
+`404 proposal_not_found`) → the same preview for a change proposal (`operation` `update` or `create`).
+
+`ImpactPreview {mode: "read_only_preview", algorithm: "impact/1", document_id, document_title, operation, base_revision
+(null for a new document), proposed_revision ("sha256:<hex>"), depth, generation, snapshot_fingerprint (sha256 of the
+document, operation, base revision, proposed text, depth, snapshot version, generation, reader scope, user,
+entities_state, tasks_state and the visible task link ids),
+source_stale, entities_state (available | disabled | unavailable), tasks_state (available | not_permitted | disabled |
+unavailable; also said for a new document), truncated (objects past 200, text fragments past 50 or links past 200
+were cut — a warning names which), limit (200), summary {documents, entities, tasks, may_require_review} (counted
+before the cut), changes[],
+potentially_affected[], visible_task_links[] (DocumentTaskRef), warnings[], side_effects {drafts_created: 0,
+tasks_modified: 0, gitlab_writes: 0}}`.
+
+`changes[]`: `ImpactChange {kind, …}` — `text_change {section, before, after}`; `link_added | link_removed {via
+(wikilink | related_ids | typed_relation), relation, target_id, target_title (only when visible), target_found, line,
+note ("не найден среди доступных" for a hidden or missing target alike)}`; `field_changed {field, before, after}` (the
+front matter as written); `entity_added | entity_removed | entity_changed | entity_status_changed |
+entity_source_removed {entity_id, entity_kind, name, status_before, status_after, remaining_sources, provenance[]}`;
+`entity_relation_added | entity_relation_removed | entity_relation_status_changed | entity_relation_source_removed
+{relation_id, subject, predicate, object, status_before, status_after, remaining_sources, provenance[]}`.
+
+`potentially_affected[]`: `AffectedItem {kind (document | entity), id, title, status, type, revision, source_revision,
+depth (1 | 2), via (the depth-1 document of a depth-2 item), evidence_kind, evidence[] {kind (wikilink_backlink |
+related_ids | typed_relation | entity_reference | entity_declaration), source_document_id, source_revision, field,
+location, relation, line, excerpt}, label (may_require_review | related_only), why, quotes[] {term, text, section},
+app_path}` — only documents the reader can see, only explicit links.
+
+Errors: `404 document_not_found`, `409 impact_stale_revision` (`details.current_revision`), `422 impact_invalid_content`,
+`422 impact_document_id_changed`, `422` for `depth` outside 1…2 or `proposed_content` over 512 Ki characters (the draft
+bound, refused before parsing), `503 feature_disabled`. Nothing is written.
+
+**Session.** `SessionResponse.features.impact_preview: bool`.
