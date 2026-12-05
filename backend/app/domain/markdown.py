@@ -23,6 +23,7 @@ from markdown_it.utils import EnvType, OptionsDict
 
 from app.domain.models import Section
 from app.domain.structured_table import (
+    FENCE_LANGUAGE,
     MAX_SPAN,
     StructuredTable,
     StructuredTableError,
@@ -165,6 +166,35 @@ def structured_table_of(token: Token) -> StructuredTable | None:
     if token.type != "fence" or not is_structured_info(token.info):
         return None
     return parse_table(token.content)
+
+
+@dataclass(frozen=True)
+class StructuredBlock:
+    """A ```skh-table fence of a body, found as `parse_markdown` finds it (the server's parser, any nesting): its lines
+    `[start, end)` of `body.split("\\n")` (0-based, the fences included), its content and its valid table (None when
+    the block is invalid)."""
+
+    start: int
+    end: int
+    content: str
+    table: StructuredTable | None
+
+
+def structured_blocks(body: str) -> list[StructuredBlock]:
+    """Every ```skh-table block of a body, in document order."""
+    if FENCE_LANGUAGE not in body:
+        return []
+    blocks: list[StructuredBlock] = []
+    for token in _PARSER.parse(body):
+        if token.type != "fence" or not is_structured_info(token.info):
+            continue
+        try:
+            table = parse_table(token.content)
+        except StructuredTableError:
+            table = None
+        start, end = token.map or (0, 0)
+        blocks.append(StructuredBlock(start, end, token.content, table))
+    return blocks
 
 
 @dataclass(frozen=True)
