@@ -286,6 +286,11 @@ lines of the YAML (the ID never changes).
   merge), `id_taken` (create: a document with this ID appeared before the merge) and `merged_pending_sync`
   (GitLab confirmed the merge, the knowledge base has not been re-synced yet). `can_refresh_status` is also
   `true` for `merged` proposals without `merged_revision` and without `synced_at` (retries the post-merge sync).
+  Re-audit NEW-1: a `merged_revision` stored WITHOUT `merged_revision_proof` (an earlier build recorded it from equal
+  text alone) is never trusted — the detail returns `merged_revision: null`, `merged_pending_sync` with `synced_at`
+  set and `can_refresh_status: true`; `refresh-status` re-checks exactly that revision with GitLab: proven → kept
+  (event `merged_revision_confirmed`), not proven → an unproven claim, `changed_after_merge` (event
+  `merged_revision_not_confirmed`), GitLab failing → unchanged, retried. No approval is derived from it meanwhile.
   `changed_after_merge` (G-3b fix, DEF-M12-001): merged and synced, but the document's current revision is not
   attributed to the proposal — its text is not the proposal's text (changed after the merge, or the MR was amended in
   GitLab), or GitLab does not show that revision as part of this MR (a direct commit or another MR's commit with the
@@ -299,7 +304,8 @@ lines of the YAML (the ID never changes).
   `submit` re-check ID/path against a fresh read of the source — taken → `409 document_exists`, status
   `conflict`, nothing written; the GitLab commit uses one `create` action without `last_commit_id`, trailers
   `Proposal-Id`, `Operation: create`; MR title `Draft: [новый] <ID> — …`.
-- History actions add `created_new_document`, `draft_saved`, `draft_deleted` (audit only), `knowledge_synced`.
+- History actions add `created_new_document`, `draft_saved`, `draft_deleted` (audit only), `knowledge_synced`,
+  `knowledge_synced_revision_not_attributed`, `merged_revision_confirmed`, `merged_revision_not_confirmed`.
 
 ### Session and integration status
 
@@ -917,8 +923,9 @@ merge_request_url, merge_proposal_id, merge_synced_at}` (also on `documents[]`).
 DEF-19) name the MR that approved THIS revision and are set together only on an exact match: the revision is the
 document's revision in the reader's snapshot, exactly one merged draft has a claim on it and it is that draft's
 `merged_revision` (recorded only with GitLab's proof that the revision belongs to the draft's MR — merge commit, squash
-commit or the MR's own commit, DEF-M12-001; a merged draft whose identical text sat on the revision without that
-proof also counts as a claim, so two claims name no MR), the text at that revision equals the draft's proposed text,
+commit or the MR's own commit, DEF-M12-001, stored as `merged_revision_proof`; a merged draft whose identical text sat
+on the revision without that proof — including a `merged_revision` an earlier build stored without proof — also
+counts as a claim, so two claims name no MR), the text at that revision equals the draft's proposed text,
 and the reader may read that draft; otherwise all three are `null`. No GitLab call is made for them (the proof is
 taken once, at the post-merge sync); merge commit, squash and fast-forward merges are covered on the GitLab test
 double only.
