@@ -35,6 +35,7 @@ from app.domain.entities import (
     predicate_allows,
     whole_quote_span,
 )
+from app.domain.headings import atx_headings
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.errors import ApiError
 from app.services.graph import ReaderScopes
@@ -46,7 +47,6 @@ logger = logging.getLogger("skh.entity_graph")
 
 EntityStatus = Literal["verified", "declared", "deprecated"]
 STATUS_RANK: dict[str, int] = {"verified": 2, "declared": 1, "deprecated": 0}
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
 
 _RANK_STATUS: dict[int, EntityStatus] = {2: "verified", 1: "declared", 0: "deprecated"}
@@ -231,11 +231,12 @@ class EntityGraph:
 
 
 def _section_of(body: str, offset: int) -> str | None:
+    """The heading the offset stands under; linear in the body (PRE-02: no backtracking expression)."""
     section = None
-    for match in _HEADING_RE.finditer(body):
-        if match.start() > offset:
+    for start, heading in atx_headings(body):
+        if start > offset:
             break
-        section = match.group(2).strip()
+        section = heading.text
     return section
 
 

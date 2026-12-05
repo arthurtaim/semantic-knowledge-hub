@@ -26,14 +26,13 @@ from typing import Any, Literal
 
 import yaml
 
+from app.domain.headings import line_heading
 from app.domain.schema import FrontmatterError, load_frontmatter, split_frontmatter
-from app.domain.templates import DocumentTemplate
+from app.domain.templates import SECTION_LEVELS, DocumentTemplate
 
 SectionState = Literal["matched", "added", "kept", "optional_missing"]
 
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-# The same heading rule as the template validation (`templates._HEADING_RE`).
-_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
 # Keys of the front matter that applying a template rewrites.
 TEMPLATE_KEYS = ("type", "template", "template_version")
 
@@ -71,8 +70,9 @@ def split_sections(body: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
         elif marker:
             fence = marker.group(1)
         else:
-            match = _H2_RE.match(line)
-            heading = match.group(1) if match else None
+            # the same heading rule as the template validation (`templates.SECTION_LEVELS`), linear (PRE-02)
+            found = line_heading(line, SECTION_LEVELS)
+            heading = found.raw if found else None
         if heading is not None:
             sections.append((heading, [line]))
         elif sections:
