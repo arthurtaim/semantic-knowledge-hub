@@ -1,0 +1,239 @@
+..F..........FFF..F...F...F........F                                     [100%]
+=================================== FAILURES ===================================
+_ test_a09_mixed_snapshots_never_confirm_a_replacement_that_no_snapshot_holds __
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10b742a50>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10b7738c0>, extras={})
+
+    def test_a09_mixed_snapshots_never_confirm_a_replacement_that_no_snapshot_holds(gitlab: Env) -> None:
+        """Snapshot 1: B approved, no supersedes. Snapshot 2 (read by LinkService in the same request): B is a DRAFT that
+        declares supersedes A. No snapshot holds an APPROVED B superseding A — a confirmed replacement must not appear."""
+        seed(gitlab, "AUD-G9-OLD", BASE, status="deprecated")
+        seed(gitlab, "AUD-G9-NEW", BASE)  # approved, no supersedes yet
+        container = gitlab.client.app.state.container
+        original = container.links.links
+        state = gitlab.state
+        new_text = doc("AUD-G9-NEW", BASE, status="draft", extra="relations:\n  supersedes: [AUD-G9-OLD]\n")
+    
+        async def interleaved(user: Any, document_id: str) -> Any:
+            with state._lock:
+                state.commit_on("main", "direct", {"docs/AUD-G9-NEW.md": new_text})
+            return await original(user, document_id)
+    
+        container.links.links = interleaved  # type: ignore[method-assign]
+        h = hist(gitlab.client, "AUD-G9-OLD")
+        container.links.links = original  # type: ignore[method-assign]
+        by = {e["document"]["id"]: e for e in h["events"] if e["kind"] == "superseded_by"}
+        print("A09_SUP", dump({k: {x: v[x] for x in ("supersedes_confirmed", "evidence_eligible")} | {"status": v["document"]["status"]} for k, v in by.items()}), h["summary"], h["notes"])
+>       assert not (by.get("AUD-G9-NEW", {}).get("supersedes_confirmed")), "a replacement confirmed from mixed snapshots"
+E       AssertionError: a replacement confirmed from mixed snapshots
+E       assert not True
+E        +  where True = <built-in method get of dict object at 0x10ba43300>('supersedes_confirmed')
+E        +    where <built-in method get of dict object at 0x10ba43300> = {'kind': 'superseded_by', 'document': {'id': 'AUD-G9-NEW', 'title': 'Документ AUD-G9-NEW', 'status': 'approved', 'type...': 'incoming', 'links': [{'direction': 'incoming', 'relation': 'supersedes', 'via': ['typed'], 'lines': [], ...}], ...}.get
+E        +      where {'kind': 'superseded_by', 'document': {'id': 'AUD-G9-NEW', 'title': 'Документ AUD-G9-NEW', 'status': 'approved', 'type...': 'incoming', 'links': [{'direction': 'incoming', 'relation': 'supersedes', 'via': ['typed'], 'lines': [], ...}], ...} = <built-in method get of dict object at 0x10b2d4580>('AUD-G9-NEW', {})
+E        +        where <built-in method get of dict object at 0x10b2d4580> = {'AUD-G9-NEW': {'kind': 'superseded_by', 'document': {'id': 'AUD-G9-NEW', 'title': 'Документ AUD-G9-NEW', 'status': 'a...: 'incoming', 'links': [{'direction': 'incoming', 'relation': 'supersedes', 'via': ['typed'], 'lines': [], ...}], ...}}.get
+
+test_g5_cross_concurrency.py:105: AssertionError
+----------------------------- Captured stdout call -----------------------------
+A09_SUP {"AUD-G9-NEW": {"evidence_eligible": true, "status": "approved", "supersedes_confirmed": true}} {'decisions': 0, 'supersedes': 0, 'superseded_by': 1} []
+_ test_a02_direct_commit_with_the_text_of_an_open_mr_then_mr_merged_is_not_that_mr _
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10b5f2ed0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10b9d48c0>, extras={})
+
+    def test_a02_direct_commit_with_the_text_of_an_open_mr_then_mr_merged_is_not_that_mr(gitlab: Env) -> None:
+        """The open MR's text is pushed DIRECTLY to main; later the (now no-op) MR is merged. The current revision is the
+        direct commit (GitLab: the MR does not contain it) — it must not be shown as «Слита через» this MR."""
+        seed(gitlab, "AUD-G5-C6", BASE)
+        text = _text("AUD-G5-C6", "Текст открытого MR.")
+        d = propose(gitlab, "AUD-G5-C6", text)
+        submit(gitlab, d["id"])
+        iid = mr_of(gitlab, d["id"])["iid"]
+        direct = put_file(gitlab, "docs/AUD-G5-C6.md", text, message="same text pushed directly while MR is open")
+        merge_mr(gitlab, iid)
+        det = refresh(gitlab, d["id"])
+        h = hist(gitlab.client, "AUD-G5-C6")
+        cur = h["current_revision"]
+        assert cur["revision"] == direct  # the document's revision IS the direct commit
+        assert direct not in mr_commit_shas(gitlab, iid)  # GitLab's own evidence: the MR does not contain it
+>       assert cur["state"] == "not_verified", cur
+E       AssertionError: {'revision': 'e2df42b950774d76254090fe8ffe9f750ed9b78c', 'revision_date': '2026-11-01T09:04:00Z', 'state': 'verified_merge_request', 'merge_request_url': 'https://gitlab.mock.example/skh-test/knowledge-base-MOCK/-/merge_requests/1', ...}
+E       assert 'verified_merge_request' == 'not_verified'
+E         
+E         - not_verified
+E         + verified_merge_request
+
+test_g5_gitlab_attribution.py:176: AssertionError
+__ test_a02_direct_changes_between_merge_and_refresh_ending_in_the_same_text ___
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10ba11b50>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10bd8ca70>, extras={})
+
+    def test_a02_direct_changes_between_merge_and_refresh_ending_in_the_same_text(gitlab: Env) -> None:
+        """MR merged (commit c1). Before SKH refreshes, two direct commits change and restore the text (c3). The refresh
+        must not record c3 (a direct commit) as the MR's merged revision."""
+        seed(gitlab, "AUD-G5-C7", BASE)
+        text = _text("AUD-G5-C7", "Текст MR.")
+        d = propose(gitlab, "AUD-G5-C7", text)
+        submit(gitlab, d["id"])
+        iid = mr_of(gitlab, d["id"])["iid"]
+        merge_mr(gitlab, iid)
+        put_file(gitlab, "docs/AUD-G5-C7.md", text + "\nВременная правка.\n", message="direct change")
+        c3 = put_file(gitlab, "docs/AUD-G5-C7.md", text, message="direct revert")
+        det = refresh(gitlab, d["id"])
+        cur = hist(gitlab.client, "AUD-G5-C7")["current_revision"]
+        assert cur["revision"] == c3 and c3 not in mr_commit_shas(gitlab, iid)
+>       assert cur["state"] == "not_verified", cur
+E       AssertionError: {'revision': '2c82da818f9d82313df159aaf71ec41d51144ce4', 'revision_date': '2026-11-01T09:06:00Z', 'state': 'verified_merge_request', 'merge_request_url': 'https://gitlab.mock.example/skh-test/knowledge-base-MOCK/-/merge_requests/1', ...}
+E       assert 'verified_merge_request' == 'not_verified'
+E         
+E         - not_verified
+E         + verified_merge_request
+
+test_g5_gitlab_attribution.py:194: AssertionError
+___________ test_a02_rename_between_merge_and_refresh_is_not_the_mr ____________
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10bb992b0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10bc4ca70>, extras={})
+
+    def test_a02_rename_between_merge_and_refresh_is_not_the_mr(gitlab: Env) -> None:
+        """Spec §3: a rename on GitLab is a new commit/revision and the old MR is no longer attributed. Here the rename
+        (direct commits) lands between the MR merge and SKH's status refresh."""
+        seed(gitlab, "AUD-G5-C8", BASE)
+        text = _text("AUD-G5-C8", "Текст MR до переименования.")
+        d = propose(gitlab, "AUD-G5-C8", text)
+        submit(gitlab, d["id"])
+        iid = mr_of(gitlab, d["id"])["iid"]
+        merge_mr(gitlab, iid)
+        created = put_file(gitlab, "docs/renamed/AUD-G5-C8-new.md", text, message="rename: add new path")
+        put_file(gitlab, "docs/AUD-G5-C8.md", None, message="rename: drop old path")
+        det = refresh(gitlab, d["id"])
+        h = hist(gitlab.client, "AUD-G5-C8")
+        assert gitlab.doc("AUD-G5-C8")["path"].endswith("AUD-G5-C8-new.md")
+        assert h["current_revision"]["revision"] == created and created not in mr_commit_shas(gitlab, iid)
+>       assert h["current_revision"]["state"] == "not_verified", h["current_revision"]
+E       AssertionError: {'revision': 'bb7b98e309954f394c8540bddbb4e69b75066306', 'revision_date': '2026-11-01T09:05:00Z', 'state': 'verified_merge_request', 'merge_request_url': 'https://gitlab.mock.example/skh-test/knowledge-base-MOCK/-/merge_requests/1', ...}
+E       assert 'verified_merge_request' == 'not_verified'
+E         
+E         - not_verified
+E         + verified_merge_request
+
+test_g5_gitlab_attribution.py:213: AssertionError
+_ test_a03_two_identical_merged_proposals_only_the_later_refreshed_is_not_chosen _
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10b6c0ce0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10bdc2930>, extras={})
+
+    def test_a03_two_identical_merged_proposals_only_the_later_refreshed_is_not_chosen(gitlab: Env) -> None:
+        """MR A merged first (its commit is the file's revision); MR B (same text, no-op) merged second. Only B's status is
+        refreshed (refresh is a manual action). The revision belongs to MR A — it must not be shown as merged through B."""
+        a, b, ia, ib, _ = _two_identical(gitlab, "AUD-G5-D2")
+        det_b = refresh(gitlab, b["id"])
+        cur = hist(gitlab.client, "AUD-G5-D2")["current_revision"]
+        assert cur["revision"] in mr_commit_shas(gitlab, ia)
+        assert cur["revision"] not in mr_commit_shas(gitlab, ib)
+>       assert cur["state"] == "not_verified" or cur["proposal_id"] == a["id"], cur
+E       AssertionError: {'revision': '3c609df658950923e43326781f4c6408f0740bbf', 'revision_date': '2026-11-01T09:03:00Z', 'state': 'verified_merge_request', 'merge_request_url': 'https://gitlab.mock.example/skh-test/knowledge-base-MOCK/-/merge_requests/2', ...}
+E       assert ('verified_merge_request' == 'not_verified'
+E         
+E         - not_verified
+E         + verified_merge_request or 'cb1138388905...e613f1cab1c92' == 'b87a476881b5...a76fce41c9706'
+E         
+E         - b87a476881b5436d9cda76fce41c9706
+E         + cb11383889054208b09e613f1cab1c92)
+
+test_g5_gitlab_attribution.py:266: AssertionError
+_ test_a02_reviewer_amended_mr_then_direct_push_of_the_unamended_text_is_not_that_mr _
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10b5c72f0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10c069dc0>, extras={})
+
+    def test_a02_reviewer_amended_mr_then_direct_push_of_the_unamended_text_is_not_that_mr(gitlab: Env) -> None:
+        """The reviewer amends the proposal in GitLab (T -> T') and merges: the MR merged T', never T. Before SKH refreshes,
+        someone pushes the ORIGINAL proposal text T directly to main. T was not merged through this MR at all."""
+        seed(gitlab, "AUD-G5-C10", BASE)
+        t = _text("AUD-G5-C10", "Исходный текст предложения (ревьюер его исправил).")
+        d = propose(gitlab, "AUD-G5-C10", t)
+        submit(gitlab, d["id"])
+        mr = mr_of(gitlab, d["id"])
+        put_file(gitlab, "docs/AUD-G5-C10.md", _text("AUD-G5-C10", "Исправлено ревьюером в MR."), branch=mr["source_branch"])
+        merge_mr(gitlab, mr["iid"])
+        main_after_merge = gitlab.state.commits[gitlab.state.branches["main"]].files["docs/AUD-G5-C10.md"]
+        assert "Исправлено ревьюером" in main_after_merge  # the MR merged T', not T
+        direct = put_file(gitlab, "docs/AUD-G5-C10.md", t, message="direct push of the unamended proposal text")
+        det = refresh(gitlab, d["id"])
+        cur = hist(gitlab.client, "AUD-G5-C10")["current_revision"]
+        assert cur["revision"] == direct and direct not in mr_commit_shas(gitlab, mr["iid"])
+>       assert cur["state"] == "not_verified", cur
+E       AssertionError: {'revision': '699cd56479067a35dd284b3ddfcaf1e9dea265d8', 'revision_date': '2026-11-01T09:06:00Z', 'state': 'verified_merge_request', 'merge_request_url': 'https://gitlab.mock.example/skh-test/knowledge-base-MOCK/-/merge_requests/1', ...}
+E       assert 'verified_merge_request' == 'not_verified'
+E         
+E         - not_verified
+E         + verified_merge_request
+
+test_g5_gitlab_attribution.py:351: AssertionError
+___________ test_a07_reciprocal_supersedes_is_not_silently_coherent ____________
+
+make_client = <function make_client.<locals>.factory at 0x10bd95da0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2784/test_a07_reciprocal_supersedes0/workspace/knowledge')
+
+    def test_a07_reciprocal_supersedes_is_not_silently_coherent(make_client, workspace) -> None:
+        write_doc(workspace, "AUD-S7-A.md", doc("AUD-S7-A", "# A\n\nТекст синтетического документа аудитора для проверки истории решений.\n", extra=_sup("AUD-S7-B")))
+        write_doc(workspace, "AUD-S7-B.md", doc("AUD-S7-B", "# B\n\nТекст синтетического документа аудитора для проверки истории решений.\n", extra=_sup("AUD-S7-A")))
+        c = make_client()
+        h = hist(c, "AUD-S7-A")
+        sup, by = _events(h, "supersedes"), _events(h, "superseded_by")
+        both_confirmed = sup.get("AUD-S7-B", {}).get("supersedes_confirmed") and by.get("AUD-S7-B", {}).get(
+            "supersedes_confirmed"
+        )
+        print("RECIPROCAL", dump({"summary": h["summary"], "notes": h["notes"], "warnings": h["warnings"],
+                                  "events": [(e["kind"], e["document"]["id"], e["supersedes_confirmed"]) for e in h["events"]]}))
+        # A replaces B AND B replaces A, both «confirmed»: the contradiction must at least be said
+>       assert not both_confirmed or (h["warnings"] or len(h["notes"]) > 0), "contradictory replacement shown as two confirmed facts"
+E       AssertionError: contradictory replacement shown as two confirmed facts
+E       assert (not True or ([] or 0 > 0))
+E        +  where 0 = len([])
+
+test_g5_local_semantics.py:91: AssertionError
+----------------------------- Captured stdout call -----------------------------
+RECIPROCAL {"events": [["supersedes", "AUD-S7-B", true], ["superseded_by", "AUD-S7-B", true]], "notes": [], "summary": {"decisions": 0, "superseded_by": 1, "supersedes": 1}, "warnings": []}
+________ test_rootcause_recorded_merged_revision_must_belong_to_the_mr _________
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10b4da6c0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10c174a70>, extras={})
+
+    def test_rootcause_recorded_merged_revision_must_belong_to_the_mr(gitlab: Env) -> None:
+        seed(gitlab, "AUD-G5-RC", BASE)
+        text = doc("AUD-G5-RC", BASE + "\nТекст открытого MR.\n")
+        d = propose(gitlab, "AUD-G5-RC", text)
+        submit(gitlab, d["id"])
+        iid = mr_of(gitlab, d["id"])["iid"]
+        direct = put_file(gitlab, "docs/AUD-G5-RC.md", text, message="same text pushed directly while MR is open")
+        merge_mr(gitlab, iid)
+        det = refresh(gitlab, d["id"])
+        container = gitlab.client.app.state.container
+        user = container.identity.resolve(None) if container.identity else None
+        if user is None:
+            from app.api.deps import get_user  # noqa: F401  (demo operator)
+            from app.domain.models import UserContext
+            user = UserContext(user_id=d["author"], display_name=d["author"], roles=[], is_demo=True)
+        approvals = gitlab.client.portal.call(container.proposals.merged_approvals, user, [("AUD-G5-RC", direct)])
+        print("ROOTCAUSE merged_revision==direct:", det.get("merged_revision") == direct, "approved:", bool(approvals))
+        assert direct not in mr_commit_shas(gitlab, iid)
+>       assert det.get("merged_revision") != direct
+E       AssertionError: assert 'f23a8a2ae6b4150392849c6dd57a78e6c4b18d69' != 'f23a8a2ae6b4150392849c6dd57a78e6c4b18d69'
+E        +  where 'f23a8a2ae6b4150392849c6dd57a78e6c4b18d69' = <built-in method get of dict object at 0x10ba84e80>('merged_revision')
+E        +    where <built-in method get of dict object at 0x10ba84e80> = {'id': 'f78cc00ccc8f439dacebcff420d7520a', 'operation': 'update', 'document_id': 'AUD-G5-RC', 'document_title': 'Документ AUD-G5-RC', ...}.get
+
+test_g5_rootcause.py:32: AssertionError
+----------------------------- Captured stdout call -----------------------------
+ROOTCAUSE merged_revision==direct: True approved: True
+=============================== warnings summary ===============================
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test_g5_cross_concurrency.py::test_a09_mixed_snapshots_never_confirm_a_replacement_that_no_snapshot_holds
+FAILED test_g5_gitlab_attribution.py::test_a02_direct_commit_with_the_text_of_an_open_mr_then_mr_merged_is_not_that_mr
+FAILED test_g5_gitlab_attribution.py::test_a02_direct_changes_between_merge_and_refresh_ending_in_the_same_text
+FAILED test_g5_gitlab_attribution.py::test_a02_rename_between_merge_and_refresh_is_not_the_mr
+FAILED test_g5_gitlab_attribution.py::test_a03_two_identical_merged_proposals_only_the_later_refreshed_is_not_chosen
+FAILED test_g5_gitlab_attribution.py::test_a02_reviewer_amended_mr_then_direct_push_of_the_unamended_text_is_not_that_mr
+FAILED test_g5_local_semantics.py::test_a07_reciprocal_supersedes_is_not_silently_coherent
+FAILED test_g5_rootcause.py::test_rootcause_recorded_merged_revision_must_belong_to_the_mr
+8 failed, 28 passed, 1 warning in 9.38s

@@ -1,0 +1,1156 @@
+phase-g2 763ff2f 15:08:00
+cd backend && ../.venv/bin/python -m ruff check app claude_worker tests extensions && ../.venv/bin/python -m ruff format --check app claude_worker tests extensions && ../.venv/bin/python -m mypy app claude_worker extensions/tracker_sync/skh_tracker_sync
+All checks passed!
+401 files already formatted
+Success: no issues found in 219 source files
+cd frontend && npx tsc --noEmit -p tsconfig.json && npx eslint .
+cd backend && ../.venv/bin/python -m pytest
+......ssssss............................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+.......................................................................  [100%]
+2657 passed, 6 skipped in 324.71s (0:05:24)
+cd frontend && npx vitest run
+
+ RUN  v3.2.7 /Users/arturtaim/skh-m12-independent-audit/phase-g2/frontend
+
+(node:34521) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34514) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34519) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34513) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34517) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34516) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/ask.test.tsx > Ask the knowledge base > prefills the question from the home page search
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/answer.test.tsx (14 tests) 3851ms
+   ✓ Answer: support, text and markers > names the support level as a category, labels the demo and never repeats a quote in the text  435ms
+   ✓ Answer: support, text and markers > labels generated text «ИИ» and numbers markers per group: 1 team, К1 corporate, Ф1 attachment  392ms
+   ✓ Answer: support, text and markers > shows the card on hover and focus: number, document, status, the quote with the question's words, section, scope, revision  509ms
+   ✓ Answer: what to do next > does not offer document actions when only corporate pages support the answer  304ms
+   ✓ Answer: a skill's proposal > shows a proposal card; nothing is applied until the user accepts in the opened proposal  376ms
+   ✓ Dialog: messages with skills, files and documents > keeps the answers when the reader follows a citation and comes back (memory only)  315ms
+ ✓ src/__tests__/importance.test.tsx (18 tests) 4379ms
+   ✓ Editor: «Уровень важности» > starts undefined, offers the five choices and explains the chosen level and every level  509ms
+   ✓ Editor: «Уровень важности» > saves the chosen level with the draft and leaves it out when none is chosen  668ms
+   ✓ «Изменить важность» > shows the current level, previews Было / Стало / Причина and creates a change proposal  332ms
+   ✓ «Изменить важность» > a version conflict names it, writes nothing and offers «Обновить документ» — then works on the new revision  353ms
+   ✓ Catalog: importance > shows the level in a column, filters by it (counts of the visible base) and sorts «По важности»  466ms
+   ✓ Catalog: importance > «По важности» from the header: T1 → T4, then «Не определён»; the default order is unchanged  830ms
+   ✓ Catalog: importance > on a phone: the level on the cards, the filter and «По важности» in the sheet  330ms
+(node:34615) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34633) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/documentAssistant.test.tsx > Selection bar > opening the panel with ⌘J takes a selection in the text as context
+An update to PendingProposals inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/documentAssistant.test.tsx (26 tests) 7746ms
+   ✓ Document assistant panel > is closed by default and toggles with «Ассистент» (pressed state, focus in the field, focus back)  556ms
+   ✓ Document assistant panel > is one right panel with «Сведения»: opening one closes the other  306ms
+   ✓ Document assistant panel > asks a question from the compact field with this document as context, keeping the same conversation  603ms
+   ✓ Document assistant panel > M5.7: shows system facts compact under the panel's answer and sends their referent with a follow-up  552ms
+   ✓ Selection bar > appears over a mouse selection in the text, not during the drag  360ms
+   ✓ Selection bar > appears for a keyboard selection, and not for blanks or a selection outside the text  503ms
+   ✓ Selection bar > is reached with Alt+F10, moves with the arrow keys, and Esc closes it and returns focus  412ms
+   ✓ Selection bar > counts lines across list items and takes the intro's anchor from the hidden title heading  406ms
+   ✓ Document assistant panel: chat history > leaving the document mid-answer does not cancel it: coming back shows the answer in the panel, asked once  357ms
+   ✓ Document assistant panel: chat history > after a reload continues the document's latest stored conversation without asking; follow-ups join it  392ms
+   ✓ «Создать задачу» in the document panel > an auto-started task draft offers «Ответить как обычно» there too  459ms
+ ✓ src/__tests__/ask.test.tsx (30 tests) 8356ms
+   ✓ Ask the knowledge base > shows a grounded demo answer with clickable citations  338ms
+   ✓ Ask the knowledge base > states near the top of the answer that corporate sources were not used  389ms
+   ✓ Streaming answers > shows the stages and the preliminary text, then replaces it with the validated answer  352ms
+   ✓ Streaming answers > sends the previous validated answers as history; failed turns are excluded and answers truncated  748ms
+   ✓ Streaming answers > keeps at most the last 6 completed turns as history  1868ms
+   ✓ Streaming answers > starts a new conversation (a new dialog id) without history  396ms
+   ✓ Ask: Confluence evidence and the answer graph > labels Confluence citations with the page version and an unconfirmed status, and links the answer graph  306ms
+   ✓ Ask: Confluence evidence and the answer graph > sends optional relevance feedback for one source and shows the server note  367ms
+   ✓ Ask: Confluence evidence and the answer graph > keeps the answer when feedback fails  334ms
+   ✓ Ask: Confluence evidence and the answer graph > proposes a Confluence page as a draft and opens the proposal  317ms
+ ✓ src/__tests__/authoring.test.tsx (31 tests) 7639ms
+   ✓ Creating a document: type and mode > lists templates with sections and opens the editor prefilled from the chosen template  594ms
+   ✓ Creating a document: type and mode > keeps the path following the ID and the heading following the title  1069ms
+   ✓ Creating a document: manual flow > saves with POST, switches the URL to the draft and saves again with PUT and the last version  1556ms
+   ✓ Creating a document: manual flow > keeps the text and shows the error on the ID field when the ID is taken (409)  809ms
+   ✓ Creating a document: manual flow > requires the reason before saving and focuses the field  322ms
+   ✓ Creating a document: manual flow > blocks review while validation reports errors and shows them next to the field  438ms
+   ✓ Creating a document with the AI helper > fills the body from the demo helper and shows sources, quotes and the insufficient-data notice  491ms
+   ✓ Creating a document with the AI helper > keeps the request when the AI helper is unavailable and offers to continue manually  357ms
+   ✓ AI draft with a long-running provider > explains that Claude Code may take minutes and cancels the request on demand  340ms
+   ✓ Resuming a stored draft > keeps the local text on a lost update (409 draft_modified) and offers to reload  326ms
+ ✓ src/__tests__/workGantt.test.tsx (30 tests) 8580ms
+   ✓ Gantt > draws [start, end_exclusive) bars, a milestone diamond, FS arrows, today, locked / late states and the unscheduled pool  471ms
+   ✓ Gantt > zooms to week, month, quarter and year; the zoom is kept in the URL  491ms
+   ✓ Gantt: selection, links, «Вид», «Вписать», zoom gestures (Planner v2) > a click selects a bar and lights its links both ways; a double click or Enter opens it  343ms
+   ✓ Gantt: selection, links, «Вид», «Вписать», zoom gestures (Planner v2) > «Вид»: links and labels modes are remembered; the keys are listed; Esc returns focus (APG menu)  511ms
+   ✓ Gantt: selection, links, «Вид», «Вписать», zoom gestures (Planner v2) > a fixed zoom opens on today at 30 %; a project yet to start on its start; a finished one with its end at 70 %  335ms
+   ✓ Gantt: selection, links, «Вид», «Вписать», zoom gestures (Planner v2) > the critical path item appears only when the server enables it and returns a path (no fake path)  345ms
+   ✓ Gantt: the task column (Planner v2 §3.1, §3.9) > the column's width follows a drag or ← / → on its border (240–480 px) and is remembered; it can be folded  472ms
+   ✓ Gantt: the task column (Planner v2 §3.1, §3.9) > up to 1100 px: a 240 px column without «Исп.»; a phone: 132 px, the zoom as a menu  344ms
+   ✓ Gantt: the task column (Planner v2 §3.1, §3.9) > the filter row stays one line: the controls follow the row's own width (§3.9) > the zoom becomes a menu and «Вписать», «Сегодня» icons with a tooltip and a name — and back when room returns  455ms
+   ✓ Gantt: the task column (Planner v2 §3.1, §3.9) > the filter row stays one line: the controls follow the row's own width (§3.9) > each view's controls decide with their own full width: back on the Gantt after the row grew, the segments return  575ms
+   ✓ Gantt: the task column (Planner v2 §3.1, §3.9) > the filter row stays one line: the controls follow the row's own width (§3.9) > the list's grouping shows only its value while the row is short; its name and tooltip keep the whole  615ms
+ ✓ src/__tests__/workTask.test.tsx (8 tests) 3454ms
+   ✓ Task detail > shows all fields, dependencies, history (who / when / what) and «Документы» off when links are disabled  571ms
+   ✓ Task detail > removes a dependency with the plan revision and re-reads the plan  436ms
+   ✓ Task detail > M6-05: a cycle is refused and the server's path is shown  486ms
+   ✓ Task detail > a dependency the current dates violate is added through the preview (the dependants shift)  538ms
+   ✓ Task detail > changes dates through the form and the inline preview (the keyboard alternative to dragging)  620ms
+   ✓ Task detail > archives with a confirmation (subtasks with it) and closes the panel  613ms
+ ✓ src/__tests__/workBoardWindow.test.tsx (7 tests) 9262ms
+   ✓ Board window (B2) > a long column renders its first cards; the count is the whole column; list positions are announced  1490ms
+   ✓ Board window (B2) > «Показать ещё» adds the next cards and moves focus to the first new one  1330ms
+   ✓ Board window (B2) > the window grows by itself when the end of the column comes into view  525ms
+   ✓ Board window (B2) > Alt + → into a column whose window ends earlier still shows the card there, and focus follows it  1383ms
+   ✓ Board window (B2) > the card menu moves a card that is beyond the first window once it is shown  3828ms
+   ✓ Board window (B2) > dragging a card of a grown window saves its status  611ms
+stderr | src/__tests__/docsTable.test.tsx > Таблица: grouping, columns, keyboard > one tab stop for the rows; ↑↓ Home End move between rows; Enter opens the document
+An update to DocsTable inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+(node:34670) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34671) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/systemFacts.test.tsx (20 tests) 4002ms
+   ✓ System facts: «По данным реестра SKH» cards > shows the value of the server's observation, not the number the model wrote  483ms
+   ✓ System facts: «По данным реестра SKH» cards > keeps document citations as they are, apart from the system facts  394ms
+   ✓ System facts: «По данным реестра SKH» cards > says a zero is a zero within the scope — not an error and not «no documents in the base»  302ms
+   ✓ System facts: follow-ups and streaming > sends the previous answer's referent back with the follow-up («из них»)  410ms
+   ✓ System facts: a proposal from the conversation > reuses the proposal card: the marker leads there, nothing is applied until Accept  323ms
+ ✓ src/__tests__/docsTable.test.tsx (25 tests) 10442ms
+   ✓ Таблица: columns and rows > shows every document with Название + ID, Раздел, Состояние, Владелец, Важность, Системы, Проверен, Связи; «Проверен ↑» by default  1196ms
+   ✓ Таблица: columns and rows > sorts by a header click (`aria-sort`, the URL); a second click turns it around  1793ms
+   ✓ Таблица: columns and rows > «Проверен» either way: «не требуется» (drafts) stays at the bottom  380ms
+   ✓ Таблица: filters > «Только требующие внимания» leaves the API's 12  465ms
+   ✓ Таблица: filters > filters through menu buttons with several choices (the menu stays open); «Показать все» clears one filter  738ms
+   ✓ Таблица: filters > Владелец «не назначен» and Система: the documents without an owner, the documents about a system  629ms
+   ✓ Таблица: filters > a tag chosen in «Ещё» is a chip on the panel with «×»: the filter is never hidden  699ms
+   ✓ Таблица: filters > a link with a source filter opens with its chip and «Источник» in «Ещё»  391ms
+   ✓ Таблица: filters > Система «Data Catalog» lists every document about it, also those whose first system (tree group) is another  373ms
+   ✓ Таблица: grouping, columns, keyboard > groups by section with the API's counts and collapses a group; the grouping is in the URL  679ms
+   ✓ Таблица: grouping, columns, keyboard > hides a column from «Колонки» and remembers it in this browser  728ms
+   ✓ Таблица: grouping, columns, keyboard > below 1440 px «Системы» starts hidden; «Колонки» brings it back and the choice is remembered  797ms
+   ✓ Таблица: grouping, columns, keyboard > works from the keyboard: a header sorts with Enter, a filter menu opens with ↓ and toggles with Space  450ms
+(node:34682) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34660) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34705) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34696) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/workList.test.tsx (15 tests) 12273ms
+   ✓ Task list > shows the hierarchy (subtasks 3 levels deep) with expand / collapse, marks and the plan revision  1182ms
+   ✓ Task list > M6-02 (list part): changes a status inline with the expected version, without a reload  1192ms
+   ✓ Task list > M6-17: a stale version (409) rolls back, re-reads the snapshot and says what happened  1182ms
+   ✓ Task list > rolls back an optimistic change when the server refuses it and shows the server's message  707ms
+   ✓ Task list > renames inline (Enter saves, Esc cancels)  612ms
+   ✓ Task list > a date that would break a dependency opens the schedule preview instead of failing silently  831ms
+   ✓ Task list > filters by status, assignee, overdue and milestone through the URL (one model for every view)  1347ms
+   ✓ Task list > M6-01: creates a subtask from a row with the parent preset and opens it  1233ms
+   ✓ Task list > the status menu opens with Enter on the cell and takes the keys 1–4  650ms
+   ✓ Task list > the deadline opens a calendar; Enter saves it with the version  651ms
+   ✓ Task list > groups by status (in the URL and remembered): flat rows under headings, subtasks marked ↳  1917ms
+   ✓ Task list > «Вид» hides columns and remembers them  509ms
+ ✓ src/__tests__/composer.test.tsx (22 tests) 3264ms
+   ✓ Composer: text, Enter and chips > sends on Enter, adds a line on Shift+Enter, and carries the scope and options  443ms
+   ✓ Composer: skills («Навык» and «/») > runs a skill whose question is optional with an empty field; a skill that needs a document says so  309ms
+   ✓ Composer: documents («Документ» and «@») > searches the knowledge base after «@» and turns the chosen document into a context chip  304ms
+ ✓ src/__tests__/docsList.test.tsx (20 tests) 3089ms
+   ✓ Список: the branch list > changes the order from the menu, through the URL  327ms
+   ✓ Список: the branch list > does not lay out rows off screen in a long branch (content-visibility beyond 200 rows)  432ms
+ ✓ src/__tests__/extensions.test.tsx (9 tests) 3836ms
+   ✓ extension slots on the project page and the task card > (a) the module is not installed: no «Внешний трекер» button, no badges, no tracker request  808ms
+   ✓ extension slots on the project page and the task card > (b) installed but disabled: the button opens the sheet with the module's own «выключена» state  968ms
+   ✓ extension slots on the project page and the task card > (c) installed and enabled: the button, the FAKE_ONLY sheet and the card's labels as before; one extensions request  639ms
+   ✓ extension slots on the project page and the task card > (d) an older backend without GET /api/extensions (404): treated as not installed, the page works  557ms
+   ✓ extension slots on the project page and the task card > (d) a failed request (network) is treated as no extensions; the page works and a later slot asks again  525ms
+   ✓ the extension registry > a fill that fails to load is hidden and reported; the rest of the page stays  331ms
+ ✓ src/__tests__/workChat.test.tsx (13 tests) 3838ms
+   ✓ the project chooser > never preselects a project — not even the only one — and sending waits for the choice  545ms
+   ✓ the change review > shows was → will be, applies only the kept operations once and reads the result back  764ms
+   ✓ the change review > a stale change-set says so and cannot be applied  460ms
+   ✓ the change review > a 409 on apply keeps the selection and shows the stale banner  544ms
+   ✓ more of the review and the compact panel > UI-07 «Отклонить» closes the change-set without applying anything  847ms
+   ✓ more of the review and the compact panel > UI-11 the review works from the keyboard alone: Space unchecks, Enter applies  566ms
+ ✓ src/__tests__/documentEditorLayout.test.tsx (14 tests) 3160ms
+   ✓ Metadata: description and reason > are multi-line fields that keep a long text in full and save it  514ms
+(node:34726) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/workPlan.test.tsx (6 tests) 4569ms
+   ✓ «План с ассистентом» (was «AI план») > is absent without a planning-capable AI provider and in read-only mode  1001ms
+   ✓ «План с ассистентом» (was «AI план») > sends the request with the chosen documents and start, then opens the review in the URL  1298ms
+   ✓ «План с ассистентом» (was «AI план») > shows sources, issues and server dates; edits, drops and applies exactly what the person reviewed  1141ms
+   ✓ «План с ассистентом» (was «AI план») > a stale proposal cannot be applied and offers «Подготовить заново»  322ms
+   ✓ «План с ассистентом» (was «AI план») > reject closes the proposal without tasks; a refused plan says why and stores nothing  319ms
+   ✓ «План с ассистентом» (was «AI план») > a plan the server refused (cycle) is explained and nothing is opened  486ms
+ ✓ src/__tests__/workLinks.test.tsx (9 tests) 2809ms
+   ✓ Task documents > shows every link as the current snapshot has it — changed, deprecated, unavailable without details  717ms
+   ✓ Task documents > «Проверено» acknowledges the new revision and «Убрать» removes a link; both re-read the plan  725ms
+   ✓ Task documents > links a document found by ID or title, with the chosen relation and one request id  792ms
+   ✓ Task documents > an unreadable knowledge source is said out loud; no document facts and no linking  321ms
+ ✓ src/__tests__/workFrame.test.tsx (7 tests) 2908ms
+   ✓ the project line > shows status, dates, «Готово N из M», overdue, the next milestone and the plan revision from the loaded project  771ms
+   ✓ the project line > below 1100 px keeps status, dates and progress; the rest is behind «⋯»; a phone keeps status and progress  643ms
+   ✓ the work mode > «Демо-данные» shows the note as its tooltip and description  369ms
+   ✓ the filter row > «Ещё» holds priority, overdue and milestones; each chosen one is a chip with a remove button  776ms
+(node:34737) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/palette.test.tsx > «Спросить или найти»: the ⌘K palette from the sidebar > keeps the dialog's Tab order inside it
+An update to QuickFind inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/palette.test.tsx (8 tests) 1834ms
+   ✓ «Спросить или найти»: the ⌘K palette from the sidebar > opens from a visible trigger as a dialog with a combobox, announces the shortcut, and returns focus on Esc  305ms
+   ✓ «Спросить или найти»: the ⌘K palette from the sidebar > shows instant matches from the search API; ↓ + Enter opens a document  337ms
+   ✓ «Спросить или найти»: the ⌘K palette from the sidebar > asks the AI on Enter (team scope by default) and searches after Tab switches the mode  441ms
+(node:34762) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/blankDocument.test.tsx (9 tests) 2787ms
+   ✓ «Пустой документ» on the create page > comes first, next to «По шаблону», and opens the editor with a title and a section only  596ms
+   ✓ «Пустой документ» on the create page > saves without a template and with the chosen section  605ms
+   ✓ Editor of a draft without a template > opens a stored blank draft (also an import) in the editor with WikiLinks, preview and AI actions  586ms
+   ✓ «Применить шаблон» > previews the result as a diff and updates the draft after confirmation  302ms
+   ✓ «Применить шаблон» > explains a stale preview and offers a fresh one  300ms
+ ✓ src/extensions/tracker_sync/trackerPanel.test.tsx (7 tests) 2496ms
+   ✓ «Внешний трекер» (M11-A, FAKE_ONLY) > is reached from the project toolbar; while TRACKER_SYNC=disabled it says so and nothing else  1061ms
+   ✓ the task card's tracker label > shows the adapter label, the remote code and the sync state  518ms
+ ✓ src/__tests__/proposal.test.tsx (17 tests) 2049ms
+   ✓ Proposal editor > creates a proposal against the current revision and explains AI is off in demo  302ms
+ ✓ src/__tests__/explorer.test.tsx (21 tests) 2852ms
+   ✓ Catalog: the table > remembers the view chosen in this browser and puts it in the URL  304ms
+ ✓ src/__tests__/discoveryReview.test.tsx (14 tests) 1412ms
+   ✓ DEF-33 drafts are created only for the selection a fresh preview showed > preview A, select B: no draft button until B is previewed; the submit carries exactly the fresh preview  300ms
+ ✓ src/__tests__/entityGraphReview.test.tsx (11 tests) 2118ms
+   ✓ DEF-21 a hypothesis is drawn, described and voiced unlike a declared or deprecated relation > gives the four kinds of edge their own class, dash, tooltip and a legend  368ms
+   ✓ DEF-24 the entity list follows the relation type > asks the list, its next pages and the path search for entities with such a relation  467ms
+   ✓ DEF-22 the path target is searched beyond the loaded page > finds any entity by name, key or alias on the server and builds the path to it  649ms
+(node:34794) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/answerProvenance.test.tsx (19 tests) 2320ms
+   ✓ Answer: provenance as metadata, not a warning > one line for an answer over synthetic sources — no mark on each source, no warning notice  604ms
+ ✓ src/__tests__/templateStudio.test.tsx (17 tests) 2745ms
+   ✓ Template Studio editor > keeps the section builder and the Markdown editor in sync, and reports Markdown that cannot be mapped  513ms
+   ✓ Template Studio editor > creates a new template as a draft and opens it in the editor  446ms
+(node:34820) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > restores the skill, a live file and a grey expired one in the same dialog; Enter sends only the live file
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AskDialog inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > opens a skill run without a question: the skill chip and an empty field (older entry: the skill by name)
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > puts a plain question back into the field of its dialog and waits — never asks it again by itself
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AskDialog inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+(node:34836) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > greys a file out when the server answers attachment_not_found, and does not send it again
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AskDialog inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/leaveGuard.test.tsx (6 tests) 2480ms
+   ✓ Leaving the document editor with unsaved edits > asks before an in-app link; «Остаться» keeps the text and the URL  587ms
+   ✓ Leaving the document editor with unsaved edits > «Выйти без сохранения» navigates and drops the edits  407ms
+   ✓ Leaving the document editor with unsaved edits > asks on the editor's own «Отмена» with the same dialog  317ms
+   ✓ Leaving the document editor with unsaved edits > does not ask after a successful save, and not for a pristine draft  305ms
+   ✓ Leaving the document editor with unsaved edits > is keyboard accessible: focus on «Остаться», Tab stays inside, Esc stays, focus returns  383ms
+   ✓ Leaving the document editor with the browser's Back button > asks on Back, keeps the page on «Остаться» and goes back on «Выйти без сохранения»  479ms
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > «Новый диалог» keeps the files of a dialog the history keeps; a dialog never asked loses its files
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > «Новый диалог» deletes the files of a dialog that was never asked anything (nothing keeps them)
+An update to AskDialog inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/onboardingFocus.test.tsx (11 tests) 2031ms
+   ✓ DEF-12 — links to the created drafts survive a reload > the row, the results block and the inspector link the draft from the stored outcome  334ms
+   ✓ DEF-13 — focus follows the inspector and every action > works with 100 Cyrillic file names: the last file's inspector gets focus at once  481ms
+stderr | src/__tests__/recentDialogs.test.tsx > Reopening a recent dialog > remembers the dialog id, the skill's id and the attached file's details when a message is sent
+An update to DialogView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AskDialog inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/recentDialogs.test.tsx (7 tests) 1449ms
+   ✓ Reopening a recent dialog > restores the skill, a live file and a grey expired one in the same dialog; Enter sends only the live file  512ms
+ ✓ src/__tests__/freshness.test.tsx (18 tests) 3690ms
+   ✓ «Требует проверки» and its reasons in the catalog > offers the reasons in the «Состояние» menu and a «Следующая проверка» column sorted from the URL  766ms
+   ✓ «Требует проверки» and its reasons in the catalog > a column choice made in the deadline view remembers only that choice, not the view's own layout  742ms
+   ✓ «Требует проверки» and its reasons in the catalog > shows «Следующая проверка» from «Колонки» and keeps it shown on the next visit  609ms
+   ✓ «Подтвердить актуальность» > previews the one-line change and creates a change proposal on the revision that was read  353ms
+ ✓ src/__tests__/tableEditor.test.tsx (7 tests) 1953ms
+   ✓ Table editor: a new table > opens with a header and 2 rows × 3 columns and inserts the table at the caret, the caret after it  524ms
+   ✓ Table editor: a new table > adds and deletes rows and columns around the current cell; impossible actions are disabled  658ms
+ ✓ src/__tests__/workBoard.test.tsx (7 tests) 2048ms
+   ✓ Board > shows a column per status with counts, overdue / blocked / milestone marks on cards  413ms
+   ✓ Board > M6-02: dragging a card to «В работе» saves the status through PATCH with the version; the list sees it  562ms
+   ✓ Board > WCAG 2.5.7: Alt + → on a focused card and the card's menu move it without dragging; focus follows  432ms
+ ✓ src/__tests__/graphMap.test.tsx (9 tests) 2475ms
+   ✓ Knowledge map: manual positions > keeps a dragged node through «Вписать», more neighbours and a filter change  803ms
+   ✓ Knowledge map: modes, legend, phone > switches «Вся база» → «Вокруг узла» for the selected document; «Граф ответа» waits for an answer  340ms
+ ✓ src/__tests__/chatHistory.test.tsx (11 tests) 1969ms
+   ✓ Chat history: the reported defect > reopening a recent dialog shows its stored answer and does NOT ask again  399ms
+   ✓ Chat history: a stored conversation in the dialog > continues the conversation: the same id, the stored answers as context, the last skill and live file in the field  458ms
+ ✓ src/__tests__/graph.test.tsx (11 tests) 2117ms
+   ✓ Knowledge graph > shows the global graph as accessible lists; selecting a node shows its metadata and why it is linked  603ms
+stderr | src/__tests__/sidebar.test.tsx > Sidebar > shows a rail item's name as a tooltip on focus
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+(node:34869) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/home.test.tsx > Home page: the assistant > asks «Что нужно найти или подготовить?» with the field and «Новый диалог» in the toolbar
+An update to HomeIndexStatus inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AwaitingDecision inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AwaitingDecision inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to HomePage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to RecentDialogs inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to HomeIndexStatus inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AwaitingDecision inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AwaitingDecision inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+(node:34868) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/sidebar.test.tsx > Sidebar > marks «Ревью» for the review filter and «Публикации» for a publication job
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+(node:34884) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/sidebar.test.tsx > Drawer below 960 px > stays wide at 960 px and more
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/sidebar.test.tsx > Page toolbar > shows the route's default title, the demo badge and the AI-mode chip on every page
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/sidebar.test.tsx > Page toolbar > takes a page's own path and actions instead of the default
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/sidebar.test.tsx (17 tests) 1622ms
+   ✓ Sidebar > collapses to an icon rail with the button and Ctrl+\, keeps names for assistive technology and remembers it  367ms
+(node:34886) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34887) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/workPlanDates.test.tsx (2 tests) 1663ms
+   ✓ dates from the request in the task-plan review > shows the due date and the pin with their origin; edits the due date and removes the pin  1193ms
+   ✓ dates from the request in the task-plan review > a plan without named dates shows no due date origin and no pin  469ms
+ ✓ src/__tests__/document.test.tsx (17 tests) 1879ms
+   ✓ Document detail > shows the status line, the title and the seven properties instead of a boxed passport  329ms
+ ✓ src/__tests__/home.test.tsx (13 tests) 1813ms
+stderr | src/__tests__/aiModes.test.tsx > Four AI modes: no dead controls > disabled: the main navigation has no «Ассистент»; other modes keep it
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/onboardingBulk.test.tsx (4 tests) 1917ms
+   ✓ DEF-15 — bulk operations over the selected files > a template for the group: one PATCH per file with its own revision; UPDATE and stale files are reported, nothing is created  421ms
+   ✓ DEF-15 — bulk operations over the selected files > a 100-file group is applied file by file with progress  1068ms
+ ✓ src/__tests__/graphLayout.test.ts (14 tests) 2239ms
+   ✓ Knowledge map layout > lays out the demo graph (97 nodes, 326 edges) without overlapping shapes, the same way every time  424ms
+   ✓ Knowledge map layout > gathers each kind of node in its own region of the whole-base map  505ms
+   ✓ Knowledge map layout > lays out 200 nodes and 600 edges in well under 300 ms, without overlaps  869ms
+stderr | src/__tests__/documentsView.test.tsx > Документы: the views > opens a link with table filters in «Таблица» and keeps an explicit view over the remembered one
+An update to ExplorerPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/documentsView.test.tsx > Документы: the views > opens a link with table filters in «Таблица» and keeps an explicit view over the remembered one
+An update to ExplorerPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to ExplorerPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to ExplorerPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/aiModes.test.tsx (8 tests) 1762ms
+   ✓ «Недостаточно данных» card > says what and where was searched, lists the closest documents (not as evidence) and three steps  690ms
+   ✓ «Недостаточно данных» card > runs a separate, labelled corporate-only request when corporate sources are available  341ms
+ ✓ src/__tests__/publication.test.tsx (19 tests) 1626ms
+   ✓ Document page: publication block > shows only a quiet note when publication is not configured  467ms
+ ✓ src/__tests__/documentsView.test.tsx (7 tests) 1646ms
+   ✓ Документы: the views > opens «Список» by default, with Обзор | Список | Таблица | Карта in the toolbar  341ms
+   ✓ Документы: the views > puts the chosen view in the URL; «Назад» returns to the previous one  609ms
+   ✓ Документы: the views > types into the search: the URL follows after a pause, with the older `query` replaced by `q`  484ms
+(node:34929) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34931) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34917) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/docsOverview.test.tsx (12 tests) 1630ms
+   ✓ Обзор: the matrix > shows «83 документа, 73 утверждены», «12 требуют внимания» and the matrix with the demo's numbers  437ms
+(node:34945) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/onboarding.test.tsx (7 tests) 1265ms
+   ✓ Массовый импорт > entity relation hypotheses are unchecked, quoted and saved only when chosen  359ms
+ ✓ src/__tests__/notFound.test.tsx (2 tests) 1132ms
+   ✓ «Не найдено в документах» > names the missing words the server reports under the new label  739ms
+   ✓ «Не найдено в документах» > shows no line when nothing meaningful is missing  392ms
+ ✓ src/__tests__/docTree.test.tsx (13 tests) 1348ms
+   ✓ DocTree > filters by title and ID with the matches marked and their branches open; Esc clears  322ms
+ ✓ src/__tests__/shell.test.tsx (6 tests) 965ms
+   ✓ Application shell > shows the sidebar navigation and a conspicuous demo notice  621ms
+ ✓ src/__tests__/pages.test.tsx (12 tests) 1224ms
+stderr | src/__tests__/createTask.test.tsx > the header of an answer that carries a task card > a plan or change proposal is labelled «Предложение»
+An update to AskWorkProposal inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/createTask.test.tsx (13 tests) 1172ms
+   ✓ task-draft card > shows where each value came from and marks the person's edits  351ms
+ ✓ src/__tests__/impact.test.tsx (9 tests) 802ms
+   ✓ «Посмотреть влияние» on a change proposal > reads the preview on demand and shows why each document is listed, with its revision and quote  406ms
+ ✓ src/__tests__/excerptTable.test.tsx (4 tests) 1023ms
+   ✓ Excerpts from Markdown tables > shows the touched rows as a mini table under «Источники», the prose in quotes, never glued cells  669ms
+   ✓ Excerpts from Markdown tables > shows rows of cells separated by « — » in the marker's card, the header row first  334ms
+ ✓ src/__tests__/m563.test.tsx (4 tests) 791ms
+   ✓ [[ autocomplete > suggests documents, never picks by itself and inserts [[ID|Title]] for the chosen one  318ms
+(node:34971) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/expandableTextarea.test.tsx (7 tests) 782ms
+ ✓ src/__tests__/ui.test.tsx (21 tests) 784ms
+ ✓ src/__tests__/onboardingErrors.test.tsx (6 tests) 961ms
+ ✓ src/__tests__/answerMarkdown.test.tsx (15 tests) 1045ms
+   ✓ Answer view: compact panel, copy with sources, streaming > streams preliminary text as inert Markdown, then swaps in the validated answer with live markers  332ms
+ ✓ src/__tests__/onboardingRetry.test.tsx (4 tests) 1046ms
+   ✓ DEF-15 — «Повторить разбор» > the selected retryable files go to /reparse with their revisions; a re-parsed file is not preselected; no draft  463ms
+   ✓ DEF-15 — «Повторить разбор» > a stale file and a file that cannot be retried are reported by name; the batch is reloaded  318ms
+ ✓ src/__tests__/documentQuote.test.tsx (7 tests) 657ms
+(node:34989) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/discovery.test.tsx (5 tests) 1067ms
+ ✓ src/__tests__/a11y.test.tsx (5 tests) 623ms
+(node:35012) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | src/__tests__/header.test.tsx > Header: AI mode chip and demo tag > names the AI mode mock on every page
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/header.test.tsx > Header: AI mode chip and demo tag > names the AI mode internal_api on every page
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/header.test.tsx > Header: AI mode chip and demo tag > names the AI mode claude_cli on every page
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | src/__tests__/header.test.tsx > Header: AI mode chip and demo tag > names the AI mode disabled on every page
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/graphCanvas.test.tsx (16 tests) 853ms
+ ✓ src/__tests__/header.test.tsx (8 tests) 734ms
+ ✓ src/__tests__/integrations.test.tsx (6 tests) 578ms
+stderr | src/__tests__/entityGraph.test.tsx > Предметные сущности > names the approving merge request in the evidence only when the server matched it exactly (DEF-19)
+Encountered two children with the same key, `DEMO-INT-001-entity_relations[1]`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
+
+ ✓ src/__tests__/workProjects.test.tsx (5 tests) 676ms
+   ✓ Projects overview > M6-01: shows each project with progress, dates, overdue, unscheduled and the next milestone from the API  314ms
+ ✓ src/__tests__/publications.test.tsx (10 tests) 769ms
+   ✓ «Публикации» page > lists the jobs with their document, a Russian state label of the right tone, the page, revision and time  338ms
+ ✓ src/__tests__/featureGates.test.tsx (3 tests) 216ms
+ ✓ src/__tests__/entityGraph.test.tsx (6 tests) 876ms
+   ✓ Предметные сущности > lists verified entities by kind and pages with the server cursor  362ms
+ ✓ src/__tests__/onboardingWording.test.tsx (4 tests) 599ms
+ ✓ src/__tests__/onboardingLayout.test.tsx (2 tests) 442ms
+   ✓ DEF-10 — a long file name without spaces > wraps inside the «Файл» column instead of pushing the other columns out of view  319ms
+ ✓ src/__tests__/when.test.tsx (6 tests) 53ms
+ ✓ src/__tests__/leaveGuardProgrammatic.test.tsx (3 tests) 137ms
+ ✓ src/__tests__/inlineDateLabel.test.tsx (2 tests) 107ms
+ ✓ src/__tests__/documentDetails.test.tsx (2 tests) 113ms
+ ✓ src/__tests__/workApi.test.ts (4 tests) 13ms
+(node:35059) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/assistantApi.test.ts (5 tests) 15ms
+ ✓ src/__tests__/recentQuestions.test.ts (11 tests) 20ms
+ ✓ src/__tests__/ganttLib.test.ts (28 tests) 29ms
+ ✓ src/__tests__/markdownTable.test.ts (15 tests) 14ms
+ ✓ src/__tests__/frontMatter.test.ts (8 tests) 5ms
+ ✓ src/__tests__/workLib.test.ts (13 tests) 14ms
+ ✓ src/__tests__/tokens.test.ts (5 tests) 6ms
+ ✓ src/__tests__/graphCanvasFit.test.ts (3 tests) 3ms
+ ✓ src/__tests__/rowFit.test.ts (4 tests) 3ms
+
+ Test Files  87 passed (87)
+      Tests  956 passed (956)
+   Start at  16:13:49
+   Duration  38.94s (transform 4.56s, setup 53.92s, collect 16.95s, tests 189.04s, environment 49.09s, prepare 8.23s)
+
+EXIT=0

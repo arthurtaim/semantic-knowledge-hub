@@ -1,0 +1,1866 @@
+..FFF...F..........F.......F.......F..FF.F.............................. [ 60%]
+F.FF............................................                         [100%]
+=================================== FAILURES ===================================
+_____________________ test_crlf_line_endings_are_preserved _____________________
+
+make_client = <function make_client.<locals>.factory at 0x10d469940>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_crlf_line_endings_are_pre0/workspace/knowledge')
+
+    def test_crlf_line_endings_are_preserved(make_client, workspace) -> None:
+        crlf = RICH.replace("\n", "\r\n")
+        _write_bytes(workspace, "AUD-G1-RICH.md", crlf.encode())
+        c = make_client()
+        r = _confirm(c, "AUD-G1-RICH")
+        assert r.status_code == 201, r.text
+        p = r.json()
+        print("CRLF base has CR:", "\r" in p["base_content"], "| proposed has CR:", "\r" in p["proposed_content"])
+>       _expect_only_reviewed_line(crlf, p["proposed_content"], "\r\nreviewed_at: 2026-08-26\r\n",
+                                   f"\r\nreviewed_at: {NEW}\r\n")
+
+test_g1_confirm.py:128: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+original = '---\r\n# комментарий в начале YAML\r\nid: AUD-G1-RICH\r\ntitle: "Документ: с двоеточием"\r\ntype: process\r\nstatus: ...овок\r\n\r\nreviewed_at: 2003-03-03 в теле документа\r\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\r\n'
+proposed = '---\n# комментарий в начале YAML\nid: AUD-G1-RICH\ntitle: "Документ: с двоеточием"\ntype: process\nstatus: approved\n...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n'
+old_line = '\r\nreviewed_at: 2026-08-26\r\n'
+new_line = '\r\nreviewed_at: 2026-11-24\r\n'
+
+    def _expect_only_reviewed_line(original: str, proposed: str, old_line: str, new_line: str) -> None:
+        assert original.count(old_line) == 1
+        expected = original.replace(old_line, new_line)
+>       assert proposed == expected, _first_diff(expected, proposed)
+E       AssertionError: first difference at char 3: expected '---\r\n# комментарий в на' got '---\n# комментарий в нач'
+E       assert '---\n# комме...|подпись]].\n' == '---\r\n# ком...одпись]].\r\n'
+E         
+E         - ---
+E         ?    -
+E         + ---
+E         - # комментарий в начале YAML
+E         ?                            -
+E         + # комментарий в начале YAML...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g1_confirm.py:82: AssertionError
+----------------------------- Captured stdout call -----------------------------
+CRLF base has CR: True | proposed has CR: False
+____________________________ test_bom_is_preserved _____________________________
+
+make_client = <function make_client.<locals>.factory at 0x10d1bea20>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_bom_is_preserved0/workspace/knowledge')
+
+    def test_bom_is_preserved(make_client, workspace) -> None:
+        bom = "﻿" + RICH
+        _write_bytes(workspace, "AUD-G1-RICH.md", bom.encode())
+        c = make_client()
+        r = _confirm(c, "AUD-G1-RICH")
+        assert r.status_code == 201, r.text
+        p = r.json()
+        print("BOM base:", p["base_content"][:1] == "﻿", "| proposed:", p["proposed_content"][:1] == "﻿")
+>       _expect_only_reviewed_line(bom, p["proposed_content"], "\nreviewed_at: 2026-08-26\n", f"\nreviewed_at: {NEW}\n")
+
+test_g1_confirm.py:140: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+original = '\ufeff---\n# комментарий в начале YAML\nid: AUD-G1-RICH\ntitle: "Документ: с двоеточием"\ntype: process\nstatus: appr...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n'
+proposed = '---\n# комментарий в начале YAML\nid: AUD-G1-RICH\ntitle: "Документ: с двоеточием"\ntype: process\nstatus: approved\n...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n'
+old_line = '\nreviewed_at: 2026-08-26\n'
+new_line = '\nreviewed_at: 2026-11-24\n'
+
+    def _expect_only_reviewed_line(original: str, proposed: str, old_line: str, new_line: str) -> None:
+        assert original.count(old_line) == 1
+        expected = original.replace(old_line, new_line)
+>       assert proposed == expected, _first_diff(expected, proposed)
+E       AssertionError: first difference at char 0: expected '\ufeff---\n# комментарий в' got '---\n# комментарий в '
+E       assert '---\n# комме...|подпись]].\n' == '\ufeff---\n#...|подпись]].\n'
+E         
+E         - ﻿---
+E         ? -
+E         + ---
+E           # комментарий в начале YAML
+E           id: AUD-G1-RICH
+E           title: "Документ: с двоеточием"...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g1_confirm.py:82: AssertionError
+----------------------------- Captured stdout call -----------------------------
+BOM base: True | proposed: False
+_______ test_quoted_reviewed_at_key_changes_only_that_line_or_is_refused _______
+
+make_client = <function make_client.<locals>.factory at 0x10d74efc0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_quoted_reviewed_at_key_ch0/workspace/knowledge')
+
+    def test_quoted_reviewed_at_key_changes_only_that_line_or_is_refused(make_client, workspace) -> None:
+        text = RICH.replace("reviewed_at: 2026-08-26\n", '"reviewed_at": 2026-08-26\n')
+        _write_bytes(workspace, "AUD-G1-RICH.md", text.encode())
+        c = make_client()
+        r = _confirm(c, "AUD-G1-RICH")
+        if r.status_code != 201:
+            assert r.status_code in (409, 422), r.text  # a clean refusal is acceptable
+            return
+        p = r.json()
+        print("QUOTED_KEY_PROPOSED_FM:\n" + p["proposed_content"].split("\n---\n")[0])
+        # values are never corrupted
+        before = load_frontmatter(split_frontmatter(text)[0])
+        after = load_frontmatter(split_frontmatter(p["proposed_content"])[0])
+        assert after == {**before, "reviewed_at": date.fromisoformat(NEW)}
+>       _expect_only_reviewed_line(text, p["proposed_content"], '\n"reviewed_at": 2026-08-26\n', f"\nreviewed_at: {NEW}\n")
+
+test_g1_confirm.py:157: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+original = '---\n# комментарий в начале YAML\nid: AUD-G1-RICH\ntitle: "Документ: с двоеточием"\ntype: process\nstatus: approved\n...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n'
+proposed = "---\nid: AUD-G1-RICH\ntitle: 'Документ: с двоеточием'\ntype: process\nstatus: approved\nowner: aud-team\ntags:\n- dem...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n"
+old_line = '\n"reviewed_at": 2026-08-26\n'
+new_line = '\nreviewed_at: 2026-11-24\n'
+
+    def _expect_only_reviewed_line(original: str, proposed: str, old_line: str, new_line: str) -> None:
+        assert original.count(old_line) == 1
+        expected = original.replace(old_line, new_line)
+>       assert proposed == expected, _first_diff(expected, proposed)
+E       AssertionError: first difference at char 4: expected '---\n# комментарий в нача' got '---\nid: AUD-G1-RICH\ntitl'
+E       assert '---\nid: AUD...|подпись]].\n' == '---\n# комме...|подпись]].\n'
+E         
+E           ---
+E         - # комментарий в начале YAML
+E           id: AUD-G1-RICH
+E         - title: "Документ: с двоеточием"
+E         ?        ^                      ^
+E         + title: 'Документ: с двоеточием'...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g1_confirm.py:82: AssertionError
+----------------------------- Captured stdout call -----------------------------
+QUOTED_KEY_PROPOSED_FM:
+---
+id: AUD-G1-RICH
+title: 'Документ: с двоеточием'
+type: process
+status: approved
+owner: aud-team
+tags:
+- demo
+- b-tag
+custom_key: значение
+x_nested:
+  reviewed_at: 2001-01-01
+  deep:
+    a: 1
+summary: 'reviewed_at: 2002-02-02
+
+  Краткое описание документа.
+
+  '
+importance: t2
+related_ids:
+- SEM-ARCH-001
+x_quoted: single
+synthetic: true
+reviewed_at: 2026-11-24
+___ test_flow_quoted_multiline_title_with_reviewed_at_text_is_not_corrupted ____
+
+make_client = <function make_client.<locals>.factory at 0x10d7665c0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_flow_quoted_multiline_tit0/workspace/knowledge')
+
+    def test_flow_quoted_multiline_title_with_reviewed_at_text_is_not_corrupted(make_client, workspace) -> None:
+        """PyYAML lets a double-quoted scalar continue at column 0: the `reviewed_at:` text inside the title is NOT a key."""
+        text = RICH.replace('title: "Документ: с двоеточием"\n', 'title: "Документ про\nreviewed_at: 2026-01-01 и прочее"\n')
+        _write_bytes(workspace, "AUD-G1-RICH.md", text.encode())
+        c = make_client()
+        d = c.get("/api/documents/AUD-G1-RICH")
+        if d.status_code != 200:
+            pytest.skip(f"document not loaded: {d.status_code}")
+        r = _confirm(c, "AUD-G1-RICH")
+        assert r.status_code in (201, 422), r.text
+        if r.status_code == 201:
+            before = load_frontmatter(split_frontmatter(text)[0])
+            after = load_frontmatter(split_frontmatter(r.json()["proposed_content"])[0])
+            assert after == {**before, "reviewed_at": date.fromisoformat(NEW)}  # never a corrupted value
+>           _expect_only_reviewed_line(text, r.json()["proposed_content"], "\nreviewed_at: 2026-08-26\n",
+                                       f"\nreviewed_at: {NEW}\n")
+
+test_g1_confirm.py:211: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+original = '---\n# комментарий в начале YAML\nid: AUD-G1-RICH\ntitle: "Документ про\nreviewed_at: 2026-01-01 и прочее"\ntype: pro...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n'
+proposed = "---\nid: AUD-G1-RICH\ntitle: 'Документ про reviewed_at: 2026-01-01 и прочее'\ntype: process\nstatus: approved\nowner:...n# Заголовок\n\nreviewed_at: 2003-03-03 в теле документа\nСсылка [[SEM-ARCH-001]] и [[SEM-ARCH-001#раздел|подпись]].\n"
+old_line = '\nreviewed_at: 2026-08-26\n'
+new_line = '\nreviewed_at: 2026-11-24\n'
+
+    def _expect_only_reviewed_line(original: str, proposed: str, old_line: str, new_line: str) -> None:
+        assert original.count(old_line) == 1
+        expected = original.replace(old_line, new_line)
+>       assert proposed == expected, _first_diff(expected, proposed)
+E       AssertionError: first difference at char 4: expected '---\n# комментарий в нача' got '---\nid: AUD-G1-RICH\ntitl'
+E       assert '---\nid: AUD...|подпись]].\n' == '---\n# комме...|подпись]].\n'
+E         
+E           ---
+E         - # комментарий в начале YAML
+E           id: AUD-G1-RICH
+E         + title: 'Документ про reviewed_at: 2026-01-01 и прочее'
+E         - title: "Документ про
+E         - reviewed_at: 2026-01-01 и прочее"...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g1_confirm.py:82: AssertionError
+___________ test_double_confirm_and_confirm_next_to_an_open_proposal ___________
+
+make_client = <function make_client.<locals>.factory at 0x10d90ab60>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_double_confirm_and_confir0/workspace/knowledge')
+
+    def test_double_confirm_and_confirm_next_to_an_open_proposal(make_client, workspace) -> None:
+        write_doc(workspace, "AUD-G1-D.md", doc("AUD-G1-D", "# Тест\n\nСинтетический текст двойного клика.\n", extra="importance: t1\n"))
+        c = make_client()
+        d = _doc(c, "AUD-G1-D")
+        first = _confirm(c, "AUD-G1-D", base=d["revision"], policy=d["freshness"]["policy_version"])
+        second = _confirm(c, "AUD-G1-D", base=d["revision"], policy=d["freshness"]["policy_version"])
+        print("DOUBLE_CONFIRM", first.status_code, second.status_code,
+              "same id" if first.json().get("id") == second.json().get("id") else "two proposals", len(_rows(c)))
+        assert first.status_code == 201
+>       assert second.status_code != 201 or second.json()["id"] == first.json()["id"], "two open confirmations of one revision"
+E       AssertionError: two open confirmations of one revision
+E       assert (201 != 201 or 'f0eda8cc540c...ebd2edcf47284' == '2e089c5cad83...8cda1104b7bd0'
+E        +  where 201 = <Response [201 Created]>.status_code
+E         
+E         - 2e089c5cad834a97be28cda1104b7bd0
+E         + f0eda8cc540c49ac8bcebd2edcf47284)
+
+test_g1_confirm.py:292: AssertionError
+----------------------------- Captured stdout call -----------------------------
+DOUBLE_CONFIRM 201 201 two proposals 2
+________________ test_one_list_response_uses_one_evaluation_day ________________
+
+make_client = <function make_client.<locals>.factory at 0x10dc09940>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_one_list_response_uses_on0/workspace/knowledge')
+
+    def test_one_list_response_uses_one_evaluation_day(make_client, workspace) -> None:
+        """The clock crosses UTC midnight during ONE request (simulated): the filter and the shown `freshness` of the
+        same response must agree. T1 reviewed 2026-08-26 → deadline 2026-11-24 (current on the 24th, overdue on the 25th)."""
+        write_doc(workspace, "AUD-G1-MN.md", doc("AUD-G1-MN", "# Тест\n\nСинтетический текст полуночи.\n",
+                                                 reviewed_at="2026-08-26", extra="importance: t1\n"))
+        c = make_client()
+        c.get("/api/documents")
+        calls = {"n": 0}
+    
+        def ticking() -> date:
+            calls["n"] += 1
+            return date(2026, 11, 24) if calls["n"] == 1 else date(2026, 11, 25)
+    
+        c.app.state.container.knowledge.today = ticking
+        r = c.get("/api/documents?needs_review=false&size=100")
+        items = {d["id"]: d for d in r.json()["items"]}
+        print("MIDNIGHT today() calls in one request:", calls["n"])
+        assert "AUD-G1-MN" in items  # kept by the filter as «not needing review» (evaluated on the 24th)
+        shown = items["AUD-G1-MN"]["freshness"]
+        print("MIDNIGHT shown:", shown["evaluated_on"], shown["state"], shown["needs_review"], items["AUD-G1-MN"]["review_state"])
+>       assert shown["needs_review"] is False, "a row the needs_review=false filter kept is shown as needing review"
+E       AssertionError: a row the needs_review=false filter kept is shown as needing review
+E       assert True is False
+
+test_g1_extra.py:34: AssertionError
+----------------------------- Captured stdout call -----------------------------
+MIDNIGHT today() calls in one request: 17
+MIDNIGHT shown: 2026-11-25 overdue_for_review True stale
+_________________ test_crlf_document_mr_changes_only_one_line __________________
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10e1682f0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10d2032c0>, extras={})
+
+    def test_crlf_document_mr_changes_only_one_line(gitlab: Env) -> None:
+        crlf = TEXT.replace("\n", "\r\n")
+        _seed(gitlab, crlf)
+        seen = gitlab.doc(DOC_ID)
+        r = _confirm(gitlab, seen["revision"])
+        assert r.status_code == 201, r.text
+        pid = r.json()["id"]
+        print("GL_CRLF proposal additions/deletions (SKH diff):", r.json()["additions"], r.json()["deletions"])
+        gitlab.ready(pid)
+        sub = gitlab.submit(pid).json()
+        branch_file = gitlab.state.commits[gitlab.state.branches[sub["branch_name"]]].files[PATH]
+        old_lines, new_lines = crlf.split("\n"), branch_file.split("\n")
+        changed = sum(1 for a, b in zip(old_lines, new_lines, strict=False) if a != b)
+        print("GL_CRLF lines on main:", len(old_lines), "| lines differing byte-wise on the MR branch:", changed,
+              "| CR kept:", "\r" in branch_file)
+>       assert branch_file == crlf.replace("reviewed_at: 2026-08-01", f"reviewed_at: {NEW}")
+E       AssertionError: assert '---\nid: AUD...ARCH-001]].\n' == '---\r\nid: A...CH-001]].\r\n'
+E         
+E         - ---
+E         ?    -
+E         + ---
+E         - id: AUD-G1-GL
+E         ?              -
+E         + id: AUD-G1-GL...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g1_gitlab.py:125: AssertionError
+----------------------------- Captured stdout call -----------------------------
+GL_CRLF proposal additions/deletions (SKH diff): 1 1
+GL_CRLF lines on main: 17 | lines differing byte-wise on the MR branch: 16 | CR kept: False
+_____________ test_impossible_review_date_added_after_start_local ______________
+
+make_client = <function make_client.<locals>.factory at 0x10da1a5c0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_impossible_review_date_ad0/workspace/knowledge')
+
+    def test_impossible_review_date_added_after_start_local(make_client, workspace) -> None:
+        c = make_client()
+        assert c.get("/api/documents?size=5").status_code == 200
+        write_doc(workspace, "AUD-G1-BAD.md", BAD)
+        r = c.get("/api/documents?size=100")
+        print("LOCAL_AFTER_START", r.status_code, r.text[:160])
+>       assert r.status_code == 200, r.text[:300]
+E       AssertionError: {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"2eb1bfb146f0415795cea4ac6d7b3ed8"}
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+test_g1_invalid_date.py:21: AssertionError
+----------------------------- Captured stdout call -----------------------------
+LOCAL_AFTER_START 500 {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"2eb1bfb146f0415795cea4ac6d7b3ed8"}
+------------------------------ Captured log call -------------------------------
+ERROR    skh.errors:errors.py:151 unhandled error request_id=2eb1bfb146f0415795cea4ac6d7b3ed8 path=/api/documents
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/knowledge.py", line 83, in list_documents
+    |     return await container.knowledge.list_documents(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 330, in list_documents
+    |     snapshot = await self.snapshot(user)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 180, in snapshot
+    |     snapshot = await self._repository.snapshot(user)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 213, in snapshot
+    |     snapshot = await asyncio.to_thread(self._refresh_sync)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/asyncio/threads.py", line 25, in to_thread
+    |     return await loop.run_in_executor(None, func_call)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    |     result = self.fn(*self.args, **self.kwargs)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 201, in _refresh_sync
+    |     snapshot = self._build_snapshot(files, fingerprint, issues)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 189, in _build_snapshot
+    |     records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 189, in <genexpr>
+    |     records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 175, in _load_file
+    |     return build_record(
+    |            ^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    |     parsed = parse_document(text)
+    |              ^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    |     raw_meta = load_frontmatter(yaml_text)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    |     data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    |     return loader.get_single_data()
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    |     return self.construct_document(node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    |     for dummy in generator:
+    |                  ^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    |     value = self.construct_mapping(node)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    |     value = self.construct_object(value_node, deep=deep)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    |     data = constructor(self, node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    |     return datetime.date(year, month, day)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    | ValueError: day is out of range for month
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/knowledge.py", line 83, in list_documents
+    return await container.knowledge.list_documents(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 330, in list_documents
+    snapshot = await self.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 180, in snapshot
+    snapshot = await self._repository.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 213, in snapshot
+    snapshot = await asyncio.to_thread(self._refresh_sync)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 201, in _refresh_sync
+    snapshot = self._build_snapshot(files, fingerprint, issues)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 189, in _build_snapshot
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 189, in <genexpr>
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/local.py", line 175, in _load_file
+    return build_record(
+           ^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    parsed = parse_document(text)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    raw_meta = load_frontmatter(yaml_text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    return loader.get_single_data()
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    return self.construct_document(node)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    for dummy in generator:
+                 ^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    value = self.construct_mapping(node)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    value = self.construct_object(value_node, deep=deep)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    data = constructor(self, node)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    return datetime.date(year, month, day)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: day is out of range for month
+_________________ test_impossible_review_date_in_gitlab_source _________________
+
+gitlab = Env(client=<starlette.testclient.TestClient object at 0x10dbcfad0>, mock=<tests.support.gitlab_mock.GitLabMock object at 0x10d049fd0>, extras={})
+
+    def test_impossible_review_date_in_gitlab_source(gitlab: Any) -> None:
+        c = gitlab.client
+        assert c.get("/api/documents?size=5").status_code == 200
+        mock = TestClient(gitlab.mock, base_url=BASE_URL)
+        r = mock.post("/__mock__/commit", json={"branch": "main", "path": "docs/AUD-G1-BAD.md", "content": BAD,
+                                                 "message": "bad date"})
+        assert r.status_code == 200, r.text
+        # the app's own client re-raises server exceptions; catch so the observed status is reported
+        try:
+            resp = c.post("/api/index/sync")
+            status = resp.status_code
+            print("GITLAB_SYNC", status, resp.text[:200])
+        except Exception as exc:  # noqa: BLE001
+            print("GITLAB_SYNC_RAISED", type(exc).__name__, exc)
+            status = 500
+        try:
+            lst = c.get("/api/documents?size=100")
+            lst_status = lst.status_code
+            print("GITLAB_LIST", lst_status, lst.text[:160])
+        except Exception as exc:  # noqa: BLE001
+            print("GITLAB_LIST_RAISED", type(exc).__name__, exc)
+            lst_status = 500
+>       assert lst_status == 200
+E       assert 500 == 200
+
+test_g1_invalid_date.py:47: AssertionError
+----------------------------- Captured stdout call -----------------------------
+GITLAB_SYNC_RAISED ValueError day is out of range for month
+GITLAB_LIST_RAISED ValueError day is out of range for month
+------------------------------ Captured log call -------------------------------
+ERROR    skh.errors:errors.py:151 unhandled error request_id=85dc526e597e4edbb9f4a877dcab4e9d path=/api/index/sync
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/system.py", line 128, in index_sync
+    |     await container.knowledge.refresh(full=True, rebuild_index=rebuild)
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 515, in refresh
+    |     snapshot = await self._repository.refresh(full=full)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 511, in refresh
+    |     snapshot = await self._refresh(full=full)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 433, in _refresh
+    |     await asyncio.gather(*(read(p) for p in to_read))
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 421, in read
+    |     record = await self._read_file(path, self._branch, issues)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 319, in _read_file
+    |     return build_record(
+    |            ^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    |     parsed = parse_document(text)
+    |              ^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    |     raw_meta = load_frontmatter(yaml_text)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    |     data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    |     return loader.get_single_data()
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    |     return self.construct_document(node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    |     for dummy in generator:
+    |                  ^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    |     value = self.construct_mapping(node)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    |     value = self.construct_object(value_node, deep=deep)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    |     data = constructor(self, node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    |     return datetime.date(year, month, day)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    | ValueError: day is out of range for month
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/system.py", line 128, in index_sync
+    await container.knowledge.refresh(full=True, rebuild_index=rebuild)
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 515, in refresh
+    snapshot = await self._repository.refresh(full=full)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 511, in refresh
+    snapshot = await self._refresh(full=full)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 433, in _refresh
+    await asyncio.gather(*(read(p) for p in to_read))
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 421, in read
+    record = await self._read_file(path, self._branch, issues)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 319, in _read_file
+    return build_record(
+           ^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    parsed = parse_document(text)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    raw_meta = load_frontmatter(yaml_text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    return loader.get_single_data()
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    return self.construct_document(node)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    for dummy in generator:
+                 ^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    value = self.construct_mapping(node)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    value = self.construct_object(value_node, deep=deep)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    data = constructor(self, node)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    return datetime.date(year, month, day)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: day is out of range for month
+ERROR    skh.errors:errors.py:151 unhandled error request_id=22cfd58978a34a3abcc0a87cd4bee4a2 path=/api/documents
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/knowledge.py", line 83, in list_documents
+    |     return await container.knowledge.list_documents(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 330, in list_documents
+    |     snapshot = await self.snapshot(user)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 180, in snapshot
+    |     snapshot = await self._repository.snapshot(user)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 505, in snapshot
+    |     snapshot = await self._refresh()
+    |                ^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 433, in _refresh
+    |     await asyncio.gather(*(read(p) for p in to_read))
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 421, in read
+    |     record = await self._read_file(path, self._branch, issues)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 319, in _read_file
+    |     return build_record(
+    |            ^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    |     parsed = parse_document(text)
+    |              ^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    |     raw_meta = load_frontmatter(yaml_text)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    |     data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    |     return loader.get_single_data()
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    |     return self.construct_document(node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    |     for dummy in generator:
+    |                  ^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    |     value = self.construct_mapping(node)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    |     return super().construct_mapping(node, deep=deep)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    |     value = self.construct_object(value_node, deep=deep)
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    |     data = constructor(self, node)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    |     return datetime.date(year, month, day)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    | ValueError: day is out of range for month
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/api/knowledge.py", line 83, in list_documents
+    return await container.knowledge.list_documents(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 330, in list_documents
+    snapshot = await self.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/services/knowledge.py", line 180, in snapshot
+    snapshot = await self._repository.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 505, in snapshot
+    snapshot = await self._refresh()
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 433, in _refresh
+    await asyncio.gather(*(read(p) for p in to_read))
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 421, in read
+    record = await self._read_file(path, self._branch, issues)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/gitlab/repository.py", line 319, in _read_file
+    return build_record(
+           ^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/adapters/knowledge/records.py", line 48, in build_record
+    parsed = parse_document(text)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 486, in parse_document
+    raw_meta = load_frontmatter(yaml_text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 129, in load_frontmatter
+    data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py", line 81, in load
+    return loader.get_single_data()
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 51, in get_single_data
+    return self.construct_document(node)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 60, in construct_document
+    for dummy in generator:
+                 ^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 416, in construct_yaml_map
+    value = self.construct_mapping(node)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/skh-m12-independent-audit/tip/backend/app/domain/schema.py", line 97, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 221, in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 143, in construct_mapping
+    value = self.construct_object(value_node, deep=deep)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 100, in construct_object
+    data = constructor(self, node)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py", line 333, in construct_yaml_timestamp
+    return datetime.date(year, month, day)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: day is out of range for month
+__________________ test_importance_writer_crlf_bom_quoted_key __________________
+
+make_client = <function make_client.<locals>.factory at 0x10d4a62a0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_importance_writer_crlf_bo0/workspace/knowledge')
+
+    def test_importance_writer_crlf_bom_quoted_key(make_client, workspace) -> None:
+        variants = {
+            "crlf": RICH.replace("\n", "\r\n"),
+            "bom": "﻿" + RICH,
+            "quoted_key": RICH.replace("importance: t2\n", '"importance": t2\n'),
+        }
+        results = {}
+        for name, text in variants.items():
+            (workspace / "AUD-G1-RICH.md").write_bytes(text.encode())
+            c = make_client()
+            d = c.get("/api/documents/AUD-G1-RICH").json()
+            r = c.post("/api/documents/AUD-G1-RICH/importance",
+                       json={"importance": "t3", "reason": "Синтетическая смена уровня.", "base_revision": d["revision"]})
+            assert r.status_code == 201, r.text
+            p = r.json()["proposed_content"]
+            old = '"importance": t2' if name == "quoted_key" else "importance: t2"
+            results[name] = p == text.replace(old, "importance: t3")
+        print("IMPORTANCE_WRITER_BYTE_EXACT", results)
+>       assert all(results.values()), results
+E       AssertionError: {'crlf': False, 'bom': False, 'quoted_key': False}
+E       assert False
+E        +  where False = all(dict_values([False, False, False]))
+E        +    where dict_values([False, False, False]) = <built-in method values of dict object at 0x10e04a6c0>()
+E        +      where <built-in method values of dict object at 0x10e04a6c0> = {'crlf': False, 'bom': False, 'quoted_key': False}.values
+
+test_g1_origin_probe.py:29: AssertionError
+----------------------------- Captured stdout call -----------------------------
+IMPORTANCE_WRITER_BYTE_EXACT {'crlf': False, 'bom': False, 'quoted_key': False}
+_______ test_reviewed_at_datetime_with_offset_uses_the_utc_calendar_day ________
+
+make_client = <function make_client.<locals>.factory at 0x10d473060>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_reviewed_at_datetime_with0/workspace/knowledge')
+
+    def test_reviewed_at_datetime_with_offset_uses_the_utc_calendar_day(make_client, workspace) -> None:
+        """23:30 at UTC-5 on 2026-08-26 is 2026-08-27 on the UTC calendar the policy claims to use."""
+        write_doc(workspace, "AUD-G1-TZ.md", doc("AUD-G1-TZ", "# Тест\n\nСинтетический текст часового пояса.\n",
+                                                 reviewed_at="2026-08-26T23:30:00-05:00", extra="importance: t1\n"))
+        c = make_client()
+        f = _fresh(c, "AUD-G1-TZ")
+        print("OFFSET_DATETIME_EVAL", f["reviewed_at"], f["next_review_at"])
+>       assert f["reviewed_at"] == "2026-08-27", f
+E       AssertionError: {'state': 'current', 'reasons': [], 'needs_review': False, 'reviewed_at': '2026-08-26', ...}
+E       assert '2026-08-26' == '2026-08-27'
+E         
+E         - 2026-08-27
+E         ?          ^
+E         + 2026-08-26
+E         ?          ^
+
+test_g1_rule.py:143: AssertionError
+----------------------------- Captured stdout call -----------------------------
+OFFSET_DATETIME_EVAL 2026-08-26 2026-11-24
+_____ test_impossible_calendar_date_does_not_break_the_catalog[2026-02-30] _____
+
+make_client = <function make_client.<locals>.factory at 0x10e2ba700>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_impossible_calendar_date_0/workspace/knowledge')
+raw = '2026-02-30'
+
+    @pytest.mark.parametrize("raw", ["2026-02-30", "2026-13-01"])
+    def test_impossible_calendar_date_does_not_break_the_catalog(make_client, workspace, raw: str) -> None:
+        """One document with an impossible date must not take the whole catalog down (P1 rule)."""
+        write_doc(workspace, "AUD-G1-BAD.md", doc("AUD-G1-BAD", "# Тест\n\nСинтетический текст плохая дата.\n",
+                                                  reviewed_at=raw))
+>       c = make_client()
+            ^^^^^^^^^^^^^
+
+test_g1_rule.py:163: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+conftest.py:37: in factory
+    c.__enter__()
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:572: in __enter__
+    portal.call(self.wait_startup)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:347: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:608: in wait_startup
+    await receive()
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:599: in receive
+    self.task.result()
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:449: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:589: in lifespan
+    await self.app(scope, self.stream_receive.receive, self.stream_send.send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/applications.py:1211: in __call__
+    await lifespan(
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_runtime.py:238: in lifespan
+    await app(scope, wrapped_receive, wrapped_send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/applications.py:96: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py:151: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py:151: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py:80: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py:49: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py:683: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:2916: in app
+    await self.lifespan(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py:661: in lifespan
+    async with self.lifespan_context(app) as maybe_state:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/main.py:85: in lifespan
+    snapshot = await container.knowledge.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/services/knowledge.py:180: in snapshot
+    snapshot = await self._repository.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:213: in snapshot
+    snapshot = await asyncio.to_thread(self._refresh_sync)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:201: in _refresh_sync
+    snapshot = self._build_snapshot(files, fingerprint, issues)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:189: in _build_snapshot
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:189: in <genexpr>
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:175: in _load_file
+    return build_record(
+../../../tip/backend/app/adapters/knowledge/records.py:48: in build_record
+    parsed = parse_document(text)
+             ^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:486: in parse_document
+    raw_meta = load_frontmatter(yaml_text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:129: in load_frontmatter
+    data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py:81: in load
+    return loader.get_single_data()
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:51: in get_single_data
+    return self.construct_document(node)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:60: in construct_document
+    for dummy in generator:
+                 ^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:416: in construct_yaml_map
+    value = self.construct_mapping(node)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:97: in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:221: in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:143: in construct_mapping
+    value = self.construct_object(value_node, deep=deep)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:100: in construct_object
+    data = constructor(self, node)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <app.domain.schema._StrictSafeLoader object at 0x10e31ac00>
+node = ScalarNode(tag='tag:yaml.org,2002:timestamp', value='2026-02-30')
+
+    def construct_yaml_timestamp(self, node):
+        value = self.construct_scalar(node)
+        match = self.timestamp_regexp.match(node.value)
+        values = match.groupdict()
+        year = int(values['year'])
+        month = int(values['month'])
+        day = int(values['day'])
+        if not values['hour']:
+>           return datetime.date(year, month, day)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           ValueError: day is out of range for month
+
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:333: ValueError
+_____ test_impossible_calendar_date_does_not_break_the_catalog[2026-13-01] _____
+
+make_client = <function make_client.<locals>.factory at 0x10da6c9a0>
+workspace = PosixPath('/private/var/folders/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-arturtaim/pytest-2780/test_impossible_calendar_date_1/workspace/knowledge')
+raw = '2026-13-01'
+
+    @pytest.mark.parametrize("raw", ["2026-02-30", "2026-13-01"])
+    def test_impossible_calendar_date_does_not_break_the_catalog(make_client, workspace, raw: str) -> None:
+        """One document with an impossible date must not take the whole catalog down (P1 rule)."""
+        write_doc(workspace, "AUD-G1-BAD.md", doc("AUD-G1-BAD", "# Тест\n\nСинтетический текст плохая дата.\n",
+                                                  reviewed_at=raw))
+>       c = make_client()
+            ^^^^^^^^^^^^^
+
+test_g1_rule.py:163: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+conftest.py:37: in factory
+    c.__enter__()
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:572: in __enter__
+    portal.call(self.wait_startup)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:347: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:608: in wait_startup
+    await receive()
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:599: in receive
+    self.task.result()
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:449: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/testclient.py:589: in lifespan
+    await self.app(scope, self.stream_receive.receive, self.stream_send.send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/applications.py:1211: in __call__
+    await lifespan(
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_runtime.py:238: in lifespan
+    await app(scope, wrapped_receive, wrapped_send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/applications.py:96: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py:151: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py:151: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py:80: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:103: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py:49: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py:683: in __call__
+    await self.middleware_stack(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:2916: in app
+    await self.lifespan(scope, receive, send)
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py:661: in lifespan
+    async with self.lifespan_context(app) as maybe_state:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py:257: in merged_lifespan
+    async with original_context(app) as maybe_original_state:
+               ^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+           ^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/main.py:85: in lifespan
+    snapshot = await container.knowledge.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/services/knowledge.py:180: in snapshot
+    snapshot = await self._repository.snapshot(user)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:213: in snapshot
+    snapshot = await asyncio.to_thread(self._refresh_sync)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/opt/homebrew/Cellar/python@3.12/3.12.15_1/Frameworks/Python.framework/Versions/3.12/lib/python3.12/concurrent/futures/thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:201: in _refresh_sync
+    snapshot = self._build_snapshot(files, fingerprint, issues)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:189: in _build_snapshot
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:189: in <genexpr>
+    records = [r for r in (self._load_file(path, issues) for path in files) if r is not None]
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/adapters/knowledge/local.py:175: in _load_file
+    return build_record(
+../../../tip/backend/app/adapters/knowledge/records.py:48: in build_record
+    parsed = parse_document(text)
+             ^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:486: in parse_document
+    raw_meta = load_frontmatter(yaml_text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:129: in load_frontmatter
+    data = yaml.load(yaml_text, Loader=_StrictSafeLoader)  # noqa: S506 - strict SafeLoader subclass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/__init__.py:81: in load
+    return loader.get_single_data()
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:51: in get_single_data
+    return self.construct_document(node)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:60: in construct_document
+    for dummy in generator:
+                 ^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:416: in construct_yaml_map
+    value = self.construct_mapping(node)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../tip/backend/app/domain/schema.py:97: in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:221: in construct_mapping
+    return super().construct_mapping(node, deep=deep)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:143: in construct_mapping
+    value = self.construct_object(value_node, deep=deep)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:100: in construct_object
+    data = constructor(self, node)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <app.domain.schema._StrictSafeLoader object at 0x10e16b3b0>
+node = ScalarNode(tag='tag:yaml.org,2002:timestamp', value='2026-13-01')
+
+    def construct_yaml_timestamp(self, node):
+        value = self.construct_scalar(node)
+        match = self.timestamp_regexp.match(node.value)
+        values = match.groupdict()
+        year = int(values['year'])
+        month = int(values['month'])
+        day = int(values['day'])
+        if not values['hour']:
+>           return datetime.date(year, month, day)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           ValueError: month must be in 1..12
+
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/yaml/constructor.py:333: ValueError
+=============================== warnings summary ===============================
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/arturtaim/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test_g1_confirm.py::test_crlf_line_endings_are_preserved - AssertionEr...
+FAILED test_g1_confirm.py::test_bom_is_preserved - AssertionError: first diff...
+FAILED test_g1_confirm.py::test_quoted_reviewed_at_key_changes_only_that_line_or_is_refused
+FAILED test_g1_confirm.py::test_flow_quoted_multiline_title_with_reviewed_at_text_is_not_corrupted
+FAILED test_g1_confirm.py::test_double_confirm_and_confirm_next_to_an_open_proposal
+FAILED test_g1_extra.py::test_one_list_response_uses_one_evaluation_day - Ass...
+FAILED test_g1_gitlab.py::test_crlf_document_mr_changes_only_one_line - Asser...
+FAILED test_g1_invalid_date.py::test_impossible_review_date_added_after_start_local
+FAILED test_g1_invalid_date.py::test_impossible_review_date_in_gitlab_source
+FAILED test_g1_origin_probe.py::test_importance_writer_crlf_bom_quoted_key - ...
+FAILED test_g1_rule.py::test_reviewed_at_datetime_with_offset_uses_the_utc_calendar_day
+FAILED test_g1_rule.py::test_impossible_calendar_date_does_not_break_the_catalog[2026-02-30]
+FAILED test_g1_rule.py::test_impossible_calendar_date_does_not_break_the_catalog[2026-13-01]
+13 failed, 107 passed, 1 warning in 28.14s
