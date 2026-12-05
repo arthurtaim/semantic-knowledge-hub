@@ -170,3 +170,105 @@ def test_a_bad_file_in_the_gitlab_source_is_isolated(gitlab: Env, bad: str) -> N
     assert any(
         i["path"].endswith("PRE-GL-1.md") and i["code"] == "frontmatter_invalid_yaml" for i in issues.json()
     )
+
+
+# --- re-audit NEW-2: explicit YAML tags and lone surrogates are the same isolated error --------------------------------
+
+HOSTILE_VALUES = [
+    "ra_tag: !!bool maybe",  # KeyError in the bool constructor
+    "ra_tag: !!timestamp foo",  # AttributeError
+    "ra_tag: !!int ''",  # IndexError
+    "ra_tag: !!float ''",  # IndexError
+    "ra_tag: !!set [1]",  # TypeError
+    "ra_tag: !!binary YQ==",  # bytes, not text
+    "ra_tag: !custom value",  # a local tag
+    'ra_text: "\\ud800"',  # a lone surrogate from a double-quoted escape
+    'ra_list: ["ok", "x\\udfff"]',
+]
+
+
+def _hostile_doc(doc_id: str, line: str) -> str:
+    return make_doc(doc_id, extra=line + "\n")
+
+
+@pytest.mark.parametrize("line", HOSTILE_VALUES)
+def test_explicit_tags_and_surrogates_are_a_frontmatter_error(line: str) -> None:
+    assert _codes(_hostile_doc("PRE-TAG-1", line)) == {"frontmatter_invalid_yaml"}
+
+
+def test_a_surrogate_in_the_title_is_a_frontmatter_error() -> None:
+    text = make_doc("PRE-TAG-2")
+    title_line = next(line for line in text.splitlines() if line.startswith("title:"))
+    assert _codes(text.replace(title_line, 'title: "\\ud800"')) == {"frontmatter_invalid_yaml"}
+
+
+def test_ordinary_scalars_still_load_without_tags() -> None:
+    meta = load_frontmatter('id: X\nflag: true\nn: 5\nd: 2026-11-20\nq: "кавычки"\nempty: ""\n')
+    assert meta["flag"] is True and meta["n"] == 5 and meta["q"] == "кавычки" and meta["empty"] == ""
+
+
+@pytest.mark.parametrize("line", [HOSTILE_VALUES[0], HOSTILE_VALUES[2], HOSTILE_VALUES[7]])
+def test_a_tagged_or_surrogate_file_at_start_does_not_stop_the_app(
+    client_factory: Callable[..., TestClient], workspace: Path, line: str
+) -> None:
+    write_doc(workspace, "PRE-TAG-3.md", _hostile_doc("PRE-TAG-3", line))
+    client = client_factory()
+    assert client.get("/api/documents/SEM-ARCH-001").status_code == 200
+    assert client.get("/api/documents/PRE-TAG-3").status_code == 404
+    assert client.get("/api/search", params={"q": "архитектура"}).status_code == 200
+    issues = client.get("/api/knowledge/issues").json()
+    assert ("PRE-TAG-3.md", "frontmatter_invalid_yaml") in {(i["path"], i["code"]) for i in issues}
+
+
+def test_tagged_and_surrogate_files_added_after_start_are_isolated(
+    client_factory: Callable[..., TestClient], workspace: Path
+) -> None:
+    client = client_factory()
+    assert client.get("/api/documents?size=5").status_code == 200
+    for n, line in enumerate(HOSTILE_VALUES):
+        write_doc(workspace, f"PRE-TAG-L{n}.md", _hostile_doc(f"PRE-TAG-L{n}", line))
+    assert client.get("/api/documents?size=100").status_code == 200
+    assert client.get("/api/documents/SEM-ARCH-001").status_code == 200
+    assert client.get("/api/search", params={"q": "архитектура"}).status_code == 200
+    paths = {i["path"] for i in client.get("/api/knowledge/issues").json()}
+    assert {f"PRE-TAG-L{n}.md" for n in range(len(HOSTILE_VALUES))} <= paths
+
+
+@pytest.mark.parametrize("line", [HOSTILE_VALUES[0], HOSTILE_VALUES[3], HOSTILE_VALUES[7]])
+def test_draft_with_a_tag_or_surrogate_is_a_validation_error_not_a_500(client: TestClient, line: str) -> None:
+    doc_id = "SEM-INT-ARIS-001"
+    current = client.get(f"/api/documents/{doc_id}").json()
+    response = client.post(
+        "/api/drafts",
+        json={
+            "document_id": doc_id,
+            "base_revision": current["revision"],
+            "proposed_content": current["raw"].replace("---\n", f"---\n{line}\n", 1),
+            "reason": "PRE-01 NEW-2",
+        },
+    )
+    assert response.status_code == 201
+    draft = response.json()
+    assert "frontmatter_invalid_yaml" in {i["code"] for i in draft["validation"] if i["severity"] == "error"}
+    assert client.post(f"/api/drafts/{draft['id']}/mark-ready").status_code == 422
+
+
+@pytest.mark.parametrize("line", [HOSTILE_VALUES[0], HOSTILE_VALUES[7]])
+def test_a_tagged_or_surrogate_file_in_the_gitlab_source_is_isolated(gitlab: Env, line: str) -> None:
+    client = gitlab.client
+    mock = TestClient(gitlab.mock, base_url=BASE_URL)
+    committed = mock.post(
+        "/__mock__/commit",
+        json={
+            "branch": "main",
+            "path": "docs/PRE-GL-T.md",
+            "content": _hostile_doc("PRE-GL-T", line),
+            "message": "t",
+        },
+    )
+    assert committed.status_code == 200
+    assert client.post("/api/index/sync").status_code == 200
+    assert client.get("/api/documents?size=100").status_code == 200
+    assert client.get("/api/documents/PRE-GL-T").status_code == 404
+    issues = client.get("/api/knowledge/issues").json()
+    assert any(i["path"].endswith("PRE-GL-T.md") and i["code"] == "frontmatter_invalid_yaml" for i in issues)

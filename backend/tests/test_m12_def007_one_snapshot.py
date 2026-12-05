@@ -105,6 +105,7 @@ def test_def007_the_mr_match_uses_the_same_snapshot_as_the_document(
         "merged",
         external_url="https://gitlab.mock.example/semantic/knowledge/-/merge_requests/7",
         merged_revision=revision,
+        merged_revision_proof="merge_commit",
         synced_at=datetime(2026, 12, 4, 10, 0, tzinfo=UTC).isoformat(),
     )
 

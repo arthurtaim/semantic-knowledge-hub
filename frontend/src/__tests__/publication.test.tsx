@@ -484,6 +484,51 @@ describe("Proposal after merge", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`/api/drafts/${ID}/refresh-status`]);
   });
 
+  it("re-checks with GitLab a revision an earlier build recorded from equal text alone (re-audit NEW-1)", async () => {
+    const calls = mockApi([
+      {
+        path: `/api/drafts/${ID}`,
+        body: submittedProposal({
+          status: "merged",
+          merge_request_state: "merged",
+          source_document_state: "merged_pending_sync",
+          can_refresh_status: true,
+          merged_revision: null,
+          synced_at: "2026-12-01T10:00:00Z",
+        }),
+      },
+      {
+        method: "POST",
+        path: `/api/drafts/${ID}/refresh-status`,
+        body: submittedProposal({
+          status: "merged",
+          merge_request_state: "merged",
+          source_document_state: "changed_after_merge",
+          can_refresh_status: false,
+          merged_revision: null,
+          synced_at: "2026-12-01T10:00:00Z",
+          history: [
+            { at: "2026-12-05T10:00:00Z", actor: "demo", action: "merged_revision_not_confirmed", status: "merged" },
+          ],
+        }),
+      },
+    ]);
+    renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> }, gitlabSession);
+    expect(
+      await screen.findByText("Merge подтверждён GitLab; связь текущей ревизии документа с этим MR ещё не подтверждена."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/только по совпадению текста/)).toBeInTheDocument();
+    expect(screen.getByText(/До подтверждения ревизия этому предложению не приписывается/)).toBeInTheDocument();
+    expect(screen.queryByText(/база знаний ещё не синхронизирована/)).toBeNull();
+    expect(screen.getByText(/связь ревизии с MR ещё не проверена$/, { selector: ".lifecycle__state" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Проверить статус в GitLab" }));
+    expect(await screen.findByText(/GitLab не подтвердил, что она получена через этот MR/)).toBeInTheDocument();
+    expect(screen.getByText(/GitLab не подтвердил связь ревизии с этим MR — ревизия не приписана/)).toBeInTheDocument();
+    expect(screen.queryByText("Изменение принято в GitLab и попало в базу знаний.")).toBeNull();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([`/api/drafts/${ID}/refresh-status`]);
+  });
+
   it("does not look for publication jobs when publishing is not configured", async () => {
     const calls = mockApi([
       {

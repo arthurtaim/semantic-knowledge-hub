@@ -57,8 +57,14 @@ _MAX_OPENERS = 4
 _NEVER_END = (
     r"[сС]м|[сС]р|[нН]апр|[пП]рим|[рР]ис|[тТ]абл|[сС]тр|[гГ]л|[рР]азд|[пП]рил|пп?|ст|ч|[пП]роф|[дД]оц|[аА]кад|"
     r"[тТ]\.\s?[екнчо]|"  # т.е., т.к., т.н., т.ч. (в т.ч.), т.о.
+    # languages and common short forms of documents and organisations (re-audit NEW-3: «англ.», «ок.», «отд.»)
+    r"[аА]нгл|[нН]ем|[фФ]р|[фФ]ранц|[лЛ]ат|[гГ]реч|[иИ]сп|[иИ]тал|[яЯ]п|[оО]к|[оО]тд|[уУ]пр|[дД]еп|[пП]одр|"
+    r"[уУ]л|[оО]бл|[рР]есп|[мМ]ин|[мМ]акс|[вВ]кл|[иИ]скл|[сС]окр|[уУ]сл|[оО]бщ|[пП]ер|[вВ]ып|[вВ]ер|[рР]ед|[иИ]зд|"
+    # one lower-case letter: «с.», «р.», «м.», «ж.» are abbreviations, never a sentence's last word («г.» and the «д» of
+    # «т. д.» may end a sentence — they are in _MAY_END below)
+    r"(?<!\.)[абвеж-яё]|"
     r"[eE]\.\s?g|[iI]\.\s?e|[cC]f|vs|[vV]iz|[aA]pprox|[iI]ncl|[eE]xcl|[fF]igs?|[sS]ecs?|[cC]h|pp?|[vV]ol|"
-    r"Mrs?|Ms|Dr|Prof"
+    r"Mrs?|Ms|Dr|Prof|No|Nos|[dD]ept|[eE]st|[eE]q|[rR]ef|[sS]t|[aA]ve"
 )
 _MAY_END = r"[тТ]\.\s?[дп]|др|пр|гг?|тыс|млн|млрд|руб|кв|[eE]tc|et\s+al"
 _NEVER_END_RE = re.compile(rf"(?<![^\W\d_])(?:{_NEVER_END})\.$")
@@ -209,6 +215,18 @@ def _ordinary_word(text: str, at: int) -> bool:
     return at + 1 < len(text) and text[at].isupper() and text[at + 1].islower()
 
 
+def _open_parenthesis(text: str, start: int, at: int) -> bool:
+    """True when a round bracket opened in the current sentence is still open at `at`: a period there belongs to the
+    bracketed note (an abbreviation, a reference), not to the sentence (re-audit NEW-3)."""
+    depth = 0
+    for char in text[start:at]:
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+    return depth > 0
+
+
 def _sentence_spans(text: str) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     start = 0
@@ -219,6 +237,8 @@ def _sentence_spans(text: str) -> list[tuple[int, int]]:
         if text[end.start()] == ".":
             head = text[max(0, end.start() - _ABBREVIATION_WINDOW) : end.start() + 1]
             if _NEVER_END_RE.search(head):
+                continue
+            if _open_parenthesis(text, start, end.start()):  # «(англ. Data Mart)»: a period inside brackets
                 continue
             if _MAY_END_RE.search(head) and not _ordinary_word(text, after + 1):
                 continue

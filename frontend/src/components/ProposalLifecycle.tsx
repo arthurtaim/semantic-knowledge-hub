@@ -62,7 +62,9 @@ export function lifecycleSteps(p: ProposalDetail): LifecycleStep[] {
         at = STEP_TITLES.length;
       } else {
         at = 4;
-        note = "merge подтверждён GitLab, база знаний ещё не синхронизирована";
+        note = p.synced_at
+          ? "merge подтверждён GitLab, связь ревизии с MR ещё не проверена"
+          : "merge подтверждён GitLab, база знаний ещё не синхронизирована";
       }
       break;
     case "submission_failed":
