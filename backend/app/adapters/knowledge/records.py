@@ -22,7 +22,7 @@ from app.domain.models import (
     SourceType,
     WikiLinkRef,
 )
-from app.domain.schema import parse_document
+from app.domain.schema import ParsedDocument, parse_document
 
 
 def build_record(
@@ -45,7 +45,33 @@ def build_record(
     except UnicodeDecodeError:
         issues.append(LoadIssue(path=path, code="invalid_encoding", message="Файл не в кодировке UTF-8."))
         return None
-    parsed = parse_document(text)
+    return record_from_parsed(
+        parse_document(text),
+        text,
+        path=path,
+        source=source,
+        source_uri_for=source_uri_for,
+        revision=revision,
+        updated_at=updated_at,
+        is_demo=is_demo,
+        issues=issues,
+    )
+
+
+def record_from_parsed(
+    parsed: ParsedDocument,
+    text: str,
+    *,
+    path: str,
+    source: SourceType,
+    source_uri_for: str,
+    revision: str,
+    updated_at: datetime | None,
+    is_demo: bool,
+    issues: list[LoadIssue],
+) -> DocumentRecord | None:
+    """`build_record` for a text the caller has already parsed (`parsed` is `parse_document(text)`): a caller that
+    needs the parse itself too (the impact preview reads the front matter as written) parses once (DEF-M12-005)."""
     if parsed.fatal_errors or parsed.markdown is None:
         for error in parsed.errors:
             issues.append(

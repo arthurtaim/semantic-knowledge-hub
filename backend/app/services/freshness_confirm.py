@@ -5,13 +5,16 @@ change proposal built from the document's CURRENT file in the reader's snapshot 
 replaced or inserted (app/domain/frontmatter_edit.py), so the GitLab diff shows exactly that line. It then follows the
 normal path — check → «Готово к ревью» → GitLab Draft MR → human merge → sync. Until then the catalog keeps showing
 the old date: a click in SKH is not a GitLab confirmation. The base revision and the policy the person saw are checked
-(409), the status never changes.
+(409), the status never changes. One open confirmation per revision: a repeated one returns it, a different one is 409
+with a pointer to it (DEF-M12-011); another open proposal of the document does not block (docs/DOCUMENT_FRESHNESS.md
+§4.1).
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,7 +24,7 @@ from app.adapters.knowledge.base import (
     KnowledgeRepository,
 )
 from app.domain.freshness import REVIEW_CYCLE_STATUSES, DocumentFreshness, FreshnessPolicy
-from app.domain.frontmatter_edit import set_frontmatter_value
+from app.domain.frontmatter_edit import FrontmatterLayoutError, key_only_change, set_frontmatter_value
 from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
@@ -125,8 +128,11 @@ class FreshnessService:
             policy=policy_view(self._knowledge.freshness_policy),
         )
 
-    async def confirm(self, user: UserContext, document_id: str, req: FreshnessConfirm) -> ProposalDetail:
-        """A change proposal (operation `update`, status `draft`); the document is never modified here."""
+    async def confirm(
+        self, user: UserContext, document_id: str, req: FreshnessConfirm
+    ) -> tuple[ProposalDetail, bool]:
+        """(the change proposal — operation `update`, status `draft` when new —, whether it was created now). The
+        document is never modified here."""
         doc = await self._document(user, document_id)
         if req.base_revision != doc.revision:
             raise ApiError(
@@ -170,24 +176,62 @@ class FreshnessService:
             raise ApiError(422, "invalid_request", "Укажите, что вы проверили: причина не может быть пустой.")
         try:
             proposed = set_frontmatter_value(doc.raw, REVIEWED_AT_KEY, reviewed_at, after=REVIEWED_AT_ANCHORS)
+        except FrontmatterLayoutError as exc:
+            raise ApiError(422, "freshness_layout_unsupported", exc.message) from exc
         except FrontmatterError as exc:
             raise ApiError(
                 422, "freshness_invalid_document", f"Метаданные документа не разобрать: {exc.message}"
             ) from exc
-        created = await self._proposals.create(
-            user,
-            DraftCreate(
-                document_id=doc.id,
-                base_revision=req.base_revision,
-                proposed_content=proposed,
-                reason=confirmation_reason(doc.reviewed_at, reviewed_at, req.reason),
-                origin="manual",
-            ),
-        )
+        async with self._proposals.unique_proposal_lock:  # the check and the insert are one step: never two
+            open_one = self._open_confirmation(doc)
+            if open_one is not None:
+                row, its_date = open_one
+                if row["author"] == user.user_id and its_date == reviewed_at:
+                    # A double click or a retried request: the same confirmation, not a second one.
+                    return await self._proposals.get(user, row["id"]), False
+                raise ApiError(
+                    409,
+                    "freshness_confirmation_open",
+                    f"У этой ревизии документа уже есть открытое подтверждение актуальности (дата проверки "
+                    f"{_day(its_date)}). Новое не создано: откройте его — доведите до merge в GitLab или отклоните, "
+                    "затем при необходимости подтвердите снова.",
+                    {
+                        "proposal_id": row["id"],
+                        "status": row["status"],
+                        "reviewed_at": _day(its_date),
+                        "author": row["author"],
+                    },
+                )
+            created = await self._proposals.create(
+                user,
+                DraftCreate(
+                    document_id=doc.id,
+                    base_revision=req.base_revision,
+                    proposed_content=proposed,
+                    reason=confirmation_reason(doc.reviewed_at, reviewed_at, req.reason),
+                    origin="manual",
+                ),
+            )
         logger.info(
             "freshness confirmation proposed document=%s proposal=%s reviewed_at=%s",
             doc.id,
             created.id,
             reviewed_at.isoformat(),
         )
-        return created
+        return created, True
+
+    def _open_confirmation(self, doc: DocumentRecord) -> tuple[Any, Any] | None:
+        """(row, its `reviewed_at`) of the oldest open proposal of THIS revision whose only change is `reviewed_at` —
+        an open confirmation, also one a person wrote by hand. A confirmation edited into another change is an ordinary
+        proposal; one of an older revision can no longer be sent (its base check stops it), so neither blocks."""
+        for row in self._proposals.open_update_rows(doc.id):
+            if row["base_revision"] != doc.revision:
+                continue
+            only, value = key_only_change(row["base_content"], row["proposed_content"], REVIEWED_AT_KEY)
+            if only:
+                return row, value
+        return None
+
+
+def _day(value: Any) -> str:
+    return value.isoformat() if isinstance(value, date) else str(value)
