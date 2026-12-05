@@ -748,6 +748,33 @@ def _claims(doc: DocumentRecord) -> list[_Claim]:
     return claims
 
 
+class _ClaimIndex:
+    """The reviewed text's claims by subject (case-folded), in document order, with — per frequency — the first claim
+    WITHOUT a negation that names another frequency. Built in O(claims × frequencies)."""
+
+    def __init__(self, claims: list[_Claim]) -> None:
+        by_subject: dict[str, list[_Claim]] = {}
+        for claim in claims:
+            by_subject.setdefault(claim.subject.casefold(), []).append(claim)
+        self._frequencies = {s: {c.frequency for c in group} for s, group in by_subject.items()}
+        self._first_plain: dict[str, dict[str, _Claim | None]] = {
+            s: {
+                f: next((c for c in group if not c.negated and c.frequency != f), None) for f in _FREQUENCY_RU
+            }
+            for s, group in by_subject.items()
+        }
+
+    def __bool__(self) -> bool:
+        return bool(self._frequencies)
+
+    def differs(self, subject: str, frequency: str) -> bool:
+        """Some claim about `subject` names another frequency (negated or not)."""
+        return bool(self._frequencies.get(subject, set()) - {frequency})
+
+    def first_plain_other(self, subject: str, frequency: str) -> _Claim | None:
+        return self._first_plain.get(subject, {}).get(frequency)
+
+
 def _linked(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[DocumentRecord]:
     """Visible documents explicitly linked to `doc` in either direction (WikiLink, related_ids, typed relation)."""
     ids = {rel.target.lower() for rel in doc.relations}
@@ -764,8 +791,13 @@ def _frequency(
 ) -> tuple[list[QualityFinding], list[tuple[str, str]]]:
     """frequency_mismatch/1: the reviewed document and an explicitly linked APPROVED document each state a single
     frequency about the same key in one sentence, and the frequencies differ. Two exact quotes; a negation in either
-    sentence is no contradiction (counted, not shown); a conditional one is a hypothesis."""
-    mine = _claims(doc)
+    sentence is no contradiction (counted, not shown); a conditional one is a hypothesis.
+
+    For each claim of a linked document (in order) the finding is the FIRST claim of the reviewed text about the same
+    subject with another frequency and no negation — the same pair a pairwise loop over both lists finds, answered from
+    an index by subject in constant time (DEF-M12-018: many identifiers per sentence made the pairwise loop quadratic).
+    """
+    mine = _ClaimIndex(_claims(doc))
     if not mine:
         return [], []
     found: list[QualityFinding] = []
@@ -775,53 +807,49 @@ def _frequency(
         if other.status not in EVIDENCE_STATUSES:
             continue
         for theirs in _claims(other):
-            for claim in mine:
-                if (
-                    claim.subject.casefold() != theirs.subject.casefold()
-                    or claim.frequency == theirs.frequency
-                ):
-                    continue
-                key = (other.id, claim.subject.casefold())
-                if key in seen:
-                    continue
-                if claim.negated or theirs.negated:
-                    suppressed.add(key)  # a later plain mismatch about the same subject is still reported
-                    continue
-                seen.add(key)
-                hypothesis = claim.conditional or theirs.conditional
-                statement = (
-                    f"Периодичность для {claim.subject} расходится: здесь — «{_FREQUENCY_RU[claim.frequency]}», "
-                    f"в документе {other.id} «{other.title}» — «{_FREQUENCY_RU[theirs.frequency]}»."
+            subject = theirs.subject.casefold()
+            key = (other.id, subject)
+            if key in seen or not mine.differs(subject, theirs.frequency):
+                continue
+            claim = None if theirs.negated else mine.first_plain_other(subject, theirs.frequency)
+            if claim is None:
+                suppressed.add(key)  # only negated mismatches so far; a later plain one is still reported
+                continue
+            seen.add(key)
+            hypothesis = claim.conditional or theirs.conditional
+            statement = (
+                f"Периодичность для {claim.subject} расходится: здесь — «{_FREQUENCY_RU[claim.frequency]}», "
+                f"в документе {other.id} «{other.title}» — «{_FREQUENCY_RU[theirs.frequency]}»."
+            )
+            if hypothesis:
+                statement = "Гипотеза (условная формулировка, не установленный факт). " + statement
+            found.append(
+                _finding(
+                    category="possible_contradiction",
+                    severity="suggestion" if hypothesis else "warning",
+                    origin="rules",
+                    rule="frequency_mismatch/1",
+                    code="frequency_mismatch",
+                    hypothesis=hypothesis,
+                    statement=statement,
+                    evidence=[
+                        _evidence(
+                            doc,
+                            quote=claim.sentence,
+                            section=claim.section,
+                            line=claim.line,
+                            verified_quote=True,
+                        ),
+                        _evidence(
+                            other,
+                            quote=theirs.sentence,
+                            section=theirs.section,
+                            line=theirs.line,
+                            verified_quote=True,
+                        ),
+                    ],
                 )
-                if hypothesis:
-                    statement = "Гипотеза (условная формулировка, не установленный факт). " + statement
-                found.append(
-                    _finding(
-                        category="possible_contradiction",
-                        severity="suggestion" if hypothesis else "warning",
-                        origin="rules",
-                        rule="frequency_mismatch/1",
-                        code="frequency_mismatch",
-                        hypothesis=hypothesis,
-                        statement=statement,
-                        evidence=[
-                            _evidence(
-                                doc,
-                                quote=claim.sentence,
-                                section=claim.section,
-                                line=claim.line,
-                                verified_quote=True,
-                            ),
-                            _evidence(
-                                other,
-                                quote=theirs.sentence,
-                                section=theirs.section,
-                                line=theirs.line,
-                                verified_quote=True,
-                            ),
-                        ],
-                    )
-                )
+            )
     return found[: MAX_PER_RULE + 1], sorted(suppressed - seen)
 
 
