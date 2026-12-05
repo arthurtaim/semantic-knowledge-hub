@@ -542,3 +542,93 @@ def test_new3_segmenter_keeps_these_as_one_sentence(text: str) -> None:
 )
 def test_new3_real_sentence_ends_are_kept(text: str, parts: list[str]) -> None:
     assert [s for s, _, _ in _sentences(text)] == parts
+
+
+# --- re-audit #2 (0ed7b96): R2-01 (P2) a quadratic open-bracket check, R2-02 / R2-03 (P3) glued sentences ------------------
+
+
+def test_r2_01_an_unclosed_bracket_keeps_the_segmenter_linear() -> None:
+    """R2-01: one «(» that never closes made every later period rescan the paragraph — O(n²), ~74 s near the size limit.
+    The bracket pairs are found once per text."""
+    from app.domain.sentences import _sentence_spans
+
+    for text in (
+        "Набор RA-SET (примечание " + "Предложение номер один. " * 5000,
+        "Set RA-SET (note " + "Ab cd. " * 20000,
+        "Набор (" * 3000 + "Предложение номер один. " * 3000,  # many unclosed brackets
+    ):
+        started = time.perf_counter()
+        spans = _sentence_spans(text)
+        elapsed = time.perf_counter() - started
+        assert len(spans) > 2000  # an unclosed bracket keeps nothing together
+        assert elapsed < 1.0, elapsed
+
+
+def test_r2_01_quality_review_cpu_runs_on_its_own_bounded_workers(
+    qc: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rules run on the «skh-quality» workers, never on the default pool the repository reads through: many large
+    reviews at once do not stall document reads (defence in depth, as the impact preview's workers, DEF-M12-005)."""
+    import threading
+
+    from app.services import quality_review
+
+    names: list[str] = []
+    original = quality_review._rules
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        names.append(threading.current_thread().name)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(quality_review, "_rules", recording)
+    review_proposal(qc, CANDIDATE)
+    assert names and all(name.startswith("skh-quality") for name in names), names
+    assert quality_review.QUALITY_WORKERS == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # R2-02: an unclosed «(» — the period after «3» ends the sentence: DATASET-DEMO gets no frequency
+        "Набор DATASET-DEMO описан в приложении (раздел 3. Набор DATASET-OTHER обновляется еженедельно.",
+        # R2-03: «я» is a word, not an abbreviation — the sentence ends after it
+        "Владелец набора DATASET-DEMO — это я. Набор DATASET-OTHER обновляется еженедельно.",
+    ],
+    ids=["R2-02_unclosed_bracket", "R2-03_single_letter_word"],
+)
+def test_r2_02_03_a_glued_sentence_never_gives_one_identifier_anothers_frequency(
+    qc: TestClient, text: str
+) -> None:
+    result = review_proposal(qc, candidate(text))
+    assert contradictions(result) == [], [own_quote(f) for f in contradictions(result)]
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        (
+            "Набор описан в приложении (раздел 3. Набор обновляется ежедневно.",
+            ["Набор описан в приложении (раздел 3.", "Набор обновляется ежедневно."],
+        ),
+        ("Владелец набора — это я. Набор обновляется.", ["Владелец набора — это я.", "Набор обновляется."]),
+        (  # a bracket closed only after 200+ characters is no aside: its periods end sentences
+            "Примечание (" + "длинное синтетическое пояснение " * 8 + "конец. Набор обновлён) хвост.",
+            ["Примечание (" + "длинное синтетическое пояснение " * 8 + "конец.", "Набор обновлён) хвост."],
+        ),
+    ],
+    ids=["unclosed_bracket", "single_letter_word", "long_bracket"],
+)
+def test_r2_02_03_segmenter_ends_these_sentences(text: str, parts: list[str]) -> None:
+    assert [s for s, _, _ in _sentences(text)] == parts
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Витрина (англ. Data Mart. Синоним — киоск) обновляется ежедневно.",
+        "Примечание (см. с. 5. Там же — пример) продолжается.",
+        "Набор описан (см. п. 3 (подп. Б. Второй)) и обновлён.",  # nested, both closed
+    ],
+)
+def test_r2_02_a_closed_short_bracket_still_keeps_its_periods(text: str) -> None:
+    assert _sentences(text) == [(text, 1, "paragraph")]

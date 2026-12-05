@@ -24,6 +24,7 @@ a link to a missing document, and a stored finding whose source became hidden is
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -33,6 +34,7 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +58,19 @@ from app.services.proposals import ProposalService
 from app.services.relationship_discovery.extract import NEGATION_RE
 
 logger = logging.getLogger(__name__)
+
+# The rules and the quote verification are pure CPU over immutable records. They run on these bounded workers — never
+# on the default pool the knowledge repository reads through — so many large reviews at once queue here instead of
+# stalling document reads for everyone (re-audit #2, R2-01; the same pattern as the impact preview, DEF-M12-005).
+QUALITY_WORKERS = 2
+_WORKER = ThreadPoolExecutor(max_workers=QUALITY_WORKERS, thread_name_prefix="skh-quality")
+
+
+async def _off_loop[**P, T](fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
+    """`fn(*args, **kwargs)` on the quality-review workers; the caller's event loop stays free while it runs."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_WORKER, functools.partial(fn, *args, **kwargs))
+
 
 POLICY_VERSION = "quality_review/1"
 KEEP_REVIEWS = 20  # stored reviews per reader and document / proposal; older ones are pruned
@@ -1189,7 +1204,7 @@ class QualityReviewService:
         warnings: list[str] = []
         record = subject.record
         # the rules are pure CPU over an immutable snapshot: off the event loop, so a large text blocks no one
-        findings, suppressed = await asyncio.to_thread(
+        findings, suppressed = await _off_loop(
             _rules, snapshot, subject, request.scope, self._templates, notes
         )
         if suppressed:
@@ -1244,7 +1259,7 @@ class QualityReviewService:
                     )
                 else:
                     # locating quotes is pure CPU over immutable records: off the event loop, like the rules
-                    ai_findings, rejected = await asyncio.to_thread(_verify, parsed, record, context)
+                    ai_findings, rejected = await _off_loop(_verify, parsed, record, context)
                     known = {
                         (f.category, tuple((e.document_id, e.quote) for e in f.evidence)) for f in findings
                     }
