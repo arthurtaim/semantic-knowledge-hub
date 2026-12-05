@@ -494,3 +494,51 @@ def test_segmenter_is_linear_on_large_texts() -> None:
     index = SentenceIndex(many_lines)
     assert all(index.locate(f"несуществующая цитата номер {i}") is None for i in range(80))
     assert time.perf_counter() - started < 3
+
+
+# --- re-audit NEW-3: abbreviations outside the first list and a period inside brackets ----------------------------------
+
+NEW3_NEGATED = [
+    "Неверно, что модуль A (англ. Module A) еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+    "Неверно, что за ок. Три часа модуль A еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+    "Неверно, что для отд. Казначейства модуль A еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+    "Неверно, что модуль A (см. табл. Сводка) еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+    "It is not true that, per No. 5, module A weekly sends DATASET-DEMO metadata to module B.",
+]
+
+
+@pytest.mark.parametrize("text", NEW3_NEGATED)
+def test_new3_a_negation_before_another_abbreviation_is_no_contradiction(qc: TestClient, text: str) -> None:
+    result = review_proposal(qc, candidate(text))
+    assert contradictions(result) == [], [own_quote(f) for f in contradictions(result)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Неверно, что витрина (англ. Data Mart) RA-SET обновляется еженедельно.",
+        "Неверно, что за ок. Три часа RA-SET обновляется еженедельно.",
+        "Неверно, что для отд. Казначейства RA-SET обновляется еженедельно.",
+        "It is not true that, per No. 5, RA-SET is updated weekly.",
+        "Записано на с. 5 тома, ул. Синтетическая, обл. Демо.",
+        "Примечание (не закрыто. Это часть той же скобки) продолжается.",
+    ],
+)
+def test_new3_segmenter_keeps_these_as_one_sentence(text: str) -> None:
+    assert _sentences(text) == [(text, 1, "paragraph")]
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("Это кит. Он плавает.", ["Это кит.", "Он плавает."]),
+        ("Сделано и т. д. Набор обновлён.", ["Сделано и т. д.", "Набор обновлён."]),
+        ("Сдано в 2026 г. Набор обновлён.", ["Сдано в 2026 г.", "Набор обновлён."]),
+        (
+            "Набор описан (см. раздел 2). Модуль A передаёт.",
+            ["Набор описан (см. раздел 2).", "Модуль A передаёт."],
+        ),
+    ],
+)
+def test_new3_real_sentence_ends_are_kept(text: str, parts: list[str]) -> None:
+    assert [s for s, _, _ in _sentences(text)] == parts
