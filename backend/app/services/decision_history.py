@@ -7,7 +7,8 @@ Evidence, and nothing else:
   of its MR, DEF-M12-001 —, the text at that revision is exactly the draft's text, the reader may read the draft). No
   similar commit, no equal text alone, no title, no second guess; GitLab's merger is not stored and is never named;
 - a replacement: an explicit typed relations: supersedes declared by a person in a document — never `related_ids`,
-  a WikiLink or a title (they are `references`);
+  a WikiLink or a title (they are `references`). Two reviewed documents declaring it on EACH OTHER contradict each
+  other: neither replacement is confirmed and a note says so (DEF-M12-019);
 - a decision: a visible document of type `decision` linked to this one by a declared link (either direction).
 
 Everything is computed per request from ONE READER's snapshot, read once (DEF-M12-007): the document, its links
@@ -46,6 +47,20 @@ NOTE_DEPRECATED_WITHOUT_SUCCESSOR = (
 WARNING_STALE = (
     "Индекс этого документа не обновлялся после последней синхронизации: история показана по последней прочитанной "
     "ревизии и может быть неполной."
+)
+
+
+def _note_reciprocal(other_ids: list[str]) -> str:
+    return (
+        f"Этот документ и {', '.join(other_ids)} объявляют замену друг друга (relations: supersedes в обе стороны). "
+        "Это противоречие: ни одна из этих замен не подтверждена и не учитывается в итогах, пока объявление не "
+        "исправят в одном из документов."
+    )
+
+
+WHY_RECIPROCAL = (
+    "Документы объявляют замену друг друга (relations: supersedes в обе стороны) — противоречие: замена не "
+    "подтверждена."
 )
 NOTE_UNAPPROVED = (
     "Документы в статусе «Черновик» или «На ревью» показаны для сведения: пока их не утвердят, они не подтверждают "
@@ -234,6 +249,8 @@ class DecisionHistoryService:
 
         # (kind, event document, direction, links, the document whose declaration this is)
         drafted: list[tuple[EventKind, DocumentRecord, Direction, list[EventLink], DocumentRecord]] = []
+        # reviewed documents that declare supersedes on this one AND are declared superseded by it (DEF-M12-019)
+        reciprocal: set[str] = set()
         if doc.type == DocType.decision:
             drafted.append(("document_declared", doc, "self", [], doc))
         for other_id in sorted(by_other):
@@ -243,6 +260,8 @@ class DecisionHistoryService:
             pair = sorted(by_other[other_id], key=lambda link: (link.direction, link.relation))
             replaces = any(x.relation == "supersedes" and x.direction == "outgoing" for x in pair)
             replaced = any(x.relation == "supersedes" and x.direction == "incoming" for x in pair)
+            if replaces and replaced and {doc.status, other.status} <= EVIDENCE_STATUSES:
+                reciprocal.add(other.id)
             if replaces:
                 drafted.append(("supersedes", other, "outgoing", pair, doc))
             if replaced:
@@ -263,22 +282,25 @@ class DecisionHistoryService:
         for kind, target, direction, pair, declaring in drafted:
             # that the document IS an ADR is its type, whatever its status (shown next to it)
             eligible = kind == "document_declared" or declaring.status in EVIDENCE_STATUSES
+            conflict = kind in ("supersedes", "superseded_by") and target.id in reciprocal
             stale = target.id != doc.id and target.id.lower() in stale_ids
             # a stale event document: its «current» revision is not known, so no MR is claimed for it
             approval = None if stale else approvals.get((target.id, target.revision))
             if stale:
                 warnings.append(_warning_stale_linked(target.id))
+            confirmed = eligible and kind in ("supersedes", "superseded_by") and not conflict
+            why = WHY_RECIPROCAL if conflict else (_WHY[kind] if eligible else _why_unapproved(declaring))
             events.append(
                 DecisionEvent(
                     kind=kind,
                     document=_ref(target, stale=stale),
                     direction=direction,
                     links=pair,
-                    supersedes_confirmed=eligible and kind in ("supersedes", "superseded_by"),
+                    supersedes_confirmed=confirmed,
                     evidence_eligible=eligible,
                     merge_request_url=approval.merge_request_url if approval else None,
                     proposed_by=approval.author if approval else None,
-                    why=_WHY[kind] if eligible else _why_unapproved(declaring),
+                    why=why,
                 )
             )
         events.sort(key=lambda e: (_ORDER[e.kind], e.document.id))
@@ -286,13 +308,15 @@ class DecisionHistoryService:
         counted = [e for e in events if e.evidence_eligible]
         summary = DecisionSummary(
             decisions=sum(1 for e in counted if e.kind == "related_decision"),
-            supersedes=sum(1 for e in counted if e.kind == "supersedes"),
-            superseded_by=sum(1 for e in counted if e.kind == "superseded_by"),
+            supersedes=sum(1 for e in counted if e.kind == "supersedes" and e.supersedes_confirmed),
+            superseded_by=sum(1 for e in counted if e.kind == "superseded_by" and e.supersedes_confirmed),
         )
         notes: list[str] = []
         if summary.decisions:
             notes.append(NOTE_LINK_IS_NOT_SUPERSEDES)
-        if doc.status == DocStatus.deprecated and not summary.superseded_by:
+        if reciprocal:
+            notes.append(_note_reciprocal(sorted(reciprocal)))
+        if doc.status == DocStatus.deprecated and not summary.superseded_by and not reciprocal:
             notes.append(NOTE_DEPRECATED_WITHOUT_SUCCESSOR)
         if len(counted) < len(events):
             notes.append(NOTE_UNAPPROVED)
