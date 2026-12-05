@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.adapters.knowledge.base import KnowledgeRepository, KnowledgeSnapshot
+from app.domain.headings import line_headings
 from app.domain.markdown import parse_markdown, render_html
 from app.domain.models import DocStatus, DocType, UserContext, ValidationIssue
 from app.domain.proposals import MAX_PROPOSED_CHARS
@@ -28,7 +29,7 @@ from app.domain.wikilinks import extract_wikilinks
 from app.errors import ApiError
 from app.services.authoring import BLANK_DEFAULT_TYPE, UNASSIGNED_OWNER, AuthoringService
 from app.services.knowledge import KnowledgeService
-from app.services.retrieval import ID_CANDIDATE_RE
+from app.services.retrieval import id_candidates
 
 FieldOrigin = Literal["system", "parsed", "existing", "suggested", "missing"]
 STAGING_CODES = frozenset(
@@ -115,9 +116,10 @@ def _issue(severity: str, code: str, message: str, field: str | None = None) -> 
 
 
 def _title_from(body: str, filename: str | None) -> str:
-    match = re.search(r"^#\s+(.+?)\s*$", body, flags=re.MULTILINE)
-    if match:
-        return match.group(1).strip()[:300]
+    # the first `# …` line (the old `^#\s+(.+?)\s*$` search), read in linear time (PRE-02)
+    heading = next((h for _, h in line_headings(body, (1,))), None)
+    if heading is not None:
+        return heading.text[:300]
     if filename:
         return PurePosixPath(filename).stem.replace("_", " ").replace("-", " ").strip()[:300]
     first = next((line.strip() for line in body.splitlines() if line.strip()), "")
@@ -171,8 +173,8 @@ class MetadataService:
             doc = snapshot.get(link.target) if link.id_like else None
             if doc is not None and doc.id != exclude:
                 found.setdefault(doc.id, f"ссылка [[{doc.id}]] в тексте, строка {link.line}")
-        for match in ID_CANDIDATE_RE.finditer(text):
-            doc = snapshot.get(match.group(0))
+        for candidate in id_candidates(text):
+            doc = snapshot.get(candidate)
             if doc is not None and doc.id != exclude:
                 found.setdefault(doc.id, f"ID {doc.id} упомянут в тексте")
         head = " ".join(text.split()[:40])

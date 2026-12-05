@@ -17,6 +17,7 @@ from typing import Any
 
 import yaml
 
+from app.domain.headings import line_headings
 from app.domain.models import DocStatus, DocType
 from app.domain.schema import FrontmatterError, is_valid_document_id, load_frontmatter, split_frontmatter
 
@@ -26,7 +27,8 @@ DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "document_template
 PLACEHOLDER = "Требует уточнения"
 TEMPLATE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 ID_PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*$")
-_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+# a section is a `## …` line (the old `^##\s+(.+?)\s*$`), read in linear time (PRE-02, app/domain/headings.py)
+SECTION_LEVELS = (2,)
 MAX_TEMPLATE_BYTES = 32 * 1024
 # Field order of generated frontmatter (docs/DOCUMENT_SCHEMA.md).
 FRONTMATTER_ORDER = (
@@ -119,7 +121,7 @@ def parse_template_text(text: str) -> DocumentTemplate:
     title = str(meta.get("title", "")).strip()
     if not title:
         raise TemplateError("не задан title")
-    headings = tuple(m.group(1) for m in _HEADING_RE.finditer(body))
+    headings = tuple(h.raw for _, h in line_headings(body, SECTION_LEVELS))
     if not headings:
         raise TemplateError("в шаблоне нет ни одного раздела `## …`")
     optional = _str_tuple(meta, "optional_sections")
@@ -285,7 +287,7 @@ def suggest_path(document_id: str, knowledge_prefix: str = "", folder: str = "")
 
 
 def missing_sections(template: DocumentTemplate, body: str) -> list[str]:
-    present = {m.group(1).strip().casefold() for m in _HEADING_RE.finditer(body)}
+    present = {h.text.casefold() for _, h in line_headings(body, SECTION_LEVELS)}
     return [s for s in template.sections if s.casefold() not in present]
 
 
