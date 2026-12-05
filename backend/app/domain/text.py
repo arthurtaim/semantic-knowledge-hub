@@ -15,6 +15,9 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+(?=[\"«(\[]?[A-ZА-ЯЁ0-9])|
 # Content words of one question that become search terms (function words never do). 12 cut long compound
 # questions in half — the second part was silently not searched (retrieval v2: 16, docs/SEARCH_SYNC_TEMPLATES.md).
 MAX_QUERY_TERMS = 16
+# A longer «word» is not a search term (PRE-02, RA4-02): a document id is at most 128 characters (`schema.ID_RE`), and
+# one 30 000-character `A-A-A-…` became one FTS5 expression of thousands of parts that held the event loop for minutes.
+MAX_TERM_CHARS = 128
 
 _RU_STOPWORDS = (
     "а без более бы был была были было быть в вам вас весь во вот все всего всех вы где да даже для до его ее "
@@ -257,6 +260,8 @@ def analyze_query(text: str, *, keep_stopwords: bool = False) -> list[QueryTerm]
         ident = identifiers.get(match.start())
         if ident is not None:
             covered_until = ident.end()
+            if ident.end() - ident.start() > MAX_TERM_CHARS:
+                continue
             token = fold(ident.group(0))
             if token not in seen:
                 seen.add(token)
@@ -266,7 +271,7 @@ def analyze_query(text: str, *, keep_stopwords: bool = False) -> list[QueryTerm]
             continue
         original = match.group(0)
         token = fold(original)
-        if len(token) < 2 and not token.isdigit():
+        if (len(token) < 2 and not token.isdigit()) or len(original) > MAX_TERM_CHARS:
             continue
         if not keep_stopwords and _is_function_token(original, token):
             continue
