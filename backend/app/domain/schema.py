@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import yaml
@@ -234,9 +234,10 @@ def _parse_relations(value: Any, issues: list[ValidationIssue]) -> list[tuple[st
 
 
 def _date_value(value: Any) -> date | None:
-    """A YAML date / datetime or an ISO `YYYY-MM-DD` string as a date; None for anything else."""
+    """A YAML date / datetime or an ISO `YYYY-MM-DD` string as a date; None for anything else. A datetime with an
+    offset is the UTC calendar day of that moment — the day the freshness policy counts (DEF-M12-010)."""
     if isinstance(value, datetime):
-        return value.date()
+        return (value.astimezone(UTC) if value.tzinfo is not None else value).date()
     if isinstance(value, date):
         return value
     if isinstance(value, str):
