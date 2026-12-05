@@ -26,7 +26,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -596,6 +596,19 @@ class MergedApproval:
     )
 
 
+@dataclass(frozen=True)
+class SnapshotRevisions:
+    """(document id, revision) pairs read from ONE reader snapshot, to be judged in exactly that snapshot: a caller
+    that already holds the reader's snapshot passes it here instead of letting `merged_approvals` read another one
+    (one snapshot per request, DEF-M12-007). Iterates like the plain pairs it carries."""
+
+    snapshot: KnowledgeSnapshot
+    pairs: tuple[tuple[str, str], ...]
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        return iter(self.pairs)
+
+
 class ProposalService:
     def __init__(
         self,
@@ -704,7 +717,8 @@ class ProposalService:
     ) -> dict[tuple[str, str], MergedApproval]:
         """Read-only, no GitLab call (R-7 / DEF-19): for each (document id, revision) the merge request that approved
         exactly that revision, or nothing. A revision gets an approval only when ALL of this holds:
-        - it is the document's revision in the READER's snapshot;
+        - it is the document's revision in the READER's snapshot (when `wanted` is a `SnapshotRevisions`, exactly
+          that snapshot — no second read, DEF-M12-007);
         - exactly one merged draft of that document has a claim on it, and that claim is its `merged_revision`: a
           revision GitLab itself showed as part of the draft's MR at the post-merge sync (DEF-M12-001). Two claims —
           two drafts recording it, or another merged draft whose identical text sat on it without GitLab proof
@@ -723,7 +737,9 @@ class ProposalService:
         candidates = {key: by_revision.get((key[0].lower(), key[1]), []) for key in keys}
         if not any(candidates.values()):
             return {}
-        snapshot = await self._reader_snapshot(user)
+        snapshot = (
+            wanted.snapshot if isinstance(wanted, SnapshotRevisions) else await self._reader_snapshot(user)
+        )
         if snapshot is None:  # the source is unreachable: fail closed
             return {}
         found: dict[tuple[str, str], MergedApproval] = {}

@@ -10,8 +10,10 @@ Evidence, and nothing else:
   a WikiLink or a title (they are `references`);
 - a decision: a visible document of type `decision` linked to this one by a declared link (either direction).
 
-Everything is computed per request from the READER's snapshot (`LinkService` already drops what the reader cannot
-see), keyed by the stable document id, so a renamed file keeps its history. Nothing is stored or written.
+Everything is computed per request from ONE READER's snapshot, read once (DEF-M12-007): the document, its links
+(`LinkService.links_in` drops what the reader cannot see), the MR matches and the generation label all come from that
+same snapshot, so a sync landing mid-request can never mix two snapshots into one answer. Keyed by the stable document
+id, so a renamed file keeps its history. Nothing is stored or written.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from app.domain.models import DocStatus, DocType, DocumentRecord, UserContext
 from app.errors import ApiError
 from app.services.knowledge import KnowledgeService
 from app.services.links import LinkService, LinkVia
-from app.services.proposals import MergedApproval, ProposalService
+from app.services.proposals import MergedApproval, ProposalService, SnapshotRevisions
 
 DECISION_ALGORITHM = "decision_history/1"
 NOT_VERIFIED = "Для этой ревизии не удалось подтвердить связь с MR."
@@ -201,9 +203,13 @@ class DecisionHistoryService:
         self._proposals = proposals
 
     async def history(self, user: UserContext, document_id: str) -> DecisionHistory:
+        # ONE snapshot for the whole answer (DEF-M12-007): its generation label and the stale set are taken right
+        # after the read, before any other await; links and MR matches are computed from this snapshot only.
         snapshot = await self._knowledge.snapshot(user)
+        generation = self._knowledge.generation_label(snapshot)
+        stale_ids = self._knowledge.stale_ids(snapshot)
         doc = snapshot.get(document_id)
-        links = await self._links.links(user, document_id) if doc is not None else None
+        links = None if doc is None else self._links.links_in(snapshot, document_id, generation=generation)
         if doc is None or links is None:  # hidden and missing are the same answer
             raise ApiError(404, "document_not_found", f"Документ {document_id} не найден.")
 
@@ -247,9 +253,11 @@ class DecisionHistoryService:
                 drafted.append(("related_decision", other, direction, pair, other))
 
         approvals = await self._proposals.merged_approvals(
-            user, [(doc.id, doc.revision), *((d.id, d.revision) for _, d, *_ in drafted)]
+            user,
+            SnapshotRevisions(
+                snapshot, ((doc.id, doc.revision), *((d.id, d.revision) for _, d, *_ in drafted))
+            ),
         )
-        stale_ids = self._knowledge.stale_ids(snapshot)
         events: list[DecisionEvent] = []
         warnings: list[str] = []
         for kind, target, direction, pair, declaring in drafted:
@@ -296,7 +304,7 @@ class DecisionHistoryService:
             document_type=doc.type,
             source=doc.source,
             revision=doc.revision,
-            generation=links.generation,
+            generation=generation,
             source_stale=source_stale,
             current_revision=_attribution(doc, approvals.get((doc.id, doc.revision))),
             events=events,
