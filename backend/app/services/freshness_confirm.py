@@ -21,7 +21,7 @@ from app.adapters.knowledge.base import (
     KnowledgeRepository,
 )
 from app.domain.freshness import REVIEW_CYCLE_STATUSES, DocumentFreshness, FreshnessPolicy
-from app.domain.frontmatter_edit import set_frontmatter_value
+from app.domain.frontmatter_edit import FrontmatterLayoutError, set_frontmatter_value
 from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
@@ -170,6 +170,8 @@ class FreshnessService:
             raise ApiError(422, "invalid_request", "Укажите, что вы проверили: причина не может быть пустой.")
         try:
             proposed = set_frontmatter_value(doc.raw, REVIEWED_AT_KEY, reviewed_at, after=REVIEWED_AT_ANCHORS)
+        except FrontmatterLayoutError as exc:
+            raise ApiError(422, "freshness_layout_unsupported", exc.message) from exc
         except FrontmatterError as exc:
             raise ApiError(
                 422, "freshness_invalid_document", f"Метаданные документа не разобрать: {exc.message}"

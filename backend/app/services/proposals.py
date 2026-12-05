@@ -1696,6 +1696,11 @@ class ProposalService:
             warnings.append(
                 "ИИ предложил изменить уровень важности — это изменение отклонено: в предложении оставлен прежний "
                 "уровень. Важность выбирает человек («Изменить важность» на странице документа)."
+                if not importance_changed(doc.raw, proposed)
+                # The line could not be put back on its own (an unusual YAML layout, never re-serialised): the
+                # validation refuses the proposal until the person restores the level.
+                else "ИИ предложил изменить уровень важности — это изменение недопустимо, и автоматически вернуть "
+                "прежний уровень не удалось: верните строку `importance` вручную перед созданием предложения."
             )
         return SuggestResponse(
             document_id=doc.id,
