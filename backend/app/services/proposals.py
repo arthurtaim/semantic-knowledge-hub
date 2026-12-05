@@ -56,6 +56,7 @@ from app.domain.importance import (
     importance_changed,
     restore_importance,
 )
+from app.domain.line_endings import match_line_format
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
@@ -637,6 +638,10 @@ class ProposalService:
         self._authoring = authoring
         self._after_sync = after_sync
         self._create_lock = asyncio.Lock()
+        # Serialises a check-then-create of a proposal that must stay unique — one open «Подтверждение актуальности»
+        # of a document revision (app/services/freshness_confirm.py, DEF-M12-011) — within this process, like the
+        # ID allocation above.
+        self.unique_proposal_lock = asyncio.Lock()
 
     @property
     def authoring(self) -> AuthoringService:
@@ -685,6 +690,16 @@ class ProposalService:
         if row is None:
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
+
+    def open_update_rows(self, document_id: str) -> list[Any]:
+        """The open change proposals (operation `update`, OPEN_STATUSES) of one existing document, oldest first — rows
+        with their texts. For a caller that has already read the document from the reader's snapshot: an update draft
+        is readable by every reader of its document (`may_read_draft`)."""
+        rows = self._store.list_rows(None, document_id, open_only=True)
+        return sorted(
+            (row for row in rows if (row["operation"] or "update") == "update"),
+            key=lambda row: (row["created_at"], row["id"]),
+        )
 
     # --- reader isolation (DEF-36): every read of a draft is decided for THIS reader ----------------------------
     async def _reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:
@@ -977,7 +992,8 @@ class ProposalService:
                 "Документ изменился после начала редактирования. Обновите страницу и повторите правку.",
                 {"current_revision": doc.revision, "base_revision": payload.base_revision},
             )
-        proposed = _normalize_newlines(payload.proposed_content)
+        # Committed in the line endings and with the BOM of the file it changes: the MR diff is the diff shown here.
+        proposed = match_line_format(doc.raw, payload.proposed_content)
         issues = validate_proposal(
             doc, proposed, payload.origin, max_bytes=self._max_bytes, knowledge_prefix=self._prefix
         )
@@ -1259,7 +1275,7 @@ class ProposalService:
                     422, "validation_failed", "Для изменения документа нужно поле proposed_content."
                 )
             doc = await self._document(row["document_id"], user)
-            proposed = _normalize_newlines(payload.proposed_content)
+            proposed = match_line_format(row["base_content"], payload.proposed_content)
             issues = validate_proposal(
                 doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
                 proposed,
@@ -1745,6 +1761,11 @@ class ProposalService:
             warnings.append(
                 "ИИ предложил изменить уровень важности — это изменение отклонено: в предложении оставлен прежний "
                 "уровень. Важность выбирает человек («Изменить важность» на странице документа)."
+                if not importance_changed(doc.raw, proposed)
+                # The line could not be put back on its own (an unusual YAML layout, never re-serialised): the
+                # validation refuses the proposal until the person restores the level.
+                else "ИИ предложил изменить уровень важности — это изменение недопустимо, и автоматически вернуть "
+                "прежний уровень не удалось: верните строку `importance` вручную перед созданием предложения."
             )
         return SuggestResponse(
             document_id=doc.id,

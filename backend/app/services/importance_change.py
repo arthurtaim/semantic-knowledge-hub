@@ -16,6 +16,7 @@ from app.adapters.knowledge.base import (
     KnowledgeRepository,
     RepositoryUnavailableError,
 )
+from app.domain.frontmatter_edit import FrontmatterLayoutError
 from app.domain.importance import importance_label, set_importance
 from app.domain.models import DocumentRecord, UserContext
 from app.domain.proposals import DraftCreate, ImportanceChange, ProposalDetail
@@ -64,6 +65,8 @@ class ImportanceChangeService:
             )
         try:
             proposed = set_importance(doc.raw, req.importance)
+        except FrontmatterLayoutError as exc:  # never a re-serialised YAML (DEF-M12-009)
+            raise ApiError(422, "importance_layout_unsupported", exc.message) from exc
         except FrontmatterError as exc:
             raise ApiError(
                 422, "importance_invalid_document", f"Метаданные документа не разобрать: {exc.message}"

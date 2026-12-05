@@ -32,7 +32,7 @@ import sqlite3
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,9 +45,9 @@ from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, UserContext
+from app.domain.sentences import FENCE_RE, HEADING_RE, PROSE_KINDS, SentenceIndex, normalize
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import PLACEHOLDER, missing_sections
-from app.domain.text import split_sentences
 from app.errors import ApiError
 from app.services.impact import ImpactPreview
 from app.services.knowledge import KnowledgeService
@@ -129,8 +129,9 @@ CONDITIONAL_RE = re.compile(
     r"(?i)(?<![\w-])(если|при\s+условии|в\s+случае|может|могут|могло|возможно|предположительно|планиру\w*|"
     r"предлага\w*|бы|ли|may|might|could|if|unless|whether|planned|proposed)(?![\w-])"
 )
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# the same block syntax as the sentence segmenter, so a section and a sentence agree on what is a heading or code
+_HEADING_RE = HEADING_RE
+_FENCE_RE = FENCE_RE
 
 
 # --- the API models --------------------------------------------------------------------------------------------------
@@ -263,13 +264,26 @@ ImpactRunner = Callable[[str], Awaitable[ImpactPreview]]
 
 class QualityReviewStore:
     """Reviews and human decisions in app_state.sqlite3. No prompt and no model reply is stored — only the findings
-    (quotes of documents the reader could read) and who decided what."""
+    (quotes of documents the reader could read) and who decided what.
 
-    def __init__(self, path: Path | str) -> None:
+    The two tables are created at startup only while the feature is on (`create_schema`; QUALITY_REVIEW_ENABLED=false
+    writes nothing, not even the schema — DEF-M12-016). Otherwise they appear on first use (`CREATE TABLE IF NOT
+    EXISTS`): a switched-off stand never uses the store, its routes answer 503 before reaching it."""
+
+    def __init__(self, path: Path | str, *, create_schema: bool = True) -> None:
         self._lock = threading.Lock()
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._schema_ready = False
+        if create_schema:
+            with self._lock:
+                self._ready()
+
+    def _ready(self) -> None:
+        """Create the tables once (the caller holds the lock); existing tables are never changed."""
+        if self._schema_ready:
+            return
         with self._conn:
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS quality_reviews (review_id TEXT PRIMARY KEY, actor TEXT NOT NULL, "
@@ -286,9 +300,16 @@ class QualityReviewStore:
                 "NULL, actor TEXT NOT NULL, decision TEXT NOT NULL, decided_at TEXT NOT NULL, "
                 "PRIMARY KEY (review_id, finding_id))"
             )
+        self._schema_ready = True
 
     def save(self, actor: str, review: QualityReview) -> None:
-        with self._lock, self._conn:
+        with self._lock:
+            self._ready()
+            self._save(actor, review)
+
+    def _save(self, actor: str, review: QualityReview) -> None:
+        """Insert and prune in one transaction (the caller holds the lock)."""
+        with self._conn:
             self._conn.execute(
                 "INSERT INTO quality_reviews (review_id, actor, target_kind, target_id, document_id, "
                 "reviewed_revision, policy_version, model_id, created_at, review_json) "
@@ -320,6 +341,7 @@ class QualityReviewStore:
 
     def latest(self, actor: str, target: str, target_id: str) -> QualityReview | None:
         with self._lock:
+            self._ready()
             row = self._conn.execute(
                 "SELECT review_json FROM quality_reviews WHERE actor = ? AND target_kind = ? AND target_id = ? "
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -329,6 +351,7 @@ class QualityReviewStore:
 
     def get(self, actor: str, review_id: str) -> QualityReview | None:
         with self._lock:
+            self._ready()
             row = self._conn.execute(
                 "SELECT review_json FROM quality_reviews WHERE review_id = ? AND actor = ?",
                 (review_id, actor),
@@ -348,17 +371,20 @@ class QualityReviewStore:
     def decide(self, actor: str, review_id: str, finding_id: str, decision: Decision, at: datetime) -> bool:
         """Record a decision only while the reader's review still exists (pruning runs under the same lock): False if
         it was pruned meanwhile — no orphaned decision row."""
-        with self._lock, self._conn:
-            cursor = self._conn.execute(
-                "INSERT OR REPLACE INTO quality_finding_decisions (review_id, finding_id, actor, decision, decided_at) "
-                "SELECT ?, ?, ?, ?, ? WHERE EXISTS "
-                "(SELECT 1 FROM quality_reviews WHERE review_id = ? AND actor = ?)",
-                (review_id, finding_id, actor, decision, at.isoformat(), review_id, actor),
-            )
+        with self._lock:
+            self._ready()
+            with self._conn:
+                cursor = self._conn.execute(
+                    "INSERT OR REPLACE INTO quality_finding_decisions (review_id, finding_id, actor, decision, "
+                    "decided_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS "
+                    "(SELECT 1 FROM quality_reviews WHERE review_id = ? AND actor = ?)",
+                    (review_id, finding_id, actor, decision, at.isoformat(), review_id, actor),
+                )
             return cursor.rowcount > 0
 
     def _with_decisions(self, review: QualityReview) -> QualityReview:
         with self._lock:
+            self._ready()
             rows = self._conn.execute(
                 "SELECT finding_id, actor, decision, decided_at FROM quality_finding_decisions WHERE review_id = ?",
                 (review.review_id,),
@@ -440,43 +466,6 @@ def _lines(body: str) -> list[_Line]:
     return out
 
 
-def _prose(body: str) -> Iterator[_Line]:
-    """Lines that can carry a claim: not headings, tables, quotes of the template («> …») or code."""
-    for line in _lines(body):
-        stripped = line.text.strip()
-        if not stripped or stripped.startswith(("#", "|", ">", "<!--")):
-            continue
-        yield line
-
-
-def _norm(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _locate(body: str, quote: str) -> _Line | None:
-    """Where a quote stands verbatim (whitespace-normalised) in this body; None if it does not."""
-    wanted = _norm(quote)
-    if len(wanted) < MIN_QUOTE_CHARS:
-        return None
-    lines = _lines(body)
-    for line in lines:
-        if wanted in _norm(line.text):
-            return line
-    joined, starts = "", []  # a quote across lines
-    for line in lines:
-        starts.append((len(joined), line))
-        joined += _norm(line.text) + " "
-    at = joined.find(wanted)
-    if at < 0:
-        return None
-    found = starts[0][1]
-    for offset, line in starts:
-        if offset > at:
-            break
-        found = line
-    return found
-
-
 def _evidence(doc: DocumentRecord, **values: object) -> FindingEvidence:
     return FindingEvidence(
         document_id=doc.id,
@@ -490,41 +479,6 @@ def _evidence(doc: DocumentRecord, **values: object) -> FindingEvidence:
 def _section_map(doc: DocumentRecord) -> dict[int, str | None]:
     """Body line → the heading it stands under, built once per document (a lookup per link would be quadratic)."""
     return {line.number: line.section for line in _lines(doc.body)}
-
-
-_SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
-_UNIT_RE = re.compile(r"^(?:\||>|[-*+]\s|\d+[.)]\s)")
-
-
-def _sentence_around(body: str, quote: str) -> str | None:
-    """The whole sentence(s) of the paragraph a quote was cut from: a negation or a condition around a fragment
-    belongs to what the fragment says."""
-    wanted = _norm(quote)
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for line in _lines(body):
-        text = line.text.strip()
-        # a heading, a table row, a list item or a quote line stands alone; prose lines join into a paragraph
-        if not text or _HEADING_RE.match(line.text) or _UNIT_RE.match(text):
-            if current:
-                paragraphs.append(" ".join(current))
-                current = []
-            if text:
-                paragraphs.append(_norm(text))
-            continue
-        current.append(_norm(text))
-    if current:
-        paragraphs.append(" ".join(current))
-    for paragraph in paragraphs:
-        at = paragraph.find(wanted)
-        if at < 0:
-            continue
-        start = 0
-        for end in _SENTENCE_END.finditer(paragraph, 0, at):
-            start = end.end()
-        after = _SENTENCE_END.search(paragraph, at + len(wanted))
-        return paragraph[start : after.end() if after else len(paragraph)].strip()
-    return None
 
 
 # --- the rules -------------------------------------------------------------------------------------------------------
@@ -781,32 +735,69 @@ def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> lis
 class _Claim:
     subject: str
     frequency: str
-    sentence: str
-    line: _Line
+    sentence: str  # what the person sees: the whole sentence (≤ MAX_QUOTE_CHARS)
+    line: int  # the body line where the sentence starts
+    section: str | None
     negated: bool
     conditional: bool
 
 
 def _claims(doc: DocumentRecord) -> list[_Claim]:
+    """One claim per identifier of a prose sentence naming exactly one frequency. The sentence is the Markdown sentence
+    of `app.domain.sentences` — a soft wrap or a list item's continuation line does not cut it, an abbreviation's period
+    does not end it (DEF-M12-003/004) — so a negation or a condition anywhere in it governs the claim."""
     claims: list[_Claim] = []
-    for line in _prose(doc.body):
-        for sentence in split_sentences(line.text):
-            frequencies = {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(sentence)}
-            if len(frequencies) != 1:
-                continue  # none, or several in one sentence: no single claim to compare
-            subjects = {m.group(0) for m in _KEY_RE.finditer(sentence)}
-            for subject in sorted(subjects):
-                claims.append(
-                    _Claim(
-                        subject=subject,
-                        frequency=next(iter(frequencies)),
-                        sentence=sentence[:MAX_QUOTE_CHARS],
-                        line=line,
-                        negated=NEGATION_RE.search(sentence) is not None,
-                        conditional=CONDITIONAL_RE.search(sentence) is not None,
-                    )
+    sections = _section_map(doc)
+    for sentence in SentenceIndex(doc.body).sentences(PROSE_KINDS):
+        text = sentence.text
+        frequencies = {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(text)}
+        if len(frequencies) != 1:
+            continue  # none, or several in one sentence: no single claim to compare
+        subjects = sorted({m.group(0) for m in _KEY_RE.finditer(text)})
+        if not subjects:
+            continue
+        negated = NEGATION_RE.search(text) is not None
+        conditional = CONDITIONAL_RE.search(text) is not None
+        for subject in subjects:
+            claims.append(
+                _Claim(
+                    subject=subject,
+                    frequency=next(iter(frequencies)),
+                    sentence=text[:MAX_QUOTE_CHARS],
+                    line=sentence.line,
+                    section=sections.get(sentence.line),
+                    negated=negated,
+                    conditional=conditional,
                 )
+            )
     return claims
+
+
+class _ClaimIndex:
+    """The reviewed text's claims by subject (case-folded), in document order, with — per frequency — the first claim
+    WITHOUT a negation that names another frequency. Built in O(claims × frequencies)."""
+
+    def __init__(self, claims: list[_Claim]) -> None:
+        by_subject: dict[str, list[_Claim]] = {}
+        for claim in claims:
+            by_subject.setdefault(claim.subject.casefold(), []).append(claim)
+        self._frequencies = {s: {c.frequency for c in group} for s, group in by_subject.items()}
+        self._first_plain: dict[str, dict[str, _Claim | None]] = {
+            s: {
+                f: next((c for c in group if not c.negated and c.frequency != f), None) for f in _FREQUENCY_RU
+            }
+            for s, group in by_subject.items()
+        }
+
+    def __bool__(self) -> bool:
+        return bool(self._frequencies)
+
+    def differs(self, subject: str, frequency: str) -> bool:
+        """Some claim about `subject` names another frequency (negated or not)."""
+        return bool(self._frequencies.get(subject, set()) - {frequency})
+
+    def first_plain_other(self, subject: str, frequency: str) -> _Claim | None:
+        return self._first_plain.get(subject, {}).get(frequency)
 
 
 def _linked(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> list[DocumentRecord]:
@@ -825,8 +816,13 @@ def _frequency(
 ) -> tuple[list[QualityFinding], list[tuple[str, str]]]:
     """frequency_mismatch/1: the reviewed document and an explicitly linked APPROVED document each state a single
     frequency about the same key in one sentence, and the frequencies differ. Two exact quotes; a negation in either
-    sentence is no contradiction (counted, not shown); a conditional one is a hypothesis."""
-    mine = _claims(doc)
+    sentence is no contradiction (counted, not shown); a conditional one is a hypothesis.
+
+    For each claim of a linked document (in order) the finding is the FIRST claim of the reviewed text about the same
+    subject with another frequency and no negation — the same pair a pairwise loop over both lists finds, answered from
+    an index by subject in constant time (DEF-M12-018: many identifiers per sentence made the pairwise loop quadratic).
+    """
+    mine = _ClaimIndex(_claims(doc))
     if not mine:
         return [], []
     found: list[QualityFinding] = []
@@ -836,53 +832,49 @@ def _frequency(
         if other.status not in EVIDENCE_STATUSES:
             continue
         for theirs in _claims(other):
-            for claim in mine:
-                if (
-                    claim.subject.casefold() != theirs.subject.casefold()
-                    or claim.frequency == theirs.frequency
-                ):
-                    continue
-                key = (other.id, claim.subject.casefold())
-                if key in seen:
-                    continue
-                if claim.negated or theirs.negated:
-                    suppressed.add(key)  # a later plain mismatch about the same subject is still reported
-                    continue
-                seen.add(key)
-                hypothesis = claim.conditional or theirs.conditional
-                statement = (
-                    f"Периодичность для {claim.subject} расходится: здесь — «{_FREQUENCY_RU[claim.frequency]}», "
-                    f"в документе {other.id} «{other.title}» — «{_FREQUENCY_RU[theirs.frequency]}»."
+            subject = theirs.subject.casefold()
+            key = (other.id, subject)
+            if key in seen or not mine.differs(subject, theirs.frequency):
+                continue
+            claim = None if theirs.negated else mine.first_plain_other(subject, theirs.frequency)
+            if claim is None:
+                suppressed.add(key)  # only negated mismatches so far; a later plain one is still reported
+                continue
+            seen.add(key)
+            hypothesis = claim.conditional or theirs.conditional
+            statement = (
+                f"Периодичность для {claim.subject} расходится: здесь — «{_FREQUENCY_RU[claim.frequency]}», "
+                f"в документе {other.id} «{other.title}» — «{_FREQUENCY_RU[theirs.frequency]}»."
+            )
+            if hypothesis:
+                statement = "Гипотеза (условная формулировка, не установленный факт). " + statement
+            found.append(
+                _finding(
+                    category="possible_contradiction",
+                    severity="suggestion" if hypothesis else "warning",
+                    origin="rules",
+                    rule="frequency_mismatch/1",
+                    code="frequency_mismatch",
+                    hypothesis=hypothesis,
+                    statement=statement,
+                    evidence=[
+                        _evidence(
+                            doc,
+                            quote=claim.sentence,
+                            section=claim.section,
+                            line=claim.line,
+                            verified_quote=True,
+                        ),
+                        _evidence(
+                            other,
+                            quote=theirs.sentence,
+                            section=theirs.section,
+                            line=theirs.line,
+                            verified_quote=True,
+                        ),
+                    ],
                 )
-                if hypothesis:
-                    statement = "Гипотеза (условная формулировка, не установленный факт). " + statement
-                found.append(
-                    _finding(
-                        category="possible_contradiction",
-                        severity="suggestion" if hypothesis else "warning",
-                        origin="rules",
-                        rule="frequency_mismatch/1",
-                        code="frequency_mismatch",
-                        hypothesis=hypothesis,
-                        statement=statement,
-                        evidence=[
-                            _evidence(
-                                doc,
-                                quote=claim.sentence,
-                                section=claim.line.section,
-                                line=claim.line.number,
-                                verified_quote=True,
-                            ),
-                            _evidence(
-                                other,
-                                quote=theirs.sentence,
-                                section=theirs.line.section,
-                                line=theirs.line.number,
-                                verified_quote=True,
-                            ),
-                        ],
-                    )
-                )
+            )
     return found[: MAX_PER_RULE + 1], sorted(suppressed - seen)
 
 
@@ -892,9 +884,11 @@ def _frequency(
 def _verify(
     replies: list[ReplyFinding], reviewed: DocumentRecord, context: list[DocumentRecord]
 ) -> tuple[list[QualityFinding], Counter[str]]:
-    """Every quote is located verbatim in the document it names (one of those the model was given); what cannot be
-    grounded is dropped and counted. Nothing the model says is a fact."""
+    """Every quote is located verbatim in the document it names (one of those the model was given), inside one block of
+    its body; what cannot be grounded is dropped and counted. The sentence around a quote comes from the same segmenter
+    as the rules' (`app.domain.sentences`, DEF-M12-003/004). Nothing the model says is a fact."""
     by_id = {d.id.lower(): d for d in context}
+    indexes: dict[str, tuple[SentenceIndex, dict[int, str | None]]] = {}  # built once per document
     read = [d.id for d in context if d.id.lower() != reviewed.id.lower()]
     rejected: Counter[str] = Counter()
     found: list[QualityFinding] = []
@@ -912,17 +906,21 @@ def _verify(
             if doc is None:
                 reasons.add("unknown_source")
                 continue
-            place = _locate(doc.body, quote.quote)
-            if place is None:
+            if doc.id not in indexes:
+                indexes[doc.id] = (SentenceIndex(doc.body), _section_map(doc))
+            index, sections = indexes[doc.id]
+            place = index.locate(quote.quote) if len(normalize(quote.quote)) >= MIN_QUOTE_CHARS else None
+            if place is None or len(place.quote) < MIN_QUOTE_CHARS:
                 reasons.add("quote_not_found")
                 continue
-            sentence = _sentence_around(doc.body, quote.quote) or _norm(quote.quote)
-            # the person sees the whole sentence (verbatim from the same revision) unless it is too long to show
-            text = sentence if len(sentence) <= MAX_QUOTE_CHARS else _norm(quote.quote)[:MAX_QUOTE_CHARS]
+            sentence = place.sentence.text
+            # the person sees the whole sentence (from the same revision) unless it is too long to show
+            text = sentence if len(sentence) <= MAX_QUOTE_CHARS else place.quote[:MAX_QUOTE_CHARS]
             if any(e.document_id == doc.id and e.quote == text for e in evidence):
                 continue
+            line = place.sentence.line
             evidence.append(
-                _evidence(doc, quote=text, section=place.section, line=place.number, verified_quote=True)
+                _evidence(doc, quote=text, section=sections.get(line), line=line, verified_quote=True)
             )
             sentences.append(sentence)
         if reply.category == "unclear_definition":
@@ -1231,7 +1229,8 @@ class QualityReviewService:
                         "Модель не ответила или ответила не по формату — показана проверка по правилам."
                     )
                 else:
-                    ai_findings, rejected = _verify(parsed, record, context)
+                    # locating quotes is pure CPU over immutable records: off the event loop, like the rules
+                    ai_findings, rejected = await asyncio.to_thread(_verify, parsed, record, context)
                     known = {
                         (f.category, tuple((e.document_id, e.quote) for e in f.evidence)) for f in findings
                     }

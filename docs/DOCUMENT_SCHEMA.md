@@ -64,7 +64,10 @@ Rules (`app/domain/importance.py` is the one place of the values, names and expl
 - Absent (or `importance: null`) is «Не определён» and is never replaced by a default level. The application writes
   `importance:` only when a level is set — never `importance: null`.
 - A change of an existing file touches only that line (`set_importance`: replace / insert after `status:` / remove),
-  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept.
+  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept —
+  comments, quoting, line endings (LF / CRLF / mixed) and a BOM included. The key is found by the YAML parser (a quoted
+  `"importance":` key too); a layout where the line cannot be changed alone (e.g. a one-line `{…}` front matter) is
+  refused with `422 importance_layout_unsupported`, never re-serialised.
   Re-saving a draft, applying a template, syncing and reopening keep the field.
 - A NEW document needs a level before «Готово к ревью» / the GitLab submission (`422 importance_required`); saving a
   draft without one is allowed. An edit of an existing document that never had a level is never blocked.
@@ -116,6 +119,11 @@ document error. Details: `docs/ENTITY_GRAPH.md`.
 
 ## 4. Checks
 - YAML parses; known fields validated and unknown fields handled explicitly.
+  The frontmatter loader is strict: at most 16 KB, no aliases/anchors, no duplicate keys, nesting of at most 32
+  levels. A value YAML cannot build (an impossible date such as `2026-02-30`) or a too-deep block is the same error
+  `frontmatter_invalid_yaml` as a syntax error: the file becomes a load issue of its own, the rest of the catalog,
+  search and start-up keep working, and a draft with such content is saved with the error and cannot be sent to
+  review (PRE-01).
 - Stable unique IDs, correct links/relations, headings, nonempty meaningful body.
 - Approved documents require owner, meaningful source provenance when they claim external requirements, and recent human review as policy determines.
 - Cross-references must resolve or be labeled external. Do not pretend all Confluence source pages are downloadable.
