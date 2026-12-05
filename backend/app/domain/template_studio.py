@@ -22,6 +22,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.headings import line_heading
 from app.domain.models import DocType
 from app.domain.schema import is_valid_document_id
 from app.domain.templates import (
@@ -29,6 +30,7 @@ from app.domain.templates import (
     MAX_TEMPLATE_BYTES,
     METADATA_FIELDS,
     PLACEHOLDER,
+    SECTION_LEVELS,
     TEMPLATE_ID_RE,
     DocumentTemplate,
     TemplateError,
@@ -43,7 +45,6 @@ MAX_SECTIONS = 40
 MAX_FRONTMATTER_BYTES = 16 * 1024  # app/domain/schema.py: a larger YAML header is refused by the parser
 VersionStatus = Literal["active", "deprecated", "archived"]
 
-_SECTION_LINE = re.compile(r"^##\s+(.+?)\s*$")  # one line of templates._HEADING_RE
 _H1_LINE = re.compile(r"^#\s+\S")
 _HINT_LINE = re.compile(rf"^> {PLACEHOLDER}:\s?(.*)$")
 _BARE_PLACEHOLDER = re.compile(rf"^> {PLACEHOLDER}:?\s*$")
@@ -123,11 +124,11 @@ def parse_body(body: str) -> tuple[list[SectionSpec], list[str]]:
     title: str | None = None
     current: list[str] = []
     for line in lines:
-        match = _SECTION_LINE.match(line)
+        match = line_heading(line, SECTION_LEVELS)  # one line of the template validation, linear (PRE-02)
         if match:
             if title is not None:
                 sections.append(_section(title, current))
-            title, current = match.group(1), []
+            title, current = match.raw, []
         elif title is None:
             if line.strip():
                 preamble.append(line)
@@ -390,7 +391,7 @@ def validate_spec(
         else:
             seen[key] = index
         for line in section.content.splitlines():
-            if _SECTION_LINE.match(line) or _H1_LINE.match(line):
+            if line_heading(line, SECTION_LEVELS) or _H1_LINE.match(line):
                 error(
                     f"{where}.content",
                     "section_content_heading",
