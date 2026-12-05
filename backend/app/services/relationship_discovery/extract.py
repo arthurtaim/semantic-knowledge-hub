@@ -43,6 +43,7 @@ from app.domain.entities import (
     predicate_allows,
 )
 from app.domain.headings import atx_headings
+from app.domain.linear_scan import Scanner, SkipScan
 from app.services.entity_graph import EntityGraph
 from app.services.relationship_discovery.offload import run_off_loop
 
@@ -112,6 +113,11 @@ _CUES: tuple[tuple[EntityPredicate, re.Pattern[str]], ...] = (
 # A grammar word is a whole word, never a segment of a hyphenated name (RULE-NOT-NULL-ID, INT-YET-FEED): DEF-28. Names
 # are also masked before these patterns run (`_masked`), so a registered name such as «Not Null Check» is never grammar.
 _B, _E = r"(?<![\w-])", r"(?![\w-])"
+# PRE-02 (round 5): spaces and an optional comma between a frame word and «that» / «что» are read ONCE (`\s*+`, `\s++`).
+# The old `\s*,?\s*` tried every split of a run of spaces between its two `\s*` — and `\s*(?:о\s+том)?\s*,?\s*` in
+# CLAIM_FRAME_RE every split between three: «…, ошибочно» + 16 000 spaces held the GIL for 27 s on every draft check
+# that reads relations (M8 import, quality review, impact). What follows each run is a letter or a comma, never a space,
+# so a possessive run accepts exactly the same texts with the same spans (differential tests).
 NEGATION_RE = re.compile(
     r"(?i)("
     # «not only / just / merely», «не только» add, they do not deny
@@ -126,12 +132,12 @@ NEGATION_RE = re.compile(
     # «neither … nor …» (DEF-29)
     rf"{_B}(?:neither|nor){_E}|"
     # a refuting frame before the claim: «It is false / wrong / a myth that …», «It is wrong to say that …» (DEF-29)
-    rf"{_B}(?:false|wrong|incorrect|untrue|mistaken|inaccurate|a\s+myth|a\s+misconception)\s*,?\s+that{_E}|"
+    rf"{_B}(?:false|wrong|incorrect|untrue|mistaken|inaccurate|a\s+myth|a\s+misconception)(?:\s*+,)?\s++that{_E}|"
     rf"{_B}(?:false|wrong|incorrect|untrue|mistaken|inaccurate)\s+to\s+(?:say|claim|state|assume|think|believe|suggest){_E}|"
     rf"{_B}не{_E}(?!\s+только{_E})|{_B}нет{_E}|{_B}никогда{_E}|{_B}неверно{_E}|{_B}неправда{_E}|"
     # «Ошибочно считать, что …», «Неправильно, что …», «Это миф, что …» (DEF-29)
-    rf"{_B}(?:ошибочно|неправильно|ложно)\s*,?\s*(?:считать|полагать|утверждать|думать|говорить|писать|что){_E}|"
-    rf"{_B}миф\w*\s*,?\s*(?:что|будто){_E}"
+    rf"{_B}(?:ошибочно|неправильно|ложно)\s*+(?:,\s*+)?(?:считать|полагать|утверждать|думать|говорить|писать|что){_E}|"
+    rf"{_B}миф\w*\s*+(?:,\s*+)?(?:что|будто){_E}"
     r")"
 )
 _REFUTED = (
@@ -151,16 +157,35 @@ CLAIM_FRAME_RE = re.compile(
     r"(?i)(?:^\s*that(?!\w)|"
     rf"{_B}(?:the\s+|a\s+|this\s+)?(?:claim|statement|assumption|belief|idea|notion|assertion|suggestion|report|rumou?r)s?\s+that{_E}|"
     rf"{_B}(?:утверждени\w*|мнени\w*|предположени\w*|представлени\w*|тезис\w*|заявлени\w*|верси[яюи]|слух\w*)"
-    rf"\s*(?:о\s+том)?\s*,?\s*(?:что|будто){_E})"
+    rf"\s*+(?:о\s++том\s*+)?(?:,\s*+)?(?:что|будто){_E})"
 )
-FRAME_REFUTED_RE = re.compile(
+_FRAME_VERB = r"(?:is|are|was|were|been|be|proved|proven|seems|appears)"
+_FRAME_QUALIFIER = r"(?:to\s+be|entirely|completely|clearly|simply|also)"
+_FRAME_REFUTED_PATTERN = re.compile(
     r"(?i)("
-    rf"{_B}(?:is|are|was|were|been|be|proved|proven|seems|appears)\s+(?:(?:to\s+be|entirely|completely|clearly|simply|also)\s+)*"
+    rf"{_B}{_FRAME_VERB}\s+(?:{_FRAME_QUALIFIER}\s+)*"
     r"(?:wrong|incorrect|false|untrue|mistaken|inaccurate|refuted|disproved|disproven|unfounded|baseless|not\s+true|not\s+correct)"
     rf"{_E}|"
     rf"{_B}(?:ошибочн\w*|неверн\w*|неправильн\w*|ложн\w*|неправда|не\s+соответству\w*|не\s+подтвер\w*|опроверг\w*){_E}"
     r")"
 )
+# PRE-02 (round 5): «is to be to be to be …» made `re` start at the «be» of every «to be», read all the qualifiers after
+# it and fail at the end: O(n²) (64 000 characters → 7.8 s). When an attempt at an English verb fails, so does every
+# start inside its chain of qualifiers: the only verb that can start there is the «be» of a «to be», and from it the chain
+# runs to the same end and meets the same word — and no qualifier begins like a refuting word, so a shorter chain never
+# helps. `SkipScan` jumps to the end of that chain (Russian words cannot start inside an English chain).
+_FRAME_START_RE = re.compile(
+    rf"(?i){_B}(?:{_FRAME_VERB}|ошибочн|неверн|неправильн|ложн|неправда|не|опроверг)"
+)
+_FRAME_CHAIN_RE = re.compile(rf"(?i){_FRAME_VERB}\s++(?:{_FRAME_QUALIFIER}\s++)*+")
+
+
+def _frame_chain_end(text: str, at: int) -> int:
+    chain = _FRAME_CHAIN_RE.match(text, at)
+    return chain.end() if chain else at + 1
+
+
+FRAME_REFUTED_RE = SkipScan(_FRAME_REFUTED_PATTERN, start=_FRAME_START_RE, reach=_frame_chain_end)
 # A contrast starts a new clause: «X writes into A but does not write into B» — the negation belongs to B only.
 CONTRAST_RE = re.compile(
     r"(?i)(;|(?<!\w)(?:but|however|whereas|while|though|although|yet|но|однако|а|зато|тогда как)(?!\w))"
@@ -223,7 +248,7 @@ MAX_QUOTE = 500  # a declaration quote (domain/entities.py MAX_QUOTE_CHARS)
 class _Spans:
     """Non-overlapping matches of one pattern in one text, in order (bisect queries instead of rescanning per pair)."""
 
-    def __init__(self, pattern: re.Pattern[str], text: str) -> None:
+    def __init__(self, pattern: Scanner, text: str) -> None:
         found = [(m.start(), m.end()) for m in pattern.finditer(text)]
         self.starts = [a for a, _ in found]
         self.ends = [b for _, b in found]
