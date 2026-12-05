@@ -3,8 +3,9 @@ what replaced it, and the merge request that approved its current revision — f
 
 Evidence, and nothing else:
 - the merge request of a revision: the strict R-7 match `ProposalService.merged_approvals` (exactly one merged draft
-  recorded exactly this revision, the text at that revision is exactly the draft's text, the reader may read the
-  draft). No similar commit, no title, no second guess; GitLab's merger is not stored and is never named;
+  has a claim on exactly this revision and it is that draft's merged revision — a commit GitLab itself showed as part
+  of its MR, DEF-M12-001 —, the text at that revision is exactly the draft's text, the reader may read the draft). No
+  similar commit, no equal text alone, no title, no second guess; GitLab's merger is not stored and is never named;
 - a replacement: an explicit typed relations: supersedes declared by a person in a document — never `related_ids`,
   a WikiLink or a title (they are `references`);
 - a decision: a visible document of type `decision` linked to this one by a declared link (either direction).
@@ -29,8 +30,8 @@ from app.services.proposals import MergedApproval, ProposalService
 DECISION_ALGORITHM = "decision_history/1"
 NOT_VERIFIED = "Для этой ревизии не удалось подтвердить связь с MR."
 VERIFIED = (
-    "Текст этой ревизии в точности совпадает с текстом предложения, слитого через этот MR. Это не значит, что "
-    "каждую строку документа написал автор предложения."
+    "GitLab подтверждает, что эта ревизия получена через этот MR, и её текст в точности совпадает с текстом "
+    "предложения. Это не значит, что каждую строку документа написал автор предложения."
 )
 NOTE_LINK_IS_NOT_SUPERSEDES = (
     "Ссылка (WikiLink, related_ids) не доказывает, что одно решение заменяет другое: замена — только явное "

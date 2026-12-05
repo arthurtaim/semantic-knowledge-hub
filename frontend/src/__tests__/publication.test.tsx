@@ -417,7 +417,7 @@ describe("Publication job page", () => {
 describe("Proposal after merge", () => {
   const ID = "a".repeat(32);
 
-  it("says the document changed after the merge and attributes no revision (G-3b)", async () => {
+  it("says the current revision is not attributed to the merged proposal (G-3b, DEF-M12-001)", async () => {
     mockApi([
       {
         path: `/api/drafts/${ID}`,
@@ -433,8 +433,12 @@ describe("Proposal after merge", () => {
       { path: "/api/publications/jobs?document_id=SEM-INT-ARIS-001", body: { items: [], total: 0 } },
     ]);
     renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> });
-    expect(await screen.findByText("Изменение принято в GitLab; после merge документ изменился ещё раз.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Изменение принято в GitLab, но текущая ревизия документа этому предложению не приписана."),
+    ).toBeInTheDocument();
     expect(screen.getByText(/не приписывает этому предложению текущую ревизию/)).toBeInTheDocument();
+    // equal text is no proof: the reason names both the other text and the missing GitLab evidence
+    expect(screen.getByText(/GitLab не подтвердил, что она получена через этот MR/)).toBeInTheDocument();
     expect(screen.queryByText(/больше не найден в базе знаний/)).toBeNull();
     expect(screen.queryByText(/база знаний ещё не синхронизирована/)).toBeNull();
   });
