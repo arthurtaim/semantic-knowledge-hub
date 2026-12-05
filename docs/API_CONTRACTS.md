@@ -1163,7 +1163,8 @@ bound, refused before parsing), `503 feature_disabled`. Nothing is written.
 
 Additive. `QUALITY_REVIEW_ENABLED=false` answers `503 feature_disabled` on every route; all routes need `read_knowledge`.
 No route writes a document, a proposal, a status or GitLab; a review and its decisions are stored per reader in
-`app_state.sqlite3` (tables `quality_reviews`, `quality_finding_decisions`, the last 20 reviews per reader and target).
+`app_state.sqlite3` (tables `quality_reviews`, `quality_finding_decisions`, the last 20 reviews per reader and target;
+created only while the feature is enabled — DEF-M12-016).
 
 - **`GET /api/documents/{id}/quality-review`** → `QualityReviewState`; **`POST`** with `QualityReviewRun` →
   `QualityReview` (`409 quality_review_stale_revision`, `details {current_revision, base_revision}`, when
