@@ -22,6 +22,10 @@ export const MAX_TEXT_CHARS = 1000;
 export const MAX_BLOCK_BYTES = 64 * 1024;
 /** Arrays / objects inside one another (a valid table needs 5); checked before parsing, as the server does. */
 export const MAX_NESTING = 8;
+/** A value from the block shown in a message: at most this many code points (a cut one ends with «…»). */
+export const ECHO_CHARS = 40;
+/** A whole validator message. */
+export const MAX_MESSAGE_CHARS = 600;
 
 export type CellAlign = "left" | "center" | "right";
 const ALIGNS: readonly CellAlign[] = ["left", "center", "right"];
@@ -51,12 +55,28 @@ export interface StructuredTable {
 export type ParseResult = { ok: true; table: StructuredTable } | { ok: false; code: string; message: string };
 export type OperationResult = { ok: true; table: StructuredTable } | { ok: false; code: string; message: string };
 
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** At most `limit` code points; a cut text ends with «…» (as the server's `_clip`). */
+function clip(text: string, limit: number): string {
+  const points = Array.from(text);
+  return points.length <= limit ? text : points.slice(0, limit - 1).join("") + "…";
+}
+
+/** The server's last guard of a message: a lone surrogate as the escape `\udXXX`, the length bounded. */
+function safeMessage(message: string): string {
+  return clip(
+    message.replace(LONE_SURROGATE_RE, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`),
+    MAX_MESSAGE_CHARS,
+  );
+}
+
 class Problem extends Error {
   constructor(
     readonly code: string,
     message: string,
   ) {
-    super(message);
+    super(safeMessage(message));
   }
 }
 
@@ -91,8 +111,14 @@ function isInt(value: unknown, low: number, high: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
 }
 
+/** A value from the block, for a message: its JSON (a lone surrogate escaped), cut to ECHO_CHARS code points. */
 function shown(value: unknown): string {
-  return (JSON.stringify(value) ?? String(value)).slice(0, 40);
+  return clip(JSON.stringify(value) ?? String(value), ECHO_CHARS);
+}
+
+/** A key from the block, for a message («…» around it): JSON-escaped without the quotes, cut to ECHO_CHARS. */
+function shownKey(key: string): string {
+  return clip(JSON.stringify(key).slice(1, -1), ECHO_CHARS);
 }
 
 /**
@@ -114,7 +140,7 @@ function strictJsonProblem(text: string): string | null {
       const top = objects[objects.length - 1];
       if (text[k] === ":" && top) {
         const key = JSON.parse(raw) as string;
-        if (top.has(key)) return `поле «${key}» повторяется в одном объекте`;
+        if (top.has(key)) return `поле «${shownKey(key)}» повторяется в одном объекте`;
         top.add(key);
       }
       continue;
@@ -155,7 +181,7 @@ function readCell(raw: unknown, where: string, rows: number, columns: number, pa
     if (parent && key === "merged_from") {
       fail("merged_from", `${where}: вложенный merged_from недопустим — исходные ячейки хранятся одним уровнем.`);
     }
-    fail("unknown_field", `${where}: неизвестное поле «${key}».`);
+    fail("unknown_field", `${where}: неизвестное поле «${shownKey(key)}».`);
   }
   for (const key of CELL_REQUIRED) {
     if (!(key in raw)) fail("missing_field", `${where}: нет обязательного поля «${key}».`);
@@ -250,7 +276,7 @@ function parseOrThrow(source: string): StructuredTable {
   if (strict) fail("json", `блок не является корректным JSON: ${strict}.`);
   if (!isObject(data)) fail("schema", "блок должен содержать один JSON-объект таблицы.");
   for (const key of Object.keys(data).filter((k) => !TOP_KEYS.includes(k)).sort()) {
-    fail("unknown_field", `неизвестное поле «${key}» — допустимы schema, rows, columns, cells.`);
+    fail("unknown_field", `неизвестное поле «${shownKey(key)}» — допустимы schema, rows, columns, cells.`);
   }
   for (const key of TOP_KEYS) {
     if (!(key in data)) fail("missing_field", `нет обязательного поля «${key}».`);

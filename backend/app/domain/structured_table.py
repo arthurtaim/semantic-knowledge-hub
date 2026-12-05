@@ -41,6 +41,9 @@ MAX_BLOCK_BYTES = 64 * 1024  # the JSON content of one block, UTF-8
 # arrays / objects inside one another; a valid table needs 5 (table → cells → cell → merged_from → cell). Checked BEFORE
 # the JSON is decoded: a deeply nested block must be one block's error, never a RecursionError that breaks the snapshot
 MAX_NESTING = 8
+# a value from the block shown in a message: at most this many code points (a cut one ends with «…»), DEF-M12-021
+ECHO_CHARS = 40
+MAX_MESSAGE_CHARS = 600  # a whole validator / operation message
 
 Align = Literal["left", "center", "right"]
 ALIGNS: tuple[Align, ...] = ("left", "center", "right")
@@ -54,22 +57,41 @@ _CELL_OPTIONAL = ("header", "align", "merged_from")
 _ORIGINAL_OPTIONAL = ("header", "align")
 
 
+def _escape_surrogates(text: str) -> str:
+    """A lone UTF-16 surrogate (a `\\ud800` escape in the block's JSON decodes to one) as the JSON escape `\\udXXX`:
+    UTF-8 cannot encode it, so echoed raw it broke every JSON response, nh3 and SQLite (DEF-M12-002)."""
+    return _SURROGATE_RE.sub(lambda m: f"\\u{ord(m.group(0)):04x}", text)
+
+
+def _clip(text: str, limit: int) -> str:
+    """At most `limit` code points; a cut text ends with «…» (DEF-M12-021)."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _safe_message(message: str) -> str:
+    """The last guard of every message of this module: no raw surrogate, bounded — whatever a caller echoed."""
+    return _clip(_escape_surrogates(message), MAX_MESSAGE_CHARS)
+
+
 class StructuredTableError(ValueError):
-    """An invalid block: `code` is stable (shared with the frontend), `message` explains it in Russian."""
+    """An invalid block: `code` is stable (shared with the frontend), `message` explains it in Russian. The message
+    never carries a raw lone surrogate and never exceeds MAX_MESSAGE_CHARS (it reaches JSON, HTML and SQLite)."""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
+        safe = _safe_message(message)
+        super().__init__(safe)
         self.code = code
-        self.message = message
+        self.message = safe
 
 
 class TableOperationError(ValueError):
     """A merge / unmerge that cannot be done on this table (the editor disables the button and shows `message`)."""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
+        safe = _safe_message(message)
+        super().__init__(safe)
         self.code = code
-        self.message = message
+        self.message = safe
 
 
 @dataclass(frozen=True)
@@ -108,7 +130,7 @@ def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError(f"поле «{key}» повторяется в одном объекте")
+            raise ValueError(f"поле «{_key(key)}» повторяется в одном объекте")
         result[key] = value
     return result
 
@@ -125,8 +147,20 @@ def _is_int(value: Any, low: int, high: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
 
+def _json_text(value: Any) -> str:
+    """JSON of a decoded value as the frontend's `JSON.stringify` writes it: compact, non-ASCII as is, control
+    characters and lone surrogates escaped (a value of a valid block never holds a lone surrogate — always an error)."""
+    return _escape_surrogates(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
 def _shown(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)[:40]
+    """A value from the block, for a message: its JSON, escaped and cut to ECHO_CHARS code points."""
+    return _clip(_json_text(value), ECHO_CHARS)
+
+
+def _key(key: str) -> str:
+    """A key from the block, for a message («…» around it): JSON-escaped without the quotes, cut to ECHO_CHARS."""
+    return _clip(_json_text(key)[1:-1], ECHO_CHARS)
 
 
 def _cell(
@@ -142,7 +176,7 @@ def _cell(
                 "merged_from",
                 f"{where}: вложенный merged_from недопустим — исходные ячейки хранятся одним уровнем.",
             )
-        _fail("unknown_field", f"{where}: неизвестное поле «{key}».")
+        _fail("unknown_field", f"{where}: неизвестное поле «{_key(key)}».")
     for key in _CELL_REQUIRED:
         if key not in raw:
             _fail("missing_field", f"{where}: нет обязательного поля «{key}».")
@@ -272,7 +306,7 @@ def parse_table(source: str) -> StructuredTable:
     if not isinstance(data, dict):
         _fail("schema", "блок должен содержать один JSON-объект таблицы.")
     for key in sorted(k for k in data if k not in _TOP_KEYS):
-        _fail("unknown_field", f"неизвестное поле «{key}» — допустимы schema, rows, columns, cells.")
+        _fail("unknown_field", f"неизвестное поле «{_key(key)}» — допустимы schema, rows, columns, cells.")
     for key in _TOP_KEYS:
         if key not in data:
             _fail("missing_field", f"нет обязательного поля «{key}».")

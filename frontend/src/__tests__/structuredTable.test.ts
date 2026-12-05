@@ -43,7 +43,7 @@ interface Step {
 interface Vectors {
   limits: Record<string, number>;
   valid: { name: string; source: string; canonical: string }[];
-  invalid: { name: string; source: string; code: string }[];
+  invalid: { name: string; source: string; code: string; message?: string }[];
   operations: { name: string; source: string; steps: Step[]; result?: string; error?: string }[];
 }
 const vectors = JSON.parse(vectorsSource) as Vectors;
@@ -78,6 +78,8 @@ describe("skh-table/1: the shared vectors", () => {
     if (result.ok) return;
     expect(result.code).toBe(c.code);
     expect(result.message).toMatch(/[а-я]/i);
+    // DEF-M12-002/021: an echoed value is escaped and cut exactly as on the server
+    if (c.message !== undefined) expect(result.message).toBe(c.message);
   });
 
   it.each(vectors.operations.map((c) => [c.name, c] as const))("operation %s", (_, c) => {

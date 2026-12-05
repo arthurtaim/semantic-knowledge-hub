@@ -77,6 +77,9 @@ def test_invalid_vectors_are_rejected_with_their_code_and_a_russian_message(case
         parse_table(case["source"])
     assert caught.value.code == case["code"]
     assert any("а" <= ch <= "я" for ch in caught.value.message.lower())  # a message for people, in Russian
+    # DEF-M12-002/021: an echoed value is escaped and cut the same way in both languages
+    if "message" in case:
+        assert caught.value.message == case["message"]
 
 
 def _apply(table: StructuredTable, step: dict[str, Any]) -> StructuredTable:

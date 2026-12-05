@@ -204,6 +204,54 @@
    "code": "text"
   },
   {
+   "name": "surrogate_in_schema_echoed_escaped",
+   "source": "{\"schema\":\"\\ud800\",\"rows\":1,\"columns\":1,\"cells\":[]}",
+   "code": "schema",
+   "message": "поле «schema» должно быть «skh-table/1» (сейчас \"\\ud800\")."
+  },
+  {
+   "name": "surrogate_in_unknown_key_echoed_escaped",
+   "source": "{\"\\udfff\":1,\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[]}",
+   "code": "unknown_field",
+   "message": "неизвестное поле «\\udfff» — допустимы schema, rows, columns, cells."
+  },
+  {
+   "name": "surrogate_in_duplicate_key_echoed_escaped",
+   "source": "{\"\\ud800\":1,\"\\ud800\":2}",
+   "code": "json",
+   "message": "блок не является корректным JSON: поле «\\ud800» повторяется в одном объекте."
+  },
+  {
+   "name": "surrogate_in_id_echoed_escaped",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"\\ud800\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\"}]}",
+   "code": "id",
+   "message": "ячейка № 1: id — строка из латинских букв, цифр, «-» и «_» до 32 символов (сейчас \"\\ud800\")."
+  },
+  {
+   "name": "surrogate_in_align_echoed_escaped",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"text\":\"x\",\"align\":\"\\ud800\"}]}",
+   "code": "align",
+   "message": "ячейка «a»: align — left, center или right (сейчас \"\\ud800\")."
+  },
+  {
+   "name": "long_unknown_key_echo_is_cut",
+   "source": "{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":1}",
+   "code": "unknown_field",
+   "message": "неизвестное поле «kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk…» — допустимы schema, rows, columns, cells."
+  },
+  {
+   "name": "long_value_echo_is_cut_on_code_points",
+   "source": "{\"schema\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"rows\":1,\"columns\":1,\"cells\":[]}",
+   "code": "schema",
+   "message": "поле «schema» должно быть «skh-table/1» (сейчас \"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…)."
+  },
+  {
+   "name": "list_value_echo_is_compact_json",
+   "source": "{\"schema\":\"skh-table/1\",\"rows\":[1, 2],\"columns\":1,\"cells\":[]}",
+   "code": "size",
+   "message": "поле «rows» — целое число от 1 до 200 (сейчас [1,2])."
+  },
+  {
    "name": "header_not_bool",
    "source": "{\"schema\":\"skh-table/1\",\"rows\":1,\"columns\":1,\"cells\":[{\"id\":\"a\",\"r\":0,\"c\":0,\"rowspan\":1,\"colspan\":1,\"header\":1,\"text\":\"x\"}]}",
    "code": "header"
