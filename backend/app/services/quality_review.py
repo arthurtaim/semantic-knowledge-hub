@@ -46,8 +46,9 @@ from app.adapters.ai.base import QualityReviewDocument, QualityReviewRequest
 from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse_reply
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
+from app.domain.headings import atx_heading
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, UserContext
-from app.domain.sentences import FENCE_RE, HEADING_RE, PROSE_KINDS, SentenceIndex, normalize, table_blocks
+from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize, table_blocks
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import PLACEHOLDER, missing_sections
 from app.errors import ApiError
@@ -145,7 +146,6 @@ CONDITIONAL_RE = re.compile(
     r"предлага\w*|бы|ли|may|might|could|if|unless|whether|planned|proposed)(?![\w-])"
 )
 # the same block syntax as the sentence segmenter, so a section and a sentence agree on what is a heading or code
-_HEADING_RE = HEADING_RE
 _FENCE_RE = FENCE_RE
 
 
@@ -489,8 +489,8 @@ def _lines(body: str) -> list[_Line]:
             fenced = not fenced
             out.append(_Line(number, "", section))
             continue
-        if not fenced and (heading := _HEADING_RE.match(text)):
-            section = heading.group(2).strip()
+        if not fenced and (heading := atx_heading(text)):  # linear (RA3-01)
+            section = heading.text
         out.append(_Line(number, "" if fenced else text, section))
     return out
 
@@ -588,18 +588,18 @@ def _sections(doc: DocumentRecord, templates: TemplateRegistry, notes: list[str]
             lines = _lines(doc.body)
             raw = doc.body.splitlines()  # a code block counts as content: `_lines` blanks fenced lines
             for index, line in enumerate(lines):
-                heading = _HEADING_RE.match(line.text)
-                if not heading or heading.group(2).strip().casefold() not in required:
+                heading = atx_heading(line.text)
+                if not heading or heading.text.casefold() not in required:
                     continue
-                level = len(heading.group(1))
+                level = heading.level
                 rest: list[str] = []
                 for after in lines[index + 1 :]:
-                    sub = _HEADING_RE.match(after.text)
-                    if sub and len(sub.group(1)) <= level:
+                    sub = atx_heading(after.text)
+                    if sub and sub.level <= level:
                         break  # the next section; a deeper heading is part of this one
                     rest.append(raw[after.number - 1])
                 if not any(text.strip() for text in rest):
-                    name = heading.group(2).strip()
+                    name = heading.text
                     found.append(
                         _finding(
                             category="incomplete_section",

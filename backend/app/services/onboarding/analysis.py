@@ -37,7 +37,7 @@ from app.services.onboarding.ingest import IncomingFile
 from app.services.onboarding.parsing import Parsed, parse_file
 from app.services.onboarding.workers import AnalysisTimeout, WorkerPool, check
 from app.services.proposals import compute_diff
-from app.services.retrieval import ID_CANDIDATE_RE
+from app.services.retrieval import ID_CANDIDATE_RE, id_candidates
 
 PREVIEW_CHARS = 20_000
 DIFF_LINES = 400
@@ -714,8 +714,7 @@ def _links(
             evidence=Evidence(file=item.path, line=link.line, snippet=_snippet(link.excerpt)),
         ).model_dump()
     for lineno, line in enumerate(body.split("\n"), start=1):
-        for match in ID_CANDIDATE_RE.finditer(line):
-            target = match.group(0)
+        for target in id_candidates(line):
             if snapshot.get(target) is not None or target in batch_ids:
                 add("mention", target, lineno, line)
     for f in a.get("fields") or []:
