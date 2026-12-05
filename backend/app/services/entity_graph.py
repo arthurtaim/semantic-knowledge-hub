@@ -36,6 +36,7 @@ from app.domain.entities import (
     whole_quote_span,
 )
 from app.domain.headings import atx_headings
+from app.domain.linear_scan import Scanner
 from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.errors import ApiError
 from app.services.graph import ReaderScopes
@@ -692,7 +693,7 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
         return {i for needle, ids in needles.items() if needle in folded_text for i in ids}
 
     pairs = {(s, o) for s, _, o in verified}
-    denial_words = (NEGATION_RE, REFUTED_TAIL_RE, FRAME_REFUTED_RE)
+    denial_words: tuple[Scanner, ...] = (NEGATION_RE, REFUTED_TAIL_RE, FRAME_REFUTED_RE)
     registry: Registry | None = None
     bounds = ExtractionBounds(deadline_seconds=_CONTRADICTION_BOUNDS_DEADLINE)
     found: list[GraphDiagnostic] = []
