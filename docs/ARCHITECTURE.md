@@ -35,7 +35,8 @@ FastAPI backend — every route: require(Action) → AuthorizationPolicy (LocalD
         dry-run, explicit     ConfluencePublisher: Disabled | ConfluenceRESTPublisher
         publish, reconcile)     (ConfluenceDCClient → /rest/api; one space + parent; dedicated token)
 
-Post-merge hook: ProposalService (GitLab reports `merged`) → knowledge sync + FTS → merged_revision →
+Post-merge hook: ProposalService (GitLab reports `merged`) → knowledge sync + FTS → merged_revision (only when
+GitLab proves the revision belongs to the MR, DEF-M12-001) →
 PublicationService.on_document_merged (job + dry-run; never publishes by itself).
 
 GitLab = source of truth (Markdown + YAML, branches, MRs, human review). Confluence DC: read through MCP,

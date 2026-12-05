@@ -282,10 +282,15 @@ lines of the YAML (the ID never changes).
   merge), `id_taken` (create: a document with this ID appeared before the merge) and `merged_pending_sync`
   (GitLab confirmed the merge, the knowledge base has not been re-synced yet). `can_refresh_status` is also
   `true` for `merged` proposals without `merged_revision` and without `synced_at` (retries the post-merge sync).
-  `changed_after_merge` (G-3b fix): merged and synced, but the document's current text is not the proposal's text —
-  it changed after the merge, or the MR was amended in GitLab. `merged_revision` stays `null` (the current revision
-  is never attributed to the proposal), `synced_at` is set, nothing is retried; event
-  `knowledge_synced_revision_not_attributed`.
+  `changed_after_merge` (G-3b fix, DEF-M12-001): merged and synced, but the document's current revision is not
+  attributed to the proposal — its text is not the proposal's text (changed after the merge, or the MR was amended in
+  GitLab), or GitLab does not show that revision as part of this MR (a direct commit or another MR's commit with the
+  same text, a change-and-revert or a rename before the status check). `merged_revision` is set only when the text
+  matches AND GitLab proves the revision belongs to the MR: its `merge_commit_sha`, its `squash_commit_sha`, or
+  `GET /repository/commits/:sha/merge_requests` naming this MR and no other merged MR (docs/DECISION_HISTORY.md §2a).
+  Otherwise `merged_revision` stays `null`, `synced_at` is set, nothing is retried; event
+  `knowledge_synced_revision_not_attributed`. GitLab failing to answer that check is no verdict: the proposal stays
+  `merged_pending_sync` and the next status check retries.
 - `create` proposals: the diff is a single hunk `@@ -0,0 +1,N @@` adding every line; `mark-ready` and
   `submit` re-check ID/path against a fresh read of the source — taken → `409 document_exists`, status
   `conflict`, nothing written; the GitLab commit uses one `create` action without `last_commit_id`, trailers
@@ -906,9 +911,13 @@ hidden entity are both `404 entity_not_found`. `status` = comma list of `verifie
 snippet_hash, url}` + provenance `{owner, version, reviewed_at, metadata_updated_at, updated_at, web_url,
 merge_request_url, merge_proposal_id, merge_synced_at}` (also on `documents[]`). The three `merge_*` fields (post-audit,
 DEF-19) name the MR that approved THIS revision and are set together only on an exact match: the revision is the
-document's revision in the reader's snapshot, exactly one merged draft recorded it as `merged_revision`, the text at
-that revision equals the draft's proposed text, and the reader may read that draft; otherwise all three are `null`.
-No GitLab call is made for them; squash merges are untested.
+document's revision in the reader's snapshot, exactly one merged draft has a claim on it and it is that draft's
+`merged_revision` (recorded only with GitLab's proof that the revision belongs to the draft's MR — merge commit, squash
+commit or the MR's own commit, DEF-M12-001; a merged draft whose identical text sat on the revision without that
+proof also counts as a claim, so two claims name no MR), the text at that revision equals the draft's proposed text,
+and the reader may read that draft; otherwise all three are `null`. No GitLab call is made for them (the proof is
+taken once, at the post-merge sync); merge commit, squash and fast-forward merges are covered on the GitLab test
+double only.
 
 **M10 `/api/relationship-discovery`** (reading `read_knowledge`; runs, review, preview and submit `create_proposal` —
 a reader gets `403` for any candidate id; a candidate from a hidden document is `404 candidate_not_found` like a
@@ -1221,14 +1230,18 @@ hidden or missing document is `404 document_not_found` alike.
 `current_revision: RevisionAttribution {revision, revision_date (the commit date for source gitlab, else null), state
 (verified_merge_request | not_verified), merge_request_url, proposal_id, proposed_by (the SKH author of the proposal),
 approved_by (always null — the GitLab merger is not known), merge_synced_at (when SKH recorded the merge), note}` —
-`verified_merge_request` only by the strict match `ProposalService.merged_approvals` (exactly one merged draft
-recorded exactly this revision, its text equals the revision's text, the reader may read the draft); otherwise every
-MR field is null.
+`verified_merge_request` only by the strict match `ProposalService.merged_approvals` (exactly one merged draft has a
+claim on exactly this revision and it is its `merged_revision` — recorded only when GitLab proved the revision belongs
+to that MR, DEF-M12-001 —, its text equals the revision's text, the reader may read the draft); otherwise every MR
+field is null. The whole response — document, links, MR matches, `generation` — is computed from ONE reader snapshot
+read once per request (DEF-M12-007).
 
 `events[]: DecisionEvent {kind (document_declared | supersedes | superseded_by | related_decision), document
 {id, title, status, type, revision, app_path, stale}, direction (self | outgoing | incoming | both), links[] {direction,
 relation, via[] (inline | related_ids | typed), lines[], excerpts[]}, supersedes_confirmed (true only for an explicit
-typed supersedes in an approved / deprecated document), evidence_eligible (the declaring document is approved or
+typed supersedes in an approved / deprecated document, and false for both events of a reciprocal pair — two reviewed
+documents declaring supersedes on each other, DEF-M12-019: a contradiction, explained in `why` and in a note, not
+counted in `summary`), evidence_eligible (the declaring document is approved or
 deprecated; false: shown for information, not counted in `summary`), merge_request_url (the strict MR of the event
 document's current revision; null also when `document.stale`), proposed_by, why}` — from the reader's snapshot only;
 `related_ids` and WikiLinks are never a replacement.
