@@ -264,13 +264,26 @@ ImpactRunner = Callable[[str], Awaitable[ImpactPreview]]
 
 class QualityReviewStore:
     """Reviews and human decisions in app_state.sqlite3. No prompt and no model reply is stored — only the findings
-    (quotes of documents the reader could read) and who decided what."""
+    (quotes of documents the reader could read) and who decided what.
 
-    def __init__(self, path: Path | str) -> None:
+    The two tables are created at startup only while the feature is on (`create_schema`; QUALITY_REVIEW_ENABLED=false
+    writes nothing, not even the schema — DEF-M12-016). Otherwise they appear on first use (`CREATE TABLE IF NOT
+    EXISTS`): a switched-off stand never uses the store, its routes answer 503 before reaching it."""
+
+    def __init__(self, path: Path | str, *, create_schema: bool = True) -> None:
         self._lock = threading.Lock()
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._schema_ready = False
+        if create_schema:
+            with self._lock:
+                self._ready()
+
+    def _ready(self) -> None:
+        """Create the tables once (the caller holds the lock); existing tables are never changed."""
+        if self._schema_ready:
+            return
         with self._conn:
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS quality_reviews (review_id TEXT PRIMARY KEY, actor TEXT NOT NULL, "
@@ -287,9 +300,16 @@ class QualityReviewStore:
                 "NULL, actor TEXT NOT NULL, decision TEXT NOT NULL, decided_at TEXT NOT NULL, "
                 "PRIMARY KEY (review_id, finding_id))"
             )
+        self._schema_ready = True
 
     def save(self, actor: str, review: QualityReview) -> None:
-        with self._lock, self._conn:
+        with self._lock:
+            self._ready()
+            self._save(actor, review)
+
+    def _save(self, actor: str, review: QualityReview) -> None:
+        """Insert and prune in one transaction (the caller holds the lock)."""
+        with self._conn:
             self._conn.execute(
                 "INSERT INTO quality_reviews (review_id, actor, target_kind, target_id, document_id, "
                 "reviewed_revision, policy_version, model_id, created_at, review_json) "
@@ -321,6 +341,7 @@ class QualityReviewStore:
 
     def latest(self, actor: str, target: str, target_id: str) -> QualityReview | None:
         with self._lock:
+            self._ready()
             row = self._conn.execute(
                 "SELECT review_json FROM quality_reviews WHERE actor = ? AND target_kind = ? AND target_id = ? "
                 "ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -330,6 +351,7 @@ class QualityReviewStore:
 
     def get(self, actor: str, review_id: str) -> QualityReview | None:
         with self._lock:
+            self._ready()
             row = self._conn.execute(
                 "SELECT review_json FROM quality_reviews WHERE review_id = ? AND actor = ?",
                 (review_id, actor),
@@ -349,17 +371,20 @@ class QualityReviewStore:
     def decide(self, actor: str, review_id: str, finding_id: str, decision: Decision, at: datetime) -> bool:
         """Record a decision only while the reader's review still exists (pruning runs under the same lock): False if
         it was pruned meanwhile — no orphaned decision row."""
-        with self._lock, self._conn:
-            cursor = self._conn.execute(
-                "INSERT OR REPLACE INTO quality_finding_decisions (review_id, finding_id, actor, decision, decided_at) "
-                "SELECT ?, ?, ?, ?, ? WHERE EXISTS "
-                "(SELECT 1 FROM quality_reviews WHERE review_id = ? AND actor = ?)",
-                (review_id, finding_id, actor, decision, at.isoformat(), review_id, actor),
-            )
+        with self._lock:
+            self._ready()
+            with self._conn:
+                cursor = self._conn.execute(
+                    "INSERT OR REPLACE INTO quality_finding_decisions (review_id, finding_id, actor, decision, "
+                    "decided_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS "
+                    "(SELECT 1 FROM quality_reviews WHERE review_id = ? AND actor = ?)",
+                    (review_id, finding_id, actor, decision, at.isoformat(), review_id, actor),
+                )
             return cursor.rowcount > 0
 
     def _with_decisions(self, review: QualityReview) -> QualityReview:
         with self._lock:
+            self._ready()
             rows = self._conn.execute(
                 "SELECT finding_id, actor, decision, decided_at FROM quality_finding_decisions WHERE review_id = ?",
                 (review.review_id,),
