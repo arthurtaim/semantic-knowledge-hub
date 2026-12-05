@@ -72,6 +72,7 @@ IMPACT_WORKERS = 2
 MIN_TERM_CHARS = 5  # a removed word shorter than this is too common to suggest a review
 MIN_TERM_STEM = 4
 HIDDEN_OR_MISSING = "не найден среди доступных"
+SELF_LINK = "ссылка документа на самого себя"
 UNREAD_NOTE = (
     "Упоминания удалённых из документа слов в нём не проверялись: превышен предел объёма предпросмотра — откройте "
     "документ и проверьте сами."
@@ -521,7 +522,8 @@ class ImpactService:
             ).encode()
         ).hexdigest()
         return ImpactPreview(
-            document_id=found.proposed.id,
+            # the stored id: an id written in another case is a field change, never adopted silently (DEF-M12-015)
+            document_id=base.id if base is not None else document_id,
             document_title=found.proposed.title,
             operation=operation,
             base_revision=base_revision if base is not None else None,
@@ -621,7 +623,7 @@ def _analyse(
 
     diff = _line_diff(base, proposed)
     text_changes, text_cut = _text_changes(diff)
-    link_changes, links_cut = _link_changes(snapshot, base, proposed)
+    link_changes, links_cut = _link_changes(snapshot, base, proposed, document_id)
     old_fields = _front_matter(parse_document(base.raw)) if base is not None else {}
     changes: list[ImpactChange] = [
         *text_changes,
@@ -767,7 +769,7 @@ def _relation_keys(doc: DocumentRecord | None) -> dict[tuple[str, str, str], lis
 
 
 def _link_changes(
-    snapshot: KnowledgeSnapshot, base: DocumentRecord | None, proposed: DocumentRecord
+    snapshot: KnowledgeSnapshot, base: DocumentRecord | None, proposed: DocumentRecord, document_id: str
 ) -> tuple[list[ImpactChange], bool]:
     """The added and removed links, at most MAX_LINK_CHANGES of them built — `True` when more were cut."""
     before, after = _relation_keys(base), _relation_keys(proposed)
@@ -781,10 +783,23 @@ def _link_changes(
             if len(out) >= MAX_LINK_CHANGES:
                 return out, True
             via, relation, target_key = key
-            target = snapshot.get(target_key)
-            if target is not None and target.id.lower() == proposed.id.lower():
-                target = None
             lines = sorted(line for line in mine[key] if line)
+            if target_key == document_id.lower():
+                # the document itself — never «not found», whoever else may hold the id (DEF-M12-015)
+                out.append(
+                    ImpactChange(
+                        kind=kind,
+                        via=via,
+                        relation=relation,
+                        target_id=base.id if base is not None else document_id,
+                        target_title=proposed.title,
+                        target_found=True,
+                        line=lines[0] if lines else None,
+                        note=SELF_LINK,
+                    )
+                )
+                continue
+            target = snapshot.get(target_key)
             out.append(
                 ImpactChange(
                     kind=kind,
@@ -810,6 +825,9 @@ def _field_changes(
     if base is None:
         return []
     out: list[ImpactChange] = []
+    # only the case can differ here (another id is refused): said, never adopted silently
+    if base.id != proposed.id:
+        out.append(ImpactChange(kind="field_changed", field="id", before=base.id, after=proposed.id))
     for name in [*_FIELDS, *sorted((set(old) | set(new)) - set(_FIELDS))]:
         before, after = old.get(name), new.get(name)
         if before != after:

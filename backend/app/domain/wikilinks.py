@@ -20,7 +20,7 @@ from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 
 MAX_INNER = 300
-EXCERPT_CHARS = 200  # the excerpt of a link: the start of its source line, collapsed
+EXCERPT_CHARS = 200  # the excerpt of a link: its source line, collapsed, showing the link
 # A target that LOOKS like an ID (letters/digits with at least one separator and a digit, no spaces).
 _ID_LIKE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+$")
 
@@ -32,7 +32,7 @@ class WikiLink:
     label: str  # display text as written ("" when absent)
     raw: str
     line: int  # 1-based line in the Markdown body
-    excerpt: str  # the source line (plain), for backlinks and diagnostics
+    excerpt: str  # the source line (plain, at most EXCERPT_CHARS, the link included), for backlinks and diagnostics
 
     @property
     def id_like(self) -> bool:
@@ -92,19 +92,33 @@ def extract_wikilinks(body: str) -> list[WikiLink]:
 
 
 class _Excerpts:
-    """The excerpt of each link: its source line with whitespace collapsed, at most EXCERPT_CHARS characters. Each line
-    is collapsed once (DEF-M12-005: per link it was quadratic in the line length)."""
+    """The excerpt of each link: its source line with whitespace collapsed, at most EXCERPT_CHARS characters, always
+    showing the link itself — on a long line the window moves to the link instead of cutting it off. Each line is
+    collapsed once and searched forward once (DEF-M12-005: per link it was quadratic in the line length)."""
 
     def __init__(self, lines: list[str]) -> None:
         self._lines = lines
         self._plain: dict[int, str] = {}
+        self._cursor: dict[int, int] = {}
 
     def of(self, line_no: int, raw: str) -> str:
         plain = self._plain.get(line_no)
         if plain is None:
             source = self._lines[line_no] if 0 <= line_no < len(self._lines) else ""
-            plain = self._plain[line_no] = " ".join(source.split())[:EXCERPT_CHARS]
-        return plain
+            plain = self._plain[line_no] = " ".join(source.split())
+        if len(plain) <= EXCERPT_CHARS:
+            return plain
+        needle = " ".join(raw.split())
+        at = plain.find(needle, self._cursor.get(line_no, 0))
+        if at < 0:
+            return plain[:EXCERPT_CHARS]
+        self._cursor[line_no] = at + len(needle)
+        if at + len(needle) <= EXCERPT_CHARS:
+            return plain[:EXCERPT_CHARS]
+        if len(needle) >= EXCERPT_CHARS:
+            return plain[at : at + EXCERPT_CHARS]
+        start = min(at - (EXCERPT_CHARS - len(needle)) // 2, len(plain) - EXCERPT_CHARS)
+        return plain[start : start + EXCERPT_CHARS]
 
 
 def wikilinks_from_tokens(tokens: Sequence[Token], body: str) -> list[WikiLink]:
