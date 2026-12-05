@@ -64,7 +64,10 @@ Rules (`app/domain/importance.py` is the one place of the values, names and expl
 - Absent (or `importance: null`) is «Не определён» and is never replaced by a default level. The application writes
   `importance:` only when a level is set — never `importance: null`.
 - A change of an existing file touches only that line (`set_importance`: replace / insert after `status:` / remove),
-  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept.
+  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept —
+  comments, quoting, line endings (LF / CRLF / mixed) and a BOM included. The key is found by the YAML parser (a quoted
+  `"importance":` key too); a layout where the line cannot be changed alone (e.g. a one-line `{…}` front matter) is
+  refused with `422 importance_layout_unsupported`, never re-serialised.
   Re-saving a draft, applying a template, syncing and reopening keep the field.
 - A NEW document needs a level before «Готово к ревью» / the GitLab submission (`422 importance_required`); saving a
   draft without one is allowed. An edit of an existing document that never had a level is never blocked.

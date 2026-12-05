@@ -136,6 +136,10 @@ In actual `internal_api` mode, model synthesis must use only retrieved authorize
 
 ## 4. Drafts and proposals
 - `POST /api/drafts` -> `{document_id, base_revision, proposed_content, reason}` creates local proposal, never overwrites source.
+  **Line endings (DEF-M12-008):** the stored `proposed_content` of a change (operation `update`, also on `PUT`) is the
+  text in the line endings and with the BOM of the base file — what the MR commits; an editor may send `\n`. A kept
+  line keeps its own ending, a new line takes the file's prevailing one. The diff, `additions`/`deletions` and the
+  «no changes» check compare `\n`-normalized text, so the shown diff is the MR's diff.
 - `GET /api/drafts/{draft_id}` -> metadata, validation errors and diff.
   **Reader-scoped (DEF-36):** `GET /api/drafts` lists, and every `/api/drafts/{id}` route serves, only drafts the reader may read — the author's own, or an UPDATE (or merged CREATE) of a document in the reader's snapshot. An unreadable draft answers exactly like an unknown id: `404 proposal_not_found`, no content.
 - `POST /api/drafts/{draft_id}/reject` -> rejected state.
@@ -1082,7 +1086,7 @@ AI-created drafts (`draft_from_prompt`, chat skills) never get a level; an AI pr
 
 | Route | Action | Request | Response | Errors |
 |---|---|---|---|---|
-| `POST /api/documents/{id}/importance` | `create_proposal` | `ImportanceChange {importance: t1\|t2\|t3\|t4\|null, reason (3–1500), base_revision}` (extra fields forbidden) | `201 ProposalDetail` — a CHANGE proposal (`operation=update`, `status=draft`, `origin=manual`) built from the document's CURRENT file in the reader's snapshot with ONLY the `importance` line replaced, inserted or removed (`null`); reason «Важность: <было> → <стало>. Причина: <reason>» (the first line becomes the MR title). **The document itself is not modified**; it changes after review → Draft MR → merge → sync | `400 invalid_document_id`, `404 document_not_found`, `409 revision_conflict` (`details.current_revision`, `base_revision`; nothing written), `422 importance_unchanged`, `422 invalid_importance`, `422 importance_invalid_document`, `422 duplicate_document_id`, `503` source unavailable |
+| `POST /api/documents/{id}/importance` | `create_proposal` | `ImportanceChange {importance: t1\|t2\|t3\|t4\|null, reason (3–1500), base_revision}` (extra fields forbidden) | `201 ProposalDetail` — a CHANGE proposal (`operation=update`, `status=draft`, `origin=manual`) built from the document's CURRENT file in the reader's snapshot with ONLY the `importance` line replaced, inserted or removed (`null`); reason «Важность: <было> → <стало>. Причина: <reason>» (the first line becomes the MR title). **The document itself is not modified**; it changes after review → Draft MR → merge → sync | `400 invalid_document_id`, `404 document_not_found`, `409 revision_conflict` (`details.current_revision`, `base_revision`; nothing written), `422 importance_unchanged`, `422 invalid_importance`, `422 importance_invalid_document`, `422 importance_layout_unsupported` (the line cannot be changed without rewriting other YAML lines, e.g. a one-line `{…}` front matter; nothing created), `422 duplicate_document_id`, `503` source unavailable |
 
 A draft of a NEW document saves its level with the draft itself (`PUT /api/drafts/{id}` `metadata.importance`) — no
 second proposal. Tests: `backend/tests/test_document_importance*.py`, `frontend/src/__tests__/importance.test.tsx`,
@@ -1112,10 +1116,15 @@ hidden or missing document `404 document_not_found`.
 
 **`POST /api/documents/{id}/freshness/confirm`** (`create_proposal`) — body `{base_revision, policy_version, reason
 (3…1500), reviewed_at?: YYYY-MM-DD}` (extra fields refused) → `201 ProposalDetail` (operation `update`, status
-`draft`, origin `manual`) whose content is the current file with ONLY the `reviewed_at` line replaced or inserted.
+`draft`, origin `manual`) whose content is the current file with ONLY the `reviewed_at` line replaced or inserted
+(found by the YAML parser; every other byte — comments, quoting, line endings, BOM — kept). The same request again
+while that confirmation is open (same author, same date, same revision) → `200` with the SAME proposal.
 Errors: `409 revision_conflict` (`details.current_revision`), `409 freshness_policy_changed`
-(`details.current_policy_version`), `422 freshness_not_applicable` (draft / deprecated), `422 review_date_future`,
-`422 review_date_unchanged`, `422 invalid_request`, `422 freshness_invalid_document`. The document never changes here;
-the date counts only after the MR is merged and synced.
+(`details.current_policy_version`), `409 freshness_confirmation_open` (another open confirmation of this revision;
+`details: {proposal_id, status, reviewed_at, author}`), `422 freshness_not_applicable` (draft / deprecated),
+`422 review_date_future`, `422 review_date_unchanged`, `422 invalid_request`, `422 freshness_invalid_document`,
+`422 freshness_layout_unsupported` (the line cannot be changed without rewriting other YAML lines; nothing created).
+Another open proposal of the document does not block (docs/DOCUMENT_FRESHNESS.md §4.1). The document never changes
+here; the date counts only after the MR is merged and synced.
 
 **Session.** `SessionResponse.features.freshness: bool`.
