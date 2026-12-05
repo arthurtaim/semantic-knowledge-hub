@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import record_from_parsed
+from app.domain.entities import EntityRelationDeclaration
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, SourceType, UserContext
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.schema import ParsedDocument, parse_document
@@ -1256,14 +1257,76 @@ _REFERENCE_CODES = (
 )
 
 
+def _declarations(graph: EntityGraph) -> dict[tuple[str, str], tuple[EvidenceRef, set[tuple[str, str, str]]]]:
+    """(document id lower-cased, `entity_relations[i]`) → the declaration's evidence and the relations it resolves to in
+    this projection — by the projection's own resolution: an entity is its id (kind + key), never a similar name."""
+    out: dict[tuple[str, str], tuple[EvidenceRef, set[tuple[str, str, str]]]] = {}
+    for rel in graph.relations:
+        for ev in rel.evidence:
+            if ev.source_type != "document":
+                continue
+            entry = out.setdefault((ev.document_id.lower(), ev.field), (ev, set()))
+            entry[1].add((rel.subject_id, rel.predicate, rel.object_id))
+    return out
+
+
+def _entity_name(graph: EntityGraph, ent_id: str, other_key: str = "") -> str:
+    """An entity as a reason names it: its key — with the kind when the other side of the comparison has the same key."""
+    ent = graph.entities.get(ent_id)
+    if ent is None:
+        return ent_id
+    return ent.key if ent.key.casefold() != other_key.casefold() else f"{ent.key} ({ent.kind})"
+
+
+def _declaration(doc: DocumentRecord, where: str) -> EntityRelationDeclaration | None:
+    match = re.fullmatch(r"entity_relations\[(\d+)\]", where)
+    if match is None:
+        return None
+    index = int(match.group(1))
+    return next((r for r in doc.entity_relations if r.index == index), None)
+
+
 def _entity_references(
     before: EntityGraph, after: EntityGraph, snapshot: KnowledgeSnapshot, document_id: str
 ) -> dict[str, _Candidate]:
-    """Documents whose entity relation declarations the change breaks: an entity no longer declared, a name that
-    becomes ambiguous, kinds the predicate no longer allows, or both ends becoming one entity. One declaration is one
-    piece of evidence, however many of its ends break."""
+    """Documents whose entity relation declarations the change breaks or re-binds: an entity no longer declared, a name
+    that becomes ambiguous, kinds the predicate no longer allows, both ends becoming one entity — or a declaration that
+    still resolves, but to ANOTHER entity than before (a homonym with another key), or that resolves only now
+    (DEF-M12-006). Compared by entity identity (kind + key) in the two projections of the reader's snapshot, never by a
+    similar name; one declaration is one piece of evidence, however many of its ends change."""
     seen = {(d.code, d.document_id, d.field, d.label) for d in before.diagnostics}
+    old_decl, new_decl = _declarations(before), _declarations(after)
     found: dict[str, _Candidate] = {}
+    explained: set[tuple[str, str]] = set()
+
+    def cite(doc: DocumentRecord, where: str, reason: str) -> None:
+        key = (doc.id.lower(), where)
+        ref = new_decl.get(key) or old_decl.get(key)
+        decl = _declaration(doc, where)
+        cand = found.setdefault(doc.id.lower(), _Candidate(doc=doc, depth=1))
+        if all((e.kind, e.field) != ("entity_reference", where) for e in cand.evidence):
+            cand.evidence.append(
+                ImpactEvidence(
+                    kind="entity_reference",
+                    source_document_id=doc.id,
+                    source_revision=doc.revision,
+                    field=where,
+                    location=where,
+                    relation=decl.predicate.value if decl is not None else None,
+                    # the declaration's own quote, if any
+                    excerpt=ref[0].excerpt if ref is not None else None,
+                )
+            )
+        if reason not in cand.reasons:
+            cand.reasons.append(reason)
+        explained.add(key)
+
+    def named(doc: DocumentRecord, where: str) -> str:
+        decl = _declaration(doc, where)
+        if decl is None:
+            return f"«сущностей» ({where})"
+        return f"«{decl.subject} {decl.predicate.value} {decl.object}» ({where})"
+
     for diag in after.diagnostics:
         if diag.code not in _REFERENCE_CODES or diag.document_id is None:
             continue
@@ -1275,29 +1338,8 @@ def _entity_references(
         doc = snapshot.get(diag.document_id)
         if doc is None:
             continue
-        predicate = None
-        decl = None
-        match = re.fullmatch(r"entity_relations\[(\d+)\]", diag.field or "")
-        if match:
-            index = int(match.group(1))
-            decl = next((r for r in doc.entity_relations if r.index == index), None)
-            predicate = decl.predicate.value if decl is not None else None
         where = diag.field or "entity_relations"
-        cand = found.setdefault(doc.id.lower(), _Candidate(doc=doc, depth=1))
-        if all((e.kind, e.field) != ("entity_reference", where) for e in cand.evidence):
-            cand.evidence.append(
-                ImpactEvidence(
-                    kind="entity_reference",
-                    source_document_id=doc.id,
-                    source_revision=doc.revision,
-                    field=where,
-                    location=where,
-                    relation=predicate,
-                )
-            )
-        relation = f"«{predicate or 'сущностей'}» ({where})"
-        if decl is not None:
-            relation = f"«{decl.subject} {decl.predicate.value} {decl.object}» ({where})"
+        relation = named(doc, where)
         if diag.code in ("unresolved_reference", "ambiguous_reference"):
             what = "не будет объявлена" if diag.code == "unresolved_reference" else "станет неоднозначной"
             reason = f"Связь {relation} называет сущность «{diag.label}», которая после изменения {what}."
@@ -1305,6 +1347,44 @@ def _entity_references(
             reason = f"Связь {relation} после изменения станет недопустимой для видов её сущностей."
         else:
             reason = f"Связь {relation} после изменения будет связывать сущность саму с собой."
-        if reason not in cand.reasons:
-            cand.reasons.append(reason)
+        cite(doc, where, reason)
+
+    # the same declaration of another document, resolved to other entities after the change (one relation each)
+    for key in sorted(set(old_decl) | set(new_decl)):
+        doc_key, where = key
+        if doc_key == document_id.lower():
+            continue  # the changed document's own declarations are its changes, listed above
+        old = min(old_decl[key][1]) if key in old_decl else None
+        new = min(new_decl[key][1]) if key in new_decl else None
+        if old == new:
+            continue
+        doc = snapshot.get(doc_key)
+        if doc is None:
+            continue
+        relation = named(doc, where)
+        if old is not None and new is not None:
+            decl = _declaration(doc, where)
+            labels = (decl.subject, decl.object) if decl is not None else ("субъект", "объект")
+            ends = []
+            for label, was, will in zip(labels, (old[0], old[2]), (new[0], new[2]), strict=True):
+                if was != will:
+                    was_key = before.entities[was].key if was in before.entities else was
+                    will_key = after.entities[will].key if will in after.entities else will
+                    ends.append(
+                        f"«{label}» — {_entity_name(before, was, will_key)} → {_entity_name(after, will, was_key)}"
+                    )
+            reason = (
+                f"Связь {relation} после изменения будет указывать на другую сущность: {'; '.join(ends)}. "
+                "Проверьте, что имелась в виду именно она."
+            )
+        elif new is not None:
+            reason = (
+                f"Связь {relation} начнёт действовать только после изменения: {_entity_name(after, new[0])} "
+                f"{new[1]} {_entity_name(after, new[2])}. Проверьте, что имелись в виду именно эти сущности."
+            )
+        elif key not in explained:
+            reason = f"Связь {relation} после изменения не войдёт в граф сущностей."
+        else:
+            continue
+        cite(doc, where, reason)
     return found
