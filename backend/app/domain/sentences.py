@@ -15,6 +15,11 @@ model quotes, so a negation or a condition is judged on the same sentence the pe
    «г.», «тыс.», «etc.», …) end it only before an ordinary capitalised word — never before an identifier written in
    capitals (`DATASET-DEMO`) or a number. A heading, a table row or an HTML comment line is one unit.
 
+3. Structured tables (DEF-M12-017). A valid ```skh-table block is not code for the review: each of its cells is one
+   unit of kind `table_row` holding the cell's plain text — the same projection full-text search indexes
+   (`app.domain.markdown.cell_plain`, top-level cells in reading order, `merged_from` originals left out) — on the body
+   line where the cell's text is written. Its JSON (keys, ids, positions) is never text. An invalid block stays code.
+
 `app.domain.text.split_sentences` (search answers, safety, the G2 preview) is NOT this segmenter and is left unchanged.
 Everything here is linear in the length of the body.
 """
@@ -22,12 +27,14 @@ Everything here is linear in the length of the body.
 from __future__ import annotations
 
 import bisect
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
 from app.domain.headings import atx_heading
+from app.domain.markdown import cell_plain, structured_blocks
 
 BlockKind = Literal["paragraph", "list_item", "quote", "heading", "table_row", "html"]
 # what can carry a claim of the rules; what is split into sentences (a heading, a row, a comment line is one unit)
@@ -123,7 +130,9 @@ class _Builder:
         return _Block(self.kind, text, starts, lines) if text else None
 
 
-def _blocks(lines: list[tuple[int, str]], quoted: bool, out: list[_Block]) -> None:
+def _blocks(
+    lines: list[tuple[int, str]], quoted: bool, out: list[_Block], tables: dict[int, TableBlock] | None = None
+) -> None:
     current: _Builder | None = None
     fenced = False
 
@@ -149,6 +158,12 @@ def _blocks(lines: list[tuple[int, str]], quoted: bool, out: list[_Block]) -> No
             continue
         if FENCE_RE.match(text):
             flush()
+            if tables and (table := tables.get(number)) is not None:
+                for line, cell in table.cells:  # each cell is one unit; the JSON is never text (DEF-M12-017)
+                    single("table_row", line, cell)
+                while i < len(lines) and lines[i][0] <= table.end:
+                    i += 1
+                continue
             fenced = True
             continue
         stripped = text.strip()
@@ -261,12 +276,44 @@ def _sentence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+@dataclass(frozen=True)
+class TableBlock:
+    """The cells of one valid ```skh-table block: fence lines `start`..`end` (1-based, both fences included)."""
+
+    start: int
+    end: int
+    cells: tuple[tuple[int, str], ...]  # (body line, plain cell text) in reading order
+
+
+def table_blocks(body: str) -> dict[int, TableBlock]:
+    """Valid structured tables of a body keyed by the 1-based line of their opening fence."""
+    out: dict[int, TableBlock] = {}
+    if "skh-table" not in body:
+        return out
+    lines = body.split("\n")
+    for block in structured_blocks(body):
+        if block.table is None or block.end <= block.start:
+            continue
+        first, last = block.start + 1, block.end  # 1-based fence lines
+        inner = range(first + 1, last)  # 1-based JSON lines
+        cells: list[tuple[int, str]] = []
+        for cell in block.table.cells:
+            text = cell_plain(cell.text)
+            if not text:
+                continue
+            raw = json.dumps(cell.text, ensure_ascii=False)
+            where = next((n for n in inner if n - 1 < len(lines) and raw in lines[n - 1]), first + 1)
+            cells.append((where, text))
+        out[first] = TableBlock(first, last, tuple(cells))
+    return out
+
+
 class SentenceIndex:
     """The blocks and sentences of one body, built once; quotes are located in it without crossing a block."""
 
     def __init__(self, body: str) -> None:
         self._blocks: list[_Block] = []
-        _blocks(list(enumerate(body.splitlines(), start=1)), False, self._blocks)
+        _blocks(list(enumerate(body.splitlines(), start=1)), False, self._blocks, table_blocks(body))
         # block texts are normalised (no newline), so a match in the joined text never spans two blocks
         self._joined = "\n".join(b.text for b in self._blocks)
         self._offsets: list[int] = []

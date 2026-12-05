@@ -9,6 +9,7 @@ import {
   type ColumnAlign,
   type MarkdownTable,
 } from "../lib/markdownTable";
+import { fromMarkdownTable } from "../lib/structuredTable";
 import { buttonClass } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
@@ -35,16 +36,22 @@ interface TableEditorDialogProps {
   onCancel: () => void;
   /** Where focus goes when the dialog closes (the editor, with the caret after the table). */
   onRestoreFocus: () => void;
+  /**
+   * M12-G4 (only when STRUCTURED_TABLES_ENABLED): «Преобразовать в таблицу с объединением…» hands the table to the
+   * structured-table editor (before/after first; nothing changes in the text until the person applies it there).
+   */
+  onConvert?: (table: MarkdownTable) => void;
 }
 
 /**
  * A GFM table as a grid of fields: the header row first (shown apart), then the body rows. The buttons act on the
  * current cell — the field that has (or last had) the focus: rows above / below, columns left / right, deleting its
  * row or column, the alignment of its column. Cell text is ordinary inline Markdown, kept as typed. «Вставить
- * таблицу» / «Обновить таблицу» writes it into the text, «Отмена» changes nothing. Merged cells do not exist in GFM,
- * so the dialog offers none (docs/DOCUMENT_TABLES.md).
+ * таблицу» / «Обновить таблицу» writes it into the text, «Отмена» changes nothing. Merged cells do not exist in GFM:
+ * without `onConvert` the dialog offers none (docs/DOCUMENT_TABLES.md); with it (STRUCTURED_TABLES_ENABLED) it offers
+ * the explicit conversion to a ```skh-table block (docs/ADR_M12_STRUCTURED_TABLES.md).
  */
-export function TableEditorDialog({ initial, existing, onApply, onCancel, onRestoreFocus }: TableEditorDialogProps) {
+export function TableEditorDialog({ initial, existing, onApply, onCancel, onRestoreFocus, onConvert }: TableEditorDialogProps) {
   const [table, setTable] = useState(initial);
   const [current, setCurrent] = useState<Cell>({ row: -1, column: 0 });
   // A structural change moves the focus to the cell it concerns once the grid has re-rendered.
@@ -52,6 +59,7 @@ export function TableEditorDialog({ initial, existing, onApply, onCancel, onRest
   const grid = useRef<HTMLTableElement>(null);
   const firstCell = useRef<HTMLInputElement>(null);
   const noteId = useId();
+  const convertNoteId = useId();
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -219,10 +227,51 @@ export function TableEditorDialog({ initial, existing, onApply, onCancel, onRest
           </tbody>
         </table>
       </div>
-      <p id={noteId} className="table-editor__note muted">
-        Объединять ячейки нельзя: документы SKH хранятся в Markdown (GFM), а он объединение не поддерживает. Подробнее —
-        docs/DOCUMENT_TABLES.md.
-      </p>
+      {onConvert ? (
+        <ConvertOffer table={table} noteId={noteId} convertNoteId={convertNoteId} onConvert={onConvert} />
+      ) : (
+        <p id={noteId} className="table-editor__note muted">
+          Объединять ячейки нельзя: документы SKH хранятся в Markdown (GFM), а он объединение не поддерживает. Подробнее —
+          docs/DOCUMENT_TABLES.md.
+        </p>
+      )}
     </Dialog>
+  );
+}
+
+/** M12-G4: the way from a GFM table to a table with merged cells — or the reason it cannot be converted without loss. */
+function ConvertOffer({
+  table,
+  noteId,
+  convertNoteId,
+  onConvert,
+}: {
+  table: MarkdownTable;
+  noteId: string;
+  convertNoteId: string;
+  onConvert: (table: MarkdownTable) => void;
+}) {
+  const conversion = fromMarkdownTable(table);
+  return (
+    <div className="table-editor__convert">
+      <p id={noteId} className="table-editor__note muted">
+        В таблице Markdown (GFM) ячейки не объединяются. Чтобы объединить, преобразуйте её в таблицу с объединением
+        (блок skh-table): сначала будет показано «было / станет», отменить можно до вставки.
+      </p>
+      <button
+        type="button"
+        className={buttonClass("secondary", "sm")}
+        disabled={!conversion.ok}
+        aria-describedby={conversion.ok ? noteId : convertNoteId}
+        onClick={() => onConvert(table)}
+      >
+        Преобразовать в таблицу с объединением…
+      </button>
+      {conversion.ok ? null : (
+        <p id={convertNoteId} className="table-editor__note">
+          Преобразовать нельзя: {conversion.message}
+        </p>
+      )}
+    </div>
   );
 }

@@ -3337,6 +3337,18 @@ h1 a:hover {
   color: var(--text-tertiary);
 }
 
+/* M12-G4: a ```skh-table block the server could not read is shown as code under this notice — never half a table. */
+.md-table-error {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+
 .raw-source {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
@@ -8010,6 +8022,149 @@ html.is-editor-expanded body {
 
 .table-editor__grid .table-editor__cell:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--focus-ring);
+}
+
+/* M12-G4 «Таблица с объединением ячеек» (components/StructuredTableDialog.tsx): the grid selects cells (a merged cell
+   is one cell spanning its rows/columns), the text of the current cell is edited under it, two quiet lines say what
+   «Объединить» / «Разъединить» would do. The GFM editor's offer to convert sits under its grid. */
+.structured-editor__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.table-editor__convert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.structured-editor__hints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.structured-editor__hint {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.structured-editor__hint--warning {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-control);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.structured-editor__grid .structured-editor__cell {
+  min-width: 7rem;
+  padding: var(--space-2) var(--space-3);
+  vertical-align: top;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.structured-editor__grid .structured-editor__cell[data-align="center"] {
+  text-align: center;
+}
+
+.structured-editor__grid .structured-editor__cell[data-align="right"] {
+  text-align: right;
+}
+
+.structured-editor__grid .structured-editor__cell--header {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+
+.structured-editor__grid .structured-editor__cell--merged {
+  border-style: double;
+  border-width: 3px;
+}
+
+.structured-editor__grid .structured-editor__cell.is-selected {
+  background: var(--accent-wash);
+}
+
+.structured-editor__grid .structured-editor__cell.is-current {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.structured-editor__grid .structured-editor__cell:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--focus-ring);
+}
+
+.structured-editor__empty {
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
+.structured-editor__text input {
+  width: 100%;
+}
+
+.structured-editor__compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-3);
+}
+
+.structured-editor__compare figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.structured-editor__compare figcaption {
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.structured-editor__compare pre {
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  white-space: pre;
+}
+
+.structured-editor__preview {
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.structured-editor__preview th,
+.structured-editor__preview td {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.structured-editor__preview [data-align="center"] {
+  text-align: center;
+}
+
+.structured-editor__preview [data-align="right"] {
+  text-align: right;
+}
+
+@media (max-width: 599.98px) {
+  .structured-editor__grid .structured-editor__cell {
+    min-width: 5rem;
+    padding: var(--space-2);
+  }
 }
 
 /* ---------- «Пустой документ» and «Применить шаблон» ---------- */

@@ -433,6 +433,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         search_provider,
         review_stale_days=settings.review_stale_days,
         freshness_policy=settings.freshness_policy() if settings.freshness_enabled else None,
+        structured_tables=settings.structured_tables_enabled,
     )
     knowledge_prefix = settings.gitlab_knowledge_path if settings.knowledge_backend == "gitlab" else ""
     templates_dir = (
@@ -508,6 +509,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         on_merged=lambda: knowledge.refresh(),
         authoring=authoring,
         after_sync=publications.on_document_merged,
+        structured_tables=settings.structured_tables_enabled,
     )
     graph_service = GraphService(knowledge, templates.graph_entries)
     entity_graph = EntityGraphService(knowledge)

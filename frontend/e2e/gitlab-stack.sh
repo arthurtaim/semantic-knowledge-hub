@@ -26,5 +26,8 @@ export CONFLUENCE_MCP_RESULT_MAP='{"items":"results","id":"content.id","space":"
 export CONFLUENCE_REST_URL=http://127.0.0.1:8931/confluence CONFLUENCE_REST_ALLOW_INSECURE_HTTP=true
 export CONFLUENCE_REST_TOKEN=mock-confluence-publish-token-not-a-secret CONFLUENCE_REST_TIMEOUT_SECONDS=2
 export CONFLUENCE_TARGET_SPACE=SKHTEST CONFLUENCE_PARENT_PAGE_ID=5000001 CONFLUENCE_PUBLISH_ENABLED=true
+# M12-G4 merged cells (docs/ADR_M12_STRUCTURED_TABLES.md): ON for e2e/structuredTables.spec.ts. No fixture
+# document has a ```skh-table block and no other @gitlab scenario opens the table editor: nothing else changes.
+export STRUCTURED_TABLES_ENABLED=true
 export AI_PROVIDER=mock APP_PUBLIC_URL=http://127.0.0.1:5175
 exec ../.venv/bin/python -m app

@@ -29,6 +29,8 @@ services:
       ONBOARDING_ENABLED: ${ONBOARDING_ENABLED:-true}
       ENTITY_GRAPH_ENABLED: ${ENTITY_GRAPH_ENABLED:-true}
       RELATIONSHIP_DISCOVERY_ENABLED: ${RELATIONSHIP_DISCOVERY_ENABLED:-true}
+      # M12-G4: merged table cells (```skh-table blocks shown as tables, «Объединить» in the editor); off by default
+      STRUCTURED_TABLES_ENABLED: ${STRUCTURED_TABLES_ENABLED:-false}
       APP_PUBLISHED_HOST: ${BIND_ADDRESS:-127.0.0.1}
       APP_PUBLIC_URL: http://${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}
     volumes:
