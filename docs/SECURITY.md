@@ -77,6 +77,11 @@ reveal the hidden id; GitLab path checks at submit remain the backstop).
 - Configure CORS narrowly; robust request/response validation and CSRF/session protection before multiuser deployment.
 - Strict outbound allowlist for LLM, GitLab and Confluence endpoints; prevent SSRF and arbitrary URL fetches.
 - Use timeouts, response-size limits, retry-with-backoff and clear disabled states.
+- No backtracking-heavy regular expression over user text (PRE-02). Python's `re` holds the GIL for one whole match, so
+  a superlinear expression on one long line stops the WHOLE backend — worker threads do not help. Markdown headings are
+  read by `app/domain/headings.py` and ID candidates by `retrieval.id_candidates`, both linear and both proven equal to
+  the old expressions on exhaustive and random inputs (`tests/test_pre02_*.py`). A new expression over a document body
+  or a request needs a long-line test (a blank run, a run of letters) before it is merged.
 - Never run code embedded in documents. No Git push or privileged actions without explicit approval.
 - Secret handling through environment injection or secrets manager. `.env`, token files, caches, raw external content and `workspace/` excluded from GitHub. Verify CI does not print secrets.
 
