@@ -7,14 +7,12 @@ Only templates with status `active` and `listed` are candidates (draft/deprecate
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
+from app.domain.headings import line_headings
 from app.domain.models import DocType
 from app.domain.templates import DocumentTemplate
 from app.domain.text import stem, tokenize
-
-_HEADING_RE = re.compile(r"^#{2,3}\s+(.+?)\s*$", re.MULTILINE)
 
 # Russian / English words that name a document type (the template's doc_type is a strong hint).
 TYPE_WORDS: dict[DocType, tuple[str, ...]] = {
@@ -58,7 +56,7 @@ def recommend_templates(
 ) -> list[TemplateMatch]:
     """Active, listed templates ordered by fit; empty text → no recommendation (never a blind guess)."""
     words = _stems(text)
-    headings = {h.strip().casefold() for h in _HEADING_RE.findall(text)}
+    headings = {h.text.casefold() for _, h in line_headings(text, (2, 3))}  # linear (PRE-02)
     lowered = text.casefold()
     matches: list[TemplateMatch] = []
     for template in templates.values():
