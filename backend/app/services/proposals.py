@@ -56,6 +56,7 @@ from app.domain.importance import (
     importance_changed,
     restore_importance,
 )
+from app.domain.line_endings import match_line_format
 from app.domain.models import DocStatus, DocumentRecord, UserContext, ValidationIssue
 from app.domain.proposals import (
     LEGACY_STATUS_MAP,
@@ -947,7 +948,8 @@ class ProposalService:
                 "Документ изменился после начала редактирования. Обновите страницу и повторите правку.",
                 {"current_revision": doc.revision, "base_revision": payload.base_revision},
             )
-        proposed = _normalize_newlines(payload.proposed_content)
+        # Committed in the line endings and with the BOM of the file it changes: the MR diff is the diff shown here.
+        proposed = match_line_format(doc.raw, payload.proposed_content)
         issues = validate_proposal(
             doc, proposed, payload.origin, max_bytes=self._max_bytes, knowledge_prefix=self._prefix
         )
@@ -1229,7 +1231,7 @@ class ProposalService:
                     422, "validation_failed", "Для изменения документа нужно поле proposed_content."
                 )
             doc = await self._document(row["document_id"], user)
-            proposed = _normalize_newlines(payload.proposed_content)
+            proposed = match_line_format(row["base_content"], payload.proposed_content)
             issues = validate_proposal(
                 doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
                 proposed,
