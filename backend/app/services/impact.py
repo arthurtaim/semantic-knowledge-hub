@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import record_from_parsed
 from app.domain.entities import EntityRelationDeclaration
+from app.domain.headings import atx_heading
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, SourceType, UserContext
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.schema import ParsedDocument, parse_document
@@ -290,15 +291,9 @@ def _clip(text: str) -> str:
 
 
 def _heading_text(line: str) -> str | None:
-    """The text of an ATX heading line, or None — exactly `^(#{1,6})\\s+(.+?)\\s*#*\\s*$` with `group(2).strip()`, in
-    linear time: that regex backtracks cubically over a long blank run (DEF-M12-005)."""
-    level = len(line) - len(line.lstrip("#"))
-    if not 1 <= level <= 6 or level == len(line) or not line[level].isspace():
-        return None
-    rest = line[level:].lstrip()
-    if not rest:  # only blanks after the hashes: the lazy group takes the last one
-        return "" if len(line) - level >= 2 else None
-    return rest.rstrip().rstrip("#").rstrip() or "#"
+    """The text of an ATX heading line, or None — the one linear heading reader of the backend (DEF-M12-005, PRE-02)."""
+    heading = atx_heading(line)
+    return heading.text if heading else None
 
 
 def _headings(lines: list[str]) -> list[str | None]:

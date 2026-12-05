@@ -38,6 +38,7 @@ from app.adapters.ai.base import (
     ai_error_status,
 )
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.headings import line_headings
 from app.domain.importance import AI_IMPORTANCE_MESSAGE, IMPORTANCE_KEY
 from app.domain.models import AskRequest, DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import (
@@ -177,25 +178,39 @@ def _ev(doc: DocumentRecord, reason: str = "", quote: str = "") -> Evidence:
     )
 
 
-_SECTION_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$", re.MULTILINE)
+_BLANKS_RE = re.compile(r"\s*")
+
+
+def _sections(body: str) -> list[tuple[int, int, str]]:
+    r"""(start, end, heading text) of every `##` / `###` line, in linear time (PRE-02). Exactly what the old
+    `^(#{2,3})\s+(.+?)\s*$` (MULTILINE) matched: its end lay after the line's trailing blanks and any blank lines,
+    before the last line break — kept, so an edited section keeps its spacing."""
+    out: list[tuple[int, int, str]] = []
+    for start, heading in line_headings(body, (2, 3)):
+        after = start + heading.end
+        blanks = _BLANKS_RE.match(body, after)  # `\s*` always matches
+        blanks_end = blanks.end() if blanks else after
+        end = blanks_end if blanks_end == len(body) else body.rfind("\n", after, blanks_end)
+        out.append((start, end, heading.text))
+    return out
 
 
 def section_text(body: str, heading: str) -> str | None:
-    matches = list(_SECTION_RE.finditer(body))
-    for i, m in enumerate(matches):
-        if m.group(2).strip().casefold() == heading.strip().casefold():
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
-            return body[m.end() : end].strip("\n")
+    sections = _sections(body)
+    for i, (_, after, text) in enumerate(sections):
+        if text.casefold() == heading.strip().casefold():
+            end = sections[i + 1][0] if i + 1 < len(sections) else len(body)
+            return body[after:end].strip("\n")
     return None
 
 
 def replace_section(body: str, heading: str, new_text: str) -> str:
     """Replace the text of `## heading` (up to the next heading); append the section when it is absent."""
-    matches = list(_SECTION_RE.finditer(body))
-    for i, m in enumerate(matches):
-        if m.group(2).strip().casefold() == heading.strip().casefold():
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
-            return body[: m.end()] + "\n" + new_text.strip("\n") + "\n\n" + body[end:].lstrip("\n")
+    sections = _sections(body)
+    for i, (_, after, text) in enumerate(sections):
+        if text.casefold() == heading.strip().casefold():
+            end = sections[i + 1][0] if i + 1 < len(sections) else len(body)
+            return body[:after] + "\n" + new_text.strip("\n") + "\n\n" + body[end:].lstrip("\n")
     return body.rstrip("\n") + f"\n\n## {heading}\n{new_text.strip()}\n"
 
 

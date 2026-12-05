@@ -42,6 +42,7 @@ from app.domain.entities import (
     normalize_label,
     predicate_allows,
 )
+from app.domain.headings import atx_headings
 from app.services.entity_graph import EntityGraph
 from app.services.relationship_discovery.offload import run_off_loop
 
@@ -49,7 +50,6 @@ Resolution = Literal["resolved", "ambiguous", "new", "unknown"]
 CHUNK_CHARS = 6000
 # Only a sentence longer than a chunk is cut at whitespace; the next chunk then repeats ≤ CHUNK_OVERLAP chars (DEF-49).
 CHUNK_OVERLAP = 400
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _KEY_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+(?![\w-])")
 _ATTRIBUTE_RE = re.compile(
     r"(?i)(?<!\w)(?:field|attribute|column|поле|атрибут|колонк[аиу])\s+`?([A-Za-z_][A-Za-z0-9_]{1,63})`?"
@@ -499,7 +499,7 @@ class Chunk:
 
 def _heading_sections(body: str) -> list[Chunk]:
     """Whole sections with stable offsets into the body (a heading starts one), never cut: the rules read them."""
-    starts = [(m.start(), m.group(2).strip()) for m in _HEADING_RE.finditer(body)]
+    starts = [(start, heading.text) for start, heading in atx_headings(body)]  # linear (PRE-02)
     bounds: list[tuple[int, int, str | None]] = []
     if not starts or starts[0][0] > 0:
         bounds.append((0, starts[0][0] if starts else len(body), None))
