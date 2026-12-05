@@ -15,6 +15,8 @@ import { DocumentLinksPanel } from "../components/DocumentLinks";
 import { DocumentTasksPanel } from "../components/work/DocumentTasks";
 import { PublicationSection } from "../components/DocumentPublication";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
+import { CONFIRM_FRESHNESS_LABEL } from "../components/DocumentFreshness";
+import { FreshnessConfirmDialog } from "../components/FreshnessConfirmDialog";
 import { ImportanceDialog } from "../components/ImportanceDialog";
 import { ImportanceMark } from "../components/ImportanceMark";
 import { ProposalStateLabel } from "../components/ProposalState";
@@ -41,6 +43,7 @@ import {
   TYPE_LABEL,
 } from "../lib/labels";
 import { placeOf, type TreeIndex } from "../lib/docTree";
+import { canConfirmFreshness } from "../lib/freshness";
 import { importanceLabel } from "../lib/importance";
 import type { Crumb } from "../lib/routes";
 import { blockOf, clearQuoteMark, findQuote, markQuote, occurrenceAt, plainText, readQuoteTarget } from "../lib/quoteLink";
@@ -488,6 +491,9 @@ function DocumentBody({
   const [applyOpen, setApplyOpen] = useState(false);
   // «Изменить важность»: the same — a change proposal of the `importance` line, reviewed and merged in GitLab.
   const [importanceOpen, setImportanceOpen] = useState(false);
+  // «Подтвердить актуальность» (M12-G1): a change proposal of the `reviewed_at` line — never a direct write.
+  const [freshnessOpen, setFreshnessOpen] = useState(false);
+  const confirmable = canConfirmFreshness(doc);
   const more: MenuItem[] = [
     {
       id: "details",
@@ -508,6 +514,17 @@ function DocumentBody({
       description: `Сейчас: ${importanceLabel(doc.importance)}`,
       onSelect: () => setImportanceOpen(true),
     },
+    ...(confirmable
+      ? [
+          {
+            id: "freshness",
+            label: CONFIRM_FRESHNESS_LABEL,
+            icon: "check" as const,
+            description: doc.reviewed_at ? `Проверен: ${formatDate(doc.reviewed_at)}` : "Дата проверки не указана",
+            onSelect: () => setFreshnessOpen(true),
+          },
+        ]
+      : []),
     {
       id: "apply-template",
       label: "Применить шаблон",
@@ -699,6 +716,7 @@ function DocumentBody({
               doc={doc}
               publication={{ status: publication.data, failed: publication.failed }}
               onChangeImportance={() => setImportanceOpen(true)}
+              onConfirmFreshness={confirmable ? () => setFreshnessOpen(true) : undefined}
             />
           </SidePanel>
         ) : panel === "assistant" && aiOn && aiMode ? (
@@ -718,6 +736,14 @@ function DocumentBody({
         <ImportanceDialog
           doc={doc}
           onClose={() => setImportanceOpen(false)}
+          onCreated={(proposal) => navigate(`/proposals/${encodeURIComponent(proposal.id)}`)}
+          onReload={reloadDocument}
+        />
+      ) : null}
+      {freshnessOpen ? (
+        <FreshnessConfirmDialog
+          doc={doc}
+          onClose={() => setFreshnessOpen(false)}
           onCreated={(proposal) => navigate(`/proposals/${encodeURIComponent(proposal.id)}`)}
           onReload={reloadDocument}
         />

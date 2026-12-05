@@ -13,11 +13,8 @@ uses, so a GitLab diff shows only the changed line.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any, Literal, TypeGuard
-
-import yaml
 
 DocumentImportance = Literal["t1", "t2", "t3", "t4"]
 IMPORTANCE_KEY = "importance"
@@ -120,63 +117,13 @@ def frontmatter_importance(content: str) -> DocumentImportance | None:
     return parse_importance(meta.get(IMPORTANCE_KEY))[0]
 
 
-_KEY_LINE = re.compile(rf"^{IMPORTANCE_KEY}\s*:")
-_STATUS_LINE = re.compile(r"^status\s*:")
-
-
-def _continues(line: str) -> bool:
-    """A line of a block value under a top-level key (indented, or a sequence item at column 0)."""
-    return line.startswith((" ", "\t")) or line == "-" or line.startswith("- ")
-
-
 def set_importance(content: str, value: DocumentImportance | None) -> str:
     """The file with ONLY `importance` changed: the line replaced, inserted (after `status:`, else last) or removed
-    (`None`); every other byte of the front matter and the body stays. A value written as a block is replaced as a
-    whole. If the line edit would not read back as exactly that change (an unusual YAML layout), the mapping is
-    re-serialised instead — still with every other key and value kept. Raises FrontmatterError for a file without a
-    readable front matter."""
-    return _set_value(content, value)
+    (`None`); every other byte of the front matter and the body stays (app/domain/frontmatter_edit.py). Raises
+    FrontmatterError for a file without a readable front matter."""
+    from app.domain.frontmatter_edit import set_frontmatter_value
 
-
-def _set_value(content: str, value: Any) -> str:
-    from app.domain.schema import load_frontmatter, split_frontmatter
-
-    normalized = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    yaml_text, _ = split_frontmatter(normalized)
-    original = load_frontmatter(yaml_text)
-    rest = normalized[4 + len(yaml_text) :]  # "\n---" + the blank lines + the body, unchanged
-    wanted = dict(original)
-    wanted.pop(IMPORTANCE_KEY, None)
-    if value is not None:
-        wanted[IMPORTANCE_KEY] = value
-    if wanted == original and (value is None) == (IMPORTANCE_KEY not in original):
-        return normalized
-    lines = yaml_text.split("\n")
-    start = next((i for i, line in enumerate(lines) if _KEY_LINE.match(line)), None)
-    new_lines = (
-        []
-        if value is None
-        else yaml.safe_dump({IMPORTANCE_KEY: value}, allow_unicode=True, default_flow_style=False, width=1000)
-        .rstrip("\n")
-        .split("\n")
-    )
-    if start is not None:
-        end = start + 1
-        while end < len(lines) and _continues(lines[end]):
-            end += 1
-        lines[start:end] = new_lines
-    else:
-        anchor = next((i for i, line in enumerate(lines) if _STATUS_LINE.match(line)), None)
-        position = len(lines) if anchor is None else anchor + 1
-        lines[position:position] = new_lines
-    edited = "\n".join(lines)
-    try:
-        if load_frontmatter(edited) == wanted:
-            return f"---\n{edited}{rest}"
-    except ValueError:
-        pass
-    dumped = yaml.safe_dump(wanted, allow_unicode=True, sort_keys=False, default_flow_style=False, width=1000)
-    return f"---\n{dumped.rstrip(chr(10))}{rest}"
+    return set_frontmatter_value(content, IMPORTANCE_KEY, value, after=("status",))
 
 
 _UNREADABLE = object()
@@ -206,7 +153,9 @@ def restore_importance(content: str, base: str) -> str:
     value = _raw_value(base)
     if value is _UNREADABLE:
         return content
+    from app.domain.frontmatter_edit import set_frontmatter_value
+
     try:
-        return _set_value(content, value)
+        return set_frontmatter_value(content, IMPORTANCE_KEY, value, after=("status",))
     except ValueError:
         return content
