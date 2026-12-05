@@ -84,8 +84,20 @@ reveal the hidden id; GitLab path checks at submit remain the backstop).
   (re-audit #4, RA4-01): `onboarding.analysis.risky_markup` scans the whole staged text — `\s*+` never splits a blank
   run two ways around an optional `<` / quote, and a «one tag» rule (`<a … onerror=`, `<meta … http-equiv`) searches
   each `>`-free segment once instead of rescanning from every `<a`; `confluence_storage` (`_UNSAFE_LINK_RE`,
-  `_has_raw_html`) the same. A new expression over a document body or a request needs a long-line test (a blank run,
-  a run of letters, many openers without a closer) at the real input limit before it is merged.
+  `_has_raw_html`) the same. The remediation's own sweep of that tip found three more groups (round 5), fixed the same
+  way and proven equal to the old expressions (`tests/test_pre02_round5_grammar_secrets.py`):
+  - R5-01, the M10 relation grammar (`relationship_discovery.extract`: `NEGATION_RE`, `CLAIM_FRAME_RE`,
+    `FRAME_REFUTED_RE`), read by M8 import, the M12 quality review and impact, M9 contradictions: spaces and an
+    optional comma before «that» / «что» are read once (`\s*+`), and a refuting chain «is to be … wrong» is tried once
+    per chain (`domain/linear_scan.SkipScan`) — «…, ошибочно» + 16 000 spaces held the backend for 27 s;
+  - R5-02, the secret scan (`safety.find_secrets`, `mask_sensitive`, every draft validation and every passage before a
+    model): the `sk-` and JWT patterns no longer re-read a run of token characters from every `sk-` / `eyJ` inside it
+    (`SkipScan`; the masked spans are the same);
+  - R5-03, five Russian prompt-injection stems that may sit inside a word: only the first occurrence in a word is tried
+    (an atomic group); the yes/no answer is the same.
+  A new expression over a document body or a request needs a long-line test (a blank run, a run of letters, many
+  openers without a closer, a repeated start word with a separator — `sk-sk-…`, «is to be to be …») at the real input
+  limit before it is merged.
 - No unbounded user word becomes a search expression (RA4-02): a «word» longer than `MAX_TERM_CHARS` = 128 characters
   (a document id fits) is not a search term — one `A-A-A-…` of 30 000 characters was one FTS5 expression of thousands
   of parts that held the event loop of the import preview and «Найти связанные» for minutes.
