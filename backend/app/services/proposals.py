@@ -1115,10 +1115,14 @@ class ProposalService:
             if existing is not None:
                 return await self._detail(existing, user)
         parsed = parse_document(content)
-        if (
-            parsed.errors and not parsed.fatal_errors
-        ):  # only the level is invalid: say which values are allowed
-            raise ApiError(422, "invalid_importance", INVALID_IMPORTANCE_MESSAGE, {"field": IMPORTANCE_KEY})
+        # only load-tolerated errors: name the one that is there
+        if parsed.errors and not parsed.fatal_errors:
+            if any(i.code == "invalid_importance" for i in parsed.errors):  # say which values are allowed
+                raise ApiError(
+                    422, "invalid_importance", INVALID_IMPORTANCE_MESSAGE, {"field": IMPORTANCE_KEY}
+                )
+            table = parsed.errors[0]  # today `structured_table_invalid`: block number + reason (DEF-M12-020)
+            raise ApiError(422, table.code, table.message, {"field": table.field or "body"})
         if not parsed.is_valid:
             raise ApiError(
                 422,

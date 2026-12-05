@@ -1262,6 +1262,10 @@ The reason names the cell and its position. It appears in:
 - `POST /api/drafts/{id}/mark-ready` and `…/submit` → `422 validation_failed`;
 - `POST /api/authoring/check` (`error_count`);
 - M8 item diagnostics;
+- `POST /api/documents/import` with `keep_original_metadata` (valid YAML) → `422 structured_table_invalid`
+  (`details.field: "body"`, the same message), and the M8 confirm of such a file → the outcome `draft_failed` with
+  that code — not `invalid_importance` (DEF-M12-020; an invalid `importance` in the same file is still reported first
+  as `invalid_importance`);
 - the knowledge snapshot's load issues (`GET /api/knowledge/issues`) — the error is load-tolerated, the document stays
   visible.
 
