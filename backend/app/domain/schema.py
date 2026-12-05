@@ -74,8 +74,14 @@ def is_valid_document_id(value: str) -> bool:
     return bool(ID_RE.fullmatch(value)) and ".." not in value
 
 
+_YAML_TAG_PREFIX = "tag:yaml.org,2002:"
+
+
 class _StrictSafeLoader(yaml.SafeLoader):
-    """SafeLoader that rejects YAML aliases (billion-laughs), duplicate mapping keys and deep nesting."""
+    """SafeLoader that rejects YAML aliases (billion-laughs), explicit tags (`!!bool`, `!!int`, `!foo`), duplicate mapping
+    keys and deep nesting. Frontmatter is plain YAML: an explicit tag asks a constructor to build a value from text the
+    resolver did not choose, and several of them fail with KeyError / IndexError / AttributeError / TypeError instead of
+    a YAML error (PRE-01, re-audit NEW-2)."""
 
     _depth = 0
 
@@ -84,6 +90,12 @@ class _StrictSafeLoader(yaml.SafeLoader):
             event = self.peek_event()  # type: ignore[no-untyped-call]
             raise yaml.composer.ComposerError(
                 None, None, "YAML aliases/anchors are not allowed", event.start_mark
+            )
+        if (tag := getattr(self.peek_event(), "tag", None)) is not None:  # type: ignore[no-untyped-call]
+            event = self.peek_event()  # type: ignore[no-untyped-call]
+            shown = "!!" + tag[len(_YAML_TAG_PREFIX) :] if tag.startswith(_YAML_TAG_PREFIX) else tag
+            raise yaml.composer.ComposerError(
+                None, None, f"explicit YAML tags are not allowed ({shown[:40]})", event.start_mark
             )
         if self._depth >= MAX_FRONTMATTER_DEPTH:
             event = self.peek_event()  # type: ignore[no-untyped-call]
@@ -145,8 +157,9 @@ def load_frontmatter(yaml_text: str) -> dict[str, Any]:
         mark = getattr(exc, "problem_mark", None)
         where = f" (строка {mark.line + 1})" if mark is not None else ""
         raise FrontmatterError("frontmatter_invalid_yaml", f"Некорректный YAML: {problem}{where}.") from exc
-    except (ValueError, OverflowError) as exc:
+    except (ValueError, OverflowError, KeyError, IndexError, AttributeError, TypeError) as exc:
         # The YAML resolver turns `2026-02-30` / `2026-13-01` into a date and the constructor fails with ValueError.
+        # The other types are defence in depth: explicit tags, whose constructors raise them, are refused above.
         raise FrontmatterError(
             "frontmatter_invalid_yaml",
             "Некорректный YAML: значение не может быть прочитано (например, несуществующая дата).",
@@ -158,7 +171,29 @@ def load_frontmatter(yaml_text: str) -> dict[str, Any]:
         ) from exc
     if not isinstance(data, dict):
         raise FrontmatterError("frontmatter_not_mapping", "YAML-блок должен быть словарём полей.")
+    if _has_lone_surrogate(data):
+        # A double-quoted YAML escape (`"\\ud800"`) builds a string that is not valid Unicode: it cannot be stored,
+        # indexed or returned as UTF-8 (the FTS insert failed with UnicodeEncodeError at start-up — re-audit NEW-2).
+        raise FrontmatterError(
+            "frontmatter_invalid_yaml",
+            "Некорректный YAML: значение содержит недопустимый символ Unicode (одиночный суррогат, например \\ud800).",
+        )
     return data
+
+
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _has_lone_surrogate(value: Any) -> bool:
+    """True when any string key or value of the loaded frontmatter holds a UTF-16 surrogate code point. The depth is
+    bounded by MAX_FRONTMATTER_DEPTH and the size by MAX_FRONTMATTER_BYTES, so the walk is small."""
+    if isinstance(value, str):
+        return _SURROGATE_RE.search(value) is not None
+    if isinstance(value, dict):
+        return any(_has_lone_surrogate(k) or _has_lone_surrogate(v) for k, v in value.items())
+    if isinstance(value, list | tuple | set):
+        return any(_has_lone_surrogate(v) for v in value)
+    return False
 
 
 @dataclass
