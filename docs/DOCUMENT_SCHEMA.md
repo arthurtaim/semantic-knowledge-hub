@@ -108,8 +108,10 @@ document error. Details: `docs/ENTITY_GRAPH.md`.
 
 ## 4. Checks
 - YAML parses; known fields validated and unknown fields handled explicitly.
-  The frontmatter loader is strict: at most 16 KB, no aliases/anchors, no duplicate keys, nesting of at most 32
-  levels. A value YAML cannot build (an impossible date such as `2026-02-30`) or a too-deep block is the same error
+  The frontmatter loader is strict: at most 16 KB, no aliases/anchors, no explicit tags (`!!bool`, `!!int`, `!!str`,
+  `!custom` — frontmatter is plain YAML), no duplicate keys, nesting of at most 32 levels, and no string that is not
+  valid Unicode (a lone surrogate from a double-quoted escape such as `"\ud800"`). A value YAML cannot build (an
+  impossible date such as `2026-02-30`), a tag, a lone surrogate or a too-deep block is the same error
   `frontmatter_invalid_yaml` as a syntax error: the file becomes a load issue of its own, the rest of the catalog,
   search and start-up keep working, and a draft with such content is saved with the error and cannot be sent to
   review (PRE-01).
