@@ -53,8 +53,8 @@ _NEVER_END = (
     r"[аА]нгл|[нН]ем|[фФ]р|[фФ]ранц|[лЛ]ат|[гГ]реч|[иИ]сп|[иИ]тал|[яЯ]п|[оО]к|[оО]тд|[уУ]пр|[дД]еп|[пП]одр|"
     r"[уУ]л|[оО]бл|[рР]есп|[мМ]ин|[мМ]акс|[вВ]кл|[иИ]скл|[сС]окр|[уУ]сл|[оО]бщ|[пП]ер|[вВ]ып|[вВ]ер|[рР]ед|[иИ]зд|"
     # one lower-case letter: «с.», «р.», «м.», «ж.» are abbreviations, never a sentence's last word («г.» and the «д» of
-    # «т. д.» may end a sentence — they are in _MAY_END below)
-    r"(?<!\.)[абвеж-яё]|"
+    # «т. д.» may end a sentence — they are in _MAY_END below; «я» is a word that ends sentences, re-audit #2 R2-03)
+    r"(?<!\.)[абвеж-юё]|"
     r"[eE]\.\s?g|[iI]\.\s?e|[cC]f|vs|[vV]iz|[aA]pprox|[iI]ncl|[eE]xcl|[fF]igs?|[sS]ecs?|[cC]h|pp?|[vV]ol|"
     r"Mrs?|Ms|Dr|Prof|No|Nos|[dD]ept|[eE]st|[eE]q|[rR]ef|[sS]t|[aA]ve"
 )
@@ -199,21 +199,48 @@ def _ordinary_word(text: str, at: int) -> bool:
     return at + 1 < len(text) and text[at].isupper() and text[at + 1].islower()
 
 
-def _open_parenthesis(text: str, start: int, at: int) -> bool:
-    """True when a round bracket opened in the current sentence is still open at `at`: a period there belongs to the
-    bracketed note (an abbreviation, a reference), not to the sentence (re-audit NEW-3)."""
-    depth = 0
-    for char in text[start:at]:
-        if char == "(":
-            depth += 1
-        elif char == ")" and depth:
-            depth -= 1
-    return depth > 0
+_BRACKET_RE = re.compile(r"[()]")
+_MAX_BRACKET_NOTE = (
+    200  # characters from «(» to its «)»: a longer bracket is no aside, its periods end sentences
+)
+
+
+class _Brackets:
+    """Where a period sits inside a round bracket that CLOSES within `_MAX_BRACKET_NOTE` characters: such a period
+    belongs to the bracketed note («(англ. Data Mart)», «(см. с. 5)»), not to the sentence (re-audit NEW-3). An
+    unclosed «(» or a very long bracket keeps nothing together (re-audit #2 R2-02). The pairs are found in ONE pass
+    over the text, so a paragraph with a stray «(» stays linear (R2-01: rescanning per period was O(n²))."""
+
+    def __init__(self, text: str) -> None:
+        pairs: list[tuple[int, int]] = []
+        opened: list[int] = []
+        if "(" in text:
+            for match in _BRACKET_RE.finditer(text):
+                if match.group() == "(":
+                    opened.append(match.start())
+                elif opened:
+                    start = opened.pop()
+                    if match.start() - start <= _MAX_BRACKET_NOTE:
+                        pairs.append((start, match.start()))
+        pairs.sort()
+        self._starts: list[int] = []
+        self._ends: list[int] = []
+        for start, end in pairs:  # merged: a pair nested in another adds nothing
+            if self._ends and start < self._ends[-1]:
+                self._ends[-1] = max(self._ends[-1], end)
+            else:
+                self._starts.append(start)
+                self._ends.append(end)
+
+    def inside(self, at: int) -> bool:
+        index = bisect.bisect_right(self._starts, at) - 1
+        return index >= 0 and self._starts[index] < at < self._ends[index]
 
 
 def _sentence_spans(text: str) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     start = 0
+    brackets = _Brackets(text)
     for end in _END_RE.finditer(text):
         after = end.end()
         if after >= len(text) or text[after] != " " or not _starts_sentence(text, after + 1):
@@ -222,7 +249,7 @@ def _sentence_spans(text: str) -> list[tuple[int, int]]:
             head = text[max(0, end.start() - _ABBREVIATION_WINDOW) : end.start() + 1]
             if _NEVER_END_RE.search(head):
                 continue
-            if _open_parenthesis(text, start, end.start()):  # «(англ. Data Mart)»: a period inside brackets
+            if brackets.inside(end.start()):  # «(англ. Data Mart)»: a period inside a closed bracket
                 continue
             if _MAY_END_RE.search(head) and not _ordinary_word(text, after + 1):
                 continue
