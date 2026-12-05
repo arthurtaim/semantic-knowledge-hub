@@ -33,7 +33,9 @@ rolls back and the previous generation keeps serving.
    whole tokens only. Retrieval v2 (2026-11-26, `reports/README.md`): **function words** (stop words,
    prepositions, conjunctions, particles, pronouns such as «какими», «откуда», «который», auxiliary verbs —
    `FUNCTION_WORDS`) never become search terms, an acronym in capitals is kept; up to **16** content words per
-   question (`MAX_QUERY_TERMS`; 12 cut the second part of long compound questions); a word with a **fleeting
+   question (`MAX_QUERY_TERMS`; 12 cut the second part of long compound questions); a «word» or identifier longer
+   than `MAX_TERM_CHARS` = 128 characters is not a search term (a document id fits; a pasted 30 000-character
+   `A-A-A-…` once became one FTS5 expression of thousands of parts, re-audit #4 RA4-02); a word with a **fleeting
    vowel** before its final consonant gets the stem of its other forms as an alternative spelling («попыток» →
    «попытк», «карточек» → «карточк», «недоступен» → «недоступн»; `fleeting_vowel_stem`, words of ≥ 6 letters).
 2. **Dictionary** (`app/search_dictionary/dictionary.yaml`, label `v1:<sha>`): synonym groups

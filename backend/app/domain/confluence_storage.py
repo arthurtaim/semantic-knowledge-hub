@@ -34,9 +34,23 @@ from app.domain.structured_table import (
 _LANG_RE = re.compile(r"^[A-Za-z0-9+#._-]{1,24}$")
 _DIAGRAM_LANGS = frozenset({"mermaid", "plantuml", "puml", "dot", "graphviz"})
 _DOC_LINK_RE = re.compile(r"^(?:\./)?([A-Za-z0-9][A-Za-z0-9_.-]{0,127})\.md(#[\w-]*)?$")
-_UNSAFE_LINK_RE = re.compile(r"\]\(\s*<?\s*(javascript|vbscript|data|file):", re.IGNORECASE)
-_RAW_HTML_RE = re.compile(r"<\s*/?\s*[A-Za-z][A-Za-z0-9-]*(\s[^>]*)?>")
+# Both detectors are linear in the body (PRE-02, RA4-01): `\s*+` never splits a blank run two ways around an optional
+# `<` / `/`, and a raw tag is found without rescanning to the next `>` from every `<a `.
+_UNSAFE_LINK_RE = re.compile(r"\]\(\s*+<?\s*(javascript|vbscript|data|file):", re.IGNORECASE)
+_TAG_START_RE = re.compile(r"<\s*+/?\s*[A-Za-z][A-Za-z0-9-]*+")
+_SPACE_RE = re.compile(r"\s")
 _SAFE_SCHEMES = ("http", "https", "mailto")
+
+
+def _has_raw_html(text: str) -> bool:
+    """What `<\\s*/?\\s*[A-Za-z][A-Za-z0-9-]*(\\s[^>]*)?>` found: a tag name closed by `>` at once, or followed by a
+    blank and, somewhere later, a `>`."""
+    last_close = text.rfind(">")
+    for start in _TAG_START_RE.finditer(text):
+        end = start.end()
+        if end < len(text) and (text[end] == ">" or (_SPACE_RE.match(text, end) and last_close > end)):
+            return True
+    return False
 
 
 def _issue(severity: str, code: str, message: str) -> ValidationIssue:
@@ -245,7 +259,7 @@ class _Renderer:
                 attrs += f' rowspan="{cell.rowspan}"'
             if cell.colspan > 1:
                 attrs += f' colspan="{cell.colspan}"'
-            if _RAW_HTML_RE.search(cell.text):
+            if _has_raw_html(cell.text):
                 self.note("warning", "raw_html_as_text", "HTML-разметка опубликована как текст.")
             rows[cell.r].append(f"<{tag}{attrs}>{self.inline(cell_inline_tokens(cell.text))}</{tag}>")
         return "<table><tbody>" + "".join(f"<tr>{''.join(cells)}</tr>" for cells in rows) + "</tbody></table>"
@@ -293,7 +307,7 @@ def render_storage(
             "unsafe_link",
             "Документ содержит небезопасную ссылку (javascript:/data:/file:/vbscript:). Публикация запрещена.",
         )
-    if _RAW_HTML_RE.search(re.sub(r"```.*?```|`[^`]*`", "", body, flags=re.DOTALL)):
+    if _has_raw_html(re.sub(r"```.*?```|`[^`]*`", "", body, flags=re.DOTALL)):
         renderer.note("warning", "raw_html_as_text", "HTML-разметка опубликована как текст.")
     content = renderer.blocks(_parser().parse(body), title)
     content = re.sub(r"<li>\n", "<li>", re.sub(r"\n</li>", "</li>", content))  # tight list items
