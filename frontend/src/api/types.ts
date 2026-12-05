@@ -102,7 +102,8 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `new_document`: a `create` proposal whose document is not in the knowledge base yet (expected before merge);
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
- * (`merged_revision` is null; "refresh status" retries the sync);
+ * (`merged_revision` is null; "refresh status" retries the sync) — or, with `synced_at` set, an earlier SKH build
+ * recorded the revision from equal text alone and "refresh status" re-checks it with GitLab (re-audit NEW-1);
  * `changed_after_merge`: merged and synced, but the document's current revision is not attributed to the proposal:
  * its text is not this proposal's text (changed after the merge, or the MR was amended in GitLab — G-3b), or GitLab
  * does not show that revision as part of this MR (a direct commit or another MR's commit with the same text,
@@ -1097,7 +1098,8 @@ export interface ProposalDetail extends ProposalSummary {
   can_delete: boolean;
   /** Form view of a `create` proposal (frontmatter fields + Markdown body); null for updates. */
   new_document: NewDocumentView | null;
-  /** Revision of the document in the knowledge base after the confirmed merge and sync. */
+  /** Revision of the document in the knowledge base after the confirmed merge and sync — only with GitLab's proof
+   * that it belongs to this MR (DEF-M12-001); null until then. */
   merged_revision: string | null;
   synced_at: string | null;
   /** The importance level of the proposed file; null — «Не определён». */

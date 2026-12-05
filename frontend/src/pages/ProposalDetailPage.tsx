@@ -52,7 +52,16 @@ function SourceStatement({ proposal: p }: { proposal: ProposalDetail }) {
   let tone: "info" | "warning" | "danger" | "success" = "info";
   let text: string;
   let detail: string | null = null;
-  if (state === "merged_pending_sync") {
+  if (state === "merged_pending_sync" && p.synced_at) {
+    // re-audit NEW-1: a revision an earlier SKH build recorded from equal text alone, not yet re-checked with GitLab
+    tone = "warning";
+    text = "Merge подтверждён GitLab; связь текущей ревизии документа с этим MR ещё не подтверждена.";
+    detail = `Ревизию записала прежняя версия SKH только по совпадению текста. ${
+      p.can_refresh_status
+        ? "Нажмите «Проверить статус в GitLab»: SKH спросит GitLab, получена ли она через этот MR."
+        : "Она будет перепроверена в GitLab при следующей проверке статуса."
+    } До подтверждения ревизия этому предложению не приписывается.`;
+  } else if (state === "merged_pending_sync") {
     tone = "warning";
     text = "Merge подтверждён GitLab; база знаний ещё не синхронизирована.";
     detail = p.can_refresh_status
@@ -283,6 +292,9 @@ function successMessage(kind: ActionKind, result: ProposalDetail): string {
     return result.status === "submitted_to_gitlab"
       ? "Предложение отправлено в GitLab: создан Merge Request. Документ изменится только после merge."
       : `Отправка обработана, статус: «${PROPOSAL_STATUS_LABEL[result.status]}».`;
+  }
+  if (result.status === "merged" && result.source_document_state === "merged_pending_sync" && result.synced_at) {
+    return "GitLab подтвердил merge, но связь ревизии с этим MR проверить не удалось. Повторите проверку позже.";
   }
   if (result.status === "merged" && result.source_document_state === "merged_pending_sync") {
     return "GitLab подтвердил merge, но база знаний ещё не синхронизирована. Повторите проверку позже.";

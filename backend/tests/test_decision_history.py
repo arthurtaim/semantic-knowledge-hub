@@ -189,6 +189,7 @@ class _Merged:
             "merged",
             external_url=url,
             merged_revision=revision,
+            merged_revision_proof="merge_commit",  # as recorded with GitLab's proof (DEF-M12-001)
             synced_at=datetime(2026, 12, 4, 10, 0, tzinfo=UTC).isoformat(),
         )
 
