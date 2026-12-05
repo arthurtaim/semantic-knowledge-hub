@@ -1,0 +1,51 @@
+{
+  "_fixture_note": "ПРОЕКТНЫЙ контракт с синтетическими ревизиями; не фактический API и не доказательство чтения GitLab",
+  "document_id": "SEM-INT-002",
+  "base_revision": "fixture:r1",
+  "proposed_revision": "sha256:illustrative-only",
+  "snapshot_fingerprint": "fixture-only",
+  "mode": "read_only_preview",
+  "changes": [
+    {
+      "kind": "text_change",
+      "before": "Модуль A ежедневно передаёт метаданные набора DATASET-DEMO в модуль B.",
+      "after": "Модуль A еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+      "section": "Общее описание"
+    }
+  ],
+  "potentially_affected": [
+    {
+      "kind": "document",
+      "id": "SEM-ARCH-001",
+      "evidence_kind": "wikilink_backlink",
+      "source_revision": "fixture:arch-r1",
+      "why": "В архитектуре есть явная ссылка на интеграцию и целевое правило ежедневного обновления",
+      "label": "may_require_review"
+    },
+    {
+      "kind": "document",
+      "id": "SEM-DATA-003",
+      "evidence_kind": "related_ids",
+      "source_revision": "fixture:data-r1",
+      "why": "Связанная спецификация датасета",
+      "label": "related_only"
+    },
+    {
+      "kind": "document",
+      "id": "SEM-RUN-004",
+      "evidence_kind": "wikilink_backlink",
+      "source_revision": "fixture:run-r1",
+      "why": "Операционный регламент ссылается на контракт; еженедельный отчёт не равен еженедельной передаче",
+      "label": "related_only"
+    }
+  ],
+  "visible_task_links": [],
+  "warnings": [
+    "Только явно видимые связи; скрытые документы не учитываются и не перечисляются"
+  ],
+  "side_effects": {
+    "drafts_created": 0,
+    "tasks_modified": 0,
+    "gitlab_writes": 0
+  }
+}
