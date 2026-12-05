@@ -53,6 +53,25 @@ def _key_lines(yaml_text: str, lines: list[str]) -> dict[str, tuple[int, int]]:
     return spans
 
 
+_ABSENT = object()
+
+
+def key_only_change(before: str, after: str, key: str) -> tuple[bool, Any]:
+    """`(True, new value)` when `after` changes `before` in the top-level `key` ONLY — the body and every other key are
+    the same (the new value is None for a removed key); `(False, None)` for any other difference, for no difference and
+    for a file whose front matter cannot be read."""
+    try:
+        old_yaml, old_body = split_frontmatter(before)
+        new_yaml, new_body = split_frontmatter(after)
+        old, new = load_frontmatter(old_yaml), load_frontmatter(new_yaml)
+    except FrontmatterError:
+        return False, None
+    old_value, new_value = old.pop(key, _ABSENT), new.pop(key, _ABSENT)
+    if old_body != new_body or old != new or old_value == new_value:
+        return False, None
+    return True, None if new_value is _ABSENT else new_value
+
+
 def set_frontmatter_value(content: str, key: str, value: Any, *, after: Sequence[str] = ("status",)) -> str:
     """The file with ONLY `key` changed (`None` removes it). A new line goes after the first present key of `after`,
     else last. Raises FrontmatterError for a file without a readable front matter, FrontmatterLayoutError when the

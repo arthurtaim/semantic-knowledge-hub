@@ -615,6 +615,10 @@ class ProposalService:
         self._authoring = authoring
         self._after_sync = after_sync
         self._create_lock = asyncio.Lock()
+        # Serialises a check-then-create of a proposal that must stay unique — one open «Подтверждение актуальности»
+        # of a document revision (app/services/freshness_confirm.py, DEF-M12-011) — within this process, like the
+        # ID allocation above.
+        self.unique_proposal_lock = asyncio.Lock()
 
     @property
     def authoring(self) -> AuthoringService:
@@ -663,6 +667,16 @@ class ProposalService:
         if row is None:
             raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
         return row
+
+    def open_update_rows(self, document_id: str) -> list[Any]:
+        """The open change proposals (operation `update`, OPEN_STATUSES) of one existing document, oldest first — rows
+        with their texts. For a caller that has already read the document from the reader's snapshot: an update draft
+        is readable by every reader of its document (`may_read_draft`)."""
+        rows = self._store.list_rows(None, document_id, open_only=True)
+        return sorted(
+            (row for row in rows if (row["operation"] or "update") == "update"),
+            key=lambda row: (row["created_at"], row["id"]),
+        )
 
     # --- reader isolation (DEF-36): every read of a draft is decided for THIS reader ----------------------------
     async def _reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:

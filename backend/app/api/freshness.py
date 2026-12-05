@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Response
 
 from app.api.deps import get_container
 from app.authz import Action, require
@@ -36,12 +36,25 @@ async def document_freshness(
     return await _service(container).detail(user, document_id)
 
 
-@router.post("/documents/{document_id}/freshness/confirm", response_model=ProposalDetail, status_code=201)
+@router.post(
+    "/documents/{document_id}/freshness/confirm",
+    response_model=ProposalDetail,
+    status_code=201,
+    responses={
+        200: {"model": ProposalDetail, "description": "The same open confirmation (a repeated request)."}
+    },
+)
 async def confirm_freshness(
     document_id: DocumentId,
     payload: FreshnessConfirm,
+    response: Response,
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> ProposalDetail:
-    """A change proposal (status `draft`) based on `base_revision` that changes ONLY `reviewed_at`."""
-    return await _service(container).confirm(user, document_id, payload)
+    """A change proposal (status `draft`) based on `base_revision` that changes ONLY `reviewed_at` (201). The same
+    request again while it is open returns it (200); another confirmation of the revision while one is open is 409
+    `freshness_confirmation_open` with its id."""
+    proposal, created = await _service(container).confirm(user, document_id, payload)
+    if not created:
+        response.status_code = 200
+    return proposal
