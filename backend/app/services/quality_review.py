@@ -32,7 +32,7 @@ import sqlite3
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,9 +45,9 @@ from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, UserContext
+from app.domain.sentences import FENCE_RE, HEADING_RE, PROSE_KINDS, SentenceIndex, normalize
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import PLACEHOLDER, missing_sections
-from app.domain.text import split_sentences
 from app.errors import ApiError
 from app.services.impact import ImpactPreview
 from app.services.knowledge import KnowledgeService
@@ -129,8 +129,9 @@ CONDITIONAL_RE = re.compile(
     r"(?i)(?<![\w-])(если|при\s+условии|в\s+случае|может|могут|могло|возможно|предположительно|планиру\w*|"
     r"предлага\w*|бы|ли|may|might|could|if|unless|whether|planned|proposed)(?![\w-])"
 )
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# the same block syntax as the sentence segmenter, so a section and a sentence agree on what is a heading or code
+_HEADING_RE = HEADING_RE
+_FENCE_RE = FENCE_RE
 
 
 # --- the API models --------------------------------------------------------------------------------------------------
@@ -440,43 +441,6 @@ def _lines(body: str) -> list[_Line]:
     return out
 
 
-def _prose(body: str) -> Iterator[_Line]:
-    """Lines that can carry a claim: not headings, tables, quotes of the template («> …») or code."""
-    for line in _lines(body):
-        stripped = line.text.strip()
-        if not stripped or stripped.startswith(("#", "|", ">", "<!--")):
-            continue
-        yield line
-
-
-def _norm(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _locate(body: str, quote: str) -> _Line | None:
-    """Where a quote stands verbatim (whitespace-normalised) in this body; None if it does not."""
-    wanted = _norm(quote)
-    if len(wanted) < MIN_QUOTE_CHARS:
-        return None
-    lines = _lines(body)
-    for line in lines:
-        if wanted in _norm(line.text):
-            return line
-    joined, starts = "", []  # a quote across lines
-    for line in lines:
-        starts.append((len(joined), line))
-        joined += _norm(line.text) + " "
-    at = joined.find(wanted)
-    if at < 0:
-        return None
-    found = starts[0][1]
-    for offset, line in starts:
-        if offset > at:
-            break
-        found = line
-    return found
-
-
 def _evidence(doc: DocumentRecord, **values: object) -> FindingEvidence:
     return FindingEvidence(
         document_id=doc.id,
@@ -490,41 +454,6 @@ def _evidence(doc: DocumentRecord, **values: object) -> FindingEvidence:
 def _section_map(doc: DocumentRecord) -> dict[int, str | None]:
     """Body line → the heading it stands under, built once per document (a lookup per link would be quadratic)."""
     return {line.number: line.section for line in _lines(doc.body)}
-
-
-_SENTENCE_END = re.compile(r"[.!?…](?=\s|$)")
-_UNIT_RE = re.compile(r"^(?:\||>|[-*+]\s|\d+[.)]\s)")
-
-
-def _sentence_around(body: str, quote: str) -> str | None:
-    """The whole sentence(s) of the paragraph a quote was cut from: a negation or a condition around a fragment
-    belongs to what the fragment says."""
-    wanted = _norm(quote)
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for line in _lines(body):
-        text = line.text.strip()
-        # a heading, a table row, a list item or a quote line stands alone; prose lines join into a paragraph
-        if not text or _HEADING_RE.match(line.text) or _UNIT_RE.match(text):
-            if current:
-                paragraphs.append(" ".join(current))
-                current = []
-            if text:
-                paragraphs.append(_norm(text))
-            continue
-        current.append(_norm(text))
-    if current:
-        paragraphs.append(" ".join(current))
-    for paragraph in paragraphs:
-        at = paragraph.find(wanted)
-        if at < 0:
-            continue
-        start = 0
-        for end in _SENTENCE_END.finditer(paragraph, 0, at):
-            start = end.end()
-        after = _SENTENCE_END.search(paragraph, at + len(wanted))
-        return paragraph[start : after.end() if after else len(paragraph)].strip()
-    return None
 
 
 # --- the rules -------------------------------------------------------------------------------------------------------
@@ -781,31 +710,41 @@ def _deprecated_targets(snapshot: KnowledgeSnapshot, doc: DocumentRecord) -> lis
 class _Claim:
     subject: str
     frequency: str
-    sentence: str
-    line: _Line
+    sentence: str  # what the person sees: the whole sentence (≤ MAX_QUOTE_CHARS)
+    line: int  # the body line where the sentence starts
+    section: str | None
     negated: bool
     conditional: bool
 
 
 def _claims(doc: DocumentRecord) -> list[_Claim]:
+    """One claim per identifier of a prose sentence naming exactly one frequency. The sentence is the Markdown sentence
+    of `app.domain.sentences` — a soft wrap or a list item's continuation line does not cut it, an abbreviation's period
+    does not end it (DEF-M12-003/004) — so a negation or a condition anywhere in it governs the claim."""
     claims: list[_Claim] = []
-    for line in _prose(doc.body):
-        for sentence in split_sentences(line.text):
-            frequencies = {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(sentence)}
-            if len(frequencies) != 1:
-                continue  # none, or several in one sentence: no single claim to compare
-            subjects = {m.group(0) for m in _KEY_RE.finditer(sentence)}
-            for subject in sorted(subjects):
-                claims.append(
-                    _Claim(
-                        subject=subject,
-                        frequency=next(iter(frequencies)),
-                        sentence=sentence[:MAX_QUOTE_CHARS],
-                        line=line,
-                        negated=NEGATION_RE.search(sentence) is not None,
-                        conditional=CONDITIONAL_RE.search(sentence) is not None,
-                    )
+    sections = _section_map(doc)
+    for sentence in SentenceIndex(doc.body).sentences(PROSE_KINDS):
+        text = sentence.text
+        frequencies = {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(text)}
+        if len(frequencies) != 1:
+            continue  # none, or several in one sentence: no single claim to compare
+        subjects = sorted({m.group(0) for m in _KEY_RE.finditer(text)})
+        if not subjects:
+            continue
+        negated = NEGATION_RE.search(text) is not None
+        conditional = CONDITIONAL_RE.search(text) is not None
+        for subject in subjects:
+            claims.append(
+                _Claim(
+                    subject=subject,
+                    frequency=next(iter(frequencies)),
+                    sentence=text[:MAX_QUOTE_CHARS],
+                    line=sentence.line,
+                    section=sections.get(sentence.line),
+                    negated=negated,
+                    conditional=conditional,
                 )
+            )
     return claims
 
 
@@ -869,15 +808,15 @@ def _frequency(
                             _evidence(
                                 doc,
                                 quote=claim.sentence,
-                                section=claim.line.section,
-                                line=claim.line.number,
+                                section=claim.section,
+                                line=claim.line,
                                 verified_quote=True,
                             ),
                             _evidence(
                                 other,
                                 quote=theirs.sentence,
-                                section=theirs.line.section,
-                                line=theirs.line.number,
+                                section=theirs.section,
+                                line=theirs.line,
                                 verified_quote=True,
                             ),
                         ],
@@ -892,9 +831,11 @@ def _frequency(
 def _verify(
     replies: list[ReplyFinding], reviewed: DocumentRecord, context: list[DocumentRecord]
 ) -> tuple[list[QualityFinding], Counter[str]]:
-    """Every quote is located verbatim in the document it names (one of those the model was given); what cannot be
-    grounded is dropped and counted. Nothing the model says is a fact."""
+    """Every quote is located verbatim in the document it names (one of those the model was given), inside one block of
+    its body; what cannot be grounded is dropped and counted. The sentence around a quote comes from the same segmenter
+    as the rules' (`app.domain.sentences`, DEF-M12-003/004). Nothing the model says is a fact."""
     by_id = {d.id.lower(): d for d in context}
+    indexes: dict[str, tuple[SentenceIndex, dict[int, str | None]]] = {}  # built once per document
     read = [d.id for d in context if d.id.lower() != reviewed.id.lower()]
     rejected: Counter[str] = Counter()
     found: list[QualityFinding] = []
@@ -912,17 +853,21 @@ def _verify(
             if doc is None:
                 reasons.add("unknown_source")
                 continue
-            place = _locate(doc.body, quote.quote)
-            if place is None:
+            if doc.id not in indexes:
+                indexes[doc.id] = (SentenceIndex(doc.body), _section_map(doc))
+            index, sections = indexes[doc.id]
+            place = index.locate(quote.quote) if len(normalize(quote.quote)) >= MIN_QUOTE_CHARS else None
+            if place is None or len(place.quote) < MIN_QUOTE_CHARS:
                 reasons.add("quote_not_found")
                 continue
-            sentence = _sentence_around(doc.body, quote.quote) or _norm(quote.quote)
-            # the person sees the whole sentence (verbatim from the same revision) unless it is too long to show
-            text = sentence if len(sentence) <= MAX_QUOTE_CHARS else _norm(quote.quote)[:MAX_QUOTE_CHARS]
+            sentence = place.sentence.text
+            # the person sees the whole sentence (from the same revision) unless it is too long to show
+            text = sentence if len(sentence) <= MAX_QUOTE_CHARS else place.quote[:MAX_QUOTE_CHARS]
             if any(e.document_id == doc.id and e.quote == text for e in evidence):
                 continue
+            line = place.sentence.line
             evidence.append(
-                _evidence(doc, quote=text, section=place.section, line=place.number, verified_quote=True)
+                _evidence(doc, quote=text, section=sections.get(line), line=line, verified_quote=True)
             )
             sentences.append(sentence)
         if reply.category == "unclear_definition":
@@ -1231,7 +1176,8 @@ class QualityReviewService:
                         "Модель не ответила или ответила не по формату — показана проверка по правилам."
                     )
                 else:
-                    ai_findings, rejected = _verify(parsed, record, context)
+                    # locating quotes is pure CPU over immutable records: off the event loop, like the rules
+                    ai_findings, rejected = await asyncio.to_thread(_verify, parsed, record, context)
                     known = {
                         (f.category, tuple((e.document_id, e.quote) for e in f.evidence)) for f in findings
                     }
