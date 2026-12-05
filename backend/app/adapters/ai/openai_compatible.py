@@ -33,6 +33,7 @@ from app.adapters.ai.base import (
     GapAssessmentRequest,
     OnboardingSuggestRequest,
     ProviderAnswer,
+    QualityReviewRequest,
     QueryRewriteRequest,
     RelationDiscoveryRequest,
     TaskDraftRequest,
@@ -395,6 +396,7 @@ class OpenAICompatibleAIProvider:
     supports_task_drafts = True  # «Создать задачу»: a task draft from the person's phrase
     supports_onboarding_suggestions = True  # M8: suggestions for an uploaded file
     supports_relationship_discovery = True  # M10: relation hypotheses for one document
+    supports_quality_review = True  # M12-G3: findings with quotes the server verifies
     # Adaptive RAG: the evidence-gap check through plain chat completion (gap_protocol.py; no JSON mode, no tools).
     supports_gap_assessment = True
     # Adaptive RAG: phrasings of the question for the team search (rewrite_protocol.py), the same plain call.
@@ -617,6 +619,20 @@ class OpenAICompatibleAIProvider:
     async def suggest_onboarding(self, request: OnboardingSuggestRequest) -> str:
         """M8: suggestions for ONE uploaded file, the raw reply; app/services/onboarding/suggest.py verifies it."""
         from app.adapters.ai.onboarding_protocol import build_message, system_prompt
+
+        return await self._post_chat(
+            [
+                {
+                    "role": "system",
+                    "content": compose(self._instructions.for_task("authoring"), system_prompt()),
+                },
+                {"role": "user", "content": build_message(request)},
+            ]
+        )
+
+    async def review_quality(self, request: QualityReviewRequest) -> str:
+        """M12-G3: quality findings for ONE document, the raw reply; app/services/quality_review.py verifies every quote."""
+        from app.adapters.ai.quality_protocol import build_message, system_prompt
 
         return await self._post_chat(
             [

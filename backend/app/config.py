@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     # M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md): a read-only preview of what a proposed text may affect.
     # Off: the routes answer 503 feature_disabled and the UI hides «Посмотреть влияние»; nothing is stored either way.
     impact_preview_enabled: bool = True
+    # M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md): findings a person decides; nothing is written to a
+    # document. Off: the routes answer 503 feature_disabled and the UI hides the section (stored reviews stay unused).
+    quality_review_enabled: bool = True
+    # The optional model layer of the review. Off by default: only the deterministic rules run. On, it still needs an
+    # AIProvider with the capability (the mock has none) and a SYNTHETIC document (DEF-06): nothing else is ever sent.
+    quality_review_model_enabled: bool = False
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)
     # Directory with document templates (*.md). Empty: the built-in app/document_templates.
     document_templates_dir: str = ""
