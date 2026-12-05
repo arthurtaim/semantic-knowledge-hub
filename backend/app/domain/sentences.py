@@ -27,13 +27,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.domain.headings import atx_heading
+
 BlockKind = Literal["paragraph", "list_item", "quote", "heading", "table_row", "html"]
 # what can carry a claim of the rules; what is split into sentences (a heading, a row, a comment line is one unit)
 PROSE_KINDS: frozenset[BlockKind] = frozenset({"paragraph", "list_item"})
 _SPLIT_KINDS: frozenset[BlockKind] = frozenset({"paragraph", "list_item", "quote"})
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|(\d{1,9})[.)])(?:[ \t]+|$)")
 _BREAK_RE = re.compile(r"^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+[ \t]*)$")
 _QUOTE_MARKERS_RE = re.compile(r"^\s*(?:>[ \t]?)+")
@@ -154,7 +155,7 @@ def _blocks(lines: list[tuple[int, str]], quoted: bool, out: list[_Block]) -> No
         if not stripped or _BREAK_RE.match(text):
             flush()
             continue
-        if HEADING_RE.match(text):
+        if atx_heading(text) is not None:  # linear: the old expression was cubic on a blank run (RA3-01)
             single("heading", number, text)
             continue
         if stripped.startswith("|"):
