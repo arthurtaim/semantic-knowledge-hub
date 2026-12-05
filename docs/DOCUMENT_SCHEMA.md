@@ -108,6 +108,11 @@ document error. Details: `docs/ENTITY_GRAPH.md`.
 
 ## 4. Checks
 - YAML parses; known fields validated and unknown fields handled explicitly.
+  The frontmatter loader is strict: at most 16 KB, no aliases/anchors, no duplicate keys, nesting of at most 32
+  levels. A value YAML cannot build (an impossible date such as `2026-02-30`) or a too-deep block is the same error
+  `frontmatter_invalid_yaml` as a syntax error: the file becomes a load issue of its own, the rest of the catalog,
+  search and start-up keep working, and a draft with such content is saved with the error and cannot be sent to
+  review (PRE-01).
 - Stable unique IDs, correct links/relations, headings, nonempty meaningful body.
 - Approved documents require owner, meaningful source provenance when they claim external requirements, and recent human review as policy determines.
 - Cross-references must resolve or be labeled external. Do not pretend all Confluence source pages are downloadable.
