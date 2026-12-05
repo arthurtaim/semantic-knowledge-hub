@@ -47,7 +47,7 @@ from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
 from app.domain.headings import atx_heading
-from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, UserContext
+from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, SourceType, UserContext
 from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import PLACEHOLDER, missing_sections
@@ -1033,6 +1033,28 @@ class _Subject:
     creates: bool = False  # a proposal of a NEW document
 
 
+def _parse_draft(
+    content: str, *, path: str, source: SourceType, source_uri_for: str, is_demo: bool
+) -> tuple[str, DocumentRecord | None, list[LoadIssue]]:
+    """The revision, record and load issues of a draft's text. Parsing up to 512 Ki characters (YAML, Markdown,
+    WikiLinks) is pure CPU: it runs on the quality workers like the rules, never on the event loop — a 480 KB draft
+    once held every request of the process for 3.8 s per review (re-audit #4, RA4-03)."""
+    data = content.encode("utf-8")
+    revision = "sha256:" + hashlib.sha256(data).hexdigest()
+    issues: list[LoadIssue] = []
+    record = build_record(
+        data,
+        path=path,
+        source=source,
+        source_uri_for=source_uri_for,
+        revision=revision,
+        updated_at=None,
+        is_demo=is_demo,
+        issues=issues,
+    )
+    return revision, record, issues
+
+
 class QualityReviewService:
     def __init__(
         self,
@@ -1109,19 +1131,14 @@ class QualityReviewService:
     async def _draft(self, user: UserContext, draft_id: str) -> tuple[KnowledgeSnapshot, _Subject]:
         detail = await self._proposals.get(user, draft_id)  # 404 for a proposal the reader may not read
         snapshot = await self._knowledge.snapshot(user)
-        data = detail.proposed_content.encode("utf-8")
-        revision = "sha256:" + hashlib.sha256(data).hexdigest()
         base = snapshot.get(detail.document_id)
-        issues: list[LoadIssue] = []
-        record = build_record(
-            data,
+        revision, record, issues = await _off_loop(
+            _parse_draft,
+            detail.proposed_content,
             path=detail.document_path,
             source=detail.source,
             source_uri_for=base.source_uri if base is not None else f"{detail.source}://{{id}}",
-            revision=revision,
-            updated_at=None,
             is_demo=base.is_demo if base is not None else False,
-            issues=issues,
         )
         if record is not None and record.id.lower() != detail.document_id.lower():
             issues.append(
@@ -1189,7 +1206,8 @@ class QualityReviewService:
         note_sources: dict[str, list[str]] = {}
         warnings: list[str] = []
         record = subject.record
-        # the rules are pure CPU over an immutable snapshot: off the event loop, so a large text blocks no one
+        # the rules are pure CPU over an immutable snapshot: off the event loop (as the parse, `_parse_draft`), so a
+        # large text blocks no one
         findings, suppressed = await _off_loop(
             _rules, snapshot, subject, request.scope, self._templates, notes
         )
