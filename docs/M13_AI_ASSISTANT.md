@@ -83,8 +83,9 @@ M13 добавляет события процесса (только при вк
   `orchestrate`. Никаких новых маршрутов записи.
 - **Ответ** — `AskResponse` + необязательное поле `workflow` (`WorkflowResult`): `skill_id`, `skill_version`,
   `state` (`completed | completed_partial | insufficient_evidence | budget_exhausted | cancelled | stale_snapshot |
-  tool_error | model_unavailable`), `steps`, `evidence` (`verified_fact | inference | unknown | not_checked |
-  conflict`), `conflicts`, `gaps`, `outline`, `next_actions`, `scope`, `trace`. Старые поля не меняют смысла;
+  tool_error | model_unavailable`), `steps`, `evidence` (`verified_fact | unapproved_quote | inference | unknown |
+  not_checked | conflict`; `unapproved_quote` — дословная цитата черновика, документа на ревью или устаревшего
+  документа, разрешённого читателем, см. §3f), `conflicts`, `gaps`, `outline`, `next_actions`, `scope`, `trace`. Старые поля не меняют смысла;
   `answer` составляет сервер из проверенных элементов.
 - **События потока** (до `final`): `workflow_started`, `step_started`, `step_completed` / `step_failed`,
   `evidence_checked`, `workflow_completed`.
@@ -265,6 +266,17 @@ M5.6.3 (`AskResponse.proposal`), и дальше черновик идёт об�
 промпта, цитат, текста документов, секретов и id скрытых документов в ней нет — это проверяет
 `backend/tests/test_m13_trace.py` и в трассе, и в логах. Отменённый процесс оставляет одну строку журнала
 `workflow cancelled skill=… op=… tool_calls=… model_calls=… ms=…` без текста запроса.
+
+**Неутверждённые источники (DEF-M13-001).** Флаги «Учитывать черновики» (`include_drafts`) и «устаревшие»
+(`include_deprecated`) разрешают цитировать такие документы, но это не утверждённое знание:
+
+- цитата получает вид `unapproved_quote`, а не `verified_fact`; проверки дословности, доступа и ревизии те же;
+- в тексте ответа такие цитаты идут отдельным блоком, и статус («черновик», «на ревью», «устаревший документ») стоит
+  рядом с цитатой и при каждой ссылке на неё;
+- сервер добавляет те же предупреждения, что и старый путь;
+- уверенность ответа не бывает «подтверждено»;
+- в интерфейсе у цитаты стоит «Черновик — не утверждённое знание» (или «На ревью…», «Устаревший документ…»);
+- реальное противоречие возможно только между утверждёнными документами.
 
 **Исправлено попутно (PRE-04, дефект `main`).** В поле ввода кнопки «Отменить» и «Отправить» были одним DOM-узлом:
 в настоящем браузере после отмены узел уже был `type="submit"`, и браузер повторно отправлял восстановленный вопрос.
