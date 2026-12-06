@@ -97,6 +97,17 @@ class WorkflowOrchestrator:
     def provider(self) -> Any:
         return self._assistant.provider
 
+    def budget_contract(self) -> dict[str, float]:
+        """The effective ceilings of every M13 workflow (stricter-of, ADR §2.2) as published in a skill descriptor."""
+        return {
+            "max_steps": self.limits.max_steps,
+            "max_tool_calls": self.limits.max_tool_calls,
+            "max_model_rounds": self.limits.max_model_rounds,
+            "max_parallel": self.limits.max_parallel,
+            "max_depth": self.limits.max_depth,
+            "wall_seconds": self.limits.wall_seconds,
+        }
+
     # --- plan ------------------------------------------------------------------------------------------------------
     def _default(self, skill: RuntimeSkill) -> tuple[PlannedStep, ...]:
         override = self.default_plans.get(skill.id)
@@ -333,6 +344,7 @@ class WorkflowOrchestrator:
             operation_id=operation_id,
             skill_id=skill.id,
             skill_version=skill.version,
+            instructions_sha=skill.instructions_sha,
             plan_source=plan_source,
             plan_rejected=rejected,
             generation=generation,

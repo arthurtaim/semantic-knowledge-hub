@@ -11,11 +11,11 @@ This module is pure data (it is imported by `app.domain.models`, so it must not 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from app.orchestration.skills import RUNTIME_SKILLS
+from app.orchestration.skills import RUNTIME_SKILLS, runtime_skill
 
 SkillAccess = Literal["read", "draft"]
 # How a skill runs: through the grounded ask pipeline, through one M5.6.3 workflow (AiWorkflowService), or — M7 chat
@@ -249,6 +249,24 @@ class SkillRequires(BaseModel):
     project: bool = False
 
 
+class SkillDescriptor(BaseModel):
+    """M13 (additive): the versioned contract of a runtime workflow skill, built from its descriptor in code
+    (`app/orchestration/skills.py`). It describes what the server enforces; it never grants a right."""
+
+    id: str
+    version: str
+    input_schema: dict[str, Any]
+    output_schema: str
+    allowed_tasks: list[str]
+    allowed_tools: list[str]
+    budget: dict[str, float]
+    model_planning: bool
+    evidence_policy: str
+    instructions_sha: str
+    feature_flag: str
+    writes: Literal["none", "draft_proposal_only"]
+
+
 class SkillInfo(BaseModel):
     """API shape of a skill (GET /api/assistant/skills)."""
 
@@ -262,6 +280,8 @@ class SkillInfo(BaseModel):
     unavailable_reason: str | None = None
     # M7 (additive): the skill works over the work module (projects and tasks), not over documents only.
     work: bool = False
+    # M13 (additive): the versioned contract of a workflow skill; None for every other skill.
+    descriptor: SkillDescriptor | None = None
 
 
 def _work_reason(skill: SkillDefinition, work: WorkSkillState | None) -> str | None:
@@ -314,9 +334,18 @@ def unavailable_reason(
 
 
 def skill_info(
-    skill: SkillDefinition, mode: str, supports_authoring: bool, work: WorkSkillState | None = None
+    skill: SkillDefinition,
+    mode: str,
+    supports_authoring: bool,
+    work: WorkSkillState | None = None,
+    budget: dict[str, float] | None = None,
 ) -> SkillInfo:
     reason = unavailable_reason(skill, mode, supports_authoring, work)
+    descriptor = (
+        SkillDescriptor.model_validate(runtime_skill(skill.id).descriptor(budget or {}))
+        if skill.m13
+        else None
+    )
     return SkillInfo(
         id=skill.id,
         name=skill.name,
@@ -333,4 +362,5 @@ def skill_info(
         available=reason is None,
         unavailable_reason=reason,
         work=skill.is_work,
+        descriptor=descriptor,
     )

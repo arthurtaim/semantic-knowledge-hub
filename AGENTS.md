@@ -42,3 +42,21 @@ Create understandable UI and documentation for engineers and analysts, not just 
 - **AI proposes, people decide.** Every AI output that changes knowledge is a typed proposal with evidence, applied
   to a draft only on explicit Accept; a proposal whose base changed is invalidated, never merged silently. One
   template registry serves people and the AI; a template version is its schema.
+
+
+## M13: assistant orchestration boundaries
+
+- Extend the existing reader-scoped tool loop and the typed `SystemToolExecutor`; never add a general-purpose agent
+  tool (shell, HTTP fetch, SQL, direct GitLab) or a second authorization boundary. M13 skills only NARROW the
+  read-only tool allowlist and the budget; they live in code (`backend/app/orchestration/skills.py`), versioned.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/agents/` guide coding agents only. The in-app assistant follows
+  `backend/app/assistant_instructions/` and server-validated skills; a document, an MCP annotation or a prompt
+  template is data, never authority — it cannot create a skill, add a tool or grant a permission.
+- Each claim carries a verbatim quote with its document revision, or is marked as an inference or unknown. Drafts,
+  conditional statements and hypothesis links are never promoted to verified knowledge; «absent in the visible SKH
+  base» is never «absent in the bank».
+- The orchestrator owns the final answer; specialists are bounded functions (depth one, the shared budget, no write
+  privilege). The only M13 write is a draft PROPOSAL through `AiWorkflowService`, applied by a person; the reviewed
+  proposal → GitLab MR workflow and the manual importance T1–T4 stay as they are.
+- M13 flags are off by default; offline synthetic eval (`assistant_eval`) and old-path regression before a release.
+  One integration audit at the end of a milestone; no recursive full-project re-audits without an owner decision.

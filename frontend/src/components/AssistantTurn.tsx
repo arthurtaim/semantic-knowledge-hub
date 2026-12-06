@@ -417,6 +417,7 @@ const NOT_RETRYABLE = new Set([
   "skill_unknown",
   "skill_unavailable",
   "skill_input_missing",
+  "skill_input_unsupported",
   "attachment_not_found",
   "selection_not_found",
   "document_not_found",

@@ -91,6 +91,7 @@
 | [STAGING_TEST_RUNBOOK.md](STAGING_TEST_RUNBOOK.md) | Проверка на тестовых GitLab и Confluence |
 | [SSO_RBAC_REQUIREMENTS.md](SSO_RBAC_REQUIREMENTS.md) | Требования к единому входу и ролям |
 | [GIGACODE_MIGRATION.md](GIGACODE_MIGRATION.md) | GigaCode как агентная среда разработки |
+| [M13_GIGACODE_READINESS.md](M13_GIGACODE_READINESS.md) | M13: готовность к GigaCode — три уровня инструкций, что проверить на установке банка (без предположений об API) |
 | [OPERATOR_RUNBOOKS.md](OPERATOR_RUNBOOKS.md) | Регламенты оператора: документы, шаблоны, оценка и откат поколения индекса, ссылки |
 
 ## Разработка

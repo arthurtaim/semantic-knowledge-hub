@@ -14,6 +14,23 @@ from dataclasses import dataclass
 from app.domain.workflow import TaskType
 
 READ_ONLY_TOOLS = frozenset({"catalog_query", "knowledge_search", "graph_inspect", "templates_inspect"})
+FEATURE_FLAG = "M13_ORCHESTRATION_ENABLED"
+OUTPUT_SCHEMA = "WorkflowResult"  # app/domain/workflow.py, AskResponse.workflow
+EVIDENCE_POLICY = "verified_quotes_from_reader_snapshot"
+# The whole input of every M13 skill (AskRequest fields the orchestrator reads). Anything else a client sends to an
+# M13 skill — a file, a selection, a work context — is refused (`skill_input_unsupported`), never silently ignored.
+INPUT_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["question"],
+    "properties": {
+        "question": {"type": "string", "minLength": 3, "maxLength": 2000},
+        "context_document_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+        "include_drafts": {"type": "boolean"},
+        "include_deprecated": {"type": "boolean"},
+    },
+}
+UNSUPPORTED_INPUTS = {"attachment_ids": "файлы", "selection": "выделенный фрагмент", "work_context": "задачи"}
 
 
 @dataclass(frozen=True)
@@ -50,6 +67,29 @@ class RuntimeSkill:
     @property
     def instructions_sha(self) -> str:
         return hashlib.sha256(self.instructions.encode("utf-8")).hexdigest()[:12]
+
+    @property
+    def writes(self) -> str:
+        """The only write an M13 skill may cause: a draft PROPOSAL (coauthor) that a person accepts."""
+        return "draft_proposal_only" if self.access == "draft" else "none"
+
+    def descriptor(self, budget: dict[str, float]) -> dict[str, object]:
+        """The published contract of the skill (GET /api/assistant/skills). Informational: it grants nothing — the
+        server enforces the same values from this code on every request."""
+        return {
+            "id": self.id,
+            "version": self.version,
+            "input_schema": INPUT_SCHEMA,
+            "output_schema": OUTPUT_SCHEMA,
+            "allowed_tasks": list(self.allowed_tasks),
+            "allowed_tools": list(self.allowed_tools),
+            "budget": budget,
+            "model_planning": self.model_planning,
+            "evidence_policy": EVIDENCE_POLICY,
+            "instructions_sha": self.instructions_sha,
+            "feature_flag": FEATURE_FLAG,
+            "writes": self.writes,
+        }
 
     def __post_init__(self) -> None:
         if not set(self.allowed_tools) <= READ_ONLY_TOOLS:

@@ -401,7 +401,7 @@ Code: `app/domain/skills.py`, `app/services/skills.py`, `app/services/attachment
 
 | Route | Action | Request | Response | Errors |
 |---|---|---|---|---|
-| `GET /api/assistant/skills` | `ask_assistant` | — | `SkillInfo[]` in a fixed order | — |
+| `GET /api/assistant/skills` | `ask_assistant` | — | `SkillInfo[]` in a fixed order (M13 skills: additive `descriptor`, `docs/M13_AI_ASSISTANT.md` §3e) | — |
 | `POST /api/assistant/attachments` | `ask_assistant` | `multipart/form-data`: `conversation_id`, `file` (send `conversation_id` first) | `201 AttachmentInfo` (`status: ready`) or `200 AttachmentInfo` (`status: error` + `error_code`, nothing stored) | `422 invalid_request` (`details.fields[].loc` = `body.conversation_id` / `body.file`), `422 invalid_multipart`, `503 assistant_disabled` |
 | `DELETE /api/assistant/attachments/{attachment_id}` | `ask_assistant` | — | `204` — idempotent (also for an expired, deleted or never stored id) | `422` (id is not `ATT-<16 hex>`) |
 | `POST /api/assistant/ask`, `/ask/stream` | `ask_assistant` (+ `create_proposal` for workflow skills, `read_corporate` for `corporate`) | v0.3 body + the fields below | `AskResponse` + `skill`, `proposal`; citations may have `source_type: attachment` | see below |
@@ -475,7 +475,8 @@ their conversation and to their uploader, never indexed into search, the graph o
 **Ask errors (HTTP before any stream event).** `503 assistant_disabled`; `422 skill_unknown`; `503 skill_unavailable`
 (`details.skill_id`, message = the reason); `422 skill_input_missing` (`details.missing`: `document` | `selection` |
 `attachment` | `document_or_question`; `find_related` needs a document or a question, `improve_section` a selection
-with `section_anchor`);
+with `section_anchor`); M13 (A5, only while `M13_ORCHESTRATION_ENABLED` is on): `422 skill_input_unsupported` — files or a
+selection sent to an M13 workflow skill (`details.unsupported`, outside its `descriptor.input_schema`);
 `404 attachment_not_found` (unknown, expired, deleted, another conversation or user — indistinguishable on purpose);
 `404 document_not_found` (chosen document or selection document not visible); `422 selection_not_found` (the
 selected text is not verbatim in the document / section, or the anchor does not exist); `403 forbidden`; `422

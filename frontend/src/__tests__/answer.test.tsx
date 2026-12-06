@@ -414,6 +414,20 @@ describe("Dialog: messages with skills, files and documents", () => {
     expect(within(alert).queryByRole("button", { name: "Повторить запрос" })).toBeNull();
   });
 
+  it.each([
+    ["skill_unknown", "Такого навыка нет.", "Навык не найден"],
+    ["skill_input_unsupported", "Навык «Найти пробелы» не принимает: выделенный фрагмент.", "Навык не принимает эти данные"],
+  ])("says plainly that an M13 skill refused the request (%s), without a retry", async (code, message, title) => {
+    mockApi([{ method: "POST", path: STREAM, status: 422, body: { code, message, request_id: "r", details: {} } }]);
+    renderAt("/ask", "/ask", <AskPage />);
+    await userEvent.type(screen.getByLabelText("Вопрос"), "Найди пробелы");
+    await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).queryByRole("button", { name: "Повторить запрос" })).toBeNull();
+  });
+
   it("shows the answer stages as a track", async () => {
     const stream = ndjsonStream();
     mockApi([{ method: "POST", path: STREAM, respond: (init) => stream.respond(init) }]);
