@@ -1,0 +1,139 @@
+"""The M13 runtime skills: versioned descriptors in CODE (never loaded from a file, a URL or a document).
+
+A skill fixes what a workflow may do: its task types, its default plan, its read-only tools and whether a model may
+propose the plan. A model plan can only choose among `allowed_tasks`; it never adds a tool, a principal or a write.
+The only write of M13 — a draft PROPOSAL of `coauthor_outline` — is made by the server through `AiWorkflowService`,
+not by a tool, and a person accepts it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+
+from app.domain.workflow import TaskType
+
+READ_ONLY_TOOLS = frozenset({"catalog_query", "knowledge_search", "graph_inspect", "templates_inspect"})
+
+
+@dataclass(frozen=True)
+class DefaultStep:
+    id: str
+    task: TaskType
+    goal: str
+    depends_on: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RuntimeSkill:
+    id: str
+    version: str
+    name: str
+    description: str
+    access: str  # read | draft
+    allowed_tasks: tuple[TaskType, ...]
+    default_plan: tuple[DefaultStep, ...]
+    allowed_tools: tuple[str, ...]
+    model_planning: (
+        bool  # a provider with `plan_workflow` may propose the plan (validated, else the default runs)
+    )
+    instructions: (
+        str  # runtime instruction of the skill for the planning model (data about the skill, not policy)
+    )
+
+    @property
+    def instructions_sha(self) -> str:
+        return hashlib.sha256(self.instructions.encode("utf-8")).hexdigest()[:12]
+
+    def __post_init__(self) -> None:
+        if not set(self.allowed_tools) <= READ_ONLY_TOOLS:
+            raise ValueError(f"{self.id}: only read-only tools are allowed in an M13 skill")
+        if not {s.task for s in self.default_plan} <= set(self.allowed_tasks):
+            raise ValueError(f"{self.id}: the default plan uses a task the skill does not allow")
+
+
+RUNTIME_SKILLS: tuple[RuntimeSkill, ...] = (
+    RuntimeSkill(
+        id="research_compare",
+        version="1.0",
+        name="Исследовать и сравнить",
+        description=(
+            "Находит утверждённые источники по теме, показывает дословные цитаты и сравнивает утверждения: "
+            "реальное противоречие, возможное или недостаточно данных. Победителя не выбирает."
+        ),
+        access="read",
+        allowed_tasks=("research", "graph_analysis", "knowledge_gaps"),
+        default_plan=(DefaultStep("s1", "research", "утверждённые источники и их утверждения по вопросу"),),
+        allowed_tools=("knowledge_search", "catalog_query", "graph_inspect"),
+        model_planning=True,
+        instructions=(
+            "research — найти утверждённые документы и дословные утверждения; graph_analysis — объявленные связи "
+            "и ссылки между найденными документами; knowledge_gaps — чего в доступной базе не хватает для ответа. "
+            "Сравнение утверждений выполняет сервер; важность T1–T4 не является мерой достоверности."
+        ),
+    ),
+    RuntimeSkill(
+        id="explain_graph",
+        version="1.0",
+        name="Объяснить связи",
+        description=(
+            "Объясняет связи документа: объявленные типизированные связи и WikiLink-ссылки раздельно, обратные "
+            "ссылки, путь между документами и то, что связями не доказано."
+        ),
+        access="read",
+        allowed_tasks=("graph_analysis", "research"),
+        default_plan=(DefaultStep("s1", "graph_analysis", "связи и ссылки документов из вопроса"),),
+        allowed_tools=("graph_inspect", "knowledge_search", "catalog_query"),
+        model_planning=False,
+        instructions="graph_analysis — связи; research — тексты документов, на которые указывают связи.",
+    ),
+    RuntimeSkill(
+        id="coauthor_outline",
+        version="1.0",
+        name="Соавтор: план документа",
+        description=(
+            "Предлагает шаблон и план нового документа, доказательства по разделам и то, чего не хватает; готовит "
+            "предложение черновика. Ничего не применяет: черновик принимает человек."
+        ),
+        access="draft",
+        allowed_tasks=("research", "coauthor_outline"),
+        default_plan=(
+            DefaultStep("s1", "research", "утверждённые источники по теме нового документа"),
+            DefaultStep("s2", "coauthor_outline", "шаблон, план разделов и доказательства", ("s1",)),
+        ),
+        allowed_tools=("templates_inspect", "knowledge_search", "catalog_query"),
+        model_planning=False,
+        instructions="research — источники темы; coauthor_outline — шаблон, разделы, доказательства, пробелы.",
+    ),
+    RuntimeSkill(
+        id="gap_audit",
+        version="1.0",
+        name="Найти пробелы",
+        description=(
+            "Ищет, чего не хватает в доступной базе SKH по теме: не найдено, неоднозначно, противоречиво, не "
+            "проверялось. «Нет в доступной базе» не означает «нет в банке»."
+        ),
+        access="read",
+        allowed_tasks=("research", "knowledge_gaps", "graph_analysis"),
+        default_plan=(
+            DefaultStep("s1", "research", "утверждённые источники по теме"),
+            DefaultStep("s2", "knowledge_gaps", "чего не хватает в найденных документах", ("s1",)),
+        ),
+        allowed_tools=("knowledge_search", "catalog_query", "graph_inspect", "templates_inspect"),
+        model_planning=True,
+        instructions=(
+            "research — документы темы; knowledge_gaps — пробелы с категорией и областью проверки; graph_analysis "
+            "— связанные документы, где пробел может быть закрыт."
+        ),
+    ),
+)
+_BY_ID = {s.id: s for s in RUNTIME_SKILLS}
+
+
+def runtime_skill(skill_id: str) -> RuntimeSkill:
+    """The built-in descriptor; KeyError for anything else (no dynamic, remote or document-defined skills)."""
+    return _BY_ID[skill_id]
+
+
+def is_runtime_skill(skill_id: str | None) -> bool:
+    return skill_id in _BY_ID

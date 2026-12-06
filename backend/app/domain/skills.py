@@ -15,13 +15,16 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.orchestration.skills import RUNTIME_SKILLS
+
 SkillAccess = Literal["read", "draft"]
 # How a skill runs: through the grounded ask pipeline, through one M5.6.3 workflow (AiWorkflowService), or — M7 chat
 # work skills (docs/WORK_CHAT_SKILLS.md) — over the M6 work module: `work_read` reads facts (WorkInspector),
 # `work_plan` creates a task-plan PROPOSAL (WorkAiService, WAP), `work_change` a change-set PROPOSAL for existing
 # tasks (WorkChangeService, WCP). No runner applies anything: tasks change only through an explicit review UI.
 # `work_task` (design 2026-11-27) drafts ONE new task for a card; the person creates it with the regular task API.
-SkillRunner = Literal["ask", "workflow", "work_read", "work_plan", "work_change", "work_task"]
+# M13 (docs/ADR_M13_ORCHESTRATION.md): `orchestrate` runs an M13 workflow skill through the orchestrator (flag-gated).
+SkillRunner = Literal["ask", "workflow", "work_read", "work_plan", "work_change", "work_task", "orchestrate"]
 WORK_RUNNERS: frozenset[str] = frozenset({"work_read", "work_plan", "work_change", "work_task"})
 
 AI_DISABLED_REASON = "ИИ отключён"
@@ -48,6 +51,7 @@ class SkillDefinition:
     requires_project: bool = False
     needs_work_planning: bool = False  # the provider must support plan_work (M6 «AI план»)
     needs_work_changes: bool = False  # the provider must support plan_work_changes (M7 change-set)
+    m13: bool = False  # an M13 workflow skill: listed and accepted only while M13_ORCHESTRATION_ENABLED is on
 
     @property
     def is_work(self) -> bool:
@@ -212,6 +216,22 @@ SKILLS: tuple[SkillDefinition, ...] = (
         runner="work_task",
         builds_on=("work_task",),
         requires_project=False,  # the project may be chosen in the card
+    ),
+)
+# M13 workflow skills, generated from the versioned runtime descriptors (app/orchestration/skills.py), appended last.
+SKILLS = (
+    *SKILLS,
+    *(
+        SkillDefinition(
+            id=s.id,
+            name=s.name,
+            description=s.description,
+            access="draft" if s.access == "draft" else "read",
+            runner="orchestrate",
+            builds_on=(f"m13:{s.id}@{s.version}",),
+            m13=True,
+        )
+        for s in RUNTIME_SKILLS
     ),
 )
 SKILL_BY_ID: dict[str, SkillDefinition] = {s.id: s for s in SKILLS}

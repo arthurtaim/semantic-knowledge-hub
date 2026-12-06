@@ -94,6 +94,10 @@ class ToolContext:
     user: UserContext
     allowed_statuses: frozenset[DocStatus]
     can_propose: bool = False
+    # M13 (additive; None = exactly as before): a workflow step may use only its skill's tools (narrows `available`,
+    # hence the allowlist of every call) and reads ONE pinned reader snapshot for all its steps.
+    allowed_tools: frozenset[str] | None = None
+    pinned: KnowledgeSnapshot | None = None
 
 
 @dataclass
@@ -211,6 +215,8 @@ class SystemToolExecutor:
             tools = (*tools, WORK_TOOL)
         if ctx.can_propose and self._workflows is not None:
             tools = (*tools, "drafts_propose")
+        if ctx.allowed_tools is not None:
+            tools = tuple(t for t in tools if t in ctx.allowed_tools)
         return tools
 
     async def execute(
@@ -257,7 +263,7 @@ class SystemToolExecutor:
 
     # --- shared ----------------------------------------------------------------------------------------------
     async def _snapshot(self, ctx: ToolContext) -> tuple[KnowledgeSnapshot, str]:
-        snapshot = await self._knowledge.snapshot(ctx.user)
+        snapshot = ctx.pinned if ctx.pinned is not None else await self._knowledge.snapshot(ctx.user)
         return snapshot, self._knowledge.generation_label(snapshot)
 
     def _fact(

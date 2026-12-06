@@ -73,6 +73,7 @@ from app.services.attachments import (
 from app.services.knowledge import KnowledgeService
 
 if TYPE_CHECKING:
+    from app.orchestration.engine import WorkflowOrchestrator
     from app.services.work_skills import WorkAsk, WorkChatSkills
     from app.work.permissions import WorkPrincipal
 
@@ -125,7 +126,9 @@ class AskPlan:
     @property
     def creates_proposal(self) -> bool:
         """Workflow skills store an AI proposal (the route checks the `create_proposal` permission)."""
-        return self.skill.runner == "workflow"
+        return self.skill.runner == "workflow" or (
+            self.skill.runner == "orchestrate" and self.skill.access == "draft"
+        )
 
     @property
     def skill_ref(self) -> SkillRef | None:
@@ -169,6 +172,15 @@ class AssistantSkillService:
         self._attachments = attachments
         self._knowledge = knowledge
         self._work: WorkChatSkills | None = None
+        self._orchestrator: WorkflowOrchestrator | None = None
+
+    def attach_orchestrator(self, orchestrator: WorkflowOrchestrator) -> None:
+        """M13: the workflow orchestrator of the M13 skills (wired only while M13_ORCHESTRATION_ENABLED is on)."""
+        self._orchestrator = orchestrator
+
+    def _offered(self, skill: SkillDefinition) -> bool:
+        """An M13 skill exists only while the orchestrator is wired (flag on); every other skill as before."""
+        return not skill.m13 or self._orchestrator is not None
 
     def attach_work(self, work: WorkChatSkills) -> None:
         """M7: the chat work skills (wired by the container: the work services are built after this one)."""
@@ -180,7 +192,11 @@ class AssistantSkillService:
     def catalog(self, principal: WorkPrincipal | None = None) -> list[SkillInfo]:
         provider = self._assistant.provider
         work = self._work_state(principal)
-        return [skill_info(s, provider.mode, provider.supports_authoring, work) for s in SKILLS]
+        return [
+            skill_info(s, provider.mode, provider.supports_authoring, work)
+            for s in SKILLS
+            if self._offered(s)
+        ]
 
     # --- server-side checks ------------------------------------------------------------------------------------
     async def plan(
@@ -197,7 +213,7 @@ class AssistantSkillService:
                 503, "assistant_disabled", "Ассистент отключён конфигурацией (AI_PROVIDER=disabled)."
             )
         skill = SKILL_BY_ID.get(req.skill_id or DEFAULT_SKILL)
-        if skill is None:
+        if skill is None or not self._offered(skill):
             raise ApiError(422, "skill_unknown", "Такого навыка нет.", {"skill_id": req.skill_id})
         auto_started = False
         if auto_task and req.skill_id is None and self._work is not None and principal is not None:
@@ -602,6 +618,9 @@ class AssistantSkillService:
         if plan.skill.runner == "ask":
             request, extras = self._ask_inputs(plan)
             return await self._assistant.ask(user, request, extras)
+        if plan.skill.runner == "orchestrate":
+            assert self._orchestrator is not None  # plan() refused an M13 skill without it
+            return await self._orchestrator.run(user, plan)
         return await self._run_workflow(user, plan)
 
     async def run_stream(self, user: UserContext, plan: AskPlan) -> AsyncGenerator[dict[str, Any], None]:
@@ -617,6 +636,12 @@ class AssistantSkillService:
             request, extras = self._ask_inputs(plan)
             async with contextlib.aclosing(self._assistant.ask_stream(user, request, extras)) as events:
                 async for event in events:
+                    yield event
+            return
+        if plan.skill.runner == "orchestrate":
+            assert self._orchestrator is not None
+            async with contextlib.aclosing(self._orchestrator.run_stream(user, plan)) as workflow_events:
+                async for event in workflow_events:
                     yield event
             return
         yield {"type": "status", "stage": "retrieving"}

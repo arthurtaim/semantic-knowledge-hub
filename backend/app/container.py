@@ -35,6 +35,7 @@ from app.domain.models import UserContext
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import DEFAULT_TEMPLATES_DIR
 from app.extensions.registry import ExtensionHost, discover
+from app.orchestration.engine import WorkflowOrchestrator
 from app.services.ai_workflows import AiProposalStore, AiWorkflowService
 from app.services.assistant import AssistantService
 from app.services.assistant_loop import ToolLoop, ToolLoopLimits
@@ -126,6 +127,8 @@ class Container:
     instructions: RuntimeInstructions | None = None
     # Server-side identity provider (the SSO seam; tests install a fake-but-server-side one). None = local demo.
     identity: IdentityProvider | None = None
+    # M13 (docs/ADR_M13_ORCHESTRATION.md): the workflow orchestrator of the M13 skills; None = flag off (exactly M12).
+    orchestrator: WorkflowOrchestrator | None = None
 
     def demo_user(self) -> UserContext:
         return demo_operator()
@@ -638,6 +641,26 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
             ),
             can_propose=lambda user: policy.allows(user, Action.create_proposal),
         )
+    # M13: the orchestrator of the explicit M13 skills (off by default). Fail closed like the tool loop: no M13 under the
+    # built-in fallback policy. Its executor is the same read-only executor class; each step narrows it to the skill.
+    orchestrator: WorkflowOrchestrator | None = None
+    if settings.m13_orchestration_enabled and not instructions.fallback:
+        orchestrator = WorkflowOrchestrator(
+            assistant=assistant_service,
+            knowledge=knowledge,
+            executor=SystemToolExecutor(
+                knowledge=knowledge, links=link_service, graph=graph_service, templates=template_hub
+            ),
+            settings=settings,
+            services={
+                "graph": graph_service,
+                "links": link_service,
+                "templates": templates,
+                "template_hub": template_hub,
+                "workflows": ai_workflows,
+            },
+        )
+        skills.attach_orchestrator(orchestrator)
     return Container(
         settings=settings,
         repository=repository,
@@ -688,4 +711,5 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         external=external,
         instructions=instructions,
         extensions=host,
+        orchestrator=orchestrator,
     )

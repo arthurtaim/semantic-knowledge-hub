@@ -1,0 +1,173 @@
+"""Specialists: bounded server operations, one per task type. A specialist reads ONLY through `StepContext.call` (the
+`SystemToolExecutor` with the skill's read-only allowlist and the workflow's pinned reader snapshot, counted against
+the shared budget) and through `StepContext.doc` (the same pinned snapshot, eligible statuses only). It returns
+CANDIDATE evidence; nothing it returns is a fact until the validator re-checks the quote."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.assistant_tools import ToolArgumentError, validate_call
+from app.domain.models import AskRequest, DocStatus, DocumentRecord, UserContext
+from app.domain.workflow import ConflictClass, GapCategory, OutlineInfo
+from app.orchestration.limits import Budget, WorkflowLimits
+from app.orchestration.plan import PlannedStep
+from app.services.assistant_tools import (
+    SystemToolExecutor,
+    ToolContext,
+    ToolFailure,
+    ToolResult,
+    failure_result,
+)
+
+logger = logging.getLogger("skh.orchestration")
+
+
+@dataclass
+class Candidate:
+    """A quote a specialist wants to use as a fact. `key` lets claims / conflicts / gaps refer to it."""
+
+    key: str
+    document_id: str
+    quote: str
+    statement: str = ""
+
+
+@dataclass
+class ClaimDraft:
+    subject: str
+    predicate: str
+    value: str | None
+    candidate_key: str
+    negated: bool = False
+    conditional: bool = False
+
+
+@dataclass
+class ConflictDraft:
+    classification: ConflictClass
+    subject: str
+    predicate: str
+    candidate_keys: list[str]
+    explanation: str
+
+
+@dataclass
+class GapDraft:
+    category: GapCategory
+    topic: str
+    explanation: str
+    document_id: str | None = None
+    candidate_keys: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Excluded:
+    document_id: str
+    title: str
+    status: str
+    reason: str
+
+
+@dataclass
+class StepOutput:
+    candidates: list[Candidate] = field(default_factory=list)
+    claims: list[ClaimDraft] = field(default_factory=list)
+    conflicts: list[ConflictDraft] = field(default_factory=list)
+    gaps: list[GapDraft] = field(default_factory=list)
+    inferences: list[tuple[str, list[str]]] = field(default_factory=list)  # (statement, candidate keys)
+    unknowns: list[str] = field(default_factory=list)  # what was looked for and not found (server text)
+    excluded: list[Excluded] = field(default_factory=list)
+    outline: OutlineInfo | None = None
+    proposal_id: str | None = None
+    notes: list[str] = field(default_factory=list)
+    partial: bool = False
+
+
+@dataclass
+class StepContext:
+    user: UserContext
+    request: AskRequest
+    question: str
+    documents: tuple[DocumentRecord, ...]  # the documents the reader chose («@»), already visible
+    snapshot: KnowledgeSnapshot  # pinned for the whole workflow
+    tool_context: ToolContext
+    executor: SystemToolExecutor
+    budget: Budget
+    limits: WorkflowLimits
+    services: dict[str, Any]  # read-only services a specialist may use (graph, templates, workflows, …)
+    prior: dict[str, StepOutput] = field(default_factory=dict)  # outputs of the steps this one depends on
+    calls: int = 0
+    refused: int = 0
+    _cids: list[int] = field(default_factory=lambda: [1])
+
+    async def call(self, tool: str, arguments: dict[str, Any]) -> ToolResult | None:
+        """One read-only tool call through the executor. None: the workflow's call budget is spent (not made)."""
+        operation = str(arguments.get("operation") or "-")[:40]
+        try:
+            name, args = validate_call(tool, arguments, self.executor.available(self.tool_context))
+        except ToolArgumentError as exc:
+            return failure_result(tool[:64], operation, ToolFailure(exc.code, exc.code, exc.message))
+        if not self.budget.take_call():
+            self.refused += 1
+            return None
+        self.calls += 1
+        timeout = max(min(self.limits.tool_timeout_seconds, self.budget.remaining()), 0.001)
+        try:
+            result = await asyncio.wait_for(
+                self.executor.execute(
+                    self.tool_context, name, args, fact_ref=f"F{self.calls}", cid_start=self._cids[0]
+                ),
+                timeout,
+            )
+        except TimeoutError:
+            return failure_result(
+                name, operation, ToolFailure("timeout", "timeout", "Инструмент не ответил вовремя.")
+            )
+        except Exception as exc:  # never a payload or a traceback
+            logger.error("workflow tool %s failed: %s", name, type(exc).__name__)
+            return failure_result(
+                name, operation, ToolFailure("error", "internal_error", "Ошибка инструмента.")
+            )
+        self._cids[0] += len(result.passages)
+        return result
+
+    def doc(self, document_id: str) -> DocumentRecord | None:
+        """A document of the pinned reader snapshot in an eligible status; None otherwise (hidden = absent)."""
+        doc = self.snapshot.get(document_id)
+        if doc is None or doc.status not in self.tool_context.allowed_statuses:
+            return None
+        return doc
+
+    def visible_ineligible(self, document_id: str) -> DocumentRecord | None:
+        """A document the reader CAN see but that is not eligible as evidence here (draft, deprecated, …)."""
+        doc = self.snapshot.get(document_id)
+        return doc if doc is not None and doc.status not in self.tool_context.allowed_statuses else None
+
+    @property
+    def approved_only(self) -> bool:
+        return self.tool_context.allowed_statuses == frozenset({DocStatus.approved})
+
+
+Specialist = Callable[[StepContext, PlannedStep], Awaitable[StepOutput]]
+
+
+async def not_available(ctx: StepContext, step: PlannedStep) -> StepOutput:
+    """A task type whose specialist is not part of this build: the step is skipped, honestly."""
+    return StepOutput(notes=["Этот шаг пока недоступен."], partial=True)
+
+
+def build_specialists() -> dict[str, Specialist]:
+    from app.orchestration.specialists.research import research
+
+    return {
+        "research": research,
+        "graph_analysis": not_available,
+        "knowledge_gaps": not_available,
+        "coauthor_outline": not_available,
+    }

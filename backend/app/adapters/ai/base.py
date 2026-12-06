@@ -422,6 +422,32 @@ class QueryRewritingAIProvider(Protocol):
     async def rewrite_query(self, request: QueryRewriteRequest, *, max_chars: int) -> str: ...
 
 
+@dataclass(frozen=True)
+class WorkflowPlanRequest:
+    """M13 (docs/ADR_M13_ORCHESTRATION.md): ONE small planning call for an explicit M13 skill — up to `max_steps` steps
+    chosen among the skill's task types, each with a short search phrasing. Everything here is DATA; the reply is
+    parsed and validated strictly by the server (app/orchestration/plan.py); a refused plan falls back to the skill's
+    default plan. The model never runs a step, calls a tool or chooses a principal, scope or tool."""
+
+    question: str
+    skill_id: str
+    skill_name: str
+    skill_instructions: str
+    allowed_tasks: tuple[str, ...]
+    default_plan: tuple[tuple[str, str, str, tuple[str, ...]], ...]  # (id, task, goal, depends_on)
+    max_steps: int
+    chosen: tuple[tuple[str, str], ...] = ()  # (document id, title) the reader chose («@»)
+    repair: str = ""
+
+
+class WorkflowPlanningAIProvider(Protocol):
+    """Optional capability (M13): the raw reply of one planning call; the server parses and validates it."""
+
+    supports_workflow_planning: bool
+
+    async def plan_workflow(self, request: WorkflowPlanRequest, *, max_chars: int) -> str: ...
+
+
 class AIProviderError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)

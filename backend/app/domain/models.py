@@ -13,6 +13,7 @@ from app.domain.entities import EntityDeclaration, EntityRelationDeclaration
 from app.domain.freshness import DocumentFreshness
 from app.domain.importance import DocumentImportance
 from app.domain.skills import SKILL_BY_ID
+from app.domain.workflow import WorkflowResult
 
 
 class DocType(StrEnum):
@@ -799,6 +800,8 @@ class AskResponse(BaseModel):
     conversation_context: list[TurnFactContext] = Field(default_factory=list)
     # Answer-quality fix (additive): origin of the validated evidence (app/domain/provenance.py).
     provenance: AnswerProvenance = Field(default_factory=AnswerProvenance)
+    # M13 (additive): the typed result of an M13 workflow skill (docs/M13_AI_ASSISTANT.md); None for every other answer.
+    workflow: WorkflowResult | None = None
 
 
 IntegrationTarget = Literal["none", "local", "mock", "real"]
