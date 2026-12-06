@@ -1,0 +1,51 @@
+{
+  "_fixture_note": "ПРОЕКТНЫЙ пример ответа deterministic reviewer, не реальный выполненный анализ модели",
+  "document_id": "SEM-INT-002",
+  "reviewed_revision": "fixture:r1",
+  "mode": "rules_only",
+  "status": "completed_with_findings",
+  "findings": [
+    {
+      "id": "Q-DEMO-001",
+      "category": "possible_contradiction",
+      "severity": "warning",
+      "origin": "rules",
+      "status": "pending_human_review",
+      "statement": "Периодичность в предложении об интеграции отличается от целевого правила архитектуры.",
+      "evidence": [
+        {
+          "document_id": "SEM-INT-002",
+          "revision": "fixture:proposal-r2",
+          "quote": "Модуль A еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
+          "section": "Общее описание"
+        },
+        {
+          "document_id": "SEM-ARCH-001",
+          "revision": "fixture:arch-r1",
+          "quote": "В текущем примере ежедневное обновление метаданных является целевым проектным правилом для набора DATASET-DEMO.",
+          "section": "Принцип актуализации"
+        }
+      ],
+      "automatically_applied": false
+    },
+    {
+      "id": "Q-DEMO-002",
+      "category": "unclear_definition",
+      "severity": "suggestion",
+      "origin": "rules",
+      "status": "pending_human_review",
+      "statement": "Уточните, что означает время обработки loaded_at.",
+      "evidence": [
+        {
+          "document_id": "SEM-INT-002",
+          "revision": "fixture:r1",
+          "quote": "| loaded_at | datetime | Время обработки |",
+          "section": "Поля"
+        }
+      ],
+      "automatically_applied": false
+    }
+  ],
+  "changes_written": 0,
+  "approved_documents_modified": 0
+}

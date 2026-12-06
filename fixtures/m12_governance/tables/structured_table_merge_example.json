@@ -1,0 +1,50 @@
+{
+  "_fixture_note": "Демонстрация сохранения исходных клеток после merge, не утверждённая схема пакета",
+  "schema": "skh-table/1",
+  "rows": 2,
+  "columns": 2,
+  "cells": [
+    {
+      "id": "merged-1",
+      "r": 0,
+      "c": 0,
+      "rowspan": 1,
+      "colspan": 2,
+      "text": "A | B",
+      "merged_from": [
+        {
+          "id": "a",
+          "r": 0,
+          "c": 0,
+          "rowspan": 1,
+          "colspan": 1,
+          "text": "A"
+        },
+        {
+          "id": "b",
+          "r": 0,
+          "c": 1,
+          "rowspan": 1,
+          "colspan": 1,
+          "text": "B"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "r": 1,
+      "c": 0,
+      "rowspan": 1,
+      "colspan": 1,
+      "text": "C"
+    },
+    {
+      "id": "d",
+      "r": 1,
+      "c": 1,
+      "rowspan": 1,
+      "colspan": 1,
+      "text": "D"
+    }
+  ]
+}
