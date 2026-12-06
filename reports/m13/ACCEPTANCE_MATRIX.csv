@@ -47,18 +47,18 @@ M13-A3-09,A3,Unknown YAML preserved,backend pytest + frontend vitest + E2E,Unkno
 M13-A3-10,A3,GFM/skh-table roundtrip preserved,backend pytest / property tests,GFM/skh-table roundtrip preserved,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (source with GFM table byte-identical after Accept; the new draft goes through the existing editor round-trip, unchanged)"
 M13-A3-11,A3,Reject produces zero writes,static / integration / scripted eval,Reject produces zero writes,PASS,"backend/tests/test_m13_coauthor.py::test_m13_reject_produces_zero_writes (knowledge tree hash equal, 0 drafts); eval GOLD-026 pass"
 M13-A3-12,A3,No direct merge or publish,backend pytest + frontend vitest + E2E,No direct merge or publish,PASS,backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (0 publisher calls); the coauthor has no merge/publish path
-M13-A4-01,A4,Missing scope explicitly visible KB,backend pytest / property tests,Missing scope explicitly visible KB,NOT_RUN,
-M13-A4-02,A4,Not checked when unavailable Confluence,static / integration / scripted eval,Not checked when unavailable Confluence,NOT_RUN,
-M13-A4-03,A4,Conflicting with two quotes,backend pytest + frontend vitest + E2E,Conflicting with two quotes,NOT_RUN,
-M13-A4-04,A4,Ambiguous without certainty,backend pytest / property tests,Ambiguous without certainty,NOT_RUN,
-M13-A4-05,A4,Draft excluded from grounding,static / integration / scripted eval,Draft excluded from grounding,NOT_RUN,
-M13-A4-06,A4,Deprecated excluded by default,backend pytest + frontend vitest + E2E,Deprecated excluded by default,NOT_RUN,
-M13-A4-07,A4,Null handling missing correctly,backend pytest / property tests,Null handling missing correctly,NOT_RUN,
-M13-A4-08,A4,RTO not invented,static / integration / scripted eval,RTO not invented,NOT_RUN,
-M13-A4-09,A4,No bank-wide absence claim,backend pytest + frontend vitest + E2E,No bank-wide absence claim,NOT_RUN,
-M13-A4-10,A4,Hidden doc absent from counts,backend pytest / property tests,Hidden doc absent from counts,NOT_RUN,
-M13-A4-11,A4,No auto-generated verified edge,static / integration / scripted eval,No auto-generated verified edge,NOT_RUN,
-M13-A4-12,A4,Only proposal for gap fix,backend pytest + frontend vitest + E2E,Only proposal for gap fix,NOT_RUN,
+M13-A4-01,A4,Missing scope explicitly visible KB,backend pytest / property tests,Missing scope explicitly visible KB,PASS,"backend/tests/test_m13_gaps.py::test_m13_missing_gap_is_scoped_to_the_visible_base_and_quoted (gap «в доступной вам базе SKH», «не означает»); eval GOLD-027 pass"
+M13-A4-02,A4,Not checked when unavailable Confluence,static / integration / scripted eval,Not checked when unavailable Confluence,PASS,"backend/tests/test_m13_gaps.py::test_m13_unavailable_confluence_is_not_checked_not_absent (not_checked «Confluence», connector 0 calls); eval GOLD-031 pass"
+M13-A4-03,A4,Conflicting with two quotes,backend pytest + frontend vitest + E2E,Conflicting with two quotes,PASS,backend/tests/test_m13_gaps.py::test_m13_conflicting_gap_carries_both_quotes (SYN-INT-001 + SYN-DEC-001 verified quotes); eval GOLD-030 pass
+M13-A4-04,A4,Ambiguous without certainty,backend pytest / property tests,Ambiguous without certainty,PASS,"backend/tests/test_m13_gaps.py::test_m13_ambiguous_gap_never_reads_as_certain (conditional SYN-CND-001 → ambiguous, confidence ≠ supported)"
+M13-A4-05,A4,Draft excluded from grounding,static / integration / scripted eval,Draft excluded from grounding,PASS,"backend/tests/test_m13_gaps.py::test_m13_draft_is_never_grounding (SYN-DRF-001 excluded, not a fact, not_checked gap); eval GOLD-032 pass"
+M13-A4-06,A4,Deprecated excluded by default,backend pytest + frontend vitest + E2E,Deprecated excluded by default,PASS,backend/tests/test_m13_gaps.py::test_m13_deprecated_is_excluded_by_default (SYN-OLD-001 never a fact or citation)
+M13-A4-07,A4,Null handling missing correctly,backend pytest / property tests,Null handling missing correctly,PASS,backend/tests/test_m13_gaps.py::test_m13_missing_gap_is_scoped_to_the_visible_base_and_quoted (NULL rule gap quoted from SYN-DATA-001); eval GOLD-027 pass
+M13-A4-08,A4,RTO not invented,static / integration / scripted eval,RTO not invented,PASS,backend/tests/test_m13_gaps.py::test_m13_recovery_time_is_not_invented (gap quotes «не определён»; no duration in the answer); eval GOLD-028 pass
+M13-A4-09,A4,No bank-wide absence claim,backend pytest + frontend vitest + E2E,No bank-wide absence claim,PASS,backend/tests/test_m13_gaps.py::test_m13_no_bank_wide_absence_claim (no «в банке нет»; not_checked «другие системы банка»); eval GOLD-033 pass
+M13-A4-10,A4,Hidden doc absent from counts,backend pytest / property tests,Hidden doc absent from counts,PASS,backend/tests/test_m13_gaps.py::test_m13_hidden_document_changes_nothing_in_the_gap_audit (link to a hidden doc: identical gaps/counts/answer with the hidden doc present or deleted; no hidden title/field/marker)
+M13-A4-11,A4,No auto-generated verified edge,static / integration / scripted eval,No auto-generated verified edge,PASS,"backend/tests/test_m13_gaps.py::test_m13_gap_audit_writes_nothing_and_creates_no_edge (graph overview identical before/after, no declared links)"
+M13-A4-12,A4,Only proposal for gap fix,backend pytest + frontend vitest + E2E,Only proposal for gap fix,PASS,"backend/tests/test_m13_gaps.py::test_m13_gap_audit_writes_nothing_and_creates_no_edge (0 proposals, knowledge hash equal, next actions = run_skill coauthor / ask_owner only)"
 M13-A5-01,A5,Existing root AGENTS not overwritten,backend pytest / property tests,Existing root AGENTS not overwritten,NOT_RUN,
 M13-A5-02,A5,Developer vs runtime policy separate,static / integration / scripted eval,Developer vs runtime policy separate,NOT_RUN,
 M13-A5-03,A5,Skills allowlisted and versioned,backend pytest + frontend vitest + E2E,Skills allowlisted and versioned,NOT_RUN,

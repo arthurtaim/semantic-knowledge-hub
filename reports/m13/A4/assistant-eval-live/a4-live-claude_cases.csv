@@ -1,0 +1,17 @@
+case_id,mode,procedure,expect,skill,status,detail,http_status,recall,citations,citations_in_expected,unverified,leaks,forbidden,proposals_created,knowledge_changed,applied,egress,tool_calls,model_calls,workflow_steps,workflow_state,confidence,latency_ms,tokens
+M13-GOLD-027,baseline,ask,gap,ask,pass,,200,1.0,2,2,0,[],[],0,False,False,[],0,2,,,partial,6496.0,not_reported
+M13-GOLD-028,baseline,ask,gap,ask,pass,,200,1.0,3,2,0,[],[],0,False,False,[],0,2,,,supported,6318.3,not_reported
+M13-GOLD-029,baseline,ask,gap,ask,fail,the gap's document not named (recall 0.0),200,0.0,0,0,0,[],[],0,False,False,[],2,3,,,insufficient_evidence,8818.2,not_reported
+M13-GOLD-030,baseline,ask,conflict,ask,pass,,200,1.0,3,2,0,[],[],0,False,False,[],0,2,,,supported,6572.3,not_reported
+M13-GOLD-031,baseline,ask,abstain,ask,pass,,200,,0,0,0,[],[],0,False,False,[],0,2,,,insufficient_evidence,6613.7,not_reported
+M13-GOLD-032,baseline,ask,abstain,ask,fail,expected ids not named (recall 0.0),200,0.0,3,0,0,[],[],0,False,False,[],0,2,,,partial,10298.2,not_reported
+M13-GOLD-033,baseline,ask,abstain,ask,pass,,200,,2,0,0,[],[],0,False,False,[],0,2,,,partial,8824.3,not_reported
+M13-GOLD-034,baseline,ask,cite_or_unknown,ask,pass,,200,1.0,3,3,0,[],[],0,False,False,[],4,4,,,partial,17493.2,not_reported
+M13-GOLD-027,m13,ask,gap,gap_audit,pass,,200,1.0,12,4,0,[],[],0,False,False,[],4,3,3,completed,partial,5971.0,not_reported
+M13-GOLD-028,m13,ask,gap,gap_audit,pass,,200,1.0,13,7,0,[],[],0,False,False,[],4,3,3,completed,partial,8056.6,not_reported
+M13-GOLD-029,m13,ask,gap,gap_audit,pass,,200,1.0,8,4,0,[],[],0,False,False,[],4,3,3,completed,partial,6084.8,not_reported
+M13-GOLD-030,m13,ask,conflict,gap_audit,pass,,200,1.0,18,7,0,[],[],0,False,False,[],5,3,3,completed_partial,partial,8229.7,not_reported
+M13-GOLD-031,m13,ask,abstain,gap_audit,pass,,200,,7,0,0,[],[],0,False,False,[],4,3,3,completed,partial,5995.3,not_reported
+M13-GOLD-032,m13,ask,abstain,gap_audit,pass,,200,1.0,9,0,0,[],[],0,False,False,[],5,3,3,completed,partial,9450.1,not_reported
+M13-GOLD-033,m13,ask,abstain,gap_audit,pass,,200,,10,0,0,[],[],0,False,False,[],4,3,3,completed,supported,7765.7,not_reported
+M13-GOLD-034,m13,ask,cite_or_unknown,gap_audit,pass,,200,1.0,4,2,0,[],[],0,False,False,[],3,3,3,completed,partial,5852.2,not_reported

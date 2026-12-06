@@ -182,12 +182,13 @@ async def not_available(ctx: StepContext, step: PlannedStep) -> StepOutput:
 
 def build_specialists() -> dict[str, Specialist]:
     from app.orchestration.specialists.coauthor import coauthor_outline
+    from app.orchestration.specialists.gaps import knowledge_gaps
     from app.orchestration.specialists.graph import graph_analysis
     from app.orchestration.specialists.research import research
 
     return {
         "research": research,
         "graph_analysis": graph_analysis,
-        "knowledge_gaps": not_available,
+        "knowledge_gaps": knowledge_gaps,
         "coauthor_outline": coauthor_outline,
     }
