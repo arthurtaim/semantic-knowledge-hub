@@ -184,6 +184,22 @@ class WorkflowTrace(BaseModel):
     limits: dict[str, float] = Field(default_factory=dict)
 
 
+class LinkInfo(BaseModel):
+    """A link of the reader's knowledge graph (a server fact, provenance in `AskResponse.system_facts`).
+
+    `declared` is True only for a typed business relation people declared in metadata (depends_on, consumes, …);
+    a WikiLink or `related_ids` is a `references` link and never proves a dependency."""
+
+    source: str
+    target: str
+    relation: str
+    declared: bool
+    via: list[str] = Field(default_factory=list)  # inline (WikiLink) | related_ids | typed
+    direction: Literal["in", "out", "path"] = "out"  # relative to the document the question is about
+    status: str | None = None  # status of the other end
+    evidence_id: str | None = None  # a verified quote that shows the link, if one is long enough
+
+
 class WorkflowResult(BaseModel):
     skill_id: str
     skill_version: str
@@ -193,6 +209,7 @@ class WorkflowResult(BaseModel):
     claims: list[ClaimInfo] = Field(default_factory=list)
     conflicts: list[ConflictItem] = Field(default_factory=list)
     gaps: list[GapItem] = Field(default_factory=list)
+    links: list[LinkInfo] = Field(default_factory=list)
     outline: OutlineInfo | None = None
     next_actions: list[NextAction] = Field(default_factory=list)
     scope: ScopeStatement | None = None

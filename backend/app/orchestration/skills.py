@@ -40,6 +40,10 @@ class RuntimeSkill:
     instructions: (
         str  # runtime instruction of the skill for the planning model (data about the skill, not policy)
     )
+    # A2: named terms of the question that no verified statement covers are said out loud («не найдено»)
+    report_uncovered: bool = False
+    # what this skill never checks, added to the scope statement of every answer
+    not_checked: tuple[str, ...] = ()
 
     @property
     def instructions_sha(self) -> str:
@@ -71,6 +75,7 @@ RUNTIME_SKILLS: tuple[RuntimeSkill, ...] = (
             "и ссылки между найденными документами; knowledge_gaps — чего в доступной базе не хватает для ответа. "
             "Сравнение утверждений выполняет сервер; важность T1–T4 не является мерой достоверности."
         ),
+        report_uncovered=True,
     ),
     RuntimeSkill(
         id="explain_graph",
@@ -86,6 +91,7 @@ RUNTIME_SKILLS: tuple[RuntimeSkill, ...] = (
         allowed_tools=("graph_inspect", "knowledge_search", "catalog_query"),
         model_planning=False,
         instructions="graph_analysis — связи; research — тексты документов, на которые указывают связи.",
+        not_checked=("связи задач с документами (модуль задач)",),
     ),
     RuntimeSkill(
         id="coauthor_outline",
@@ -125,6 +131,7 @@ RUNTIME_SKILLS: tuple[RuntimeSkill, ...] = (
             "research — документы темы; knowledge_gaps — пробелы с категорией и областью проверки; graph_analysis "
             "— связанные документы, где пробел может быть закрыт."
         ),
+        report_uncovered=True,
     ),
 )
 _BY_ID = {s.id: s for s in RUNTIME_SKILLS}
