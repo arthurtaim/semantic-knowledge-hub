@@ -72,7 +72,7 @@ never rewritten (the local adapter reads them only inside the root, without syml
 
 | API | |
 |---|---|
-| `GET /api/documents/{id}/links` | outgoing (via inline / related_ids / typed), backlinks with excerpts, unresolved with candidates |
+| `GET /api/documents/{id}/links` | outgoing (via inline / related_ids / typed), backlinks with excerpts (the link's line, whitespace collapsed, ≤ 200 characters; on a longer line the window moves to the link itself), unresolved with candidates |
 | `GET /api/links/suggest?q=` | autocomplete over IDs, titles (ё = е), aliases; deprecated last |
 | `GET /api/links/diagnostics` | unresolved links across the base |
 

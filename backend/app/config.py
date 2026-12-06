@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     # for it. Off: the pre-M12 rule (`review_stale_days` for every document), no `freshness` in the API, 503 routes.
     freshness_enabled: bool = True
     freshness_policy_days: str = "t1=90,t2=180,t3=365,t4=730"
+    # M12-G2 «Влияние изменений» (docs/DOCUMENT_IMPACT.md): a read-only preview of what a proposed text may affect.
+    # Off: the routes answer 503 feature_disabled and the UI hides «Посмотреть влияние»; nothing is stored either way.
+    impact_preview_enabled: bool = True
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)
     # Directory with document templates (*.md). Empty: the built-in app/document_templates.
     document_templates_dir: str = ""
