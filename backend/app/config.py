@@ -170,6 +170,11 @@ class Settings(BaseSettings):
     ai_tools_budget_seconds: float = Field(default=300.0, gt=0, le=900)
     ai_tools_result_chars: int = Field(default=4000, ge=500, le=20_000)
     ai_tools_transcript_chars: int = Field(default=24_000, ge=2000, le=100_000)
+    # M13 (docs/ADR_M13_ORCHESTRATION.md): AI Assistant 2.0 — the bounded workflow orchestrator behind explicit M13
+    # skills. Off: the M13 skills are not listed and the assistant behaves exactly as in M12. The wall budget is the
+    # stricter of the M13 limit (45 s) and the existing loop budget: it can never exceed AI_TOOLS_BUDGET_SECONDS' default.
+    m13_orchestration_enabled: bool = False
+    m13_orchestration_wall_seconds: float = Field(default=45.0, gt=0, le=300)
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)

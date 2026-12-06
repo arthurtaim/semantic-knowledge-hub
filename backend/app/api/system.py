@@ -45,6 +45,8 @@ class SessionFeatures(BaseModel):
     decision_history: bool = True  # M12-G5 «История решений»
     # M12-G4: merged cells (```skh-table) rendered and editable; off by default (STRUCTURED_TABLES_ENABLED)
     structured_tables: bool = False
+    # M13: AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); off by default
+    orchestration: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -91,6 +93,7 @@ async def session(
             quality_review=container.settings.quality_review_enabled,
             decision_history=container.settings.decision_history_enabled,
             structured_tables=container.settings.structured_tables_enabled,
+            orchestration=container.settings.m13_orchestration_enabled,
         ),
     )
 
