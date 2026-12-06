@@ -240,9 +240,10 @@ M5.6.3 (`AskResponse.proposal`), и дальше черновик идёт об�
 | A2: `assistant-eval`, M13 (mock) | 44 pass / 10 fail / 1 n/a; p50 29,8 мс, p95 48,4 мс; утечек, запрещённых, записей, сетевых попыток 0; старый ассистент с выключенным флагом — 39 / 15 / 1, по кейсам идентично |
 | A3: `assistant-eval`, M13 (mock) | 53 pass / 1 fail (GOLD-032 — A4) / 1 n/a; старый ассистент 39 / 15 / 1, по кейсам идентично A2 |
 | A4: `assistant-eval`, M13 (mock) | 54 pass / 0 fail / 1 n/a (GOLD-023 — нужна модель); утечек, запрещённых, записей, сетевых попыток 0; старый ассистент 39 / 15 / 1, по кейсам идентично A3 |
+| A5: `assistant-eval`, M13 (mock) | 54 / 0 / 1, по всем кейсам обоих режимов идентично A4 (A5 меняет контракт и проверку входа, не ответы) |
 
 Подробности — `reports/m13/A0/REPORT.md`, `reports/m13/A1/REPORT.md`, `reports/m13/A2/REPORT.md`,
-`reports/m13/A3/REPORT.md`, `reports/m13/A4/REPORT.md`.
+`reports/m13/A3/REPORT.md`, `reports/m13/A4/REPORT.md`, `reports/m13/A5/REPORT.md`.
 
 ## 5. Ограничения
 
