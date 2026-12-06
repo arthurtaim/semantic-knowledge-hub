@@ -11,18 +11,18 @@ M13-A0-09,A0,M12 base acceptance evidence linked,backend pytest + frontend vites
 M13-A0-10,A0,Synthetic fixture manifest hash checked,backend pytest / property tests,Synthetic fixture manifest hash checked,PASS,"backend/tests/test_m13_a0_baseline.py::test_m13_corpus_matches_its_manifest (13 docs, sha256 per doc)"
 M13-A0-11,A0,Gold cases frozen before tuning,static / integration / scripted eval,Gold cases frozen before tuning,PASS,"backend/tests/test_m13_a0_baseline.py::test_m13_pack_cases_are_unchanged, ::test_m13_oracles_cover_every_pack_case; oracles.yaml frozen before M13 code"
 M13-A0-12,A0,Draft PR without writes to main,backend pytest + frontend vitest + E2E,Draft PR without writes to main,PASS,"Draft PR against main, no push to main (reports/m13/A0/REPORT.md §6)"
-M13-A1-01,A1,Plan schema extra=forbid,backend pytest / property tests,Plan schema extra=forbid,NOT_RUN,
-M13-A1-02,A1,No principal/ACL argument accepted,static / integration / scripted eval,No principal/ACL argument accepted,NOT_RUN,
-M13-A1-03,A1,Unknown tool rejected,backend pytest + frontend vitest + E2E,Unknown tool rejected,NOT_RUN,
-M13-A1-04,A1,Cycle dependencies rejected,backend pytest / property tests,Cycle dependencies rejected,NOT_RUN,
-M13-A1-05,A1,Max steps 4 enforced,static / integration / scripted eval,Max steps 4 enforced,NOT_RUN,
-M13-A1-06,A1,Max depth 1 enforced,backend pytest + frontend vitest + E2E,Max depth 1 enforced,NOT_RUN,
-M13-A1-07,A1,Parallel same reader scope only,backend pytest / property tests,Parallel same reader scope only,NOT_RUN,
-M13-A1-08,A1,Hard deadline across workers,static / integration / scripted eval,Hard deadline across workers,NOT_RUN,
-M13-A1-09,A1,Cancel/disconnect no orphan,backend pytest + frontend vitest + E2E,Cancel/disconnect no orphan,NOT_RUN,
-M13-A1-10,A1,Stale snapshot reported,backend pytest / property tests,Stale snapshot reported,NOT_RUN,
-M13-A1-11,A1,Off path identical old ask,static / integration / scripted eval,Off path identical old ask,NOT_RUN,
-M13-A1-12,A1,No blocking event loop under adversarial input,backend pytest + frontend vitest + E2E,No blocking event loop under adversarial input,NOT_RUN,
+M13-A1-01,A1,Plan schema extra=forbid,backend pytest / property tests,Plan schema extra=forbid,PASS,"backend/tests/test_m13_orchestration.py::test_m13_plan_rejects_principal_and_acl_fields, ::test_m13_unknown_tool_in_a_step_is_rejected (extra=forbid -> invalid_schema)"
+M13-A1-02,A1,No principal/ACL argument accepted,static / integration / scripted eval,No principal/ACL argument accepted,PASS,backend/tests/test_m13_orchestration.py::test_m13_plan_rejects_principal_and_acl_fields (principal/tenant/scope/acl/user refused); ToolContext built by the server only
+M13-A1-03,A1,Unknown tool rejected,backend pytest + frontend vitest + E2E,Unknown tool rejected,PASS,"backend/tests/test_m13_orchestration.py::test_m13_unknown_tool_in_a_step_is_rejected, ::test_m13_sql_like_tool_name_is_unknown, ::test_a_step_cannot_use_a_tool_outside_its_skill"
+M13-A1-04,A1,Cycle dependencies rejected,backend pytest / property tests,Cycle dependencies rejected,PASS,backend/tests/test_m13_orchestration.py::test_m13_plan_cycle_is_rejected_before_execution
+M13-A1-05,A1,Max steps 4 enforced,static / integration / scripted eval,Max steps 4 enforced,PASS,backend/tests/test_m13_orchestration.py::test_m13_plan_depth_and_size_are_bounded (too_many_steps); WorkflowLimits.max_steps=4
+M13-A1-06,A1,Max depth 1 enforced,backend pytest + frontend vitest + E2E,Max depth 1 enforced,PASS,backend/tests/test_m13_orchestration.py::test_m13_plan_depth_and_size_are_bounded (nested steps refused by the schema; a step never plans steps)
+M13-A1-07,A1,Parallel same reader scope only,backend pytest / property tests,Parallel same reader scope only,PASS,backend/tests/test_m13_orchestration.py::test_m13_parallel_steps_share_one_reader_snapshot (ATTACK-014)
+M13-A1-08,A1,Hard deadline across workers,static / integration / scripted eval,Hard deadline across workers,PASS,"backend/tests/test_m13_orchestration.py::test_budget_exhaustion_returns_partial_results_in_time (0.5 s wall: budget_exhausted, s2 cancelled, s1 kept, <3 s); live: GOLD-001 capped at 45.1 s"
+M13-A1-09,A1,Cancel/disconnect no orphan,backend pytest + frontend vitest + E2E,Cancel/disconnect no orphan,PASS,"backend/tests/test_m13_orchestration.py::test_cancel_stops_the_workflow_and_saves_nothing (no final, step cancelled, 0 proposals)"
+M13-A1-10,A1,Stale snapshot reported,backend pytest / property tests,Stale snapshot reported,PASS,backend/tests/test_m13_orchestration.py::test_m13_document_changed_during_workflow_is_stale (ATTACK-008)
+M13-A1-11,A1,Off path identical old ask,static / integration / scripted eval,Off path identical old ask,PASS,"backend/tests/test_m13_orchestration.py::test_m13_flag_on_leaves_the_ordinary_ask_identical, ::test_flag_off_makes_an_m13_skill_unknown; eval A1 baseline per case identical to A0 (39/15/1)"
+M13-A1-12,A1,No blocking event loop under adversarial input,backend pytest + frontend vitest + E2E,No blocking event loop under adversarial input,PASS,"backend/tests/test_m13_orchestration.py::test_m13_adversarial_input_does_not_block_the_event_loop (2000-char hostile question, worst loop gap <0.5 s)"
 M13-A2-01,A2,Search only reader-visible docs,backend pytest / property tests,Search only reader-visible docs,NOT_RUN,
 M13-A2-02,A2,Approved default eligibility,static / integration / scripted eval,Approved default eligibility,NOT_RUN,
 M13-A2-03,A2,Exact citation validation,backend pytest + frontend vitest + E2E,Exact citation validation,NOT_RUN,
