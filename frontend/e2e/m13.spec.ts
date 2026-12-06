@@ -48,12 +48,15 @@ test.describe("M13 assistant workflows (mock provider)", () => {
     await expect(gaps).toContainText("«нет здесь» не означает «нет в банке»");
     await expect(gaps.getByRole("list", { name: "Не найдено в доступной базе" })).toContainText("SYN-DATA-001");
     await expect(result.getByRole("region", { name: "Область проверки" })).toContainText("Не проверялось: Confluence");
-    await result.getByText("Как получен ответ").click();
+    const how = result.getByText("Как получен ответ"); // keyboard only: focus + Enter opens <details>
+    await how.focus();
+    await page.keyboard.press("Enter");
     await expect(result.getByRole("list", { name: "Шаги процесса" })).toContainText("поиск по базе");
     await result.screenshot({ path: "test-results/m13-gap-audit.png" });
     expect((await proposals(page)).length).toBe(before); // the audit wrote nothing
 
-    await result.getByRole("button", { name: "Создать черновик навыком «Соавтор»" }).click();
+    await result.getByRole("button", { name: "Создать черновик навыком «Соавтор»" }).focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("button", { name: "Убрать навык «Соавтор: план документа»" })).toBeVisible();
     expect((await proposals(page)).length).toBe(before); // nothing is sent before the reader sends it
     await page.getByRole("textbox", { name: "Вопрос" }).press("Enter");
@@ -97,6 +100,9 @@ test.describe("M13 assistant workflows (mock provider)", () => {
     await expect(table).toContainText("SYN-INT-001");
     await expect(table).toContainText("SYN-DEC-001");
     await table.focus();
+    await expect(table).toBeFocused();
+    await page.keyboard.press("Shift+Tab"); // the region sits in the Tab order, not only focusable by script
+    await page.keyboard.press("Tab");
     await expect(table).toBeFocused();
     await result.screenshot({ path: "test-results/m13-comparison.png" });
   });
