@@ -161,6 +161,14 @@ class LinkService:
 
     async def links(self, user: UserContext, document_id: str) -> DocumentLinks | None:
         snapshot = await self._knowledge.snapshot(user)
+        return self.links_in(snapshot, document_id)
+
+    def links_in(
+        self, snapshot: KnowledgeSnapshot, document_id: str, *, generation: str | None = None
+    ) -> DocumentLinks | None:
+        """The links of `document_id` computed from exactly this (reader's) snapshot — for a caller that already holds
+        it and must not read a second one in the same request (DEF-M12-007). `generation`: the label the caller took
+        right after reading that snapshot (default: the current one)."""
         doc = snapshot.get(document_id)
         if doc is None:
             return None
@@ -208,7 +216,7 @@ class LinkService:
         unresolved = unresolved_links(snapshot, doc)
         return DocumentLinks(
             document_id=doc.id,
-            generation=self._knowledge.generation_label(snapshot),
+            generation=generation if generation is not None else self._knowledge.generation_label(snapshot),
             outgoing=sorted(
                 outgoing.values(), key=lambda o: (o.relation != "references", o.target.document_id)
             ),

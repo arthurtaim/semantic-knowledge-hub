@@ -102,9 +102,12 @@ export type MergeRequestState = "opened" | "merged" | "closed" | "locked" | "unk
  * `new_document`: a `create` proposal whose document is not in the knowledge base yet (expected before merge);
  * `id_taken`: a document with the proposed ID/path appeared in the knowledge base before this proposal merged;
  * `merged_pending_sync`: GitLab confirmed the merge, the knowledge base has not been re-synced yet
- * (`merged_revision` is null; "refresh status" retries the sync);
- * `changed_after_merge`: merged and synced, but the document's current text is not this proposal's text (changed
- * after the merge, or the MR was amended in GitLab) — no revision is attributed to the proposal (G-3b).
+ * (`merged_revision` is null; "refresh status" retries the sync) — or, with `synced_at` set, an earlier SKH build
+ * recorded the revision from equal text alone and "refresh status" re-checks it with GitLab (re-audit NEW-1);
+ * `changed_after_merge`: merged and synced, but the document's current revision is not attributed to the proposal:
+ * its text is not this proposal's text (changed after the merge, or the MR was amended in GitLab — G-3b), or GitLab
+ * does not show that revision as part of this MR (a direct commit or another MR's commit with the same text,
+ * DEF-M12-001).
  */
 export type SourceDocumentState =
   | "unchanged"
@@ -991,6 +994,8 @@ export interface SessionResponse {
     impact_preview?: boolean;
     /** M12-G3 «Проверка качества»; false: the section is hidden and its routes answer 503. */
     quality_review?: boolean;
+    /** M12-G5 «История решений» (docs/DECISION_HISTORY.md); absent from an older server: off. */
+    decision_history?: boolean;
   };
 }
 
@@ -1093,7 +1098,8 @@ export interface ProposalDetail extends ProposalSummary {
   can_delete: boolean;
   /** Form view of a `create` proposal (frontmatter fields + Markdown body); null for updates. */
   new_document: NewDocumentView | null;
-  /** Revision of the document in the knowledge base after the confirmed merge and sync. */
+  /** Revision of the document in the knowledge base after the confirmed merge and sync — only with GitLab's proof
+   * that it belongs to this MR (DEF-M12-001); null until then. */
   merged_revision: string | null;
   synced_at: string | null;
   /** The importance level of the proposed file; null — «Не определён». */
@@ -3671,4 +3677,77 @@ export interface QualityReviewRun {
   base_revision?: string;
   mode: QualityRequestedMode;
   scope: QualityScope;
+}
+
+// --- M12-G5 «История решений» (docs/DECISION_HISTORY.md) ---------------------------------------------------------
+
+export type DecisionEventKind = "document_declared" | "supersedes" | "superseded_by" | "related_decision";
+
+export interface DecisionDocument {
+  id: string;
+  title: string;
+  status: DocStatus;
+  type: DocType;
+  revision: string;
+  app_path: string;
+  /** Its index did not refresh after the last sync: no MR of its «current» revision is claimed. */
+  stale: boolean;
+}
+
+/** One declared link between the document and the event's document, as the reader's snapshot holds it. */
+export interface DecisionEventLink {
+  direction: "outgoing" | "incoming";
+  relation: string;
+  via: LinkVia[];
+  lines: number[];
+  /** The linking lines of the OTHER document's text (incoming links only). */
+  excerpts: string[];
+}
+
+export interface DecisionEvent {
+  kind: DecisionEventKind;
+  document: DecisionDocument;
+  direction: "self" | "outgoing" | "incoming" | "both";
+  links: DecisionEventLink[];
+  /** Only an explicit typed `relations: supersedes` in an approved / deprecated document; a WikiLink or related_ids never. */
+  supersedes_confirmed: boolean;
+  /** The declaring document is approved or deprecated; false: shown for information, never counted or confirmed. */
+  evidence_eligible: boolean;
+  /** The MR of the event document's CURRENT revision (strict match), or null. */
+  merge_request_url: string | null;
+  proposed_by: string | null;
+  why: string;
+}
+
+export interface DecisionRevision {
+  revision: string;
+  /** The commit date the source reports (GitLab); null when the source has none. */
+  revision_date: string | null;
+  state: "verified_merge_request" | "not_verified";
+  merge_request_url: string | null;
+  proposal_id: string | null;
+  /** The SKH user who proposed exactly this text. */
+  proposed_by: string | null;
+  /** Who merged in GitLab is not known to SKH: always null («неизвестно»). */
+  approved_by: null;
+  merge_synced_at: string | null;
+  note: string;
+}
+
+export interface DecisionHistory {
+  mode: "read_only";
+  algorithm: string;
+  document_id: string;
+  document_title: string;
+  document_status: DocStatus;
+  document_type: DocType;
+  source: string;
+  revision: string;
+  generation: string;
+  source_stale: boolean;
+  current_revision: DecisionRevision;
+  events: DecisionEvent[];
+  summary: { decisions: number; supersedes: number; superseded_by: number };
+  notes: string[];
+  warnings: string[];
 }

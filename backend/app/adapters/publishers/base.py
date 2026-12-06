@@ -35,6 +35,17 @@ class MergeRequestRef:
     state: MergeRequestState
     source_branch: str
     target_branch: str
+    # GitLab's own record of a MERGED MR (null until merged, and null where the merge method makes none: no merge
+    # commit after a fast-forward, no squash commit without squash). Never filled from anything but GitLab's answer.
+    merge_commit_sha: str | None = None
+    squash_commit_sha: str | None = None
+
+
+# How GitLab proves that a revision on the knowledge branch is part of a merged MR (DEF-M12-001):
+# merge_commit — it is the MR's `merge_commit_sha`; squash_commit — the MR's `squash_commit_sha`;
+# merge_request_commit — GitLab relates the commit to this MR and to no other merged MR
+# (`GET /projects/:id/repository/commits/:sha/merge_requests`: one of the MR's own commits, e.g. after a fast-forward).
+MergeEvidence = Literal["merge_commit", "squash_commit", "merge_request_commit"]
 
 
 @dataclass(frozen=True)
@@ -82,6 +93,14 @@ class ProposalPublisher(Protocol):
         self, proposal_id: str, document_id: str, iid: str | None
     ) -> MergeRequestRef | None:
         """What GitLab reports NOW about the proposal's MR (None if there is none)."""
+        ...
+
+    async def merged_revision_evidence(
+        self, merge_request: MergeRequestRef, revision: str
+    ) -> MergeEvidence | None:
+        """GitLab's own evidence that `revision` (a commit on the knowledge branch) is part of this MERGED MR, or
+        None when GitLab's data does not show it — then the revision is never attributed to the MR (fail closed; text
+        equality is no such evidence). Raises `PublicationError` when GitLab cannot be asked (the caller retries)."""
         ...
 
     async def status(self) -> IntegrationStatus: ...

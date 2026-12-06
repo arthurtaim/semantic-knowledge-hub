@@ -110,6 +110,8 @@ class Settings(BaseSettings):
     # The optional model layer of the review. Off by default: only the deterministic rules run. On, it still needs an
     # AIProvider with the capability (the mock has none) and a SYNTHETIC document (DEF-06): nothing else is ever sent.
     quality_review_model_enabled: bool = False
+    # M12-G5 «История решений» (docs/DECISION_HISTORY.md): read-only, nothing stored. Off: 503 feature_disabled.
+    decision_history_enabled: bool = True
     repository_refresh_seconds: float = Field(default=2.0, ge=0.0)
     # Directory with document templates (*.md). Empty: the built-in app/document_templates.
     document_templates_dir: str = ""

@@ -591,6 +591,42 @@ class GitLabKnowledgeRepository:
                 }
         return None
 
+    async def merged_merge_request_iids(self, revision: str) -> tuple[frozenset[str], bool]:
+        """GitLab's own answer to «which MERGED MRs into the knowledge branch contain the commit `revision`»
+        (`GET /projects/:id/repository/commits/:sha/merge_requests`: GitLab relates a commit to the MRs whose commits
+        include it and to the MR whose merge or squash commit it is). Returns (their iids, complete): `complete` is
+        false when GitLab pages the list further, so a caller that needs exactly ONE MR never takes a partial list as
+        the whole answer (DEF-M12-001). An unknown commit is no MR at all."""
+        if not COMMIT_SHA_RE.fullmatch(revision):
+            return frozenset(), True
+        try:
+            response = await self._client.request(
+                "GET",
+                self._client.project_path(f"/repository/commits/{revision}/merge_requests"),
+                params={"per_page": "100"},
+                allowed_statuses=frozenset({404}),
+            )
+        except GitLabError as exc:
+            raise RepositoryUnavailableError(exc.code, exc.message) from exc
+        if response.status_code == 404:
+            return frozenset(), True
+        items = json_body(response)
+        if not isinstance(items, list):
+            raise RepositoryUnavailableError(
+                "gitlab_invalid_response", "GitLab вернул неожиданный список Merge Request коммита."
+            )
+        iids = frozenset(
+            str(item.get("iid") or "")
+            for item in items
+            if isinstance(item, dict)
+            and item.get("state") == "merged"
+            and item.get("target_branch") == self._branch
+        )
+        paged_further = bool(response.headers.get("X-Next-Page")) or 'rel="next"' in response.headers.get(
+            "Link", ""
+        )
+        return iids, not paged_further
+
     async def file_exists(self, path: str) -> bool:
         return await self.current_file_revision(path) is not None
 

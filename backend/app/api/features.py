@@ -18,6 +18,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "freshness": ("freshness_enabled", "«Актуальность документов» (M12)"),
     "impact_preview": ("impact_preview_enabled", "«Влияние изменений» (M12)"),
     "quality_review": ("quality_review_enabled", "«Проверка качества» (M12)"),
+    "decision_history": ("decision_history_enabled", "«История решений» (M12)"),
 }
 
 

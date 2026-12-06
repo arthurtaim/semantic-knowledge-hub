@@ -16,6 +16,7 @@ from app.api import (
     ai,
     assistant,
     authoring,
+    decisions,
     discovery,
     drafts,
     entity_graph,
@@ -159,6 +160,7 @@ def create_app(
         (freshness.router, "freshness"),
         (impact.router, "impact_preview"),
         (quality_review.router, "quality_review"),
+        (decisions.router, "decision_history"),
     ):
         app.include_router(router, dependencies=[Depends(feature_gate(feature))])
     return app
