@@ -664,12 +664,15 @@ export function Composer({
           {compact || searchMode || !mode ? null : (
             <span className="composer__mode">{skill ? SKILL_ACCESS_LABEL[skill.access] : AI_CHIP_LABEL[mode]}</span>
           )}
+          {/* Distinct keys: the stop button must never become the send button (a reused node would already be
+              type="submit" when the browser runs the click's default action after the abort → a second request). */}
           {pending ? (
-            <button type="button" className="composer__send composer__send--stop" aria-label="Отменить" onClick={onCancel}>
+            <button key="stop" type="button" className="composer__send composer__send--stop" aria-label="Отменить" onClick={onCancel}>
               <span className="composer__stop" aria-hidden="true" />
             </button>
           ) : (
             <button
+              key="send"
               type="submit"
               className={`composer__send${searchMode ? " composer__send--search" : ""}`}
               aria-label={searchMode ? "Найти" : "Отправить"}

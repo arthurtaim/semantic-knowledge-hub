@@ -446,6 +446,15 @@ function DialogView({ conversationId, named, initial, reopened, prefill, scopePa
     composer.focus();
   }
 
+  /** M13 «Создать черновик»: the skill and the question go into the composer; the reader sends it (or not). */
+  function runSkill(skillId: string, question: string) {
+    const skill = skills.items?.find((item) => item.id === skillId && item.available) ?? null;
+    if (!skill) return;
+    composer.setSkill(skill);
+    composer.setText(question);
+    composer.focus();
+  }
+
   const lastTurn = turns[turns.length - 1];
   const first = turns[0];
   const title = first ? first.request.question || first.display.skill?.name || "Диалог" : (state.stored?.title ?? null);
@@ -505,6 +514,7 @@ function DialogView({ conversationId, named, initial, reopened, prefill, scopePa
                   }
                   onRefine={refine}
                   onRefineWork={refineWork}
+                  onRunSkill={runSkill}
                   onAskCorporate={(request, display) => void run(request, display)}
                   onAnswerNormally={(request, display) => void run(request, display)}
                 />

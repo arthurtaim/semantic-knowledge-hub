@@ -31,6 +31,9 @@ services:
       RELATIONSHIP_DISCOVERY_ENABLED: ${RELATIONSHIP_DISCOVERY_ENABLED:-true}
       # M12-G4: merged table cells (```skh-table blocks shown as tables, «Объединить» in the editor); off by default
       STRUCTURED_TABLES_ENABLED: ${STRUCTURED_TABLES_ENABLED:-false}
+      # M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md): the four workflow skills; off by default. The 45 s wall budget
+      # of a workflow is the code default and is deliberately not passed through compose.
+      M13_ORCHESTRATION_ENABLED: ${M13_ORCHESTRATION_ENABLED:-false}
       APP_PUBLISHED_HOST: ${BIND_ADDRESS:-127.0.0.1}
       APP_PUBLIC_URL: http://${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}
     volumes:

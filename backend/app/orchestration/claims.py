@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.models import DocumentRecord
-from app.domain.workflow import ClaimInfo, ConflictItem, EvidenceItem
+from app.domain.workflow import QUOTE_KINDS, ClaimInfo, ConflictItem, EvidenceItem
 from app.services.quality_review import _FREQUENCY_RE, _FREQUENCY_RU, _KEY_RE, CONDITIONAL_RE
 from app.services.relationship_discovery.extract import NEGATION_RE
 
@@ -72,7 +72,7 @@ def analyse(
     claims: list[ClaimInfo] = []
     groups: dict[tuple[str, str], list[tuple[ClaimInfo, str]]] = {}
     for item in items:
-        if item.kind != "verified_fact" or not item.quote or not item.document_id:
+        if item.kind not in QUOTE_KINDS or not item.quote or not item.document_id:
             continue
         for claim in claims_of(item.quote):
             info = ClaimInfo(
@@ -159,7 +159,7 @@ def uncovered(
     negation — said out loud instead of being answered from a nearby sentence. A document ID is not checked here
     (research names it or says it is absent from the reader's catalogue)."""
     out: list[str] = []
-    quotes = [i.quote for i in items if i.kind == "verified_fact" and i.quote]
+    quotes = [i.quote for i in items if i.kind in QUOTE_KINDS and i.quote]
     lines = [
         line for doc in documents for section in doc.sections for line in section.text.split("\n") if line
     ]

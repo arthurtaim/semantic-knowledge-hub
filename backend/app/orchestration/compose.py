@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.models import AskResponse, Citation, Confidence, ExcludedSource, SkillRef, SystemFact
-from app.domain.workflow import EvidenceItem, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import excerpt_display
 
@@ -24,6 +24,11 @@ CONFLICT_LABEL = {
     "possible": "Возможное противоречие",
     "insufficient_evidence": "Недостаточно данных для сравнения",
 }
+# DEF-M13-001: the status of a quote of a non-approved document the reader allowed — said next to the quote.
+UNAPPROVED_LABEL = {"draft": "черновик", "in_review": "на ревью", "deprecated": "устаревший документ"}
+# The old answer path's wording (services/assistant.py), so both paths warn alike.
+DRAFT_WARNING = "Среди цитируемых источников есть неутверждённые документы (draft / in_review)."
+DEPRECATED_WARNING = "Среди цитируемых источников есть устаревшие документы (deprecated)."
 GAP_LABEL = {
     "missing_in_visible_kb": "Нет в доступной базе",
     "ambiguous": "Неоднозначно",
@@ -79,7 +84,7 @@ def compose(
         citations = list(synthesis.citations)
     ref_of: dict[str, int] = {}
     for item in result.evidence:
-        if item.kind != "verified_fact":
+        if item.kind not in QUOTE_KINDS:
             continue
         same = next(
             (
@@ -97,10 +102,22 @@ def compose(
             citations.append(citation)
             ref_of[item.id] = citation.ref
 
+    # A quote of a non-approved document carries its status wherever it is referenced (DEF-M13-001).
+    unapproved_status = {
+        e.id: UNAPPROVED_LABEL.get(e.status or "", e.status or "статус неизвестен")
+        for e in result.evidence
+        if e.kind == "unapproved_quote"
+    }
+
+    def ref(evidence_id: str) -> str:
+        label = unapproved_status.get(evidence_id)
+        return f"[{ref_of[evidence_id]}]" + (f" ({label})" if label else "")
+
     lines: list[str] = []
     if narrative:
         lines += [narrative, ""]
     facts = [e for e in result.evidence if e.kind == "verified_fact" and e.id in ref_of]
+    unapproved = [e for e in result.evidence if e.kind == "unapproved_quote" and e.id in ref_of]
     outline = result.outline
     if outline is not None:
         lines.append(
@@ -110,7 +127,7 @@ def compose(
         )
         for section in outline.sections:
             need = "обязательный" if section.required else "необязательный"
-            refs = ", ".join(f"[{ref_of[i]}]" for i in section.evidence_ids if i in ref_of)
+            refs = ", ".join(ref(i) for i in section.evidence_ids if i in ref_of)
             if section.state == "evidenced" and refs:
                 state = f"есть подтверждение {refs}"
             else:
@@ -126,10 +143,23 @@ def compose(
         for e in facts:
             where = f", раздел «{e.section}»" if e.section else ""
             lines.append(f"[{ref_of[e.id]}] «{e.quote}» — {e.title} ({e.document_id}){where}.")
+    if unapproved:
+        if facts:
+            lines.append("")
+        lines.append(
+            "Цитаты неутверждённых документов (вы включили их в поиск; дословно, но это не утверждённое знание):"
+        )
+        for e in unapproved:
+            where = f", раздел «{e.section}»" if e.section else ""
+            lines.append(
+                f"[{ref_of[e.id]}] «{e.quote}» — {e.title} ({e.document_id}){where} — {unapproved_status[e.id]}."
+            )
     if result.claims:
         lines += ["", "Утверждения (разобраны сервером из цитат):"]
         for claim in result.claims:
-            ref = f" [{ref_of[claim.evidence_id]}]" if claim.evidence_id in ref_of else ""
+            refs = f" [{ref_of[claim.evidence_id]}]" if claim.evidence_id in ref_of else ""
+            status = unapproved_status.get(claim.evidence_id)
+            source = f"{claim.document_id}, {status}" if status else claim.document_id
             label = PREDICATE_LABEL.get(claim.predicate, claim.predicate)
             value = value_label(claim.predicate, claim.value)
             if claim.negated:
@@ -138,18 +168,18 @@ def compose(
                 mark = f"«{value}» — условие, гипотеза, а не установленный факт"
             else:
                 mark = f"«{value}»"
-            lines.append(f"— {claim.subject} · {label}: {mark} ({claim.document_id}){ref}.")
+            lines.append(f"— {claim.subject} · {label}: {mark} ({source}){refs}.")
     if result.links:
         lines += ["", "Связи (граф знаний по вашему снимку базы):"]
         via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}
         for link in result.links:
-            ref = f" [{ref_of[link.evidence_id]}]" if link.evidence_id in ref_of else ""
+            link_ref = f" {ref(link.evidence_id)}" if link.evidence_id and link.evidence_id in ref_of else ""
             if link.declared:
                 kind = f"{link.relation} — типизированная связь, объявлена людьми в метаданных"
             else:
                 via = ", ".join(via_label.get(v, v) for v in link.via) or "ссылка"
                 kind = f"references ({via}) — ссылка, а не объявленная зависимость"
-            lines.append(f"— {link.source} → {link.target} · {kind}{ref}.")
+            lines.append(f"— {link.source} → {link.target} · {kind}{link_ref}.")
         incoming: dict[str, list[str]] = {}
         for link in result.links:
             if link.direction == "in":
@@ -171,7 +201,7 @@ def compose(
     if result.conflicts:
         lines += ["", "Сравнение утверждений:"]
         for conflict in result.conflicts:
-            refs = ", ".join(f"[{ref_of[i]}]" for i in conflict.evidence_ids if i in ref_of)
+            refs = ", ".join(ref(i) for i in conflict.evidence_ids if i in ref_of)
             lines.append(
                 f"— {CONFLICT_LABEL[conflict.classification]}: {conflict.explanation} {refs}".rstrip()
             )
@@ -181,7 +211,7 @@ def compose(
         lines += ["", "Пробелы (в доступной вам базе SKH):"]
         for gap in result.gaps:
             where = f" ({gap.document_id})" if gap.document_id else ""
-            refs = ", ".join(f"[{ref_of[i]}]" for i in gap.evidence_ids if i in ref_of)
+            refs = ", ".join(ref(i) for i in gap.evidence_ids if i in ref_of)
             lines.append(
                 f"— {GAP_LABEL[gap.category]}: {gap.topic}{where} — {gap.explanation} {refs}".rstrip()
             )
@@ -202,14 +232,21 @@ def compose(
         not_checked = ", ".join(result.scope.not_checked)
         lines += ["", f"Область проверки: {result.scope.checked}. Не проверялось: {not_checked}."]
     note = STATE_NOTES.get(result.state)
+    status_warnings = [
+        *([DRAFT_WARNING] if any(e.status in ("draft", "in_review") for e in unapproved) else []),
+        *([DEPRECATED_WARNING] if any(e.status == "deprecated" for e in unapproved) else []),
+    ]
     warnings = list(
-        dict.fromkeys([*(synthesis.warnings if synthesis else []), *([note] if note else []), *notes])
+        dict.fromkeys(
+            [*(synthesis.warnings if synthesis else []), *status_warnings, *([note] if note else []), *notes]
+        )
     )
     confidence: Confidence
-    if not facts and not result.links and outline is None:
+    if not facts and not unapproved and not result.links and outline is None:
         confidence = "insufficient_evidence"
     elif (
         result.state == "completed"
+        and not unapproved
         and not unknowns
         and (synthesis is None or synthesis.confidence == "supported")
         and (outline is None or all(s.state == "evidenced" for s in outline.sections))
@@ -217,7 +254,13 @@ def compose(
         confidence = "supported"
     else:
         confidence = "partial"
-    if not facts and not narrative and not result.links and outline is None:
+    if not facts and unapproved:
+        lines.insert(
+            0,
+            "Подтверждений из утверждённых документов нет: ниже — только цитаты неутверждённых документов, "
+            "которые вы включили в поиск.\n",
+        )
+    elif not facts and not narrative and not result.links and outline is None:
         lines.insert(
             0, "Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.\n"
         )

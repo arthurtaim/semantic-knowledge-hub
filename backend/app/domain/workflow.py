@@ -28,7 +28,11 @@ WorkflowState = Literal[
     "model_unavailable",
 ]
 StepState = Literal["completed", "partial", "failed", "skipped", "cancelled"]
-EvidenceKind = Literal["verified_fact", "inference", "unknown", "not_checked", "conflict"]
+EvidenceKind = Literal["verified_fact", "unapproved_quote", "inference", "unknown", "not_checked", "conflict"]
+# Kinds that carry a verbatim, server-checked quote. `verified_fact` — of an APPROVED document (approved knowledge);
+# `unapproved_quote` — of a draft / in_review / deprecated document the reader explicitly allowed (DEF-M13-001): the
+# quote is verbatim, the document is not approved knowledge.
+QUOTE_KINDS: frozenset[str] = frozenset({"verified_fact", "unapproved_quote"})
 ConflictClass = Literal["real", "possible", "insufficient_evidence"]
 GapCategory = Literal["missing_in_visible_kb", "ambiguous", "conflicting", "not_checked"]
 PlanSource = Literal["model", "default"]
@@ -71,14 +75,19 @@ class WorkflowStepInfo(BaseModel):
     depends_on: list[str] = Field(default_factory=list)
     state: StepState = "skipped"
     tool_calls: int = 0
+    tools: list[str] = Field(
+        default_factory=list
+    )  # A6: names of the read-only tools the step used (no arguments)
     sources: int = 0
     duration_ms: int = 0
     note: str | None = None  # a short server note («бюджет исчерпан», «инструмент недоступен»)
 
 
 class EvidenceItem(BaseModel):
-    """One piece of evidence. `verified_fact`: a verbatim quote (≥ 12 characters) of a document the reader may see, in
-    an eligible status, at `revision`. Other kinds carry `statement` and point at their premises (`premises`)."""
+    """One piece of evidence. `verified_fact`: a verbatim quote (≥ 12 characters) of an APPROVED document the reader
+    may see, at `revision`. `unapproved_quote`: the same check, for a draft / in_review / deprecated document the
+    reader explicitly allowed — never approved knowledge; `status` says which. Other kinds carry `statement` and point
+    at their premises (`premises`)."""
 
     id: str  # E1, E2, …
     kind: EvidenceKind
@@ -162,6 +171,7 @@ class TraceStepInfo(BaseModel):
     state: str
     duration_ms: int
     tool_calls: int = 0
+    tools: list[str] = Field(default_factory=list)  # A6: tool names only
     model_calls: int = 0
     sources: int = 0
 

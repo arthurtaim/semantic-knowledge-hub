@@ -268,6 +268,20 @@ function onStreamEvent(id: string, turnId: number, event: AskStreamEvent): void 
   } else if (event.type === "tool_call") {
     // One short line of what is being checked («Проверяю каталог…»); no payloads, no debug view.
     patchTurn(id, turnId, { activity: toolActivity(event.tool) });
+  } else if (event.type === "workflow_started") {
+    // M13: the plan of a workflow skill — every step pending until the server reports it.
+    patchTurn(id, turnId, { workflow: { steps: event.steps.map((step) => ({ ...step, state: "pending" })), checked: null } });
+  } else if (event.type === "step_started" || event.type === "step_completed" || event.type === "step_failed") {
+    const state = event.type === "step_started" ? "running" : event.type === "step_completed" ? "done" : "failed";
+    patchTurn(id, turnId, (turn) =>
+      turn.workflow
+        ? { workflow: { ...turn.workflow, steps: turn.workflow.steps.map((step) => (step.id === event.step.id ? { ...step, state } : step)) } }
+        : {},
+    );
+  } else if (event.type === "evidence_checked") {
+    patchTurn(id, turnId, (turn) =>
+      turn.workflow ? { workflow: { ...turn.workflow, checked: { kept: event.kept, dropped: event.dropped, stale: event.stale } } } : {},
+    );
   }
 }
 

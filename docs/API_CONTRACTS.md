@@ -526,6 +526,16 @@ insufficient, `supported` with verified citations, otherwise `partial`. Nothing 
 `POST /api/ai/proposals/{id}/accept|reject`. On `/ask/stream` a workflow skill sends `status` retrieving →
 generating → validating and `final` (no `delta`).
 
+**M13 workflow skills** (only while `M13_ORCHESTRATION_ENABLED` is on; `docs/M13_AI_ASSISTANT.md` §3–§3f): the
+answer carries an additive `workflow: WorkflowResult | null` (steps, verified evidence, claims, conflicts, gaps, links,
+outline, next actions, scope, redacted `trace`); `/ask/stream` additionally sends `workflow_started`, `step_started`,
+`step_completed` / `step_failed`, `evidence_checked` and `workflow_completed` before `final`. A6 adds `tools: string[]`
+(names of the read-only tools a step used — never arguments or text) to every step and trace step. Evidence kinds:
+`verified_fact` is a verbatim quote of an APPROVED document; `unapproved_quote` (DEF-M13-001) is a verbatim quote of a
+draft / in_review / deprecated document the reader allowed with `include_drafts` / `include_deprecated` — same checks,
+never approved knowledge; the answer then carries the old path's warnings and is never `supported`. Old clients skip
+unknown events, fields and kinds.
+
 ### v0.4 additions (UI v2 review round)
 
 Additive: without the new parameters every response is the same as before.

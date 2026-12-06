@@ -1,9 +1,12 @@
-"""Evidence validator: a candidate quote becomes a `verified_fact` only if, in the reader's snapshot,
+"""Evidence validator: a candidate quote becomes evidence only if, in the reader's snapshot,
 
 1. the document exists for this reader (a hidden document is an absent one) and its status is eligible;
 2. the quote (≥ 12 characters) is verbatim in one of its sections, as the model would have seen the text;
 3. the document still has the SAME revision in the reader's CURRENT snapshot (a sync during the workflow makes the
    quote stale: it is dropped, never shown as a fact of the new revision).
+
+A quote of an approved document is a `verified_fact`. A quote of a draft / in_review / deprecated document — eligible
+only because the reader allowed it — is an `unapproved_quote`: verbatim, but not approved knowledge (DEF-M13-001).
 """
 
 from __future__ import annotations
@@ -70,7 +73,7 @@ def verify(
         out.items.append(
             EvidenceItem(
                 id=evidence_id,
-                kind="verified_fact",
+                kind="verified_fact" if doc.status == DocStatus.approved else "unapproved_quote",
                 step_id=step_id,
                 statement=quote[:600],
                 document_id=doc.id,
