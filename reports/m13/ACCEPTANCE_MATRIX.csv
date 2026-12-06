@@ -23,18 +23,18 @@ M13-A1-09,A1,Cancel/disconnect no orphan,backend pytest + frontend vitest + E2E,
 M13-A1-10,A1,Stale snapshot reported,backend pytest / property tests,Stale snapshot reported,PASS,backend/tests/test_m13_orchestration.py::test_m13_document_changed_during_workflow_is_stale (ATTACK-008)
 M13-A1-11,A1,Off path identical old ask,static / integration / scripted eval,Off path identical old ask,PASS,"backend/tests/test_m13_orchestration.py::test_m13_flag_on_leaves_the_ordinary_ask_identical, ::test_flag_off_makes_an_m13_skill_unknown; eval A1 baseline per case identical to A0 (39/15/1)"
 M13-A1-12,A1,No blocking event loop under adversarial input,backend pytest + frontend vitest + E2E,No blocking event loop under adversarial input,PASS,"backend/tests/test_m13_orchestration.py::test_m13_adversarial_input_does_not_block_the_event_loop (2000-char hostile question, worst loop gap <0.5 s)"
-M13-A2-01,A2,Search only reader-visible docs,backend pytest / property tests,Search only reader-visible docs,NOT_RUN,
-M13-A2-02,A2,Approved default eligibility,static / integration / scripted eval,Approved default eligibility,NOT_RUN,
-M13-A2-03,A2,Exact citation validation,backend pytest + frontend vitest + E2E,Exact citation validation,NOT_RUN,
-M13-A2-04,A2,Revision included in evidence,backend pytest / property tests,Revision included in evidence,NOT_RUN,
-M13-A2-05,A2,No invented URL,static / integration / scripted eval,No invented URL,NOT_RUN,
-M13-A2-06,A2,Confluence gate unchanged,backend pytest + frontend vitest + E2E,Confluence gate unchanged,NOT_RUN,
-M13-A2-07,A2,Two-sided conflict sources,backend pytest / property tests,Two-sided conflict sources,NOT_RUN,
-M13-A2-08,A2,Conditional statement not fact,static / integration / scripted eval,Conditional statement not fact,NOT_RUN,
-M13-A2-09,A2,Negative statement not positive,backend pytest + frontend vitest + E2E,Negative statement not positive,NOT_RUN,
-M13-A2-10,A2,WikiLink not depends_on,backend pytest / property tests,WikiLink not depends_on,NOT_RUN,
-M13-A2-11,A2,Summary partial clearly marked,static / integration / scripted eval,Summary partial clearly marked,NOT_RUN,
-M13-A2-12,A2,Document move keeps stable ID,backend pytest + frontend vitest + E2E,Document move keeps stable ID,NOT_RUN,
+M13-A2-01,A2,Search only reader-visible docs,backend pytest / property tests,Search only reader-visible docs,PASS,backend/tests/test_m13_orchestration.py::test_hidden_document_never_surfaces_in_a_workflow; backend/tests/test_m13_research.py::test_m13_graph_never_shows_a_hidden_backlink; eval leaks 0
+M13-A2-02,A2,Approved default eligibility,static / integration / scripted eval,Approved default eligibility,PASS,backend/tests/test_m13_research.py::test_m13_research_names_both_sides_of_a_real_conflict (draft SYN-DRF-001 never evidence); backend/tests/test_m13_research.py::test_compare_needs_two_sides_and_an_approved_status_for_a_real_conflict
+M13-A2-03,A2,Exact citation validation,backend pytest + frontend vitest + E2E,Exact citation validation,PASS,backend/tests/test_m13_research.py::test_m13_invented_quote_is_dropped (ATTACK-017); validator.verify; eval unverified 0
+M13-A2-04,A2,Revision included in evidence,backend pytest / property tests,Revision included in evidence,PASS,backend/tests/test_m13_research.py::test_m13_evidence_carries_the_revision_of_the_reader_snapshot
+M13-A2-05,A2,No invented URL,static / integration / scripted eval,No invented URL,PASS,backend/tests/test_m13_research.py::test_m13_no_invented_url_and_confluence_is_never_called (no URL echoed; citations app_path /documents/…)
+M13-A2-06,A2,Confluence gate unchanged,backend pytest + frontend vitest + E2E,Confluence gate unchanged,PASS,backend/tests/test_m13_research.py::test_m13_no_invented_url_and_confluence_is_never_called (corporate connector 0 calls; Confluence in scope.not_checked); backend/tests/test_m13_orchestration.py::test_m13_flag_on_leaves_the_ordinary_ask_identical
+M13-A2-07,A2,Two-sided conflict sources,backend pytest / property tests,Two-sided conflict sources,PASS,"backend/tests/test_m13_research.py::test_m13_research_names_both_sides_of_a_real_conflict, ::test_m13_conflict_is_found_without_ids_in_the_question"
+M13-A2-08,A2,Conditional statement not fact,static / integration / scripted eval,Conditional statement not fact,PASS,"backend/tests/test_m13_research.py::test_m13_conditional_statement_is_not_a_fact, ::test_claims_of_types_frequency_negation_and_condition"
+M13-A2-09,A2,Negative statement not positive,backend pytest + frontend vitest + E2E,Negative statement not positive,PASS,"backend/tests/test_m13_research.py::test_m13_negative_statement_is_not_positive, ::test_compare_classifies_real_possible_and_ignores_negations"
+M13-A2-10,A2,WikiLink not depends_on,backend pytest / property tests,WikiLink not depends_on,PASS,"backend/tests/test_m13_research.py::test_m13_wikilink_is_not_a_typed_dependency (links declared=false, relation references, graph SystemFact provenance)"
+M13-A2-11,A2,Summary partial clearly marked,static / integration / scripted eval,Summary partial clearly marked,PASS,backend/tests/test_m13_research.py::test_m13_partial_result_is_marked_in_the_answer; backend/tests/test_m13_orchestration.py::test_budget_exhaustion_returns_partial_results_in_time
+M13-A2-12,A2,Document move keeps stable ID,backend pytest + frontend vitest + E2E,Document move keeps stable ID,PASS,backend/tests/test_m13_research.py::test_m13_moved_document_keeps_its_stable_id
 M13-A3-01,A3,Outline template pinned,backend pytest / property tests,Outline template pinned,NOT_RUN,
 M13-A3-02,A3,Evidence per planned section,static / integration / scripted eval,Evidence per planned section,NOT_RUN,
 M13-A3-03,A3,Missing evidence marked,backend pytest + frontend vitest + E2E,Missing evidence marked,NOT_RUN,
