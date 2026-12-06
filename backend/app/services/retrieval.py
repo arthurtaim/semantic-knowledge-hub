@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -24,6 +25,17 @@ from app.domain.models import DocStatus, DocumentRecord, RelationType
 from app.domain.text import QueryTerm, analyze_query, term_matches_text, tokenize
 
 ID_CANDIDATE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+")
+# `ID_CANDIDATE_RE.finditer` restarts at every letter of a long run of letters and digits and rescans the run: O(n²)
+# (40 000 letters → 10 s, holding the GIL). The scan below starts only where such a run starts (a letter may follow its
+# digits) and never gives characters back, so it is linear and finds exactly the same candidates (PRE-02).
+_ID_SCAN_RE = re.compile(r"(?<![A-Za-z0-9])[0-9]*+([A-Za-z][A-Za-z0-9]*+(?:[-_.][A-Za-z0-9]++)+)")
+
+
+def id_candidates(text: str) -> Iterator[str]:
+    """What `ID_CANDIDATE_RE.finditer(text)` finds (`group(0)`, in order), in linear time."""
+    return (match.group(1) for match in _ID_SCAN_RE.finditer(text))
+
+
 FTS_CANDIDATES = 200
 EXPANSION_BUDGET = 5
 EXPANSION_SEEDS = 3
@@ -145,7 +157,7 @@ class RetrievalService:
 
     def analyze(self, query: str) -> QueryAnalysis:
         terms, notes = self._dictionary.expand(analyze_query(query))
-        ids = list(dict.fromkeys(m.group(0) for m in ID_CANDIDATE_RE.finditer(query)))
+        ids = list(dict.fromkeys(id_candidates(query)))
         return QueryAnalysis(
             text=query, normalized=normalize(query), terms=terms, notes=notes, id_candidates=ids
         )

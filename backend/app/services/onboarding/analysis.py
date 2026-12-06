@@ -9,7 +9,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -37,7 +37,7 @@ from app.services.onboarding.ingest import IncomingFile
 from app.services.onboarding.parsing import Parsed, parse_file
 from app.services.onboarding.workers import AnalysisTimeout, WorkerPool, check
 from app.services.proposals import compute_diff
-from app.services.retrieval import ID_CANDIDATE_RE
+from app.services.retrieval import ID_CANDIDATE_RE, id_candidates
 
 PREVIEW_CHARS = 20_000
 DIFF_LINES = 400
@@ -76,39 +76,65 @@ def _diag(severity: str, code: str, message: str, fld: str | None = None) -> dic
 
 # Markup the preview neutralises (raw HTML is escaped, unsafe link schemes dropped) but a reviewer must know about:
 # it stays in the text of the draft (DEF-14). Detection only — the stored text is never changed by it.
-_RISKY: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("теги <script>", re.compile(r"<\s*script\b", re.IGNORECASE)),
-    ("теги <style>", re.compile(r"<\s*style\b", re.IGNORECASE)),
+# Linear in the text (PRE-02, RA4-01): the WHOLE staged text is scanned and `re` holds the GIL, so no expression here
+# may backtrack over a run — each detector answers exactly what its former single expression answered.
+_LINK_OR_ATTRIBUTE = r"(?:\]\(\s*+<?|\b(?:href|src|action|formaction|xlink:href)\s*=\s*+[\"']?|<)"
+# `\s*+` (possessive): the run before an optional `<` / quote is never split two ways — the only matches it gives up
+# could not reach a scheme anyway (a scheme never starts with `<` or a quote).
+
+
+def _found(pattern: re.Pattern[str]) -> Callable[[str], bool]:
+    return lambda text: pattern.search(text) is not None
+
+
+def _inside_one_tag(opener: re.Pattern[str], rest: re.Pattern[str]) -> Callable[[str], bool]:
+    """`opener[^>]*?rest` / `opener[^>]*rest`, searched in linear time. As one expression it rescanned to the next `>`
+    — or to the end of the text — from EVERY opener (quadratic on many `<a` without `>`). Neither part contains `>`,
+    so a match lies inside one `>`-free segment, and the first opener of a segment reaches every `rest` a later one
+    reaches."""
+
+    def found(text: str) -> bool:
+        for segment in text.split(">"):
+            start = opener.search(segment)
+            if start is not None and rest.search(segment, start.end()) is not None:
+                return True
+        return False
+
+    return found
+
+
+_RISKY: tuple[tuple[str, Callable[[str], bool]], ...] = (
+    ("теги <script>", _found(re.compile(r"<\s*script\b", re.IGNORECASE))),
+    ("теги <style>", _found(re.compile(r"<\s*style\b", re.IGNORECASE))),
     (
         "встроенные фреймы и объекты (<iframe>, <object>, <embed>)",
-        re.compile(r"<\s*(?:iframe|frame|frameset|object|embed|applet)\b", re.IGNORECASE),
+        _found(re.compile(r"<\s*(?:iframe|frame|frameset|object|embed|applet)\b", re.IGNORECASE)),
     ),
-    ("формы (<form>)", re.compile(r"<\s*form\b", re.IGNORECASE)),
+    ("формы (<form>)", _found(re.compile(r"<\s*form\b", re.IGNORECASE))),
     (
         "атрибуты-обработчики событий (onerror=, onclick=…)",
-        re.compile(r"<[a-z][^>]*?[\s/\"']on[a-z]+\s*=", re.IGNORECASE),
+        _inside_one_tag(
+            re.compile(r"<[a-z]", re.IGNORECASE), re.compile(r"[\s/\"']on[a-z]+\s*=", re.IGNORECASE)
+        ),
     ),
     (
         "ссылки javascript: / vbscript:",
-        re.compile(
-            r"(?:\]\(\s*<?|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?|<)\s*(?:javascript|vbscript)\s*:",
-            re.IGNORECASE,
-        ),
+        _found(re.compile(_LINK_OR_ATTRIBUTE + r"\s*(?:javascript|vbscript)\s*:", re.IGNORECASE)),
     ),
     (
         "ссылки data:text/html",
-        re.compile(
-            r"(?:\]\(\s*<?|\b(?:href|src|action|formaction|xlink:href)\s*=\s*[\"']?|<)\s*data\s*:\s*text/html",
-            re.IGNORECASE,
-        ),
+        _found(re.compile(_LINK_OR_ATTRIBUTE + r"\s*data\s*:\s*text/html", re.IGNORECASE)),
     ),
-    ("<meta http-equiv> (перенаправление)", re.compile(r"<\s*meta\b[^>]*http-equiv", re.IGNORECASE)),
+    (
+        "<meta http-equiv> (перенаправление)",
+        _inside_one_tag(re.compile(r"<\s*meta\b", re.IGNORECASE), re.compile(r"http-equiv", re.IGNORECASE)),
+    ),
 )
 
 
 def risky_markup(text: str) -> list[str]:
     """What risky markup the WHOLE staged text carries (not only the preview window), in reviewer words."""
-    return [label for label, pattern in _RISKY if pattern.search(text)]
+    return [label for label, found in _RISKY if found(text)]
 
 
 def sensitive_kinds(text: str) -> list[str]:
@@ -712,8 +738,7 @@ def _links(
             evidence=Evidence(file=item.path, line=link.line, snippet=_snippet(link.excerpt)),
         ).model_dump()
     for lineno, line in enumerate(body.split("\n"), start=1):
-        for match in ID_CANDIDATE_RE.finditer(line):
-            target = match.group(0)
+        for target in id_candidates(line):
             if snapshot.get(target) is not None or target in batch_ids:
                 add("mention", target, lineno, line)
     for f in a.get("fields") or []:
