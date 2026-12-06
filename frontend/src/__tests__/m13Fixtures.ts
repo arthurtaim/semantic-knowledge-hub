@@ -131,6 +131,31 @@ const G1 = fact(
   "Правило отсутствующих значений",
 );
 
+const D2: EvidenceItem = {
+  ...fact("E10", "SYN-DRF-002", "Черновик расписания SYN-DATASET", "Для SYN-DATASET определена загрузка: каждый час.", "Частота"),
+  kind: "unapproved_quote",
+  status: "draft",
+};
+
+/** DEF-M13-001: the reader allowed drafts — a draft quote is shown with its status, never as approved knowledge. */
+export const draftAnswer = m13Answer(
+  "Проверенные факты (дословно из документов): …",
+  workflow({
+    evidence: [E4, D2],
+    conflicts: [
+      {
+        classification: "possible",
+        subject: "SYN-DATASET",
+        predicate: "frequency",
+        evidence_ids: ["E4", "E10"],
+        explanation: "«ежечасно» (SYN-DRF-002) — источник в статусе draft — не подтверждение.",
+        resolution: "Нужно решение человека: важность документа (T1–T4) не определяет, какое утверждение верно.",
+      },
+    ],
+  }),
+  { warnings: ["Среди цитируемых источников есть неутверждённые документы (draft / in_review)."] },
+);
+
 export const gapsAnswer = m13Answer(
   "Пробелы (в доступной вам базе SKH): …",
   workflow({

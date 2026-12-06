@@ -133,6 +133,13 @@ function stateNotice(result: WorkflowResult): string | null {
   return NOTICE[result.state];
 }
 
+/** DEF-M13-001: a quote of a non-approved document the reader allowed — its status, said next to the quote. */
+const UNAPPROVED_MARK: Record<string, string> = {
+  draft: "Черновик — не утверждённое знание",
+  in_review: "На ревью — не утверждённое знание",
+  deprecated: "Устаревший документ — не утверждённое знание",
+};
+
 function Quote({ item }: { item: EvidenceItem | undefined }) {
   if (!item || !item.quote) return null;
   const href = item.document_id
@@ -145,6 +152,9 @@ function Quote({ item }: { item: EvidenceItem | undefined }) {
         {href ? <Link to={href}>{item.document_id}</Link> : item.document_id}
         {item.section ? `, раздел «${item.section}»` : ""}
         {item.status ? `, ${item.status}` : ""}
+        {item.kind === "unapproved_quote" ? (
+          <span className="workflow__unapproved">{UNAPPROVED_MARK[item.status ?? ""] ?? "Не утверждённое знание"}</span>
+        ) : null}
       </figcaption>
     </figure>
   );

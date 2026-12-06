@@ -17608,6 +17608,17 @@ input.plan-task__title {
   font-size: var(--fs-small);
 }
 
+/* DEF-M13-001: a quote of a non-approved document the reader allowed — its status next to the quote. */
+.workflow__unapproved {
+  display: block;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 0 var(--space-1);
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+  border-radius: var(--radius-control);
+}
+
 .workflow__actions {
   display: flex;
   flex-wrap: wrap;

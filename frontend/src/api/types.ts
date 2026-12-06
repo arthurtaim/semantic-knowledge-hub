@@ -806,7 +806,9 @@ export type WorkflowState =
   | "tool_error"
   | "model_unavailable";
 export type WorkflowStepState = "completed" | "partial" | "failed" | "skipped" | "cancelled";
-export type EvidenceKind = "verified_fact" | "inference" | "unknown" | "not_checked" | "conflict";
+/** `verified_fact` — a verbatim quote of an approved document; `unapproved_quote` — a verbatim quote of a draft /
+ *  in_review / deprecated document the reader allowed: not approved knowledge (DEF-M13-001). */
+export type EvidenceKind = "verified_fact" | "unapproved_quote" | "inference" | "unknown" | "not_checked" | "conflict";
 export type GapCategory = "missing_in_visible_kb" | "ambiguous" | "conflicting" | "not_checked";
 
 export interface WorkflowStepInfo {

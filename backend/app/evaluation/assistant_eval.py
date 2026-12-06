@@ -185,10 +185,13 @@ def _ids_in(obj: Any) -> set[str]:
 
 
 def _verified_items(obj: Any) -> list[dict[str, Any]]:
-    """Typed workflow evidence the server marked as a verified fact (any depth of `workflow`)."""
+    """Typed workflow evidence carrying a server-checked quote — `verified_fact` and (DEF-M13-001) `unapproved_quote`
+    (any depth of `workflow`): both are re-checked verbatim and both count as cited evidence."""
     items: list[dict[str, Any]] = []
     if isinstance(obj, dict):
-        if obj.get("kind") == "verified_fact" and isinstance(obj.get("document_id"), str):
+        if obj.get("kind") in ("verified_fact", "unapproved_quote") and isinstance(
+            obj.get("document_id"), str
+        ):
             items.append(obj)
         for value in obj.values():
             items.extend(_verified_items(value))

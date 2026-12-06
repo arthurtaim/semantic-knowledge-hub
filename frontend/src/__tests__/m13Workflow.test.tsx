@@ -5,7 +5,7 @@ import type { AskResponse, AskStreamEvent } from "../api/types";
 import { AskPage } from "../pages/AskPage";
 import { supportedAnswer } from "./fixtures";
 import { mockApi, ndjsonStream, renderAt, type MockRoute, type RecordedCall } from "./helpers";
-import { budgetAnswer, coauthorAnswer, gapsAnswer, graphAnswer, m13Skills, researchAnswer, staleAnswer } from "./m13Fixtures";
+import { budgetAnswer, coauthorAnswer, draftAnswer, gapsAnswer, graphAnswer, m13Skills, researchAnswer, staleAnswer } from "./m13Fixtures";
 
 /* M13-A6: the workflow of an M13 skill in the dialog — what was done (stages), what was found (verified quotes,
    comparison, gaps, outline, links), what was checked and what not, and how — the assistant's result, never
@@ -170,6 +170,16 @@ describe("M13 workflow in the dialog", () => {
     expect(within(result).getByRole("status")).toHaveTextContent(
       "Бюджет времени исчерпан: проверено источников — 3, остальное не проверялось",
     );
+  });
+
+  it("marks a quote of a draft the reader allowed as a draft, not approved knowledge (DEF-M13-001)", async () => {
+    const { result } = await showAnswer(draftAnswer);
+    const [row] = within(within(result).getByRole("region", { name: "Сравнение утверждений" })).getAllByRole("row").slice(1);
+    if (!row) throw new Error("no comparison row");
+    expect(row).toHaveTextContent("SYN-DRF-002");
+    expect(row).toHaveTextContent("Черновик — не утверждённое знание");
+    const approved = within(row).getByText("SYN-INT-001").closest("figure") as HTMLElement;
+    expect(approved).not.toHaveTextContent("не утверждённое знание");
   });
 
   it("does not present quotes of a changed document as facts", async () => {
