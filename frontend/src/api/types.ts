@@ -2089,6 +2089,8 @@ export interface AiProposalBase {
   template_id: string | null;
   template_version: number | null;
   index_generation: string;
+  /** M13-A3: revisions of the source documents a coauthor proposal was built on (empty otherwise). */
+  evidence_revisions?: Record<string, string>;
 }
 
 export interface AiProposal {
@@ -2123,6 +2125,8 @@ export interface AiProposalRequest {
   title?: string;
   template_id?: string;
   goal?: string;
+  /** draft_from_prompt: approved documents the draft should rely on (M13-A3). */
+  related_ids?: string[];
 }
 
 // --- M6: native Work Management (docs/WORK_MANAGEMENT.md, docs/API_CONTRACTS.md «v0.7») ---------------------------

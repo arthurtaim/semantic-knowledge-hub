@@ -121,6 +121,9 @@ class ProposalBase(BaseModel):
     template_id: str | None = None
     template_version: int | None = None
     index_generation: str = ""
+    # M13-A3: revisions of the documents a new-document proposal is built on, pinned only on request
+    # (`propose(..., pin_sources=True)`); empty for every other proposal, which keeps its old validity rules
+    evidence_revisions: dict[str, str] = {}
 
 
 class AiProposal(BaseModel):
@@ -154,6 +157,8 @@ class ProposalRequest(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     template_id: str | None = Field(default=None, max_length=40)
     goal: str | None = Field(default=None, max_length=300)
+    # draft_from_prompt: approved documents the draft should rely on (M13-A3; validated like AiDraftRequest)
+    related_ids: list[str] = Field(default_factory=list, max_length=10)
 
 
 class AcceptRequest(BaseModel):
@@ -406,7 +411,12 @@ class AiWorkflowService:
         )
 
     # --- creating proposals ---------------------------------------------------------------------------
-    async def propose(self, user: UserContext, req: ProposalRequest) -> AiProposal:
+    async def propose(
+        self, user: UserContext, req: ProposalRequest, *, pin_sources: bool = False
+    ) -> AiProposal:
+        """`pin_sources` (M13-A3): the proposal records the revision of every document its evidence quotes or it relies
+        on (`related_ids`), and an Accept after any of them changed is refused as stale (409) instead of drafting from
+        outdated sources."""
         snapshot = await self._knowledge.snapshot(user)
         builder = {
             "draft_from_prompt": self._draft_from_prompt,
@@ -424,6 +434,10 @@ class AiWorkflowService:
             proposal = await builder(user, req, snapshot)
         except AIProviderError as exc:
             raise ApiError(ai_error_status(exc.code), exc.code, exc.message) from exc
+        if pin_sources:
+            relied_on = {d.id: d.revision for i in req.related_ids if (d := snapshot.get(i)) is not None}
+            quoted = {e.document_id: e.revision for i in proposal.items for e in i.evidence if e.revision}
+            proposal.base.evidence_revisions = {**relied_on, **quoted}
         prompt_hash = hashlib.sha256(req.prompt.encode()).hexdigest()[:16] if req.prompt else None
         self._store.save(user.user_id, proposal, prompt_hash)
         logger.info(
@@ -478,7 +492,10 @@ class AiWorkflowService:
             reason = "тип не распознан: шаблон по умолчанию"
         title = (req.title or prompt.split(".")[0])[:200].strip()
         draft = await self._authoring.ai_draft(
-            user, AiDraftRequest(template_id=chosen.id, title=title, request=prompt, related_ids=[])
+            user,
+            AiDraftRequest(
+                template_id=chosen.id, title=title, request=prompt, related_ids=list(req.related_ids)
+            ),
         )
         missing = [
             h
@@ -1047,6 +1064,10 @@ class AiWorkflowService:
             doc = snapshot.get(base.document_id)
             if doc is None or doc.revision != base.revision:
                 return "документ изменился или удалён после того, как было сделано предложение"
+        for document_id, revision in base.evidence_revisions.items():
+            doc = snapshot.get(document_id)
+            if doc is None or doc.revision != revision:
+                return f"документ-источник {document_id} изменился или стал недоступен после того, как было сделано предложение"
         if base.template_id and proposal.kind == "draft_from_prompt":
             current = self._authoring.registry.get(base.template_id)
             if current is None or current.version != base.template_version or current.status != "active":

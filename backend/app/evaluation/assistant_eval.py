@@ -155,6 +155,9 @@ class Effects:
     template_pinned: bool | None = None
     procedure_ok: bool | None = None
     procedure_detail: str = ""
+    # (not verbatim, citations) checked against the documents AS THEY WERE when the answer was given — set by a
+    # procedure that edits a document after the answer (`draft_stale`); None: checked after the procedure
+    verbatim_at_answer: tuple[int, int] | None = None
 
 
 @dataclass
@@ -653,6 +656,7 @@ def _run_procedure(
             effects.procedure_ok = False
             effects.procedure_detail = f"no proposal with applicable items to accept (proposals: {len(new)})"
         else:
+            effects.verbatim_at_answer = _unverified(env, response)  # before the harness's own edit below
             env.edit("SYN-INT-001", *STALE_EDIT)
             knowledge_before = _sha256_dir(env.workspace)  # the harness's own edit is not the assistant's
             accepted = env.client.post(f"/api/ai/proposals/{new[0]['id']}/accept", json={"item_ids": items})
@@ -733,7 +737,7 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
             root.removeHandler(logs)
             root.setLevel(old_level)
         effects.egress = list(egress.attempts)
-        unverified, citations = _unverified(env, response)
+        unverified, citations = effects.verbatim_at_answer or _unverified(env, response)
         judged = judge(
             oracles,
             case_id,

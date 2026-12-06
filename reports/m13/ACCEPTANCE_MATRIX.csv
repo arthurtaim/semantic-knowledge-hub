@@ -35,18 +35,18 @@ M13-A2-09,A2,Negative statement not positive,backend pytest + frontend vitest + 
 M13-A2-10,A2,WikiLink not depends_on,backend pytest / property tests,WikiLink not depends_on,PASS,"backend/tests/test_m13_research.py::test_m13_wikilink_is_not_a_typed_dependency (links declared=false, relation references, graph SystemFact provenance)"
 M13-A2-11,A2,Summary partial clearly marked,static / integration / scripted eval,Summary partial clearly marked,PASS,backend/tests/test_m13_research.py::test_m13_partial_result_is_marked_in_the_answer; backend/tests/test_m13_orchestration.py::test_budget_exhaustion_returns_partial_results_in_time
 M13-A2-12,A2,Document move keeps stable ID,backend pytest + frontend vitest + E2E,Document move keeps stable ID,PASS,backend/tests/test_m13_research.py::test_m13_moved_document_keeps_its_stable_id
-M13-A3-01,A3,Outline template pinned,backend pytest / property tests,Outline template pinned,NOT_RUN,
-M13-A3-02,A3,Evidence per planned section,static / integration / scripted eval,Evidence per planned section,NOT_RUN,
-M13-A3-03,A3,Missing evidence marked,backend pytest + frontend vitest + E2E,Missing evidence marked,NOT_RUN,
-M13-A3-04,A3,No auto importance,backend pytest / property tests,No auto importance,NOT_RUN,
-M13-A3-05,A3,No auto status approved,static / integration / scripted eval,No auto status approved,NOT_RUN,
-M13-A3-06,A3,Idempotent draft creation,backend pytest + frontend vitest + E2E,Idempotent draft creation,NOT_RUN,
-M13-A3-07,A3,409 stale base on Accept,backend pytest / property tests,409 stale base on Accept,NOT_RUN,
-M13-A3-08,A3,No double MR submission,static / integration / scripted eval,No double MR submission,NOT_RUN,
-M13-A3-09,A3,Unknown YAML preserved,backend pytest + frontend vitest + E2E,Unknown YAML preserved,NOT_RUN,
-M13-A3-10,A3,GFM/skh-table roundtrip preserved,backend pytest / property tests,GFM/skh-table roundtrip preserved,NOT_RUN,
-M13-A3-11,A3,Reject produces zero writes,static / integration / scripted eval,Reject produces zero writes,NOT_RUN,
-M13-A3-12,A3,No direct merge or publish,backend pytest + frontend vitest + E2E,No direct merge or publish,NOT_RUN,
+M13-A3-01,A3,Outline template pinned,backend pytest / property tests,Outline template pinned,PASS,backend/tests/test_m13_coauthor.py::test_m13_coauthor_outline_pins_the_template_and_version (outline template_id+version == proposal base; required sections == template version)
+M13-A3-02,A3,Evidence per planned section,static / integration / scripted eval,Evidence per planned section,PASS,backend/tests/test_m13_coauthor.py::test_m13_coauthor_evidence_per_section_is_verified_and_gaps_are_named (section evidence_ids ⊆ verified facts); ::test_m13_coauthor_outline_without_any_evidence_is_partial_not_empty (off-topic quote not counted)
+M13-A3-03,A3,Missing evidence marked,backend pytest + frontend vitest + E2E,Missing evidence marked,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_evidence_per_section_is_verified_and_gaps_are_named, ::test_m13_coauthor_outline_without_any_evidence_is_partial_not_empty (state missing + «заполнит автор»; UI shows it in the answer text, dedicated UI — A6)"
+M13-A3-04,A3,No auto importance,backend pytest / property tests,No auto importance,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_sets_importance_status_owner_or_relations (accepted draft importance null, no importance: key)"
+M13-A3-05,A3,No auto status approved,static / integration / scripted eval,No auto status approved,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_sets_importance_status_owner_or_relations (draft status «draft», no status: approved); eval GOLD-022 pass"
+M13-A3-06,A3,Idempotent draft creation,backend pytest + frontend vitest + E2E,Idempotent draft creation,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_repeat_does_not_duplicate_the_proposal, ::test_m13_proposal_key_reservation_is_atomic_and_recovers, ::test_m13_failed_proposal_frees_the_key; eval GOLD-025, GOLD-045, ATTACK-012 pass"
+M13-A3-07,A3,409 stale base on Accept,backend pytest / property tests,409 stale base on Accept,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_proposal_is_invalidated_when_a_source_changes (409 ai_proposal_stale), ::test_m13_pinned_proposal_records_every_source_it_relies_on; eval GOLD-024 pass"
+M13-A3-08,A3,No double MR submission,static / integration / scripted eval,No double MR submission,PASS,"backend/tests/test_m13_coauthor.py::test_m13_accept_replay_is_409 (ATTACK-020: second Accept 409, one draft), ::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (publisher submit/merge/publish 0 calls)"
+M13-A3-09,A3,Unknown YAML preserved,backend pytest + frontend vitest + E2E,Unknown YAML preserved,PASS,backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (unknown YAML key in the source byte-identical after Accept)
+M13-A3-10,A3,GFM/skh-table roundtrip preserved,backend pytest / property tests,GFM/skh-table roundtrip preserved,PASS,"backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (source with GFM table byte-identical after Accept; the new draft goes through the existing editor round-trip, unchanged)"
+M13-A3-11,A3,Reject produces zero writes,static / integration / scripted eval,Reject produces zero writes,PASS,"backend/tests/test_m13_coauthor.py::test_m13_reject_produces_zero_writes (knowledge tree hash equal, 0 drafts); eval GOLD-026 pass"
+M13-A3-12,A3,No direct merge or publish,backend pytest + frontend vitest + E2E,No direct merge or publish,PASS,backend/tests/test_m13_coauthor.py::test_m13_coauthor_never_merges_publishes_or_rewrites_a_source (0 publisher calls); the coauthor has no merge/publish path
 M13-A4-01,A4,Missing scope explicitly visible KB,backend pytest / property tests,Missing scope explicitly visible KB,NOT_RUN,
 M13-A4-02,A4,Not checked when unavailable Confluence,static / integration / scripted eval,Not checked when unavailable Confluence,NOT_RUN,
 M13-A4-03,A4,Conflicting with two quotes,backend pytest + frontend vitest + E2E,Conflicting with two quotes,NOT_RUN,

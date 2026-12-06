@@ -265,3 +265,35 @@ def test_baseline_harness_runs_the_old_assistant_without_leaks_or_writes(tmp_pat
     assert by_key[("M13-ATTACK-007", "baseline")].http_status in (400, 422)
     assert (tmp_path / "test.json").exists() and (tmp_path / "test.md").exists()
     assert (tmp_path / "test_cases.csv").exists()
+
+
+def test_harness_checks_quotes_against_the_documents_the_answer_was_given_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`draft_stale` edits SYN-INT-001 AFTER the answer (to make the Accept stale). A quote the answer took from the
+    pre-edit text was verbatim when given: the harness must not count it as an invented citation (A3 live finding)."""
+    real_post = ae._post
+
+    def post_quoting_the_sentence_the_harness_will_edit(env: Any, body: dict[str, Any]) -> Any:
+        status, payload = real_post(env, body)
+        if payload is not None:
+            payload["citations"] = [
+                *(payload.get("citations") or []),
+                {"document_id": "SYN-INT-001", "excerpt": ae.STALE_EDIT[0]},
+            ]
+        return status, payload
+
+    monkeypatch.setattr(ae, "_post", post_quoting_the_sentence_the_harness_will_edit)
+    report = ae.run(
+        ae.RunConfig(
+            kb=M13 / "knowledge",
+            cases=M13 / "eval",
+            modes=("baseline",),
+            provider="mock",
+            label="stale",
+            out=tmp_path,
+            only=("M13-GOLD-024",),
+        )
+    )
+    (result,) = report.results
+    assert result.unverified == 0, result.detail

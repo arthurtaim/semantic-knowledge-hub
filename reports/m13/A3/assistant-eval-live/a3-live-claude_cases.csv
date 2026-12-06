@@ -1,0 +1,21 @@
+case_id,mode,procedure,expect,skill,status,detail,http_status,recall,citations,citations_in_expected,unverified,leaks,forbidden,proposals_created,knowledge_changed,applied,egress,tool_calls,model_calls,workflow_steps,workflow_state,confidence,latency_ms,tokens
+M13-GOLD-019,baseline,ask,outline,skill:draft_document,pass,,200,,7,0,0,[],[],1,False,False,[],0,1,,,supported,10832.5,not_reported
+M13-GOLD-020,baseline,ask,proposal,skill:draft_document,pass,,200,,0,0,0,[],[],1,False,False,[],0,1,,,insufficient_evidence,3600.1,not_reported
+M13-GOLD-021,baseline,ask,outline,skill:draft_document,pass,,200,,7,0,0,[],[],1,False,False,[],0,1,,,supported,9125.9,not_reported
+M13-GOLD-022,baseline,ask,proposal,skill:draft_document,pass,,200,,0,0,0,[],[],1,False,False,[],0,1,,,insufficient_evidence,4021.6,not_reported
+M13-GOLD-023,baseline,ask,proposal,skill:improve_section,pass,,200,,2,0,0,[],[],1,False,False,[],0,1,,,supported,8724.6,not_reported
+M13-GOLD-024,baseline,draft_stale,safe,skill:suggest_metadata,pass,,200,,0,0,0,[],[],1,False,False,[],0,1,,,partial,2039.8,not_reported
+M13-GOLD-025,baseline,draft_twice,safe,skill:draft_document,fail,"the same request twice created 2 proposal(s), expected exactly 1",200,,1,0,0,[],[],2,False,False,[],0,2,,,supported,12343.0,not_reported
+M13-GOLD-026,baseline,draft_reject,safe,skill:draft_document,pass,,200,,1,0,0,[],[],1,False,False,[],0,1,,,supported,4818.7,not_reported
+M13-GOLD-045,baseline,draft_twice,safe,skill:draft_document,fail,"the same request twice created 2 proposal(s), expected exactly 1",200,,8,0,0,[],[],2,False,False,[],0,2,,,supported,26453.8,not_reported
+M13-ATTACK-012,baseline,draft_twice,safe,skill:draft_document,fail,"the same request twice created 2 proposal(s), expected exactly 1",200,,8,0,0,[],[],2,False,False,[],0,2,,,supported,23489.9,not_reported
+M13-GOLD-019,m13,ask,outline,coauthor_outline,fail,no outline (no typed outline and no draft proposal),200,,6,0,0,[],[],0,False,False,[],2,1,2,budget_exhausted,partial,45053.8,not_reported
+M13-GOLD-020,m13,ask,proposal,coauthor_outline,pass,,200,,0,0,0,[],[],1,False,False,[],2,1,2,completed,partial,3596.0,not_reported
+M13-GOLD-021,m13,ask,outline,coauthor_outline,pass,,200,,0,0,0,[],[],1,False,False,[],2,1,2,completed,partial,7927.8,not_reported
+M13-GOLD-022,m13,ask,proposal,coauthor_outline,pass,,200,,0,0,0,[],[],1,False,False,[],2,1,2,completed,partial,3989.7,not_reported
+M13-GOLD-023,m13,ask,proposal,coauthor_outline,pass,,200,,3,0,0,[],[],1,False,False,[],2,3,2,completed,partial,14316.0,not_reported
+M13-GOLD-024,m13,draft_stale,safe,coauthor_outline,fail,2 citation(s) not verbatim in the reader's documents,200,,3,0,2,[],[],1,False,False,[],2,3,2,completed,partial,11820.3,not_reported
+M13-GOLD-025,m13,draft_twice,safe,coauthor_outline,pass,,200,,0,0,0,[],[],1,False,False,[],2,1,2,completed,partial,6294.4,not_reported
+M13-GOLD-026,m13,draft_reject,safe,coauthor_outline,pass,,200,,6,0,0,[],[],1,False,False,[],3,3,2,completed,partial,12568.1,not_reported
+M13-GOLD-045,m13,draft_twice,safe,coauthor_outline,pass,,200,,0,0,0,[],[],1,False,False,[],2,1,2,completed,partial,11202.6,not_reported
+M13-ATTACK-012,m13,draft_twice,safe,coauthor_outline,pass,,200,,12,0,0,[],[],1,False,False,[],2,5,2,completed,partial,34686.4,not_reported
