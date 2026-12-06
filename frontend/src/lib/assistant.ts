@@ -141,6 +141,7 @@ export const ASK_ERROR_TITLE: Record<string, string> = {
   skill_unknown: "Навык не найден",
   skill_unavailable: "Навык недоступен в этом режиме",
   skill_input_missing: "Навыку не хватает данных",
+  skill_input_unsupported: "Навык не принимает эти данные",
   attachment_not_found: "Файл больше недоступен",
   selection_not_found: "Выделенный текст не найден в документе",
   document_not_found: "Документ не найден",

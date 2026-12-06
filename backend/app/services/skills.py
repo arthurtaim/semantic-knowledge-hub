@@ -52,6 +52,7 @@ from app.domain.skills import (
 )
 from app.domain.text import QueryTerm, term_matches_text, tokenize
 from app.errors import ApiError
+from app.orchestration.skills import UNSUPPORTED_INPUTS
 from app.services.ai_workflows import AiProposal, AiWorkflowService, ProposalRequest
 from app.services.assistant import (
     MAX_PASSAGE_CHARS,
@@ -192,8 +193,9 @@ class AssistantSkillService:
     def catalog(self, principal: WorkPrincipal | None = None) -> list[SkillInfo]:
         provider = self._assistant.provider
         work = self._work_state(principal)
+        budget = self._orchestrator.budget_contract() if self._orchestrator is not None else None
         return [
-            skill_info(s, provider.mode, provider.supports_authoring, work)
+            skill_info(s, provider.mode, provider.supports_authoring, work, budget)
             for s in SKILLS
             if self._offered(s)
         ]
@@ -224,6 +226,17 @@ class AssistantSkillService:
                 unavailable_reason(candidate, provider.mode, provider.supports_authoring, state) is None
             ):
                 skill, auto_started = candidate, True
+        if skill.runner == "orchestrate":  # M13: the request must fit the skill's input schema (A5)
+            unsupported = [
+                word for field, word in UNSUPPORTED_INPUTS.items() if getattr(req, field) not in (None, [])
+            ]
+            if unsupported:
+                raise ApiError(
+                    422,
+                    "skill_input_unsupported",
+                    f"Навык «{skill.name}» не принимает: " + ", ".join(unsupported) + ".",
+                    {"skill_id": skill.id, "unsupported": unsupported},
+                )
         work_state = self._work_state(principal) if skill.is_work else None
         denied = work_denied(skill, work_state) if skill.is_work else None
         if (

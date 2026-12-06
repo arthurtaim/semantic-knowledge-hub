@@ -821,6 +821,24 @@ export interface AssistantSkill {
   unavailable_reason: string | null;
   /** M7: a work skill (projects and tasks); absent = false. */
   work?: boolean;
+  /** M13 (A5): the versioned contract of a workflow skill; absent / null for every other skill. */
+  descriptor?: SkillDescriptor | null;
+}
+
+/** M13 (A5): what the server enforces for a workflow skill. Informational: it grants nothing. */
+export interface SkillDescriptor {
+  id: string;
+  version: string;
+  input_schema: Record<string, unknown>;
+  output_schema: string;
+  allowed_tasks: string[];
+  allowed_tools: string[];
+  budget: Record<string, number>;
+  model_planning: boolean;
+  evidence_policy: string;
+  instructions_sha: string;
+  feature_flag: string;
+  writes: "none" | "draft_proposal_only";
 }
 
 export type AttachmentStatus = "ready" | "error";

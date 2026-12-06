@@ -173,6 +173,7 @@ class WorkflowTrace(BaseModel):
     operation_id: str
     skill_id: str
     skill_version: str
+    instructions_sha: str | None = None  # A5: which instruction text of the skill ran (sha256, 12 hex)
     plan_source: PlanSource
     plan_rejected: str | None = None  # why a model plan was refused (a code, e.g. `unknown_field`)
     generation: str | None = None  # short hash of the index generation
