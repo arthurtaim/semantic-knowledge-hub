@@ -37,7 +37,7 @@ from app.domain.workflow import (
     WorkflowTrace,
 )
 from app.errors import ApiError
-from app.orchestration.claims import analyse, uncovered
+from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import compose
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
@@ -311,6 +311,8 @@ class WorkflowOrchestrator:
         result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
         result.state = state or self._state(infos, verified, outputs)
         self._compare(result, verified)
+        if skill.gaps_from_conflicts:
+            self._conflict_gaps(result)
 
         synthesis: AskResponse | None = None
         notes: list[str] = []
@@ -569,6 +571,28 @@ class WorkflowOrchestrator:
                     step_id="server",
                     statement=statement,
                     premises=premises,
+                )
+            )
+
+    @staticmethod
+    def _conflict_gaps(result: WorkflowResult) -> None:
+        """A4: a real conflict is a «conflicting» gap (both quotes), a possible one an «ambiguous» gap — no winner."""
+        for conflict in result.conflicts:
+            if conflict.classification not in ("real", "possible") or len(conflict.evidence_ids) < 2:
+                continue
+            label = PREDICATE_LABEL.get(conflict.predicate, conflict.predicate)
+            result.gaps.append(
+                GapItem(
+                    category="conflicting" if conflict.classification == "real" else "ambiguous",
+                    topic=f"{conflict.subject} · {label}",
+                    explanation=(
+                        "утверждения утверждённых документов расходятся; какое верно, решает человек (подробности — в "
+                        "«Сравнении утверждений»)."
+                        if conflict.classification == "real"
+                        else "одно из значений — условие или неутверждённый текст, а не установленный факт "
+                        "(подробности — в «Сравнении утверждений»)."
+                    ),
+                    evidence_ids=list(conflict.evidence_ids),
                 )
             )
 

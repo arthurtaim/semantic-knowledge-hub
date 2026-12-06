@@ -44,6 +44,8 @@ class RuntimeSkill:
     report_uncovered: bool = False
     # what this skill never checks, added to the scope statement of every answer
     not_checked: tuple[str, ...] = ()
+    # A4: a real conflict between verified statements is also a «conflicting» gap, a possible one an «ambiguous» gap
+    gaps_from_conflicts: bool = False
 
     @property
     def instructions_sha(self) -> str:
@@ -132,6 +134,7 @@ RUNTIME_SKILLS: tuple[RuntimeSkill, ...] = (
             "— связанные документы, где пробел может быть закрыт."
         ),
         report_uncovered=True,
+        gaps_from_conflicts=True,
     ),
 )
 _BY_ID = {s.id: s for s in RUNTIME_SKILLS}

@@ -178,10 +178,17 @@ def compose(
         if any(c.classification == "real" for c in result.conflicts):
             lines.append(f"  {result.conflicts[0].resolution}")
     if result.gaps:
-        lines += ["", "Пробелы:"]
+        lines += ["", "Пробелы (в доступной вам базе SKH):"]
         for gap in result.gaps:
             where = f" ({gap.document_id})" if gap.document_id else ""
-            lines.append(f"— {GAP_LABEL[gap.category]}: {gap.topic}{where} — {gap.explanation}")
+            refs = ", ".join(f"[{ref_of[i]}]" for i in gap.evidence_ids if i in ref_of)
+            lines.append(
+                f"— {GAP_LABEL[gap.category]}: {gap.topic}{where} — {gap.explanation} {refs}".rstrip()
+            )
+        lines.append(
+            "Пробелы относятся к доступной вам базе SKH: «нет здесь» не означает «нет в банке» — Confluence и другие "
+            "системы банка этим процессом не проверялись."
+        )
     if unknowns:
         lines += ["", "Не найдено:"]
         lines += [f"— {u}" for u in dict.fromkeys(unknowns)]
