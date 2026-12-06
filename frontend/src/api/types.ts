@@ -789,6 +789,157 @@ export interface AskResponse {
   conversation_context?: TurnFactContext[];
   /** Origin of the validated evidence (additive; absent from older servers). */
   provenance?: AnswerProvenance;
+  /** M13 (only an M13 workflow skill, flag on): the typed result — verified facts, comparison, gaps, outline, scope. */
+  workflow?: WorkflowResult | null;
+}
+
+// --- M13 «Ассистент 2.0»: typed workflow result (backend app/domain/workflow.py; docs/M13_AI_ASSISTANT.md) ---
+
+export type WorkflowTask = "research" | "graph_analysis" | "knowledge_gaps" | "coauthor_outline";
+export type WorkflowState =
+  | "completed"
+  | "completed_partial"
+  | "insufficient_evidence"
+  | "budget_exhausted"
+  | "cancelled"
+  | "stale_snapshot"
+  | "tool_error"
+  | "model_unavailable";
+export type WorkflowStepState = "completed" | "partial" | "failed" | "skipped" | "cancelled";
+export type EvidenceKind = "verified_fact" | "inference" | "unknown" | "not_checked" | "conflict";
+export type GapCategory = "missing_in_visible_kb" | "ambiguous" | "conflicting" | "not_checked";
+
+export interface WorkflowStepInfo {
+  id: string;
+  task: WorkflowTask;
+  goal: string;
+  depends_on: string[];
+  state: WorkflowStepState;
+  tool_calls: number;
+  /** Names of the read-only tools the step used (no arguments). */
+  tools?: string[];
+  sources: number;
+  duration_ms: number;
+  note?: string | null;
+}
+
+export interface EvidenceItem {
+  id: string;
+  kind: EvidenceKind;
+  step_id: string;
+  statement: string;
+  document_id?: string | null;
+  title?: string | null;
+  status?: string | null;
+  /** Shown, never a measure of correctness. */
+  importance?: string | null;
+  revision?: string | null;
+  section?: string | null;
+  section_anchor?: string | null;
+  quote?: string | null;
+  premises: string[];
+}
+
+export interface ConflictItem {
+  classification: "real" | "possible" | "insufficient_evidence";
+  subject: string;
+  predicate: string;
+  evidence_ids: string[];
+  explanation: string;
+  resolution: string;
+}
+
+export interface GapItem {
+  category: GapCategory;
+  topic: string;
+  explanation: string;
+  document_id?: string | null;
+  evidence_ids: string[];
+}
+
+export interface OutlineSection {
+  heading: string;
+  required: boolean;
+  state: "evidenced" | "partial" | "missing";
+  evidence_ids: string[];
+  missing: string[];
+}
+
+export interface OutlineInfo {
+  template_id: string;
+  template_version: number;
+  title: string;
+  sections: OutlineSection[];
+}
+
+export interface WorkflowNextAction {
+  kind: "open_document" | "open_proposal" | "ask_owner" | "add_source" | "check_external" | "run_skill";
+  label: string;
+  target?: string | null;
+}
+
+export interface WorkflowScope {
+  checked: string;
+  not_checked: string[];
+  statuses: string[];
+  generation?: string | null;
+}
+
+export interface WorkflowLink {
+  source: string;
+  target: string;
+  relation: string;
+  /** true only for a typed relation people declared; a WikiLink / related_ids is a reference, never a dependency. */
+  declared: boolean;
+  via: string[];
+  direction: "in" | "out" | "path";
+  status?: string | null;
+  evidence_id?: string | null;
+}
+
+export interface WorkflowTraceStep {
+  code: string;
+  state: string;
+  duration_ms: number;
+  tool_calls: number;
+  tools?: string[];
+  model_calls: number;
+  sources: number;
+}
+
+/** Redacted: ids, codes, counts and durations only. */
+export interface WorkflowTrace {
+  operation_id: string;
+  skill_id: string;
+  skill_version: string;
+  instructions_sha?: string | null;
+  plan_source: "model" | "default";
+  plan_rejected?: string | null;
+  generation?: string | null;
+  steps: WorkflowTraceStep[];
+  tool_calls: number;
+  model_calls: number;
+  duration_ms: number;
+  tokens: string;
+  limits: Record<string, number>;
+}
+
+export interface WorkflowResult {
+  skill_id: string;
+  skill_version: string;
+  state: WorkflowState;
+  steps: WorkflowStepInfo[];
+  evidence: EvidenceItem[];
+  claims: unknown[];
+  conflicts: ConflictItem[];
+  gaps: GapItem[];
+  links: WorkflowLink[];
+  outline?: OutlineInfo | null;
+  next_actions: WorkflowNextAction[];
+  scope?: WorkflowScope | null;
+  dropped_evidence: number;
+  tool_calls: number;
+  trace?: WorkflowTrace | null;
 }
 
 // --- UI v2: assistant skills and conversation attachments (docs/ui-v2/specs/02_ASSISTANT.md §3–§5) ---
@@ -915,13 +1066,37 @@ export interface AskStreamErrorEvent {
   status: number;
 }
 
+/** M13: the plan of a workflow, before its first step runs. */
+export interface AskStreamWorkflowStartedEvent {
+  type: "workflow_started";
+  skill_id: string;
+  steps: { id: string; task: WorkflowTask }[];
+}
+
+/** M13: a step started, finished or failed (no payloads). */
+export interface AskStreamStepEvent {
+  type: "step_started" | "step_completed" | "step_failed";
+  step: { id: string; task: WorkflowTask; state?: WorkflowStepState };
+}
+
+/** M13: the server re-checked every candidate quote against the reader's current snapshot. */
+export interface AskStreamEvidenceCheckedEvent {
+  type: "evidence_checked";
+  kept: number;
+  dropped: number;
+  stale: boolean;
+}
+
 export type AskStreamEvent =
   | AskStreamStatusEvent
   | AskStreamDeltaEvent
   | AskStreamFinalEvent
   | AskStreamErrorEvent
   | AskStreamToolCallEvent
-  | AskStreamToolResultEvent;
+  | AskStreamToolResultEvent
+  | AskStreamWorkflowStartedEvent
+  | AskStreamStepEvent
+  | AskStreamEvidenceCheckedEvent;
 
 /**
  * Where an integration points: `none` not configured · `local` built into this app (fixtures, demo) ·

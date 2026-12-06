@@ -71,6 +71,9 @@ class WorkflowStepInfo(BaseModel):
     depends_on: list[str] = Field(default_factory=list)
     state: StepState = "skipped"
     tool_calls: int = 0
+    tools: list[str] = Field(
+        default_factory=list
+    )  # A6: names of the read-only tools the step used (no arguments)
     sources: int = 0
     duration_ms: int = 0
     note: str | None = None  # a short server note («бюджет исчерпан», «инструмент недоступен»)
@@ -162,6 +165,7 @@ class TraceStepInfo(BaseModel):
     state: str
     duration_ms: int
     tool_calls: int = 0
+    tools: list[str] = Field(default_factory=list)  # A6: tool names only
     model_calls: int = 0
     sources: int = 0
 

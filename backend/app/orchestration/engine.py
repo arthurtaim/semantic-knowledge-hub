@@ -196,6 +196,7 @@ class WorkflowOrchestrator:
         for step in level:
             info, ctx = infos[step.id], contexts[step.id]
             info.tool_calls = ctx.calls
+            info.tools = list(ctx.tools)
             output = outputs.get(step.id)
             if output is not None:
                 info.sources = len({c.document_id for c in output.candidates})
@@ -220,9 +221,30 @@ class WorkflowOrchestrator:
         return AskResponse.model_validate(final)
 
     async def run_stream(self, user: UserContext, plan: AskPlan) -> AsyncGenerator[dict[str, Any], None]:
-        skill = runtime_skill(plan.skill.id)
+        """The workflow as stream events. A cancel (the reader pressed «Остановить» or left) is logged with codes and
+        counts only — never the question — and propagates: nothing is saved."""
         budget = Budget(self.limits, self._clock)
         operation_id = f"wf-{uuid.uuid4().hex[:12]}"
+        stream = self._run(user, plan, budget, operation_id)
+        try:
+            async with contextlib.aclosing(stream):
+                async for event in stream:
+                    yield event
+        except (asyncio.CancelledError, GeneratorExit):
+            logger.info(
+                "workflow cancelled skill=%s op=%s tool_calls=%d model_calls=%d ms=%d",
+                plan.skill.id,
+                operation_id,
+                budget.tool_calls,
+                budget.model_calls,
+                budget.elapsed_ms(),
+            )
+            raise
+
+    async def _run(
+        self, user: UserContext, plan: AskPlan, budget: Budget, operation_id: str
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        skill = runtime_skill(plan.skill.id)
         allowed = allowed_statuses(plan.request.include_drafts, plan.request.include_deprecated)
         snapshot = plan.snapshot
         tool_context = ToolContext(
@@ -291,6 +313,7 @@ class WorkflowOrchestrator:
                         state=info.state,
                         duration_ms=info.duration_ms,
                         tool_calls=info.tool_calls,
+                        tools=info.tools,
                         sources=info.sources,
                     )
                 )

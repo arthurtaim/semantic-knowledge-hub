@@ -318,6 +318,23 @@ describe("Streaming answers", () => {
     expect(sendButton()).toBeEnabled();
   });
 
+  it("«Отменить» is never the send button: a cancel in a real browser cannot submit the restored question", async () => {
+    // React must not reuse the stop button's DOM node for the send button: a browser runs the click's activation
+    // behaviour after the abort's microtasks, so a reused node would already be type="submit" and send again.
+    const stream = ndjsonStream();
+    const calls = mockApi([{ method: "POST", path: STREAM, respond: (init) => stream.respond(init) }]);
+    renderAt("/ask", "/ask", <AskPage />);
+    await userEvent.type(field(), "Какие слои у архитектуры?");
+    await userEvent.click(sendButton());
+    await send(stream, { type: "status", stage: "retrieving" });
+    const stop = await screen.findByRole("button", { name: "Отменить" });
+    await userEvent.click(stop);
+    expect(await screen.findByText(/Запрос отменён/)).toBeInTheDocument();
+    expect(stop).not.toBeInTheDocument();
+    expect(sendButton()).not.toBe(stop);
+    expect(posts(calls)).toHaveLength(1);
+  });
+
   it("sends the previous validated answers as history; failed turns are excluded and answers truncated", async () => {
     const longAnswer: AskResponse = { ...supportedAnswer, answer: `${"А".repeat(4500)} [1]` };
     let calls = mockApi([streamRoute(...mockEvents(longAnswer))]);

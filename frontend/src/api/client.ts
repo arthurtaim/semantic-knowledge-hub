@@ -31,6 +31,8 @@ import type {
   AskResponse,
   AskStreamEvent,
   AskStreamRetrievalStep,
+  WorkflowStepState,
+  WorkflowTask,
   AssistantAttachment,
   AssistantSkill,
   ConversationList,
@@ -335,10 +337,37 @@ function parseStreamEvent(line: string, requestId: string | null): AskStreamEven
         message: typeof value.message === "string" ? value.message : "Не удалось получить ответ ассистента.",
         status: typeof value.status === "number" ? value.status : 502,
       };
+    // M13: the progress of a workflow skill (no payloads). A malformed event only feeds the progress track: skipped.
+    case "workflow_started": {
+      const workflow = value.workflow;
+      if (!isRecord(workflow) || !Array.isArray(workflow.plan)) return null;
+      const steps = workflow.plan
+        .filter((step): step is Record<string, unknown> => isRecord(step) && typeof step.id === "string" && isTask(step.task))
+        .map((step) => ({ id: step.id as string, task: step.task as WorkflowTask }));
+      return { type: "workflow_started", skill_id: typeof workflow.skill_id === "string" ? workflow.skill_id : "", steps };
+    }
+    case "step_started":
+    case "step_completed":
+    case "step_failed": {
+      const step = value.step;
+      if (!isRecord(step) || typeof step.id !== "string" || !isTask(step.task)) return null;
+      const state = typeof step.state === "string" ? (step.state as WorkflowStepState) : undefined;
+      return { type: value.type, step: { id: step.id, task: step.task, state } };
+    }
+    case "evidence_checked":
+      return {
+        type: "evidence_checked",
+        kept: typeof value.kept === "number" ? value.kept : 0,
+        dropped: typeof value.dropped === "number" ? value.dropped : 0,
+        stale: value.stale === true,
+      };
     default:
       return null;
   }
 }
+
+const WORKFLOW_TASKS: readonly string[] = ["research", "graph_analysis", "knowledge_gaps", "coauthor_outline"];
+const isTask = (value: unknown): value is WorkflowTask => typeof value === "string" && WORKFLOW_TASKS.includes(value);
 
 /**
  * POST /api/assistant/ask/stream: reads NDJSON events (status → delta… → final | error) and resolves with the

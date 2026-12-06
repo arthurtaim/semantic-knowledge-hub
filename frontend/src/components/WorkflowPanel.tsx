@@ -1,0 +1,383 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import type {
+  ConflictItem,
+  EvidenceItem,
+  GapCategory,
+  GapItem,
+  WorkflowLink,
+  WorkflowResult,
+  WorkflowState,
+  WorkflowStepState,
+  WorkflowTask,
+} from "../api/types";
+import { pluralRu } from "../lib/labels";
+
+/*
+ * M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md §6): what a workflow skill did and found — verified quotes,
+ * a comparison of statements, gaps of the visible base, a document outline, links — and what it did NOT check.
+ * Everything here is the assistant's result, never approved knowledge: a person decides. Statuses are words, never a
+ * colour only; a wide table scrolls on its own (keyboard-focusable) instead of clipping on a phone.
+ */
+
+/** While the step runs (the progress track). */
+export const TASK_PROGRESS: Record<WorkflowTask, string> = {
+  research: "Ищу источники",
+  graph_analysis: "Смотрю связи",
+  knowledge_gaps: "Ищу пробелы",
+  coauthor_outline: "Готовлю черновик",
+};
+
+/** After the fact («Как получен ответ»). */
+const TASK_DONE: Record<WorkflowTask, string> = {
+  research: "Поиск источников",
+  graph_analysis: "Анализ связей",
+  knowledge_gaps: "Поиск пробелов",
+  coauthor_outline: "План черновика",
+};
+
+const STEP_STATE: Record<WorkflowStepState, string> = {
+  completed: "выполнено",
+  partial: "выполнено частично",
+  failed: "не выполнено",
+  skipped: "пропущено",
+  cancelled: "остановлено",
+};
+
+const TOOL_LABEL: Record<string, string> = {
+  knowledge_search: "поиск по базе",
+  catalog_query: "каталог",
+  graph_inspect: "граф связей",
+  templates_inspect: "шаблоны",
+};
+
+const GAP_GROUPS: { category: GapCategory; title: string }[] = [
+  { category: "missing_in_visible_kb", title: "Не найдено в доступной базе" },
+  { category: "conflicting", title: "Противоречиво" },
+  { category: "ambiguous", title: "Неоднозначно" },
+  { category: "not_checked", title: "Не проверялось" },
+];
+
+const CONFLICT_LABEL: Record<ConflictItem["classification"], string> = {
+  real: "Противоречие",
+  possible: "Возможное противоречие",
+  insufficient_evidence: "Недостаточно данных",
+};
+
+const PREDICATE_LABEL: Record<string, string> = { frequency: "частота" };
+
+const OUTLINE_STATE: Record<"evidenced" | "partial" | "missing", string> = {
+  evidenced: "есть доказательства",
+  partial: "доказательства частично",
+  missing: "нет доказательств",
+};
+
+/** The live progress of a workflow, from the stream events. */
+export interface TurnWorkflowStep {
+  id: string;
+  task: WorkflowTask;
+  state: "pending" | "running" | "done" | "failed";
+}
+
+export interface TurnWorkflow {
+  steps: TurnWorkflowStep[];
+  checked: { kept: number; dropped: number; stale: boolean } | null;
+}
+
+/** «Ищу источники → Ищу пробелы → Проверяю цитаты»: the steps of the plan, then the server's quote check. */
+export function WorkflowTrack({ workflow }: { workflow: TurnWorkflow }) {
+  const stages = [
+    ...workflow.steps.map((step) => ({ key: step.id, label: TASK_PROGRESS[step.task], done: step.state === "done" || step.state === "failed", current: !workflow.checked && step.state === "running" })),
+    { key: "check", label: "Проверяю цитаты", done: false, current: workflow.checked !== null },
+  ];
+  return (
+    <ol className="stages" aria-label="Этапы процесса">
+      {stages.map((stage) => (
+        <li
+          key={stage.key}
+          className={`stages__step${stage.done ? " stages__step--done" : ""}${stage.current ? " stages__step--current" : ""}`}
+          aria-current={stage.current ? "step" : undefined}
+        >
+          {stage.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** One line for the live status region while a workflow runs. */
+export function workflowStatus(workflow: TurnWorkflow): string {
+  if (workflow.checked) {
+    const { kept, dropped, stale } = workflow.checked;
+    const base = `Цитаты сверены с документами: ${kept} подтверждено, ${dropped} отклонено`;
+    return stale ? `${base}; документ изменился во время анализа` : `${base}…`;
+  }
+  const running = workflow.steps.filter((step) => step.state === "running");
+  if (running.length > 0) return `${running.map((step) => TASK_PROGRESS[step.task]).join(", ")}…`;
+  return "Планирую шаги…";
+}
+
+function stateNotice(result: WorkflowResult): string | null {
+  const sources = result.steps.reduce((n, step) => n + step.sources, 0);
+  const notes = result.steps.map((step) => step.note).filter((note): note is string => Boolean(note));
+  const NOTICE: Record<WorkflowState, string | null> = {
+    completed: null,
+    completed_partial: `Результат неполный: часть шагов выполнена не полностью.${notes.length ? ` ${notes.join(" ")}` : ""}`,
+    budget_exhausted: `Бюджет времени исчерпан: проверено источников — ${sources}, остальное не проверялось. Результат неполный.`,
+    stale_snapshot: "Документ изменился во время анализа — обновите анализ. Цитаты прежнего текста фактами не считаются.",
+    insufficient_evidence: "Недостаточно данных: в доступной вам базе не нашлось проверяемых цитат по вопросу.",
+    tool_error: "Часть проверок не выполнена: инструмент чтения не ответил. Результат неполный.",
+    model_unavailable: "Модель недоступна: показан результат правил сервера, без выводов модели.",
+    cancelled: "Процесс остановлен: результат неполный.",
+  };
+  return NOTICE[result.state];
+}
+
+function Quote({ item }: { item: EvidenceItem | undefined }) {
+  if (!item || !item.quote) return null;
+  const href = item.document_id
+    ? `/documents/${encodeURIComponent(item.document_id)}${item.section_anchor ? `#${item.section_anchor}` : ""}`
+    : null;
+  return (
+    <figure className="workflow__quote">
+      <blockquote>«{item.quote}»</blockquote>
+      <figcaption>
+        {href ? <Link to={href}>{item.document_id}</Link> : item.document_id}
+        {item.section ? `, раздел «${item.section}»` : ""}
+        {item.status ? `, ${item.status}` : ""}
+      </figcaption>
+    </figure>
+  );
+}
+
+function Comparison({ conflicts, evidence }: { conflicts: ConflictItem[]; evidence: Map<string, EvidenceItem> }) {
+  const resolution = conflicts[0]?.resolution;
+  return (
+    <div className="workflow__section">
+      <h4 className="workflow__title">Сравнение утверждений</h4>
+      <div className="workflow__scroll" role="region" aria-label="Сравнение утверждений" tabIndex={0}>
+        <table className="workflow__table">
+          <thead>
+            <tr>
+              <th scope="col">Утверждение</th>
+              <th scope="col">Источник A</th>
+              <th scope="col">Источник B</th>
+              <th scope="col">Вывод</th>
+            </tr>
+          </thead>
+          <tbody>
+            {conflicts.map((conflict, index) => {
+              const [first, ...rest] = conflict.evidence_ids;
+              return (
+                <tr key={`${conflict.subject}-${conflict.predicate}-${index}`}>
+                  <th scope="row">
+                    {conflict.subject} · {PREDICATE_LABEL[conflict.predicate] ?? conflict.predicate}
+                  </th>
+                  <td>
+                    <Quote item={first ? evidence.get(first) : undefined} />
+                  </td>
+                  <td>
+                    {rest.map((id) => (
+                      <Quote key={id} item={evidence.get(id)} />
+                    ))}
+                  </td>
+                  <td>
+                    <strong>{CONFLICT_LABEL[conflict.classification]}</strong>
+                    <span className="workflow__explain">{conflict.explanation}</span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {resolution ? <p className="workflow__hint">{resolution}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function Gaps({
+  gaps,
+  evidence,
+  draftButton,
+}: {
+  gaps: GapItem[];
+  evidence: Map<string, EvidenceItem>;
+  draftButton: ReactNode;
+}) {
+  return (
+    <section className="workflow__section" role="region" aria-label="Пробелы в доступной вам базе SKH">
+      <h4 className="workflow__title">Пробелы в доступной вам базе SKH</h4>
+      <p className="workflow__hint">
+        Пробел относится только к доступной вам базе SKH: «нет здесь» не означает «нет в банке».
+      </p>
+      {GAP_GROUPS.map((group) => {
+        const items = gaps.filter((gap) => gap.category === group.category);
+        if (items.length === 0) return null;
+        return (
+          <div className="workflow__gap-group" key={group.category}>
+            <h5 className="workflow__subtitle">
+              {group.title} · {items.length}
+            </h5>
+            <ul aria-label={group.title} className="workflow__list">
+              {items.map((gap, index) => (
+                <li key={`${gap.topic}-${index}`}>
+                  <p>
+                    <strong>{gap.topic}</strong>
+                    {gap.document_id ? ` (${gap.document_id})` : ""}: {gap.explanation}
+                  </p>
+                  {gap.evidence_ids.map((id) => (
+                    <Quote key={id} item={evidence.get(id)} />
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {draftButton}
+    </section>
+  );
+}
+
+function linkKind(link: WorkflowLink): string {
+  if (link.declared) return `объявленная связь «${link.relation}»`;
+  return `ссылка, не зависимость${link.via.includes("inline") ? " (WikiLink)" : ""}`;
+}
+
+export interface WorkflowPanelProps {
+  result: WorkflowResult;
+  question: string;
+  compact?: boolean;
+  /** Puts a skill and the question into the composer — the reader sends it (never sent automatically). */
+  onRunSkill?: (skillId: string, question: string) => void;
+}
+
+export function WorkflowPanel({ result, question, compact = false, onRunSkill }: WorkflowPanelProps) {
+  const evidence = new Map(result.evidence.map((item) => [item.id, item]));
+  const notice = stateNotice(result);
+  const runSkill = result.next_actions.find((action) => action.kind === "run_skill" && action.target === "coauthor_outline");
+  const draftButton =
+    runSkill && onRunSkill ? (
+      <p className="workflow__actions">
+        <button type="button" className="button button--secondary button--sm" onClick={() => onRunSkill("coauthor_outline", question)}>
+          Создать черновик навыком «Соавтор»
+        </button>
+        <span className="workflow__hint">Навык и вопрос окажутся в поле ввода; отправите вы. Черновик принимает человек.</span>
+      </p>
+    ) : null;
+  const otherActions = result.next_actions.filter((action) => action !== runSkill);
+  const trace = result.trace;
+  return (
+    <section className={`workflow${compact ? " workflow--compact" : ""}`} role="region" aria-label="Результат ассистента">
+      <h3 className="workflow__heading">Результат ассистента</h3>
+      <p className="workflow__disclaimer">
+        Это результат ассистента, а не утверждённое знание: цитаты сверены сервером с документами, выводы и пробелы
+        проверяют и решают люди.
+      </p>
+      {notice ? (
+        <p className="workflow__notice" role="status">
+          {notice}
+        </p>
+      ) : null}
+
+      {result.conflicts.length > 0 ? <Comparison conflicts={result.conflicts} evidence={evidence} /> : null}
+      {result.gaps.length > 0 ? <Gaps gaps={result.gaps} evidence={evidence} draftButton={draftButton} /> : null}
+
+      {result.outline ? (
+        <section className="workflow__section" role="region" aria-label="План документа">
+          <h4 className="workflow__title">План документа</h4>
+          <p className="workflow__hint">
+            Шаблон {result.outline.template_id}, версия {result.outline.template_version} · «{result.outline.title}»
+          </p>
+          <ol className="workflow__list">
+            {result.outline.sections.map((section) => (
+              <li key={section.heading}>
+                <p>
+                  <strong>{section.heading}</strong>
+                  {section.required ? " (обязательный)" : ""} — {OUTLINE_STATE[section.state]}
+                </p>
+                {section.evidence_ids.map((id) => (
+                  <Quote key={id} item={evidence.get(id)} />
+                ))}
+                {section.missing.map((text) => (
+                  <p key={text} className="workflow__explain">
+                    {text}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
+      {result.links.length > 0 ? (
+        <section className="workflow__section" role="region" aria-label="Связи">
+          <h4 className="workflow__title">Связи</h4>
+          <ul className="workflow__list">
+            {result.links.map((link, index) => (
+              <li key={`${link.source}-${link.target}-${index}`}>
+                {link.source} → {link.target} — {linkKind(link)}
+                {link.status ? `, ${link.status}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {otherActions.length > 0 || (runSkill && !draftButton) ? (
+        <section className="workflow__section" role="region" aria-label="Что можно сделать дальше">
+          <h4 className="workflow__title">Что можно сделать дальше</h4>
+          <ul className="workflow__list">
+            {[...(runSkill && !draftButton ? [runSkill] : []), ...otherActions].map((action) => (
+              <li key={`${action.kind}-${action.target ?? action.label}`}>
+                {action.kind === "open_document" && action.target ? (
+                  <Link to={`/documents/${encodeURIComponent(action.target)}`}>{action.label}</Link>
+                ) : (
+                  action.label
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {result.scope ? (
+        <section className="workflow__section" role="region" aria-label="Область проверки">
+          <h4 className="workflow__title">Область проверки</h4>
+          <p>Проверено: {result.scope.checked}.</p>
+          {result.scope.not_checked.length > 0 ? <p>Не проверялось: {result.scope.not_checked.join(", ")}.</p> : null}
+        </section>
+      ) : null}
+
+      <details className="workflow__details">
+        <summary>Как получен ответ</summary>
+        <ul className="workflow__list" aria-label="Шаги процесса">
+          {result.steps.map((step) => (
+            <li key={step.id}>
+              <strong>{TASK_DONE[step.task]}</strong> — {STEP_STATE[step.state]}
+              {step.tools && step.tools.length > 0 ? ` · инструменты: ${step.tools.map((tool) => TOOL_LABEL[tool] ?? tool).join(", ")}` : ""}
+              {` · ${step.duration_ms} мс · источников: ${step.sources}`}
+              {step.note ? <span className="workflow__explain">{step.note}</span> : null}
+            </li>
+          ))}
+        </ul>
+        {trace ? (
+          <>
+            <p>
+              Навык {trace.skill_id}, версия {trace.skill_version},{" "}
+              {trace.plan_source === "model" ? "план предложила модель, сервер его проверил" : "план навыка по умолчанию"}.
+            </p>
+            <p>
+              Вызовов инструментов: {trace.tool_calls}, вызовов модели: {trace.model_calls}, {trace.duration_ms} мс.
+              {result.dropped_evidence > 0
+                ? ` Сервер отклонил ${result.dropped_evidence} ${pluralRu(result.dropped_evidence, "цитату", "цитаты", "цитат")}.`
+                : ""}
+            </p>
+            <p>Токены: {trace.tokens === "not_reported" ? "провайдер не сообщает" : trace.tokens}.</p>
+          </>
+        ) : null}
+      </details>
+    </section>
+  );
+}

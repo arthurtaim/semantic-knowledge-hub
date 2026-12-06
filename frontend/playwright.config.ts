@@ -17,6 +17,9 @@ import { defineConfig, devices } from "@playwright/test";
  *   backend talks to the SCRIPTED MODEL double (backend/tests/support/scripted_model.py, docs/AI_NATIVE_TOOLS.md
  *   «Scripted model»). The double stands in for a model that chooses tools; it is not evidence about a real model.
  *   Without the variable these specs are not selected at all, so the ordinary suites stay as they are.
+ * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts against a stack started here — an offline
+ *   backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus (e2e/m13-stack.sh, mock AI) on :8014 and a
+ *   Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
  * - "tracker" (M11-A, only when E2E_TRACKER=1): e2e/tracker.spec.ts against a stack started here — an offline backend
  *   with TRACKER_SYNC=fake (e2e/tracker-stack.sh, synthetic «Тестовый трекер A/B», FAKE_ONLY) on :8013 and a Vite
  *   dev server on :5177. Passing here is NOT evidence about any real tracker.
@@ -24,6 +27,8 @@ import { defineConfig, devices } from "@playwright/test";
 const withGitLabStack = !process.env.E2E_SKIP_GITLAB_STACK;
 const withTrackerStack = Boolean(process.env.E2E_TRACKER);
 const TRACKER_SPEC = /tracker\.spec\.ts$/;
+const withM13Stack = Boolean(process.env.E2E_M13);
+const M13_SPEC = /m13\.spec\.ts$/;
 const scriptedUrl = process.env.E2E_SCRIPTED_URL;
 const SCRIPTED_SPECS =
   /(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\.spec\.ts$/;
@@ -39,6 +44,23 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: [
+    ...(withM13Stack
+      ? [
+          {
+            command: "sh e2e/m13-stack.sh",
+            url: "http://127.0.0.1:8014/api/health",
+            reuseExistingServer: false,
+            timeout: 90_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8014", FRONTEND_PORT: "5178" },
+            url: "http://127.0.0.1:5178",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     ...(withTrackerStack
       ? [
           {
@@ -98,9 +120,9 @@ export default defineConfig({
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 } },
       grepInvert: /@mobile|@gitlab/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
     },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC] },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC] },
     {
       name: "gitlab-mock",
       use: {
@@ -109,14 +131,30 @@ export default defineConfig({
         baseURL: "http://127.0.0.1:5175",
       },
       grep: /@gitlab(?!-mobile)/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
     },
     {
       name: "gitlab-mock-mobile",
       use: { ...devices["Pixel 7"], baseURL: "http://127.0.0.1:5175" },
       grep: /@gitlab-mobile/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
     },
+    ...(withM13Stack
+      ? [
+          {
+            name: "m13",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 }, baseURL: "http://127.0.0.1:5178" },
+            testMatch: M13_SPEC,
+            grepInvert: /@mobile/,
+          },
+          {
+            name: "m13-mobile",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5178" },
+            testMatch: M13_SPEC,
+            grep: /@mobile/,
+          },
+        ]
+      : []),
     ...(withTrackerStack
       ? [
           {

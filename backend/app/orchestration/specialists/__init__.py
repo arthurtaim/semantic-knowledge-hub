@@ -122,6 +122,7 @@ class StepContext:
     skill_version: str = ""
     calls: int = 0
     refused: int = 0
+    tools: list[str] = field(default_factory=list)  # names of the tools called (trace; no arguments)
     _cids: list[int] = field(default_factory=lambda: [1])
 
     async def call(self, tool: str, arguments: dict[str, Any]) -> ToolResult | None:
@@ -135,6 +136,8 @@ class StepContext:
             self.refused += 1
             return None
         self.calls += 1
+        if name not in self.tools:
+            self.tools.append(name)
         timeout = max(min(self.limits.tool_timeout_seconds, self.budget.remaining()), 0.001)
         try:
             result = await asyncio.wait_for(

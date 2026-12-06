@@ -24,6 +24,7 @@ import { AskProposal } from "./AskProposal";
 import { AskTaskDraft } from "./AskTaskDraft";
 import { AskWorkProposal } from "./AskWorkProposal";
 import { ProvenanceLine } from "./Provenance";
+import { type TurnWorkflow, WorkflowPanel, WorkflowTrack, workflowStatus } from "./WorkflowPanel";
 import { ErrorState, Notice } from "./Feedback";
 import { ChecksInsufficient, FailedChecks, SystemFacts } from "./SystemFacts";
 import { Chip } from "./ui/Chip";
@@ -78,6 +79,8 @@ export interface Turn {
   preliminary: string;
   /** M5.7: what the backend is checking for the model right now («Проверяю каталог…»), until the next round. */
   activity?: string | null;
+  /** M13: the live steps of a workflow skill (stream events); absent for any other answer. */
+  workflow?: TurnWorkflow | null;
   response: AskResponse | null;
   error: ApiError | null;
   stored?: StoredTurnInfo;
@@ -94,6 +97,7 @@ const STAGES: { phase: TurnPhase; label: string }[] = [
 ];
 
 function statusText(turn: Turn): string {
+  if (turn.workflow && turn.phase !== "validating") return workflowStatus(turn.workflow);
   if (turn.phase === "generating" && turn.activity) return turn.activity;
   if (turn.phase === "generating") {
     const action = turn.provider === "claude_cli" ? "Формулирую ответ с Claude Code CLI…" : "Формулирую ответ…";
@@ -245,6 +249,8 @@ interface AnswerViewProps {
   onRefineWork?: (reference: WorkProposalRef) => void;
   /** «Ответить как обычно» on an auto-started task draft: the same question as a plain answer. */
   onAnswerNormally?: (request: AskRequest) => void;
+  /** M13: put a skill and the question into the composer (the reader sends it). */
+  onRunSkill?: (skillId: string, question: string) => void;
 }
 
 /**
@@ -263,6 +269,7 @@ export function AnswerView({
   compact = false,
   onRefineWork,
   onAnswerNormally,
+  onRunSkill,
 }: AnswerViewProps) {
   const session = useSession();
   const question = request.question;
@@ -365,6 +372,7 @@ export function AnswerView({
 
       <SystemFacts answer={answer} labels={facts.labels} turnNo={turnNo} compact={compact} />
       <FailedChecks steps={failed} />
+      {answer.workflow ? <WorkflowPanel result={answer.workflow} question={question} compact={compact} onRunSkill={onRunSkill} /> : null}
 
       {answer.warnings.length > 0 ? (
         <Notice tone="warning">
@@ -500,6 +508,8 @@ interface TurnViewProps {
   onRefineWork?: (reference: WorkProposalRef) => void;
   /** «Ответить как обычно»: run the same question as a plain answer (a new turn). */
   onAnswerNormally?: (request: AskRequest, display: TurnDisplay) => void;
+  /** M13: «Создать черновик» of a gap audit — the coauthor skill and the question go into the composer. */
+  onRunSkill?: (skillId: string, question: string) => void;
 }
 
 export function TurnView({
@@ -512,6 +522,7 @@ export function TurnView({
   compact = false,
   onRefineWork,
   onAnswerNormally,
+  onRunSkill,
 }: TurnViewProps) {
   const running = isRunning(turn);
   const { display } = turn;
@@ -575,7 +586,7 @@ export function TurnView({
 
       {running ? (
         <div className="turn__progress">
-          {compact ? null : <StageTrack phase={turn.phase} />}
+          {compact ? null : turn.workflow ? <WorkflowTrack workflow={turn.workflow} /> : <StageTrack phase={turn.phase} />}
           <p className="turn__status" role="status">
             {statusText(turn)}
           </p>
@@ -618,6 +629,7 @@ export function TurnView({
           onAnswerNormally={onAnswerNormally ? (request) => onAnswerNormally(request, { ...turn.display, skill: null }) : undefined}
           compact={compact}
           onRefineWork={onRefineWork}
+          onRunSkill={onRunSkill}
         />
       ) : null}
     </article>
