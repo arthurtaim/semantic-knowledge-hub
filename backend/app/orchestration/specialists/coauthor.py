@@ -19,6 +19,7 @@ import logging
 from typing import Any
 
 from app.domain.models import DocStatus
+from app.domain.template_match import recommend_templates
 from app.domain.workflow import NextAction, OutlineInfo, OutlineSection
 from app.errors import ApiError
 from app.orchestration.keys import PENDING, ProposalKeyStore, request_key
@@ -31,6 +32,9 @@ from app.services.authoring import template_hints
 
 logger = logging.getLogger("skh.orchestration")
 MAX_SOURCES = 10
+DRAFT_MARGIN_SECONDS = (
+    3.0  # left for validation and the answer after the draft (at most 20 % of what remains)
+)
 OPEN_STATES = ("suggested", "partially_applied")
 
 
@@ -88,6 +92,63 @@ async def _open_proposal(
     return proposal
 
 
+def _expected_template(registry: Any, question: str) -> Any:
+    """The template the draft service will choose for this request (the same deterministic matcher, the same input):
+    the outline exists even when the draft itself does not fit the process budget."""
+    active = {t.id: t for t in registry.active().values() if t.listed and t.status == "active"}
+    ranked = recommend_templates(f"\n{question[:2000].strip()}", active, limit=1)
+    return active[ranked[0].template_id] if ranked else None
+
+
+def _outline(
+    ctx: StepContext,
+    step: PlannedStep,
+    out: StepOutput,
+    template: Any,
+    sources: list[str],
+    title: str,
+    body: str = "",
+    evidence: list[Any] | None = None,
+) -> OutlineInfo:
+    hints = dict(template_hints(template))
+    sections: list[OutlineSection] = []
+    headings = [(h, True) for h in template.sections] + [(h, False) for h in template.optional_sections]
+    for heading, required in headings:
+        text = section_text(body, heading) or ""
+        keys_for: list[str] = []
+        off_topic: list[str] = []
+        for n, item in enumerate(evidence or [], 1):
+            if len(item.quote) < MIN_QUOTE_CHARS or not quote_is_verbatim(item.quote, text):
+                continue
+            if item.document_id not in sources:  # quoted by the draft, but not a source the research found
+                off_topic.append(item.document_id)
+                continue
+            candidate_key = f"{step.id}:ev:{n}"
+            if all(c.key != candidate_key for c in out.candidates):
+                out.candidates.append(Candidate(candidate_key, item.document_id, item.quote, item.quote))
+            keys_for.append(candidate_key)
+        hint = (hints.get(heading) or "нет подтверждённых сведений в доступных документах").rstrip(". ")
+        missing = [] if keys_for else [f"заполнит автор: {hint}"]
+        if off_topic and not keys_for:
+            missing.append(
+                "в черновике есть цитата из "
+                + ", ".join(dict.fromkeys(off_topic))
+                + ", но исследование не нашло этот документ по теме — проверьте её"
+            )
+        sections.append(
+            OutlineSection(
+                heading=heading,
+                required=required,
+                state="evidenced" if keys_for else "missing",
+                evidence_ids=keys_for,
+                missing=missing,
+            )
+        )
+    return OutlineInfo(
+        template_id=template.id, template_version=template.version, title=title[:300], sections=sections
+    )
+
+
 async def coauthor_outline(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
     workflows: Any = ctx.services.get("workflows")
@@ -110,8 +171,37 @@ async def coauthor_outline(ctx: StepContext, step: PlannedStep) -> StepOutput:
         generation=ctx.generation,
     )
     sources = _sources(ctx)
-    proposal = await _open_proposal(ctx, workflows, keys, key, sources, out)
+    expected = _expected_template(registry, ctx.question)
+    title = ctx.question.split(".")[0].strip()
+    # the draft is one model call of the shared budget and must end before the process deadline, leaving time to
+    # validate and compose; otherwise the reader gets the template outline without a draft (honestly partial)
+    remaining = ctx.budget.remaining()
+    timeout = remaining - min(DRAFT_MARGIN_SECONDS, remaining * 0.2)
+    proposal: AiProposal | None = None
+    if timeout <= 0 or not ctx.budget.take_model_call():
+        out.partial = True
+        out.notes.append("Черновик не подготовлен: бюджет процесса исчерпан. Показан план по шаблону.")
+    else:
+        try:
+            proposal = await asyncio.wait_for(
+                _open_proposal(ctx, workflows, keys, key, sources, out), timeout
+            )
+        except TimeoutError:
+            out.partial = True
+            out.notes.append(
+                "Черновик не успел подготовиться за время процесса: показан план по шаблону без доказательств. "
+                "Повторите запрос позже."
+            )
     if proposal is None:
+        if expected is not None:
+            out.outline = _outline(ctx, step, out, expected, sources, title)
+            out.next_actions.append(
+                NextAction(
+                    kind="run_skill",
+                    label="Повторить запрос, чтобы подготовить черновик",
+                    target="coauthor_outline",
+                )
+            )
         return out
     out.proposal_id = proposal.id
     template = registry.get(proposal.base.template_id, proposal.base.template_version)
@@ -125,51 +215,17 @@ async def coauthor_outline(ctx: StepContext, step: PlannedStep) -> StepOutput:
             NextAction(kind="open_proposal", label="Открыть предложение черновика", target=proposal.id)
         )
         return out
-    body = str(draft.proposed.get("body") or "")
-    hints = dict(template_hints(template))
-    sections: list[OutlineSection] = []
-    headings = [(h, True) for h in template.sections] + [(h, False) for h in template.optional_sections]
-    for heading, required in headings:
-        text = section_text(body, heading) or ""
-        keys_for: list[str] = []
-        off_topic: list[str] = []
-        for n, evidence in enumerate(draft.evidence, 1):
-            if len(evidence.quote) < MIN_QUOTE_CHARS or not quote_is_verbatim(evidence.quote, text):
-                continue
-            if (
-                evidence.document_id not in sources
-            ):  # quoted by the draft, but not a source the research found
-                off_topic.append(evidence.document_id)
-                continue
-            candidate_key = f"{step.id}:ev:{n}"
-            if all(c.key != candidate_key for c in out.candidates):
-                out.candidates.append(
-                    Candidate(candidate_key, evidence.document_id, evidence.quote, evidence.quote)
-                )
-            keys_for.append(candidate_key)
-        hint = (hints.get(heading) or "нет подтверждённых сведений в доступных документах").rstrip(". ")
-        missing = [] if keys_for else [f"заполнит автор: {hint}"]
-        if off_topic and not keys_for:
-            missing.append(
-                "в черновике есть цитата из "
-                + ", ".join(dict.fromkeys(off_topic))
-                + ", но исследование не нашло этот документ по теме — проверьте её"
-            )
-        sections.append(
-            OutlineSection(
-                heading=heading,
-                required=required,
-                state="evidenced" if keys_for else "missing",
-                evidence_ids=keys_for,
-                missing=missing,
-            )
-        )
-    out.outline = OutlineInfo(
-        template_id=template.id,
-        template_version=template.version,
-        title=str(draft.proposed.get("title") or "")[:300],
-        sections=sections,
+    out.outline = _outline(
+        ctx,
+        step,
+        out,
+        template,
+        sources,
+        str(draft.proposed.get("title") or ""),
+        str(draft.proposed.get("body") or ""),
+        list(draft.evidence),
     )
+    sections = out.outline.sections
     out.next_actions.append(
         NextAction(
             kind="open_proposal",

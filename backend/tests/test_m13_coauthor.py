@@ -314,8 +314,46 @@ def test_m13_failed_proposal_frees_the_key(m13_client: TestClient) -> None:
 
     workflows.propose = refusing
     first = _ask(m13_client)
-    assert first["workflow"]["outline"] is None
+    # the template outline is still shown (nothing evidenced: there is no draft), and no proposal exists
+    assert all(s["state"] == "missing" for s in first["workflow"]["outline"]["sections"])
+    assert first["proposal"] is None
     notes = [step.get("note") or "" for step in first["workflow"]["steps"]]
     assert any(n.startswith("Предложение черновика не подготовлено") for n in notes), notes
     second = _ask(m13_client)
     assert second["workflow"]["outline"] is not None and len(_proposals(m13_client)) == 1
+
+
+def test_m13_slow_draft_still_returns_the_template_outline_in_time(
+    client_factory: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    """A3 live finding (GOLD-019): a draft the model cannot finish within the process budget (45 s in production,
+    3 s here) is abandoned before the deadline — the reader still gets the outline of the pinned template with what is
+    missing, no proposal is half-made, and the same request can be repeated."""
+    import asyncio
+
+    kb = tmp_path / "m13-kb"
+    shutil.copytree(CORPUS, kb)
+    client = client_factory(
+        local_knowledge_dir=kb, m13_orchestration_enabled=True, m13_orchestration_wall_seconds=3.0
+    )
+    workflows = _container(client).ai_workflows
+    original = workflows.propose
+    slow = {"on": True}
+
+    async def slow_propose(*args: Any, **kwargs: Any) -> Any:
+        if slow["on"]:
+            await asyncio.sleep(10)
+        return await original(*args, **kwargs)
+
+    workflows.propose = slow_propose
+    body = _ask(client)
+    workflow = body["workflow"]
+    assert workflow["outline"] is not None and workflow["outline"]["template_id"] == "integration"
+    assert all(s["state"] == "missing" for s in workflow["outline"]["sections"])
+    notes = [step.get("note") or "" for step in workflow["steps"]]
+    assert any("не успел" in n for n in notes), notes
+    assert _proposals(client) == [] and body["proposal"] is None
+    assert workflow["trace"]["duration_ms"] < 3000 + 1500
+    slow["on"] = False
+    again = _ask(client)
+    assert again["proposal"] is not None and len(_proposals(client)) == 1
