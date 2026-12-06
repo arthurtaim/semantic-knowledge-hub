@@ -42,6 +42,7 @@ from app.adapters.ai.base import (
     ToolTurnReply,
     ToolTurnRequest,
     WorkChangeRequest,
+    WorkflowPlanRequest,
     WorkPlanRequest,
 )
 from app.config import is_loopback_host
@@ -401,6 +402,7 @@ class OpenAICompatibleAIProvider:
     supports_gap_assessment = True
     # Adaptive RAG: phrasings of the question for the team search (rewrite_protocol.py), the same plain call.
     supports_query_rewrite = True
+    supports_workflow_planning = True  # M13: one small planning call (app/orchestration/plan.py validates)
 
     def __init__(
         self,
@@ -518,6 +520,17 @@ class OpenAICompatibleAIProvider:
             [
                 {"role": "system", "content": rewrite_system_prompt()},
                 {"role": "user", "content": build_rewrite_message(request, max_chars)},
+            ]
+        )
+
+    async def plan_workflow(self, request: WorkflowPlanRequest, *, max_chars: int) -> str:
+        """M13: ONE short planning call; the raw reply (the server validates the plan strictly)."""
+        from app.adapters.ai.workflow_protocol import build_workflow_plan_message, workflow_plan_system_prompt
+
+        return await self._post_chat(
+            [
+                {"role": "system", "content": workflow_plan_system_prompt(request.max_steps)},
+                {"role": "user", "content": build_workflow_plan_message(request, max_chars)},
             ]
         )
 

@@ -174,6 +174,7 @@ class MockAIProvider:
     # keyword "intent router" in product code is exactly what M5.7 forbids. It keeps the content-only RAG answer;
     # natural-language questions about SKH state need a model (docs/AI_NATIVE_TOOLS.md §Mock).
     supports_tools = False
+    supports_workflow_planning = False  # M13: the default plan of the skill runs
 
     async def answer(
         self, question: str, passages: list[ContextPassage], options: AnswerOptions
@@ -471,6 +472,7 @@ class DisabledAIProvider:
     mode: AIMode = "disabled"
     supports_edit_suggestions = False
     supports_authoring = False
+    supports_workflow_planning = False
 
     async def answer(
         self, question: str, passages: list[ContextPassage], options: AnswerOptions

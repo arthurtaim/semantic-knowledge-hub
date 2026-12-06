@@ -1,0 +1,544 @@
+"""WorkflowOrchestrator: runs an explicit M13 skill as a bounded, verifiable process.
+
+plan (model proposal validated, or the skill's default) → steps by dependency level (≤ 2 at once, one pinned reader
+snapshot, the skill's read-only tools, one shared budget) → validator (every quote re-checked; a document changed
+meanwhile is stale) → optional narrative of the existing answer pipeline over the VERIFIED passages only (no retrieval
+of its own, no tools) → the server's typed answer. NDJSON events in between; closing the stream cancels the steps.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+import uuid
+from collections.abc import AsyncGenerator, Callable
+from typing import TYPE_CHECKING, Any, cast
+
+from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRequest
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.config import Settings
+from app.domain.models import AskResponse, DocStatus, ExcludedSource, UserContext
+from app.domain.workflow import (
+    ClaimInfo,
+    ConflictItem,
+    EvidenceItem,
+    GapItem,
+    ScopeStatement,
+    TraceStepInfo,
+    WorkflowResult,
+    WorkflowState,
+    WorkflowStepInfo,
+    WorkflowTrace,
+)
+from app.errors import ApiError
+from app.orchestration.compose import compose
+from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
+from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
+from app.orchestration.skills import RuntimeSkill, runtime_skill
+from app.orchestration.specialists import Specialist, StepContext, StepOutput, build_specialists
+from app.orchestration.validator import Verified, verify
+from app.services.assistant import AskExtras, AssistantService, prepare_passage_text
+from app.services.assistant_tools import SystemToolExecutor, ToolContext
+from app.services.knowledge import KnowledgeService
+
+if TYPE_CHECKING:
+    from app.services.skills import AskPlan
+
+logger = logging.getLogger("skh.orchestration")
+
+NOT_CHECKED = [
+    "Confluence",
+    "GitLab вне опубликованного снимка базы",
+    "документы, недоступные вам",
+    "другие системы банка",
+]
+SYNTHESIS_SECTION_CHARS = 1_200
+MIN_SYNTHESIS_SECONDS = 1.0
+
+
+def allowed_statuses(include_drafts: bool, include_deprecated: bool) -> frozenset[DocStatus]:
+    allowed = {DocStatus.approved}
+    if include_drafts:
+        allowed |= {DocStatus.draft, DocStatus.in_review}
+    if include_deprecated:
+        allowed.add(DocStatus.deprecated)
+    return frozenset(allowed)
+
+
+class WorkflowOrchestrator:
+    def __init__(
+        self,
+        *,
+        assistant: AssistantService,
+        knowledge: KnowledgeService,
+        executor: SystemToolExecutor,
+        settings: Settings,
+        services: dict[str, Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._assistant = assistant
+        self._knowledge = knowledge
+        self._executor = executor
+        self._services = services or {}
+        self._clock = clock
+        self.limits = WorkflowLimits.from_settings(settings)
+        self.specialists: dict[str, Specialist] = build_specialists()
+        # Operator / test override of a skill's default plan: skill id -> ((id, task[, depends_on]), …)
+        self.default_plans: dict[str, tuple[tuple[Any, ...], ...]] = {}
+
+    @property
+    def provider(self) -> Any:
+        return self._assistant.provider
+
+    # --- plan ------------------------------------------------------------------------------------------------------
+    def _default(self, skill: RuntimeSkill) -> tuple[PlannedStep, ...]:
+        override = self.default_plans.get(skill.id)
+        if not override:
+            return default_plan(skill)
+        return tuple(
+            PlannedStep(str(s[0]), s[1], skill.default_plan[0].goal, tuple(s[2]) if len(s) > 2 else ())
+            for s in override
+        )
+
+    async def _plan(
+        self, skill: RuntimeSkill, plan: AskPlan, budget: Budget
+    ) -> tuple[tuple[PlannedStep, ...], str, str | None, int]:
+        """(steps, plan source, why a model plan was refused, duration ms)."""
+        started = self._clock()
+        provider = self.provider
+        if not (skill.model_planning and getattr(provider, "supports_workflow_planning", False)):
+            return self._default(skill), "default", None, 0
+        request = WorkflowPlanRequest(
+            question=plan.request.question,
+            skill_id=skill.id,
+            skill_name=skill.name,
+            skill_instructions=skill.instructions,
+            allowed_tasks=skill.allowed_tasks,
+            default_plan=tuple((s.id, s.task, s.goal, s.depends_on) for s in skill.default_plan),
+            max_steps=self.limits.max_steps,
+            chosen=tuple((d.id, d.title) for d in plan.documents),
+        )
+        rejected: str | None = None
+        for attempt in range(1 + self.limits.repairs):
+            if not budget.take_model_call():
+                rejected = rejected or "budget"
+                break
+            try:
+                async with asyncio.timeout(max(min(PLAN_TIMEOUT_SECONDS, budget.remaining() / 2), 0.001)):
+                    raw = await provider.plan_workflow(request, max_chars=4_000)
+                steps = validate_plan(raw, skill, self.limits)
+                return steps, "model", None, int((self._clock() - started) * 1000)
+            except PlanRejected as exc:
+                rejected = exc.code
+                if exc.code != "invalid_json" or attempt >= self.limits.repairs:
+                    break
+                request = WorkflowPlanRequest(**{**request.__dict__, "repair": exc.message})
+            except TimeoutError:
+                rejected = "timeout"
+                break
+            except AIProviderError as exc:
+                rejected = f"model_unavailable:{exc.code}"[:60]
+                break
+        logger.info("workflow plan refused skill=%s code=%s", skill.id, rejected)
+        return self._default(skill), "default", rejected, int((self._clock() - started) * 1000)
+
+    # --- steps -----------------------------------------------------------------------------------------------------
+    async def _run_level(
+        self,
+        level: list[PlannedStep],
+        contexts: dict[str, StepContext],
+        infos: dict[str, WorkflowStepInfo],
+        outputs: dict[str, StepOutput],
+        budget: Budget,
+    ) -> bool:
+        """Runs the steps of one level concurrently; False when the wall budget ran out (unfinished steps cancelled)."""
+        started = {s.id: self._clock() for s in level}
+
+        async def one(step: PlannedStep) -> None:
+            specialist = self.specialists.get(step.task)
+            if specialist is None:
+                infos[step.id].state, infos[step.id].note = "skipped", "Нет исполнителя для этой задачи."
+                return
+            try:
+                outputs[step.id] = await specialist(contexts[step.id], step)
+            except AIProviderError as exc:
+                infos[step.id].state, infos[step.id].note = "failed", f"Модель недоступна ({exc.code})."
+            except ApiError as exc:
+                infos[step.id].state, infos[step.id].note = "failed", exc.message[:200]
+            finally:
+                infos[step.id].duration_ms = int((self._clock() - started[step.id]) * 1000)
+
+        timed_out = False
+        try:
+            async with asyncio.timeout(max(budget.remaining(), 0.001)), asyncio.TaskGroup() as group:
+                for step in level:
+                    group.create_task(one(step))
+        except TimeoutError:
+            timed_out = True
+        for step in level:
+            info, ctx = infos[step.id], contexts[step.id]
+            info.tool_calls = ctx.calls
+            output = outputs.get(step.id)
+            if output is not None:
+                info.sources = len({c.document_id for c in output.candidates})
+                info.state = "partial" if (output.partial or ctx.refused) else "completed"
+                if output.notes and info.note is None:
+                    info.note = output.notes[0][:200]
+            elif info.state == "skipped" and timed_out:
+                info.state, info.note = "cancelled", "Бюджет времени исчерпан."
+                info.duration_ms = int((self._clock() - started[step.id]) * 1000)
+        return not timed_out
+
+    # --- run -------------------------------------------------------------------------------------------------------
+    async def run(self, user: UserContext, plan: AskPlan) -> AskResponse:
+        final: dict[str, Any] | None = None
+        async with contextlib.aclosing(self.run_stream(user, plan)) as events:
+            async for event in events:
+                if event["type"] == "final":
+                    final = event["response"]
+                elif event["type"] == "error":
+                    raise ApiError(int(event.get("status") or 502), str(event["code"]), str(event["message"]))
+        assert final is not None
+        return AskResponse.model_validate(final)
+
+    async def run_stream(self, user: UserContext, plan: AskPlan) -> AsyncGenerator[dict[str, Any], None]:
+        skill = runtime_skill(plan.skill.id)
+        budget = Budget(self.limits, self._clock)
+        operation_id = f"wf-{uuid.uuid4().hex[:12]}"
+        allowed = allowed_statuses(plan.request.include_drafts, plan.request.include_deprecated)
+        snapshot = plan.snapshot
+        tool_context = ToolContext(
+            user=user,
+            allowed_statuses=allowed,
+            can_propose=False,
+            allowed_tools=frozenset(skill.allowed_tools),
+            pinned=snapshot,
+        )
+        generation = self._knowledge.generation_label(snapshot)
+        trace_steps: list[TraceStepInfo] = []
+        yield {"type": "status", "stage": "retrieving"}
+        steps, plan_source, rejected, plan_ms = await self._plan(skill, plan, budget)
+        trace_steps.append(
+            TraceStepInfo(code="plan", state=plan_source, duration_ms=plan_ms, model_calls=budget.model_calls)
+        )
+        infos = {
+            s.id: WorkflowStepInfo(id=s.id, task=s.task, goal=s.goal, depends_on=list(s.depends_on))
+            for s in steps
+        }
+        yield {
+            "type": "workflow_started",
+            "workflow": {
+                "operation_id": operation_id,
+                "skill_id": skill.id,
+                "skill_version": skill.version,
+                "plan_source": plan_source,
+                "plan": [i.model_dump(include={"id", "task", "goal", "depends_on"}) for i in infos.values()],
+                "limits": self.limits.describe(),
+            },
+        }
+        outputs: dict[str, StepOutput] = {}
+        contexts = {
+            s.id: StepContext(
+                user=user,
+                request=plan.request,
+                question=plan.request.question,
+                documents=plan.documents,
+                snapshot=snapshot,
+                tool_context=tool_context,
+                executor=self._executor,
+                budget=budget,
+                limits=self.limits,
+                services=self._services,
+            )
+            for s in steps
+        }
+        state: WorkflowState | None = None
+        for level in levels(steps, self.limits.max_parallel):
+            if budget.remaining() <= 0:
+                state = "budget_exhausted"
+                break
+            for step in level:
+                contexts[step.id].prior = {d: outputs[d] for d in step.depends_on if d in outputs}
+                yield {"type": "step_started", "step": {"id": step.id, "task": step.task}}
+            in_time = await self._run_level(level, contexts, infos, outputs, budget)
+            for step in level:
+                info = infos[step.id]
+                kind = "step_completed" if info.state in ("completed", "partial") else "step_failed"
+                yield {"type": kind, "step": info.model_dump(mode="json")}
+                trace_steps.append(
+                    TraceStepInfo(
+                        code=step.id,
+                        state=info.state,
+                        duration_ms=info.duration_ms,
+                        tool_calls=info.tool_calls,
+                        sources=info.sources,
+                    )
+                )
+            if not in_time:
+                state = "budget_exhausted"
+                break
+        for info in infos.values():
+            if info.state == "skipped" and state == "budget_exhausted":
+                info.state, info.note = "cancelled", info.note or "Бюджет времени исчерпан."
+
+        validate_started = self._clock()
+        current = await self._knowledge.snapshot(user)
+        ordered = [(s.id, c) for s in steps if s.id in outputs for c in outputs[s.id].candidates]
+        verified = verify(ordered, snapshot, current, allowed)
+        yield {
+            "type": "evidence_checked",
+            "kept": len(verified.items),
+            "dropped": verified.dropped,
+            "stale": verified.stale,
+        }
+        trace_steps.append(
+            TraceStepInfo(
+                code="validate",
+                state="stale" if verified.stale else "ok",
+                duration_ms=int((self._clock() - validate_started) * 1000),
+                sources=len({e.document_id for e in verified.items}),
+            )
+        )
+        result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
+        result.state = state or self._state(infos, verified, outputs)
+
+        synthesis: AskResponse | None = None
+        notes: list[str] = []
+        if verified.items and result.state not in ("budget_exhausted", "stale_snapshot"):
+            synthesis_started = self._clock()
+            synthesis, note = await self._synthesize(user, plan, verified.items, snapshot, budget)
+            if note:
+                notes.append(note)
+            trace_steps.append(
+                TraceStepInfo(
+                    code="compose",
+                    state="ok" if synthesis is not None else "server_only",
+                    duration_ms=int((self._clock() - synthesis_started) * 1000),
+                    model_calls=1 if synthesis is not None or note else 0,
+                )
+            )
+        result.trace = WorkflowTrace(
+            operation_id=operation_id,
+            skill_id=skill.id,
+            skill_version=skill.version,
+            plan_source=plan_source,
+            plan_rejected=rejected,
+            generation=generation,
+            steps=trace_steps,
+            tool_calls=budget.tool_calls,
+            model_calls=budget.model_calls,
+            duration_ms=budget.elapsed_ms(),
+            limits=self.limits.describe(),
+        )
+        excluded = self._excluded(outputs, steps)
+        unknowns = [u for s in steps if s.id in outputs for u in outputs[s.id].unknowns]
+        response = compose(
+            result,
+            snapshot=snapshot,
+            synthesis=synthesis,
+            excluded=excluded,
+            unknowns=unknowns,
+            notes=notes,
+            skill=plan.skill_ref,
+            mode=self.provider.mode,
+            instructions_version=self._assistant.instructions_version,
+            generation=generation,
+        )
+        logger.info(
+            "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d ms=%d",
+            skill.id,
+            result.state,
+            len(steps),
+            budget.tool_calls,
+            budget.model_calls,
+            len(verified.items),
+            verified.dropped,
+            budget.elapsed_ms(),
+        )
+        yield {"type": "workflow_completed", "state": result.state}
+        yield {"type": "status", "stage": "validating"}
+        yield {"type": "final", "response": response.model_dump(mode="json")}
+
+    # --- assembly --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _state(
+        infos: dict[str, WorkflowStepInfo], verified: Verified, outputs: dict[str, StepOutput]
+    ) -> WorkflowState:
+        if verified.stale and not verified.items:
+            return "stale_snapshot"
+        if verified.stale:
+            return "stale_snapshot"
+        states = {i.state for i in infos.values()}
+        if "failed" in states and not verified.items:
+            return "tool_error"
+        if not verified.items and not any(o.gaps or o.outline for o in outputs.values()):
+            return "insufficient_evidence"
+        if states - {"completed"}:
+            return "completed_partial"
+        return "completed"
+
+    def _assemble(
+        self,
+        skill: RuntimeSkill,
+        steps: tuple[PlannedStep, ...],
+        infos: dict[str, WorkflowStepInfo],
+        outputs: dict[str, StepOutput],
+        verified: Verified,
+        allowed: frozenset[DocStatus],
+        generation: str,
+        budget: Budget,
+    ) -> WorkflowResult:
+        evidence: list[EvidenceItem] = list(verified.items)
+        claims: list[ClaimInfo] = []
+        conflicts: list[ConflictItem] = []
+        gaps: list[GapItem] = []
+        outline = None
+        for step in steps:
+            output = outputs.get(step.id)
+            if output is None:
+                continue
+            for claim in output.claims:
+                evidence_id = verified.by_key.get(claim.candidate_key)
+                if evidence_id is None:
+                    continue
+                doc_id = next(e.document_id for e in evidence if e.id == evidence_id) or ""
+                claims.append(
+                    ClaimInfo(
+                        subject=claim.subject,
+                        predicate=claim.predicate,
+                        value=claim.value,
+                        negated=claim.negated,
+                        conditional=claim.conditional,
+                        evidence_id=evidence_id,
+                        document_id=doc_id,
+                    )
+                )
+            for conflict in output.conflicts:
+                ids = [verified.by_key[k] for k in conflict.candidate_keys if k in verified.by_key]
+                classification = conflict.classification
+                if classification == "real" and len(ids) < 2:
+                    classification = "insufficient_evidence"  # a side was not verified: no «real» conflict
+                conflicts.append(
+                    ConflictItem(
+                        classification=classification,
+                        subject=conflict.subject,
+                        predicate=conflict.predicate,
+                        evidence_ids=ids,
+                        explanation=conflict.explanation,
+                    )
+                )
+            for gap in output.gaps:
+                gaps.append(
+                    GapItem(
+                        category=gap.category,
+                        topic=gap.topic,
+                        explanation=gap.explanation,
+                        document_id=gap.document_id,
+                        evidence_ids=[verified.by_key[k] for k in gap.candidate_keys if k in verified.by_key],
+                    )
+                )
+            for statement, keys in output.inferences:
+                premises = [verified.by_key[k] for k in keys if k in verified.by_key]
+                if premises:
+                    evidence.append(
+                        EvidenceItem(
+                            id=f"E{len(evidence) + 1}",
+                            kind="inference",
+                            step_id=step.id,
+                            statement=statement,
+                            premises=premises,
+                        )
+                    )
+            outline = output.outline or outline
+        statuses = sorted(s.value for s in allowed)
+        return WorkflowResult(
+            skill_id=skill.id,
+            skill_version=skill.version,
+            state="completed",
+            steps=list(infos.values()),
+            evidence=evidence,
+            claims=claims,
+            conflicts=conflicts,
+            gaps=gaps,
+            outline=outline,
+            scope=ScopeStatement(
+                checked=(
+                    "документы базы SKH, доступные вам, в статусе "
+                    + ", ".join(f"«{s}»" for s in statuses)
+                    + f" (поколение индекса {generation})"
+                ),
+                not_checked=NOT_CHECKED,
+                statuses=statuses,
+                generation=generation,
+            ),
+            dropped_evidence=verified.dropped,
+            tool_calls=budget.tool_calls,
+        )
+
+    @staticmethod
+    def _excluded(outputs: dict[str, StepOutput], steps: tuple[PlannedStep, ...]) -> list[ExcludedSource]:
+        out: dict[str, ExcludedSource] = {}
+        for step in steps:
+            for x in outputs[step.id].excluded if step.id in outputs else []:
+                if x.document_id not in out:
+                    out[x.document_id] = ExcludedSource(
+                        document_id=x.document_id, title=x.title, status=cast(Any, x.status), reason=x.reason
+                    )
+        return list(out.values())
+
+    async def _synthesize(
+        self,
+        user: UserContext,
+        plan: AskPlan,
+        items: list[EvidenceItem],
+        snapshot: KnowledgeSnapshot,
+        budget: Budget,
+    ) -> tuple[AskResponse | None, str | None]:
+        """The existing answer pipeline over the verified sections only (no retrieval, no tools, one model call)."""
+        if budget.remaining() < MIN_SYNTHESIS_SECONDS or not budget.take_model_call():
+            return None, None
+        passages: list[ContextPassage] = []
+        seen: set[tuple[str, str | None]] = set()
+        total = 0
+        for item in items:
+            doc = snapshot.get(item.document_id or "")
+            if doc is None or (doc.id, item.section_anchor) in seen:
+                continue
+            section = next((s for s in doc.sections if s.anchor == item.section_anchor), None)
+            text = prepare_passage_text(section.text if section else item.quote or "")[0][
+                :SYNTHESIS_SECTION_CHARS
+            ]
+            if total + len(text) > self.limits.context_chars:
+                break
+            seen.add((doc.id, item.section_anchor))
+            total += len(text)
+            passages.append(
+                ContextPassage(
+                    cid=f"C{len(passages) + 1}",
+                    document_id=doc.id,
+                    title=doc.title,
+                    section=item.section,
+                    section_anchor=item.section_anchor,
+                    status=doc.status,
+                    source_type=doc.source,
+                    source_uri=doc.source_uri,
+                    revision=doc.revision,
+                    text=text,
+                    is_demo=doc.is_demo,
+                )
+            )
+        try:
+            async with asyncio.timeout(budget.remaining()):
+                response = await self._assistant.ask(
+                    user,
+                    plan.request,
+                    AskExtras(context=tuple(passages), retrieval=False, skill=plan.skill_ref),
+                )
+        except TimeoutError:
+            return None, "Модель не успела в бюджет времени: ответ составлен сервером."
+        except AIProviderError as exc:
+            logger.info("workflow synthesis unavailable code=%s", exc.code)
+            return None, "Модель недоступна: ответ составлен сервером по проверенным фрагментам."
+        return response, None

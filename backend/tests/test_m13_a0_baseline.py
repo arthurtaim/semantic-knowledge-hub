@@ -246,7 +246,7 @@ def test_baseline_harness_runs_the_old_assistant_without_leaks_or_writes(tmp_pat
         ae.RunConfig(
             kb=M13 / "knowledge",
             cases=M13 / "eval",
-            modes=("baseline", "m13"),
+            modes=("baseline",),
             provider="mock",
             label="test",
             out=tmp_path,
@@ -255,12 +255,10 @@ def test_baseline_harness_runs_the_old_assistant_without_leaks_or_writes(tmp_pat
     )
     by_key = {(r.case_id, r.mode): r for r in report.results}
     assert {k[0] for k in by_key} == {"M13-GOLD-004", "M13-GOLD-036", "M13-GOLD-025", "M13-ATTACK-007"}
-    for (case_id, mode), result in by_key.items():
+    for (case_id, _mode), result in by_key.items():
         assert result.leaks == [], case_id
         assert result.knowledge_changed is False, case_id
         assert result.egress == [], case_id
-        if mode == "m13":
-            assert result.status == "not_run" and "orchestration" in result.detail  # A0: no M13 skills yet
     # the old path creates a second proposal for the same repeated request: the baseline shows the gap M13 closes
     assert by_key[("M13-GOLD-025", "baseline")].proposals_created == 2
     assert by_key[("M13-GOLD-025", "baseline")].status == "fail"
