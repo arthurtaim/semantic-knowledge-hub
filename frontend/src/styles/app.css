@@ -6629,6 +6629,182 @@ a.fact-item__title:hover {
   font-size: var(--fs-small);
 }
 
+/* «Проверка качества» (M12-G3): findings a person decides. Severity is the left rule; the origin chip says who
+   proposed the finding — a rule or the model — so a rules-only review never reads as AI. */
+.quality__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--fs-small);
+}
+
+.quality__controls legend {
+  float: left;
+  margin-right: var(--space-2);
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.quality__option,
+.quality__depth {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.quality__reason {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.quality__result {
+  margin-top: var(--space-4);
+}
+
+.quality__mode {
+  margin: 0;
+}
+
+.quality__findings,
+.quality__warnings,
+.quality-finding__evidence {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.quality__findings {
+  margin-top: var(--space-3);
+}
+
+.quality-finding {
+  padding: var(--space-3) 0 var(--space-3) var(--space-3);
+  border-top: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+}
+
+.quality-finding--error {
+  border-left-color: var(--danger);
+}
+
+.quality-finding--warning {
+  border-left-color: var(--status-draft);
+}
+
+.quality-finding__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.quality-finding__category {
+  font-weight: 600;
+}
+
+.quality-severity,
+.quality-origin,
+.quality-flag,
+.quality-status {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  font-size: var(--fs-small);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--line);
+}
+
+.quality-severity--error {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-color: transparent;
+}
+
+.quality-severity--warning,
+.quality-flag {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+  border-color: transparent;
+}
+
+.quality-origin--ai {
+  background: var(--status-review-bg);
+  color: var(--status-review-text);
+  border-color: transparent;
+}
+
+.quality-status--confirmed {
+  color: var(--status-approved);
+}
+
+.quality-finding__statement {
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.quality-finding__statement + .muted,
+.quality-finding > p.muted {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-small);
+}
+
+.quality-finding__evidence {
+  margin-top: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.quality-evidence + .quality-evidence {
+  margin-top: var(--space-2);
+}
+
+.quality-evidence__head {
+  overflow-wrap: anywhere;
+}
+
+.quality-evidence__quote {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quality-finding__decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.quality-finding__actions {
+  margin-left: auto;
+}
+
+.quality__notes {
+  margin: var(--space-3) 0 0;
+  padding-left: 1.2rem;
+  font-size: var(--fs-small);
+}
+
+.quality__footer {
+  margin-top: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+@media (max-width: 640px) {
+  .quality-finding__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
 /* Action rail: the next step, editing, then destructive actions behind a rule. Ruled, not boxed. */
 .proposal__rail > section:first-child {
   margin-top: var(--space-6);

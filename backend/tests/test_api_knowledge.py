@@ -233,4 +233,5 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "relationship_discovery": True,
         "freshness": True,
         "impact_preview": True,
+        "quality_review": True,
     }
