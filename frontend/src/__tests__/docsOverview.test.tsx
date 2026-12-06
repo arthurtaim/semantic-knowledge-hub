@@ -31,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Sections in the tree's order: Всего, Утверждено, На ревью, Черновики, Устарели, Нужна проверка, Без владельца. */
+/** Sections in the tree's order: Всего, Утверждено, На ревью, Черновики, Устарели, Требует проверки, Без владельца. */
 const DEMO_ROWS: [string, number[]][] = [
   ["Продукт", [1, 1, 0, 0, 0, 0, 0]],
   ["Архитектура", [1, 1, 0, 0, 0, 0, 0]],
@@ -138,7 +138,7 @@ describe("Обзор: the matrix", () => {
       "На ревью",
       "Черновики",
       "Устарели",
-      "Нужна проверка",
+      "Требует проверки",
       "Без владельца",
     ]);
     const rows = within(table).getAllByRole("row").slice(1);
@@ -197,7 +197,7 @@ describe("Обзор: the matrix", () => {
     expect(within(overview).getByRole("link", { name: "12 требуют внимания" })).toBeInTheDocument();
     expect(demoTree.attention_total).toBe(12);
     expect(buildOverview(index).attention).toBe(12);
-    expect(buildOverview(index).total.counts.needs_review).toBe(6); // «Нужна проверка»: the API's review states, not re-dated
+    expect(buildOverview(index).total.counts.needs_review).toBe(6); // «Требует проверки»: the API's review states, not re-dated
   });
 
   it("says when nothing needs attention", async () => {
@@ -246,7 +246,7 @@ describe("Обзор on a phone", () => {
     const list = await screen.findByRole("list", { name: "Документы по разделам и состояниям" });
     expect(screen.queryByRole("table")).toBeNull();
     const chips = within(list).getByRole("list", { name: "Интеграции: требуют внимания" });
-    expect(within(chips).getAllByRole("link").map((l) => l.textContent)).toEqual(["Черновики: 2", "Устарели: 1", "Нужна проверка: 1"]);
+    expect(within(chips).getAllByRole("link").map((l) => l.textContent)).toEqual(["Черновики: 2", "Устарели: 1", "Требует проверки: 1"]);
     expect(within(chips).getByRole("link", { name: "Интеграции: 2 черновика" })).toHaveAttribute(
       "href",
       "/documents?view=table&type=integration&status=draft",

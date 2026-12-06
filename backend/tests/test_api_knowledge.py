@@ -231,4 +231,5 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "onboarding": True,  # DEF-53 feature gates, additive
         "entity_graph": True,
         "relationship_discovery": True,
+        "freshness": True,
     }

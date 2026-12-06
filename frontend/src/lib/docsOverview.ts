@@ -79,8 +79,8 @@ export const OVERVIEW_COLUMNS: readonly OverviewColumnSpec[] = [
   },
   {
     key: "needs_review",
-    label: "Нужна проверка",
-    short: "Нужна проверка",
+    label: "Требует проверки",
+    short: "Требует проверки",
     matches: needsReview,
     link: { flag: ["needs_review"] },
     phrase: (n) => `${n} ${pluralRu(n, "документ требует", "документа требуют", "документов требуют")} проверки`,

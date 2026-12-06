@@ -39,6 +39,7 @@ class SessionFeatures(BaseModel):
     onboarding: bool = True
     entity_graph: bool = True
     relationship_discovery: bool = True
+    freshness: bool = True  # M12-G1 «Актуальность»
 
 
 class SessionResponse(BaseModel):
@@ -80,6 +81,7 @@ async def session(
             onboarding=container.settings.onboarding_enabled,
             entity_graph=container.settings.entity_graph_enabled,
             relationship_discovery=container.settings.relationship_discovery_enabled,
+            freshness=container.settings.freshness_enabled,
         ),
     )
 

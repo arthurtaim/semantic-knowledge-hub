@@ -32,6 +32,14 @@ This page is a documentation-template example, not a bank architecture fact.
 
 Required fields: `id`, `title`, `type`, `status`, `owner`, `tags`. Optional: `importance` (`t1`…`t4`, below), `reviewed_at`, `updated_at` (`YYYY-MM-DD`, the date the document was last changed — the catalog's «Обновлён»; a value that is not a date is a warning, never a load error), `related_ids`, `source_refs`, `confluence_page_id` (prefer separate sync-state mapping to avoid putting platform-specific IDs in content), `summary`. Since M5 the publisher **ignores** `confluence_page_id` (warning `frontmatter_page_id_ignored`): the target page comes only from the application's mapping (`docs/CONFLUENCE_MAPPING.md`). New documents get their front matter generated from templates (`docs/DOCUMENT_TEMPLATES.md`).
 
+### Review date (`reviewed_at`, optional)
+
+`reviewed_at: YYYY-MM-DD` is the day a **person** last re-read the document and confirmed it — not the commit date
+and not `updated_at`. M12-G1 «Актуальность» (`docs/DOCUMENT_FRESHNESS.md`) applies the review interval of the
+importance level to it (T1 90, T2 180, T3 365, T4 730 days; without a level the general `REVIEW_STALE_DAYS`). A future
+date is a warning (`review_date_future`), never «reviewed today». SKH changes it only through «Подтвердить
+актуальность» — a change proposal of ONLY this line, merged by a person in GitLab; overdue never changes `status`.
+
 ### Importance (`importance`, optional)
 
 How important the document is for understanding and working in the team — a **person's manual judgement**. It is
@@ -56,7 +64,10 @@ Rules (`app/domain/importance.py` is the one place of the values, names and expl
 - Absent (or `importance: null`) is «Не определён» and is never replaced by a default level. The application writes
   `importance:` only when a level is set — never `importance: null`.
 - A change of an existing file touches only that line (`set_importance`: replace / insert after `status:` / remove),
-  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept.
+  so the GitLab diff of a level change is exactly one line; every other byte and every unknown YAML field is kept —
+  comments, quoting, line endings (LF / CRLF / mixed) and a BOM included. The key is found by the YAML parser (a quoted
+  `"importance":` key too); a layout where the line cannot be changed alone (e.g. a one-line `{…}` front matter) is
+  refused with `422 importance_layout_unsupported`, never re-serialised.
   Re-saving a draft, applying a template, syncing and reopening keep the field.
 - A NEW document needs a level before «Готово к ревью» / the GitLab submission (`422 importance_required`); saving a
   draft without one is allowed. An edit of an existing document that never had a level is never blocked.

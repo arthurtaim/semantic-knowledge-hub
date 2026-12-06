@@ -38,6 +38,7 @@ import type {
   AuthoringCheckResponse,
   BlankDocumentInfo,
   DocumentTemplateApply,
+  FreshnessConfirmRequest,
   ImportanceChangeRequest,
   DraftTemplateApply,
   TemplateApplyPreview,
@@ -620,6 +621,15 @@ export const api = {
   /** A change PROPOSAL (the document itself never changes here); 409 `revision_conflict` when stale. */
   applyDocumentTemplate: (documentId: string, payload: DocumentTemplateApply) =>
     request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/apply-template`, {
+      method: "POST",
+      body: json(payload),
+    }),
+  /**
+   * «Подтвердить актуальность» (M12-G1): a change proposal for ONLY the `reviewed_at` line of the revision the person
+   * read; 409 `revision_conflict` / `freshness_policy_changed` when stale. The document itself never changes here.
+   */
+  confirmFreshness: (documentId: string, payload: FreshnessConfirmRequest) =>
+    request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/freshness/confirm`, {
       method: "POST",
       body: json(payload),
     }),

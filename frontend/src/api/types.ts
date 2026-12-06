@@ -29,6 +29,57 @@ export type SearchScope = "team" | "corporate";
  */
 export type AiMode = "mock" | "internal_api" | "claude_cli" | "disabled";
 export type ReviewState = "ok" | "stale" | "never_reviewed" | "not_required";
+
+/*
+ * M12-G1 «Актуальность» (docs/DOCUMENT_FRESHNESS.md): the server's ONE evaluation of a document's human review cycle —
+ * policy `freshness_policy/1` maps the manual importance level to a review interval applied to `reviewed_at`. It never
+ * changes the status; `review_state` above is its projection. Absent (null) while FRESHNESS_ENABLED=false.
+ */
+export type FreshnessState =
+  | "current"
+  | "overdue_for_review"
+  | "never_reviewed"
+  | "needs_classification"
+  | "review_date_invalid"
+  | "deprecated_document"
+  | "not_applicable"
+  | "source_stale";
+
+export type FreshnessReason =
+  | "source_stale"
+  | "status_deprecated"
+  | "review_date_missing"
+  | "review_date_future"
+  | "importance_missing"
+  | "review_deadline_passed"
+  | "review_older_than_general_limit"
+  | "owner_missing";
+
+export interface DocumentFreshness {
+  state: FreshnessState;
+  reasons: FreshnessReason[];
+  /** «Требует проверки»: the human review date is due, missing or in the future. */
+  needs_review: boolean;
+  reviewed_at: string | null;
+  /** Only for a deadline by the importance level; null otherwise (no deadline is invented). */
+  next_review_at: string | null;
+  interval_days: number | null;
+  deadline_basis: "importance" | null;
+  policy_version: string;
+  /** The revision the evaluation is about (the reader's indexed revision). */
+  source_revision: string;
+  /** The UTC calendar day of the evaluation. */
+  evaluated_on: string;
+}
+
+/** POST /api/documents/{id}/freshness/confirm: a change proposal of ONLY `reviewed_at` (status `draft`). */
+export interface FreshnessConfirmRequest {
+  base_revision: string;
+  policy_version: string;
+  reason: string;
+  /** The day of the human review (YYYY-MM-DD, not after today UTC); default: today UTC. */
+  reviewed_at?: string | null;
+}
 export type SyncState = "fresh" | "stale" | "error" | "never_synced";
 /** "stale": the last sync could not refresh this document; it is shown with its last known revision. */
 export type IndexState = "current" | "stale";
@@ -120,6 +171,8 @@ export interface DocumentSummary {
   systems?: string[] | null;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
+  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  freshness?: DocumentFreshness | null;
 }
 
 /** One document of GET /api/documents/tree (docs/ui-v2/documents/specs/DOCUMENTS_V2.md §4). */
@@ -143,6 +196,8 @@ export interface DocumentTreeEntry {
   attention: boolean;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
+  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  freshness?: DocumentFreshness | null;
 }
 
 export interface DocumentTreeGroup {
@@ -930,6 +985,8 @@ export interface SessionResponse {
     onboarding?: boolean;
     entity_graph?: boolean;
     relationship_discovery?: boolean;
+    /** M12-G1 «Актуальность документов» (FRESHNESS_ENABLED); absent on older backends. */
+    freshness?: boolean;
   };
 }
 

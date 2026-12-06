@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.entities import EntityDeclaration, EntityRelationDeclaration
+from app.domain.freshness import DocumentFreshness
 from app.domain.importance import DocumentImportance
 from app.domain.skills import SKILL_BY_ID
 
@@ -208,6 +209,9 @@ class DocumentSummary(BaseModel):
     systems: list[str] | None = None
     # The document's importance level (t1…t4); null: «Не определён». A person's judgement, not status or confidence.
     importance: DocumentImportance | None = None
+    # M12-G1 «Актуальность»: the human review cycle of this revision (app/domain/freshness.py); null when the
+    # feature is off. Never a status: an overdue document stays approved until a person changes it through an MR.
+    freshness: DocumentFreshness | None = None
 
 
 class RelatedLink(BaseModel):
@@ -265,6 +269,7 @@ class DocumentTreeEntry(BaseModel):
     # status in_review / draft / deprecated, or review_state stale / never_reviewed, or owner_missing
     attention: bool
     importance: DocumentImportance | None = None  # null: «Не определён»
+    freshness: DocumentFreshness | None = None  # M12-G1; null when the feature is off
 
 
 class DocumentTreeGroup(BaseModel):

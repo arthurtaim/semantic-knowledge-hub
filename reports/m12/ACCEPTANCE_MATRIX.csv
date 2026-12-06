@@ -4,18 +4,18 @@ M12-G0-02,G0,Importance T1-T4 from PR19,"No second classification feature, manua
 M12-G0-03,G0,GitLab write source,Only proposal → Draft MR → human merge → sync,static+backend,PASS,static: ADR §2 — the only write path is ProposalService → Draft MR → human merge → sync; G0 adds none
 M12-G0-04,G0,Legacy fixture loads,All 8 synthetic documents parse; no mandatory new field,static+backend,PASS,"backend/tests/test_m12_fixtures.py: 13 passed (8 docs + candidate, synthetic: true, no new mandatory field)"
 M12-G0-05,G0,Disabled features,No new active routes/workers/migrations before enable,static+backend,PASS,"static: G0 adds no route, worker, table or migration"
-M12-G1-01,G1,T1 90 day expiry,Derived overdue from reviewed_at and policy only,backend+frontend+E2E,NOT_RUN,
-M12-G1-02,G1,T4 730 day expiry,Long interval with boundary cases,backend+frontend+E2E,NOT_RUN,
-M12-G1-03,G1,Missing reviewed_at,"Never reviewed, not falsely up-to-date",backend+frontend+E2E,NOT_RUN,
-M12-G1-04,G1,Missing importance,"Needs classification, no invented deadline",backend+frontend+E2E,NOT_RUN,
-M12-G1-05,G1,Missing owner,"Reason owner_missing, no invented person",backend+frontend+E2E,NOT_RUN,
-M12-G1-06,G1,Deprecated document,Status deprecated separate from overdue,backend+frontend+E2E,NOT_RUN,
-M12-G1-07,G1,Stale index,"Shows uncertainty, no fabricated current revision",backend+frontend+E2E,NOT_RUN,
-M12-G1-08,G1,Future date,Warning review_date_future,backend+frontend+E2E,NOT_RUN,
-M12-G1-09,G1,Manual confirm,Creates proposal/MR; no direct GitLab main write,backend+frontend+E2E,NOT_RUN,
-M12-G1-10,G1,Review revision race,409 stale preview and no changes,backend+frontend+E2E,NOT_RUN,
-M12-G1-11,G1,Timezone boundary,Same day in UTC across time zones,backend+frontend+E2E,NOT_RUN,
-M12-G1-12,G1,Unauthorized list,No hidden document identities/counts,backend+frontend+E2E,NOT_RUN,
+M12-G1-01,G1,T1 90 day expiry,Derived overdue from reviewed_at and policy only,backend+frontend+E2E,PASS,"backend/tests/test_freshness.py::test_t1_overdue_from_reviewed_at_and_the_policy_only, ::test_the_due_day_itself_is_still_current_and_the_next_day_is_overdue; frontend freshness.test.tsx; E2E e2e/freshness.spec.ts (T1 overdue → «Требует проверки»)"
+M12-G1-02,G1,T4 730 day expiry,Long interval with boundary cases,backend+frontend+E2E,PASS,"backend/tests/test_freshness.py::test_t4_long_interval, ::test_the_due_day_itself_is_still_current_and_the_next_day_is_overdue (90 and 730 day boundaries)"
+M12-G1-03,G1,Missing reviewed_at,"Never reviewed, not falsely up-to-date",backend+frontend+E2E,PASS,"backend/tests/test_freshness.py::test_never_reviewed_is_not_up_to_date_and_owner_missing_is_its_own_reason, ::test_in_review_without_a_review_date_is_never_reviewed; backend/tests/test_freshness_api.py::test_needs_review_filter_lists_only_documents_with_a_reason"
+M12-G1-04,G1,Missing importance,"Needs classification, no invented deadline",backend+frontend+E2E,PASS,"backend/tests/test_freshness.py::test_missing_importance_needs_classification_without_an_invented_deadline, ::test_an_unclassified_review_older_than_the_general_limit_says_so_without_a_level_deadline; frontend «an unclassified document says why there is no deadline»"
+M12-G1-05,G1,Missing owner,"Reason owner_missing, no invented person",backend+frontend+E2E,PASS,backend/tests/test_freshness.py::test_owner_missing_alone_is_a_reason_but_not_a_review_need; backend/tests/test_freshness_api.py (freshness_reason=owner_missing → SEM-NOTE-006 only)
+M12-G1-06,G1,Deprecated document,Status deprecated separate from overdue,backend+frontend+E2E,PASS,backend/tests/test_freshness.py::test_deprecated_is_the_lifecycle_not_overdue; backend/tests/test_freshness_api.py::test_every_summary_carries_the_freshness_of_its_revision (status deprecated kept)
+M12-G1-07,G1,Stale index,"Shows uncertainty, no fabricated current revision",backend+frontend+E2E,PASS,"backend/tests/test_freshness.py::test_a_stale_index_shows_uncertainty_and_keeps_the_underlying_reasons, ::test_a_stale_index_alone_is_uncertainty_not_a_review_need"
+M12-G1-08,G1,Future date,Warning review_date_future,backend+frontend+E2E,PASS,backend/tests/test_freshness.py::test_a_future_review_date_is_a_warning_not_reviewed_today; backend/tests/test_freshness_api.py::test_disabled_freshness_keeps_a_future_review_date_ok (legacy unchanged)
+M12-G1-09,G1,Manual confirm,Creates proposal/MR; no direct GitLab main write,backend+frontend+E2E,PASS,backend/tests/test_freshness_api.py::test_confirmation_is_a_draft_proposal_that_changes_only_reviewed_at; backend/tests/test_freshness_gitlab.py (GitLab double: no write to main); E2E confirm → MR → merge → sync → current
+M12-G1-10,G1,Review revision race,409 stale preview and no changes,backend+frontend+E2E,PASS,"backend/tests/test_freshness_api.py::test_a_stale_base_revision_is_409_and_creates_nothing, ::test_an_outdated_policy_preview_is_409, ::test_a_changed_policy_setting_is_409_for_a_dialog_opened_under_the_old_one; frontend revision race; E2E 409 race"
+M12-G1-11,G1,Timezone boundary,Same day in UTC across time zones,backend+frontend+E2E,PASS,backend/tests/test_freshness.py::test_today_is_the_utc_calendar_day_whatever_the_local_zone; backend/tests/test_freshness_api.py::test_reviewed_at_defaults_to_the_utc_day; frontend «takes today on the UTC calendar whatever the local zone»
+M12-G1-12,G1,Unauthorized list,No hidden document identities/counts,backend+frontend+E2E,PASS,"backend/tests/test_freshness_api.py::test_hidden_documents_are_neither_rows_nor_counts_of_needs_review, ::test_a_hidden_document_is_404_like_a_missing_one_before_any_409_or_422"
 M12-G2-01,G2,Diff weekly vs daily,Preview enumerates supported changed text,backend+frontend+E2E,NOT_RUN,
 M12-G2-02,G2,Reverse WikiLink,Affected visible document with source and revision,backend+frontend+E2E,NOT_RUN,
 M12-G2-03,G2,related_ids source,"Only references, not invented depends_on",backend+frontend+E2E,NOT_RUN,
