@@ -11,7 +11,7 @@ COMPOSE_MOCK = FRONTEND_PORT=5174 docker compose -p skh-mock -f docker-compose.y
 CLAUDE_TEST_ENV ?= deploy/claude-test/claude-test.env
 COMPOSE_CLAUDE_TEST = docker compose -p semantic-kb-claude-test --env-file $(CLAUDE_TEST_ENV) -f docker-compose.yml -f docker-compose.claude-test.yml
 
-.PHONY: discovery-eval core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
+.PHONY: assistant-eval discovery-eval core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
 	mock-kb-validate mock-kb-sync knowledge-eval knowledge-demo knowledge-eval-live work-eval \
 	preflight preflight-integration integration-up test-live readiness mock-up mock-down mock-e2e mock-readiness mock-logs \
 	claude-test-up claude-test-down claude-test-ps claude-test-logs claude-test-check claude-test-restart-worker
@@ -74,6 +74,9 @@ work-eval: ## Deterministic M6 work evaluation (no AI, no network): acceptance o
 
 discovery-eval: ## M10 relationship discovery on 70 labelled synthetic examples (SCRIPTED_ONLY, hold-out split holdout2) → reports/relationship-eval/
 	cd backend && ../$(PY) -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out ../reports/relationship-eval
+
+assistant-eval: ## M13: the M12 assistant (flag off) vs the M13 workflow skills (flag on) on the synthetic SYN corpus — 46 gold + 9 adversarial request cases, mock, no network → reports/m13/eval/; exit 1 if an M13 case fails
+	cd backend && ../$(PY) -m app.evaluation.assistant_eval --kb ../fixtures/m13/knowledge --cases ../fixtures/m13/eval --mode both --label after --out ../reports/m13/eval
 
 knowledge-demo: ## Five lifecycle demos (add/update/delete/relation/template) + example answer traces → reports/knowledge-eval/
 	cd backend && ../$(PY) -m app.evaluation.lifecycle_demo --out ../reports/knowledge-eval

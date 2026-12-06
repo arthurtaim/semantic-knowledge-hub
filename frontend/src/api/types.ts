@@ -998,6 +998,8 @@ export interface SessionResponse {
     decision_history?: boolean;
     /** M12-G4 merged table cells (```skh-table): rendered and editable; absent or false = off. */
     structured_tables?: boolean;
+    /** M13 AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); absent or false = off. */
+    orchestration?: boolean;
   };
 }
 

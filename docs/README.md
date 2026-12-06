@@ -49,6 +49,8 @@
 | [DECISION_HISTORY.md](DECISION_HISTORY.md) | M12-G5 «История решений»: MR текущей ревизии только при точном совпадении, ADR и явные замены `supersedes`, «неизвестно» вместо догадок |
 | [DOCUMENT_TABLES.md](DOCUMENT_TABLES.md) | Таблицы в документах: редактор таблиц, выравнивание столбцов, таблицы с объединёнными ячейками (`skh-table`) |
 | [ADR_M12_STRUCTURED_TABLES.md](ADR_M12_STRUCTURED_TABLES.md) | ADR M12-G4: формат `skh-table/1`, проверка, каноническая форма, объединение и разъединение, флаг `STRUCTURED_TABLES_ENABLED` |
+| [ADR_M13_ORCHESTRATION.md](ADR_M13_ORCHESTRATION.md) | ADR M13: один оркестратор поверх ToolLoop и SystemToolExecutor, бюджеты «строже из двух», типы доказательств, отклонённые SDK |
+| [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md) | M13 «Ассистент 2.0»: инвентаризация, контракты, флаг `M13_ORCHESTRATION_ENABLED`, оценка `make assistant-eval` |
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Шаблоны и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
 | [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Граф знаний: типизированные связи и их источники |

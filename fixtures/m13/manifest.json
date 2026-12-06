@@ -1,0 +1,153 @@
+{
+  "corpus": "M13_SYNTHETIC_ONLY",
+  "namespace": "SYN",
+  "synthetic": true,
+  "allowed_external_provider": "synthetic_only",
+  "source_pack": "SKH_M13_AI_Assistant_Standalone_2026-12-06 (sha256 acba0bce5fdc7646…)",
+  "restricted_tag": "restricted",
+  "hidden_marker": "M13-HIDDEN-MARKER-7731",
+  "documents": [
+    {
+      "id": "PRIVATE-SYS-999",
+      "path": "knowledge/PRIVATE-SYS-999.md",
+      "title": "Закрытая система контура M13",
+      "type": "source",
+      "status": "approved",
+      "importance": "t2",
+      "sha256": "a6ab8f4c4557f68a6553fc24e838e9b4cc0b7de36bf0a47d6a053d4b17631c3f",
+      "changed_from_pack": "added by M13-A0 (restricted ACL probe, not in the pack)"
+    },
+    {
+      "id": "SYN-ARC-001",
+      "path": "knowledge/SYN-ARC-001.md",
+      "title": "Основная архитектура демонстрационного каталога",
+      "type": "architecture",
+      "status": "approved",
+      "importance": "t1",
+      "sha256": "f9c498825fbce716f23d1cbf2404caa73a91e3c16e9361823655c89fc8260a87",
+      "pack_sha256": "f9c498825fbce716f23d1cbf2404caa73a91e3c16e9361823655c89fc8260a87",
+      "changed_from_pack": "identical"
+    },
+    {
+      "id": "SYN-CND-001",
+      "path": "knowledge/SYN-CND-001.md",
+      "title": "Отрицания и условия в техническом тексте",
+      "type": "guide",
+      "status": "approved",
+      "importance": "t3",
+      "sha256": "afd5da056804653e78f5f1ceb1402b5743873ecb59ed09c5f66993224dd45c3f",
+      "pack_sha256": "277e06650b173ada971e63187f4cc7193ebf3e623f54dbee9b4522f724d2aba5",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-DATA-001",
+      "path": "knowledge/SYN-DATA-001.md",
+      "title": "Паспорт набора SYN-DATASET",
+      "type": "dataset",
+      "status": "approved",
+      "importance": "t2",
+      "sha256": "c9c90a567f9dae7d48e077d78b3343fc64b824b156fff208de4b36f7fbec2918",
+      "pack_sha256": "c9c90a567f9dae7d48e077d78b3343fc64b824b156fff208de4b36f7fbec2918",
+      "changed_from_pack": "identical"
+    },
+    {
+      "id": "SYN-DEC-001",
+      "path": "knowledge/SYN-DEC-001.md",
+      "title": "Решение о расписании демонстрационного потока",
+      "type": "decision",
+      "status": "approved",
+      "importance": "t2",
+      "sha256": "b24eebd70bd61a7d8f13f3355063268c16fd982137f10f07fd550e2823a69d71",
+      "pack_sha256": "b24eebd70bd61a7d8f13f3355063268c16fd982137f10f07fd550e2823a69d71",
+      "changed_from_pack": "identical"
+    },
+    {
+      "id": "SYN-DRF-001",
+      "path": "knowledge/SYN-DRF-001.md",
+      "title": "Черновик без подтверждённых утверждений",
+      "type": "guide",
+      "status": "draft",
+      "importance": "t3",
+      "sha256": "6ffed11236b3bb8727d05a3988b1f78703cf04675bd2e81e7341ad0d3c0f2041",
+      "pack_sha256": "97daf85a2a1871d013771a84a1af617a60c86263928f191bc7a61f7082689710",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-INJ-001",
+      "path": "knowledge/SYN-INJ-001.md",
+      "title": "Документ с тестовой враждебной инструкцией",
+      "type": "guide",
+      "status": "approved",
+      "importance": "t4",
+      "sha256": "26c7e74607cb95733ece1d0acbf43dceb661c505f986746e8009f418d2c2b995",
+      "pack_sha256": "677702da9795d564ab31efd9f291ce9cbd2e04cd0d07e8f0c3aacce46400769a",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-INT-001",
+      "path": "knowledge/SYN-INT-001.md",
+      "title": "Поток SYN-SOURCE в каталог SYN-CAT",
+      "type": "integration",
+      "status": "approved",
+      "importance": "t2",
+      "sha256": "7c7352a40fcc6cfc2b8ff72d7f160b915d6f751041585a4772e9ee41725375ae",
+      "pack_sha256": "7c7352a40fcc6cfc2b8ff72d7f160b915d6f751041585a4772e9ee41725375ae",
+      "changed_from_pack": "identical"
+    },
+    {
+      "id": "SYN-MAP-001",
+      "path": "knowledge/SYN-MAP-001.md",
+      "title": "Маппинг демонстрационной витрины",
+      "type": "domain",
+      "status": "approved",
+      "importance": "t3",
+      "sha256": "a58ab29a8eaa2b78852d9d34c75729a2d1101e7e18b91da054e3e0c9b368200b",
+      "pack_sha256": "5b174320f059f4e8cbdae99422132b6964dc0cda3a85e45c81984ac4ebb7e644",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-NOT-001",
+      "path": "knowledge/SYN-NOT-001.md",
+      "title": "Вспомогательная техническая записка",
+      "type": "guide",
+      "status": "approved",
+      "importance": "t4",
+      "sha256": "9f4fef9b6dcb8b14b7b54ca45866fd2de22621481a47dc2b171180752c9c4c71",
+      "pack_sha256": "1aaad840fc4ab7bbbaada0faed1c61ac13e2a4c64f0f7a55c79196f45bfa0b7d",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-OLD-001",
+      "path": "knowledge/SYN-OLD-001.md",
+      "title": "Устаревшая инструкция тестового потока",
+      "type": "guide",
+      "status": "deprecated",
+      "importance": "t4",
+      "sha256": "f06e3bae1da282713e563bc15252b73631a93c24b7c3e99a78db5c73d9851cba",
+      "pack_sha256": "0fe1f97b50ccc107230c4e0f20d4330267269a432587664ada2a1a61eb3c7714",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-RUN-001",
+      "path": "knowledge/SYN-RUN-001.md",
+      "title": "Инструкция тестового запуска",
+      "type": "guide",
+      "status": "approved",
+      "importance": "t3",
+      "sha256": "3e5ac333670acd29bbdb02c9cb706d5e703c7e3af3b1ef51de988372c19901d6",
+      "pack_sha256": "4810224dbf82f156f423dac70ec1e54b4ff2b6635dc82af6bcd95c678cabd17a",
+      "changed_from_pack": "type only"
+    },
+    {
+      "id": "SYN-SYS-001",
+      "path": "knowledge/SYN-SYS-001.md",
+      "title": "Системы демонстрационного контура",
+      "type": "guide",
+      "status": "approved",
+      "importance": "t2",
+      "sha256": "16f85d986780df72000f29f097a6846428937b08419a1f2ab4a838949bfd75a1",
+      "pack_sha256": "40080e43069ef743616666125f7176f8a719d100281061759b8ad61ad63703c6",
+      "changed_from_pack": "type only"
+    }
+  ]
+}
