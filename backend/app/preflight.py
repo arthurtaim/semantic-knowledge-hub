@@ -223,6 +223,14 @@ def run_checks(settings: Settings) -> tuple[list[Check], list[str]]:
         if not on
     ]
     add("Функции", "M8 / M9 / M10", "info", "выключены: " + ", ".join(off) if off else "все включены")
+    add(
+        "Функции",
+        "Объединение ячеек (M12-G4)",
+        "info",
+        "включено (STRUCTURED_TABLES_ENABLED=true)"
+        if settings.structured_tables_enabled
+        else "выключено: блоки skh-table показываются как код",
+    )
 
     # --- AI ------------------------------------------------------------------------------------
     if settings.ai_provider == "internal_api":

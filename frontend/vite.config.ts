@@ -12,6 +12,9 @@ export default defineConfig({
     port: Number(process.env.FRONTEND_PORT ?? 5173),
     strictPort: true,
     proxy: { "/api": { target: backend, changeOrigin: false } },
+    // Vitest only: the skh-table/1 vectors shared with the backend tests live in fixtures/ (read-only test data); the
+    // dev server keeps the default — nothing outside frontend/ is ever served.
+    ...(process.env.VITEST ? { fs: { allow: [".", "../fixtures/m12_governance/tables"] } } : {}),
   },
   preview: { host: "127.0.0.1", port: 4173, strictPort: true },
   // Never inline assets as data: URIs — the production CSP allows only same-origin fonts.

@@ -996,6 +996,8 @@ export interface SessionResponse {
     quality_review?: boolean;
     /** M12-G5 «История решений» (docs/DECISION_HISTORY.md); absent from an older server: off. */
     decision_history?: boolean;
+    /** M12-G4 merged table cells (```skh-table): rendered and editable; absent or false = off. */
+    structured_tables?: boolean;
   };
 }
 

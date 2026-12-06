@@ -7,6 +7,10 @@ const PURIFY_CONFIG = {
   FORBID_TAGS: ["style", "img", "svg", "math", "form", "input", "button", "iframe", "object", "embed"],
   FORBID_ATTR: ["style", "srcset"],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/(?!\/)|#)/i,
+  // M12-G4 merged cells: with the strict URI pattern above DOMPurify tests EVERY attribute value that is not
+  // "URI-safe" against it, so `rowspan="2"` was dropped. The spans are never URLs; the server already lets through only
+  // integers 2…20 on th / td (nh3 attribute_filter, docs/ADR_M12_STRUCTURED_TABLES.md).
+  ADD_URI_SAFE_ATTR: ["rowspan", "colspan"],
 };
 
 /**

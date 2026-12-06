@@ -41,9 +41,11 @@ from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import record_from_parsed
 from app.domain.entities import EntityRelationDeclaration
 from app.domain.headings import atx_heading
+from app.domain.markdown import cell_plain, structured_blocks
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, SourceType, UserContext
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.schema import ParsedDocument, parse_document
+from app.domain.structured_table import is_structured_info
 from app.domain.text import STOPWORDS, fold, split_sentences, stem
 from app.domain.wikilinks import MAX_INNER
 from app.errors import ApiError
@@ -134,6 +136,7 @@ _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 # an unclosed `[[` repeated over a long line stays linear (DEF-M12-005)
 _WIKILINK_RE = re.compile(rf"\[\[[^\[\]\n]{{0,{MAX_INNER}}}\]\]")
 _WORD_RE = re.compile(r"[\w][\w-]*", re.UNICODE)
+_FENCE_OPEN_RE = re.compile(r"^(?:`{3,}|~{3,})(.*)$")
 _STATUS_RU = {"draft": "Черновик", "in_review": "На ревью", "approved": "Утверждён", "deprecated": "Устарел"}
 _ENTITY_STATUS_RU = {
     "verified": "Подтверждено",
@@ -646,7 +649,7 @@ def _analyse(
         reference_candidates = _entity_references(graph_before, graph_after, snapshot, document_id)
 
     stems = _Stems()
-    removed_terms = _removed_terms(diff, proposed, stems)
+    removed_terms = _removed_terms(diff, base, proposed, stems)
     lost_sections = _lost_sections(base, proposed)
     deprecating = (
         base is not None and base.status != DocStatus.deprecated and proposed.status == DocStatus.deprecated
@@ -833,6 +836,39 @@ def _field_changes(
 # --- removed terms, lost sections ------------------------------------------------------------------------------------
 
 
+def _cell_texts(doc: DocumentRecord) -> list[str]:
+    """The cell texts of the valid ```skh-table blocks of a document — the projection FTS indexes (reading order)."""
+    return [
+        cell_plain(c.text) for b in structured_blocks(doc.body) if b.table is not None for c in b.table.cells
+    ]
+
+
+def _table_prose(lines: list[str], base: DocumentRecord | None) -> list[str]:
+    """Removed lines as prose (M12-G4, DEF-M12-024): the JSON of a valid ```skh-table block is not prose — its keys,
+    ids and positions are never «removed terms», nor is the fence's info word; a block the change touches contributes
+    its cell texts instead (what FTS indexes). An invalid block stays code, as in the index."""
+    blocks = [b for b in structured_blocks(base.body) if b.table is not None] if base is not None else []
+    if not blocks:
+        return lines
+    json_lines = [{line.strip() for line in b.content.splitlines() if line.strip()} for b in blocks]
+    touched: set[int] = set()
+    out: list[str] = []
+    for line in lines:
+        key = line.strip()
+        fence = _FENCE_OPEN_RE.match(key)
+        if fence and is_structured_info(fence.group(1)):
+            continue
+        owners = {k for k, keys in enumerate(json_lines) if key in keys}
+        if owners:
+            touched |= owners
+            continue
+        out.append(line)
+    for k in sorted(touched):
+        table = blocks[k].table
+        out += [cell_plain(c.text) for c in table.cells] if table is not None else []
+    return out
+
+
 class _Stems(dict[str, str]):
     """`stem(fold(word))` once per distinct word of one preview: the documents share their vocabulary, and the stem
     of every word of every linking document was the bulk of a large preview (DEF-M12-005)."""
@@ -842,16 +878,21 @@ class _Stems(dict[str, str]):
         return root
 
 
-def _removed_terms(diff: _LineDiff | None, proposed: DocumentRecord, stems: _Stems) -> dict[str, str]:
+def _removed_terms(
+    diff: _LineDiff | None, base: DocumentRecord | None, proposed: DocumentRecord, stems: _Stems
+) -> dict[str, str]:
     """Words the change removes from the document ENTIRELY (stem → the word as written): a linking document that
-    still uses one may need a look. WikiLink markup is not prose (link changes are reported structurally)."""
+    still uses one may need a look. WikiLink markup is not prose (link changes are reported structurally), nor is
+    the JSON of a structured table (its cell texts are)."""
     if diff is None:
         return {}
     removed_text: list[str] = []
     for tag, i1, i2, _, _ in diff.opcodes:
         if tag in ("replace", "delete"):
             removed_text += diff.old[i1:i2]
-    kept = {stems[word] for word in _WORD_RE.findall(_WIKILINK_RE.sub(" ", proposed.body))}
+    removed_text = _table_prose(removed_text, base)
+    kept_text = "\n".join([_WIKILINK_RE.sub(" ", proposed.body), *_cell_texts(proposed)])
+    kept = {stems[word] for word in _WORD_RE.findall(kept_text)}
     terms: dict[str, str] = {}
     for line in removed_text:
         for word in _WORD_RE.findall(_WIKILINK_RE.sub(" ", line)):

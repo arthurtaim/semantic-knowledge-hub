@@ -158,6 +158,7 @@ class TemplateApplyService:
             origin,
             max_bytes=self._max_bytes,
             knowledge_prefix=self._authoring.knowledge_prefix,
+            structured_tables=self._proposals.structured_tables,
         )
 
     @staticmethod

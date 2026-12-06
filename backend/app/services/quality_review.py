@@ -48,7 +48,7 @@ from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
 from app.domain.headings import atx_heading
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, SourceType, UserContext
-from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize
+from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize, table_blocks
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import PLACEHOLDER, missing_sections
 from app.errors import ApiError
@@ -466,11 +466,25 @@ class _Line:
 
 
 def _lines(body: str) -> list[_Line]:
-    """Every body line with the heading it stands under; lines inside code fences carry no prose."""
+    """Every body line with the heading it stands under; lines inside code fences carry no prose. A valid ```skh-table
+    block contributes its cells' plain text on the lines where they are written, never its JSON (DEF-M12-017)."""
     out: list[_Line] = []
     section: str | None = None
     fenced = False
+    tables = table_blocks(body)
+    cell_text: dict[int, str] = {}
+    table_end = 0
     for number, text in enumerate(body.splitlines(), start=1):
+        if number <= table_end:
+            out.append(_Line(number, cell_text.get(number, ""), section))
+            continue
+        if not fenced and (table := tables.get(number)) is not None:
+            table_end = table.end
+            cell_text = {}
+            for line, cell in table.cells:
+                cell_text[line] = f"{cell_text[line]} | {cell}" if line in cell_text else cell
+            out.append(_Line(number, "", section))
+            continue
         if _FENCE_RE.match(text):
             fenced = not fenced
             out.append(_Line(number, "", section))

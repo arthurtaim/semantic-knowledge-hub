@@ -235,4 +235,5 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "impact_preview": True,
         "quality_review": True,
         "decision_history": True,
+        "structured_tables": False,  # M12-G4, additive; STRUCTURED_TABLES_ENABLED is off by default
     }

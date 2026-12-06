@@ -654,7 +654,12 @@ class PublicationService:
                 )
             )
         rendered = render_storage(
-            doc.body, title=doc.title, document_id=doc.id, status=doc.status.value, owner=doc.owner
+            doc.body,
+            title=doc.title,
+            document_id=doc.id,
+            status=doc.status.value,
+            owner=doc.owner,
+            structured_tables=self._knowledge.structured_tables,
         )
         problems.extend(rendered.errors)
         warnings.extend(rendered.warnings)

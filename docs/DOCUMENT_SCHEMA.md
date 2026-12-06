@@ -107,6 +107,26 @@ quote?}]` declare domain entities and typed relations between them (ontology `sk
 predicate, a quote that is not in the body or a domain / range violation between entities of the same document is a
 document error. Details: `docs/ENTITY_GRAPH.md`.
 
+### Body format: tables with merged cells (`skh-table/1`, M12-G4)
+
+The body is CommonMark + GFM tables; raw HTML is never interpreted (`html: False`). GFM has no merged cells, so a
+table with `rowspan` / `colspan` is a **fenced code block** whose info string's first word is exactly `skh-table` and
+whose content is ONE JSON object `{"schema":"skh-table/1","rows":R,"columns":C,"cells":[…]}` — every cell
+`{id, r, c, rowspan, colspan, text, header?, align?, merged_from?}`, together covering every grid position exactly once.
+Format, limits, validation codes, the canonical one-cell-per-line form and merge / unmerge semantics:
+`docs/ADR_M12_STRUCTURED_TABLES.md`; user guide: `docs/DOCUMENT_TABLES.md` §4.
+
+- The file stores the block as typed; the server never rewrites it. GitLab shows it as code (JSON).
+- An invalid block is the document error `structured_table_invalid` (`field: body`, «Таблица skh-table № N: …»). A
+  draft keeps its text, but «Готово к ревью» is refused until the block is fixed. In the knowledge snapshot the error
+  is load-tolerated: the document stays visible, with the error as a remark. With the flag OFF, an invalid block
+  that a change proposal leaves byte for byte as in the base document (a pre-M12 code block in the language
+  `skh-table`) is a warning, not an error, so it never blocks an edit elsewhere (DEF-M12-025, ADR §10).
+- Sections, citations, the assistant and FTS see the cell texts only (reading order), never the JSON keys —
+  independent of the display flag.
+- `STRUCTURED_TABLES_ENABLED` (default off) only decides whether SKH and the Confluence publisher SHOW the block as a
+  table; with it off the block stays an ordinary code block, exactly as before M12-G4.
+
 ## 2. Controlled vocabulary
 - `type`: `overview`, `architecture`, `domain`, `integration`, `process`, `decision`, `standard`, `glossary`.
 - `status`: `draft`, `in_review`, `approved`, `deprecated`.

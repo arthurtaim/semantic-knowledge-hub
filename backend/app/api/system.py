@@ -43,6 +43,8 @@ class SessionFeatures(BaseModel):
     impact_preview: bool = True  # M12-G2 «Влияние изменений»
     quality_review: bool = True  # M12-G3 «Проверка качества»
     decision_history: bool = True  # M12-G5 «История решений»
+    # M12-G4: merged cells (```skh-table) rendered and editable; off by default (STRUCTURED_TABLES_ENABLED)
+    structured_tables: bool = False
 
 
 class SessionResponse(BaseModel):
@@ -88,6 +90,7 @@ async def session(
             impact_preview=container.settings.impact_preview_enabled,
             quality_review=container.settings.quality_review_enabled,
             decision_history=container.settings.decision_history_enabled,
+            structured_tables=container.settings.structured_tables_enabled,
         ),
     )
 

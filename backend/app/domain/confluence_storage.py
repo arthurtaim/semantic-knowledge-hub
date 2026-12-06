@@ -5,6 +5,8 @@ escaped; raw HTML is never passed through (the parser runs with html=False); onl
 survive. Constructs that cannot be published faithfully are reported BEFORE publication: unsafe links
 are errors (publication is blocked), images/raw HTML/diagrams/internal links are warnings with a
 visible placeholder — nothing is dropped silently (docs/CONFLUENCE_PUBLISHING_ARCHITECTURE.md).
+With `structured_tables` (M12-G4) a ```skh-table block is published as a table with the same rowspan/colspan as in
+the app; an invalid block is an error that blocks publication (docs/ADR_M12_STRUCTURED_TABLES.md).
 """
 
 from __future__ import annotations
@@ -19,7 +21,15 @@ from urllib.parse import urlsplit
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from app.domain.markdown import cell_inline_tokens
 from app.domain.models import ValidationIssue
+from app.domain.structured_table import (
+    STRUCTURED_TABLE_INVALID,
+    StructuredTable,
+    StructuredTableError,
+    is_structured_info,
+    parse_table,
+)
 
 _LANG_RE = re.compile(r"^[A-Za-z0-9+#._-]{1,24}$")
 _DIAGRAM_LANGS = frozenset({"mermaid", "plantuml", "puml", "dot", "graphviz"})
@@ -81,9 +91,11 @@ def _cdata(text: str) -> str:
 
 
 class _Renderer:
-    def __init__(self) -> None:
+    def __init__(self, *, structured_tables: bool = False) -> None:
         self.issues: list[ValidationIssue] = []
         self._seen: set[str] = set()
+        self._structured_tables = structured_tables
+        self._structured = 0  # ```skh-table blocks seen so far (their number in messages)
 
     def note(self, severity: str, code: str, message: str) -> None:
         if code + message not in self._seen:
@@ -199,7 +211,7 @@ class _Renderer:
             elif kind == "hr":
                 out.append("<hr />")
             elif kind in ("fence", "code_block"):
-                out.append(self._code(token))
+                out.append(self._fence(token))
             elif kind == "table_open":
                 out.append("<table><tbody>")
             elif kind == "table_close":
@@ -219,6 +231,38 @@ class _Renderer:
                 out.append(f"<p>{escape(token.content.strip(), quote=False)}</p>")
             i += 1
         return "\n".join(out)
+
+    def _fence(self, token: Token) -> str:
+        if not self._structured_tables or token.type != "fence" or not is_structured_info(token.info):
+            return self._code(token)
+        self._structured += 1
+        try:
+            table = parse_table(token.content)
+        except StructuredTableError as exc:
+            self.note(
+                "error",
+                STRUCTURED_TABLE_INVALID,
+                f"Таблица skh-table № {self._structured} не опубликована: {exc.message} Публикация запрещена, "
+                "чтобы в Confluence не попала неправильная таблица: исправьте блок в GitLab.",
+            )
+            return self._code(token)
+        return self._structured_table(table)
+
+    def _structured_table(self, table: StructuredTable) -> str:
+        """The same grid as in the app: th/td with rowspan/colspan from the validated integers; the cell text goes
+        through the same inline conversion as any paragraph (escaped text, http(s)/mailto links only)."""
+        rows: list[list[str]] = [[] for _ in range(table.rows)]
+        for cell in table.cells:
+            tag = "th" if cell.header else "td"
+            attrs = ""
+            if cell.rowspan > 1:
+                attrs += f' rowspan="{cell.rowspan}"'
+            if cell.colspan > 1:
+                attrs += f' colspan="{cell.colspan}"'
+            if _has_raw_html(cell.text):
+                self.note("warning", "raw_html_as_text", "HTML-разметка опубликована как текст.")
+            rows[cell.r].append(f"<{tag}{attrs}>{self.inline(cell_inline_tokens(cell.text))}</{tag}>")
+        return "<table><tbody>" + "".join(f"<tr>{''.join(cells)}</tr>" for cells in rows) + "</tbody></table>"
 
     def _code(self, token: Token) -> str:
         language = (token.info or "").strip().split(" ")[0].lower()
@@ -251,10 +295,12 @@ def render_storage(
     document_id: str,
     status: str,
     owner: str,
+    structured_tables: bool = False,
 ) -> StorageRender:
     """Render a document body. The leading info panel identifies the managed page for humans; the
-    machine-readable ownership marker is a content property written by the publisher."""
-    renderer = _Renderer()
+    machine-readable ownership marker is a content property written by the publisher. `structured_tables`
+    (STRUCTURED_TABLES_ENABLED) publishes ```skh-table blocks as tables instead of code."""
+    renderer = _Renderer(structured_tables=structured_tables)
     if _UNSAFE_LINK_RE.search(body):
         renderer.note(
             "error",
