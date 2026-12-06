@@ -101,6 +101,26 @@ def compose(
     if narrative:
         lines += [narrative, ""]
     facts = [e for e in result.evidence if e.kind == "verified_fact" and e.id in ref_of]
+    outline = result.outline
+    if outline is not None:
+        lines.append(
+            f"План документа по шаблону «{outline.template_id}» v{outline.template_version}"
+            + (f": «{outline.title}»" if outline.title else "")
+            + " (предложение; решение принимает человек):"
+        )
+        for section in outline.sections:
+            need = "обязательный" if section.required else "необязательный"
+            refs = ", ".join(f"[{ref_of[i]}]" for i in section.evidence_ids if i in ref_of)
+            if section.state == "evidenced" and refs:
+                state = f"есть подтверждение {refs}"
+            else:
+                state = "нет доказательств — " + "; ".join(section.missing or ["заполнит автор"])
+            lines.append(f"— {section.heading} ({need}): {state}.")
+        lines.append(
+            "Владелец, статус, важность (T1–T4), типизированные связи и проект GitLab в предложении не заданы: "
+            "их указывают люди при проверке черновика."
+        )
+        lines.append("")
     if facts:
         lines.append("Проверенные факты (дословно из документов):")
         for e in facts:
@@ -168,6 +188,9 @@ def compose(
     if excluded:
         lines += ["", "Не использовано как подтверждение:"]
         lines += [f"— {x.title} ({x.document_id}): {x.reason}." for x in excluded]
+    if result.next_actions:
+        lines += ["", "Что можно сделать дальше:"]
+        lines += [f"— {a.label}" for a in result.next_actions]
     if result.scope is not None:
         not_checked = ", ".join(result.scope.not_checked)
         lines += ["", f"Область проверки: {result.scope.checked}. Не проверялось: {not_checked}."]
@@ -176,17 +199,18 @@ def compose(
         dict.fromkeys([*(synthesis.warnings if synthesis else []), *([note] if note else []), *notes])
     )
     confidence: Confidence
-    if not facts and not result.links:
+    if not facts and not result.links and outline is None:
         confidence = "insufficient_evidence"
     elif (
         result.state == "completed"
         and not unknowns
         and (synthesis is None or synthesis.confidence == "supported")
+        and (outline is None or all(s.state == "evidenced" for s in outline.sections))
     ):
         confidence = "supported"
     else:
         confidence = "partial"
-    if not facts and not narrative and not result.links:
+    if not facts and not narrative and not result.links and outline is None:
         lines.insert(
             0, "Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.\n"
         )

@@ -36,6 +36,7 @@ from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import DEFAULT_TEMPLATES_DIR
 from app.extensions.registry import ExtensionHost, discover
 from app.orchestration.engine import WorkflowOrchestrator
+from app.orchestration.keys import ProposalKeyStore
 from app.services.ai_workflows import AiProposalStore, AiWorkflowService
 from app.services.assistant import AssistantService
 from app.services.assistant_loop import ToolLoop, ToolLoopLimits
@@ -658,6 +659,9 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
                 "templates": templates,
                 "template_hub": template_hub,
                 "workflows": ai_workflows,
+                # A3: server-derived idempotency keys of the coauthor's draft proposals (one small table, additive)
+                "proposal_keys": ProposalKeyStore(settings.app_state_file),
+                "can_propose": lambda user: policy.allows(user, Action.create_proposal),
             },
         )
         skills.attach_orchestrator(orchestrator)

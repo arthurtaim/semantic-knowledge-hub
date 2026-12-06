@@ -19,13 +19,16 @@ from typing import TYPE_CHECKING, Any, cast
 from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRequest
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.config import Settings
-from app.domain.models import AskResponse, DocStatus, ExcludedSource, UserContext
+from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
 from app.domain.workflow import (
     ClaimInfo,
     ConflictItem,
     EvidenceItem,
     GapItem,
     LinkInfo,
+    NextAction,
+    OutlineInfo,
+    OutlineSection,
     ScopeStatement,
     TraceStepInfo,
     WorkflowResult,
@@ -253,6 +256,8 @@ class WorkflowOrchestrator:
                 budget=budget,
                 limits=self.limits,
                 services=self._services,
+                generation=generation,
+                skill_version=skill.version,
             )
             for s in steps
         }
@@ -361,6 +366,7 @@ class WorkflowOrchestrator:
             instructions_version=self._assistant.instructions_version,
             generation=generation,
         )
+        response.proposal = self._proposal_ref(user, outputs)
         logger.info(
             "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d ms=%d",
             skill.id,
@@ -408,6 +414,7 @@ class WorkflowOrchestrator:
         conflicts: list[ConflictItem] = []
         gaps: list[GapItem] = []
         links: list[LinkInfo] = []
+        next_actions: list[NextAction] = []
         outline = None
         for step in steps:
             output = outputs.get(step.id)
@@ -478,7 +485,9 @@ class WorkflowOrchestrator:
                             premises=premises,
                         )
                     )
-            outline = output.outline or outline
+            if output.outline is not None:
+                outline = self._outline(output.outline, verified)
+            next_actions += output.next_actions
         statuses = sorted(s.value for s in allowed)
         return WorkflowResult(
             skill_id=skill.id,
@@ -491,6 +500,7 @@ class WorkflowOrchestrator:
             gaps=gaps,
             links=links,
             outline=outline,
+            next_actions=next_actions,
             scope=ScopeStatement(
                 checked=(
                     "документы базы SKH, доступные вам, в статусе "
@@ -504,6 +514,40 @@ class WorkflowOrchestrator:
             dropped_evidence=verified.dropped,
             tool_calls=budget.tool_calls,
         )
+
+    def _proposal_ref(self, user: UserContext, outputs: dict[str, StepOutput]) -> ProposalRef | None:
+        """The draft proposal a step prepared, as the existing proposal card shows it (Accept / Reject by a person)."""
+        workflows = self._services.get("workflows")
+        proposal_id = next((o.proposal_id for o in outputs.values() if o.proposal_id), None)
+        if proposal_id is None or workflows is None:
+            return None
+        try:
+            proposal = workflows.get(user, proposal_id)
+        except ApiError:
+            return None
+        return ProposalRef(
+            id=proposal.id, kind=proposal.kind, status=proposal.status, graph_link=proposal.graph_link
+        )
+
+    @staticmethod
+    def _outline(draft: OutlineInfo, verified: Verified) -> OutlineInfo:
+        """Section evidence: candidate keys → verified evidence ids; a section whose quotes all failed is missing."""
+        sections: list[OutlineSection] = []
+        for section in draft.sections:
+            ids = [verified.by_key[k] for k in section.evidence_ids if k in verified.by_key]
+            missing = list(section.missing)
+            if section.evidence_ids and not ids:
+                missing.append("цитата не прошла проверку по вашему снимку базы")
+            sections.append(
+                section.model_copy(
+                    update={
+                        "evidence_ids": ids,
+                        "state": "evidenced" if ids else "missing",
+                        "missing": missing,
+                    }
+                )
+            )
+        return draft.model_copy(update={"sections": sections})
 
     @staticmethod
     def _compare(result: WorkflowResult, verified: Verified) -> None:

@@ -14,7 +14,7 @@ from typing import Any
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.assistant_tools import ToolArgumentError, validate_call
 from app.domain.models import AskRequest, DocStatus, DocumentRecord, SystemFact, UserContext
-from app.domain.workflow import ConflictClass, GapCategory, OutlineInfo
+from app.domain.workflow import ConflictClass, GapCategory, NextAction, OutlineInfo
 from app.orchestration.limits import Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep
 from app.services.assistant_tools import (
@@ -98,7 +98,8 @@ class StepOutput:
     facts: list[SystemFact] = field(
         default_factory=list
     )  # server facts of the tools (graph), shown as provenance
-    outline: OutlineInfo | None = None
+    outline: OutlineInfo | None = None  # section evidence_ids are CANDIDATE keys until the engine maps them
+    next_actions: list[NextAction] = field(default_factory=list)
     proposal_id: str | None = None
     notes: list[str] = field(default_factory=list)
     partial: bool = False
@@ -117,6 +118,8 @@ class StepContext:
     limits: WorkflowLimits
     services: dict[str, Any]  # read-only services a specialist may use (graph, templates, workflows, …)
     prior: dict[str, StepOutput] = field(default_factory=dict)  # outputs of the steps this one depends on
+    generation: str = ""  # index generation label of the pinned snapshot
+    skill_version: str = ""
     calls: int = 0
     refused: int = 0
     _cids: list[int] = field(default_factory=lambda: [1])
@@ -178,6 +181,7 @@ async def not_available(ctx: StepContext, step: PlannedStep) -> StepOutput:
 
 
 def build_specialists() -> dict[str, Specialist]:
+    from app.orchestration.specialists.coauthor import coauthor_outline
     from app.orchestration.specialists.graph import graph_analysis
     from app.orchestration.specialists.research import research
 
@@ -185,5 +189,5 @@ def build_specialists() -> dict[str, Specialist]:
         "research": research,
         "graph_analysis": graph_analysis,
         "knowledge_gaps": not_available,
-        "coauthor_outline": not_available,
+        "coauthor_outline": coauthor_outline,
     }
