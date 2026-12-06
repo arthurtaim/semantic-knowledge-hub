@@ -12,6 +12,7 @@ import re
 
 from app.domain.models import DocumentRecord
 from app.domain.text import FUNCTION_WORDS, stem, tokenize
+from app.orchestration.claims import claims_of
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, Excluded, StepContext, StepOutput
 from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text
@@ -50,6 +51,27 @@ _REQUEST_STEMS = frozenset(
 )
 MAX_DOCUMENTS = 6
 QUOTES_PER_DOCUMENT = 2
+# A2: a comparison needs the OTHER statements about the same subject — one extra authorized search per subject of a
+# typed claim (at most two subjects, counted against the workflow's tool budget).
+MAX_EXPANSION_SUBJECTS = 2
+# words that ask about the typed predicate «frequency»: a sentence that states a frequency answers them
+_FREQUENCY_CUES = frozenset(
+    stem(w)
+    for w in [
+        "частота",
+        "частоты",
+        "частоте",
+        "периодичность",
+        "расписание",
+        "расписании",
+        "обновление",
+        "обновляется",
+        "загрузка",
+        "frequency",
+        "schedule",
+        "refresh",
+    ]
+)
 STATUS_REASON = {
     "draft": "черновик — не используется как подтверждение",
     "in_review": "на ревью — не используется как подтверждение",
@@ -91,11 +113,14 @@ def sentences(text: str) -> list[str]:
 def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool) -> list[str]:
     scored: list[tuple[int, int, str]] = []
     order = 0
+    asks_frequency = bool(terms & _FREQUENCY_CUES)
     for section in doc.sections:
         heading_score = _score(section.heading, terms)
         for sentence in sentences(section.text):
             order += 1
             score = _score(sentence, terms) + heading_score
+            if asks_frequency and claims_of(sentence):
+                score += 2  # the sentence states what was asked (a typed frequency claim)
             if score > 0 or (named and order == 1):
                 scored.append((score, -order, sentence))
     scored.sort(reverse=True)
@@ -170,6 +195,71 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
             out.candidates.append(
                 Candidate(key=f"{step.id}:{doc.id}:{n}", document_id=doc.id, quote=quote, statement=quote)
             )
+    await _expand_by_subject(ctx, step, out, ordered)
     if not out.candidates:
         out.unknowns.append("В доступных вам утверждённых документах подходящих утверждений не найдено.")
     return out
+
+
+def _claim_sentences(doc: DocumentRecord, subject: str) -> list[str]:
+    found: list[str] = []
+    for section in doc.sections:
+        for sentence in sentences(section.text):
+            if any(c.subject.casefold() == subject.casefold() for c in claims_of(sentence)):
+                found.append(sentence)
+                if len(found) >= QUOTES_PER_DOCUMENT:
+                    return found
+    return found
+
+
+async def _expand_by_subject(
+    ctx: StepContext, step: PlannedStep, out: StepOutput, ordered: list[str]
+) -> None:
+    """For the subjects of the typed claims found so far, look for the other eligible documents that state the same
+    predicate about them (the other side of a possible conflict)."""
+    subjects: list[str] = []
+    for candidate in out.candidates:
+        for claim in claims_of(candidate.quote):
+            if claim.subject not in subjects:
+                subjects.append(claim.subject)
+    quoted = {(c.document_id, c.quote) for c in out.candidates}
+    for subject in subjects[:MAX_EXPANSION_SUBJECTS]:
+        result = await ctx.call(
+            "knowledge_search", {"operation": "search", "query": subject, "limit": MAX_DOCUMENTS}
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: сравнение выполнено не полностью.")
+            return
+        if result.outcome != "ok":
+            continue
+        hits = list(dict.fromkeys([*ordered, *(p.document_id for p in result.passages)]))
+        for row in result.payload.get("excluded_by_status") or []:
+            doc = ctx.visible_ineligible(str(row.get("document_id")))
+            if doc is not None and all(e.document_id != doc.id for e in out.excluded):
+                out.excluded.append(
+                    Excluded(
+                        doc.id, doc.title, doc.status.value, STATUS_REASON.get(doc.status.value, "не допущен")
+                    )
+                )
+        for doc_id in hits:
+            doc = ctx.doc(doc_id)
+            if doc is None:
+                continue
+            fresh = [q for q in _claim_sentences(doc, subject) if (doc.id, q) not in quoted]
+            if not fresh:
+                continue
+            if not ctx.budget.add_source(doc.id):
+                out.partial = True
+                out.notes.append("Достигнут предел числа источников.")
+                return
+            for n, quote in enumerate(fresh, 1):
+                quoted.add((doc.id, quote))
+                out.candidates.append(
+                    Candidate(
+                        key=f"{step.id}:{doc.id}:c{len(quoted)}{n}",
+                        document_id=doc.id,
+                        quote=quote,
+                        statement=quote,
+                    )
+                )

@@ -6,8 +6,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
-from app.domain.models import AskResponse, Citation, Confidence, ExcludedSource, SkillRef
+from app.domain.models import AskResponse, Citation, Confidence, ExcludedSource, SkillRef, SystemFact
 from app.domain.workflow import EvidenceItem, WorkflowResult
+from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import excerpt_display
 
 STATE_NOTES = {
@@ -62,6 +63,7 @@ def compose(
     *,
     snapshot: KnowledgeSnapshot,
     synthesis: AskResponse | None,
+    system_facts: list[SystemFact] | None = None,
     excluded: list[ExcludedSource],
     unknowns: list[str],
     notes: list[str],
@@ -104,6 +106,44 @@ def compose(
         for e in facts:
             where = f", раздел «{e.section}»" if e.section else ""
             lines.append(f"[{ref_of[e.id]}] «{e.quote}» — {e.title} ({e.document_id}){where}.")
+    if result.claims:
+        lines += ["", "Утверждения (разобраны сервером из цитат):"]
+        for claim in result.claims:
+            ref = f" [{ref_of[claim.evidence_id]}]" if claim.evidence_id in ref_of else ""
+            label = PREDICATE_LABEL.get(claim.predicate, claim.predicate)
+            value = value_label(claim.predicate, claim.value)
+            if claim.negated:
+                mark = f"отрицание — «{value}» не утверждается"
+            elif claim.conditional:
+                mark = f"«{value}» — условие, гипотеза, а не установленный факт"
+            else:
+                mark = f"«{value}»"
+            lines.append(f"— {claim.subject} · {label}: {mark} ({claim.document_id}){ref}.")
+    if result.links:
+        lines += ["", "Связи (граф знаний по вашему снимку базы):"]
+        via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}
+        for link in result.links:
+            ref = f" [{ref_of[link.evidence_id]}]" if link.evidence_id in ref_of else ""
+            if link.declared:
+                kind = f"{link.relation} — типизированная связь, объявлена людьми в метаданных"
+            else:
+                via = ", ".join(via_label.get(v, v) for v in link.via) or "ссылка"
+                kind = f"references ({via}) — ссылка, а не объявленная зависимость"
+            lines.append(f"— {link.source} → {link.target} · {kind}{ref}.")
+        incoming: dict[str, list[str]] = {}
+        for link in result.links:
+            if link.direction == "in":
+                incoming.setdefault(link.target, []).append(link.source)
+        for target, sources in incoming.items():
+            lines.append(
+                f"На {target} ссылаются: {', '.join(dict.fromkeys(sources))} — при изменении {target} их стоит проверить."
+            )
+        if not any(link.declared for link in result.links):
+            lines.append(
+                "Объявленных типизированных связей (depends_on, consumes, produces, maps_to …) среди показанных нет: "
+                "все они — ссылки (references). Ссылка не является доказательством зависимости и не подтверждает "
+                "происхождение данных."
+            )
     inferences = [e for e in result.evidence if e.kind == "inference"]
     if inferences:
         lines += ["", "Выводы сервера (из проверенных фактов):"]
@@ -136,13 +176,17 @@ def compose(
         dict.fromkeys([*(synthesis.warnings if synthesis else []), *([note] if note else []), *notes])
     )
     confidence: Confidence
-    if not facts:
+    if not facts and not result.links:
         confidence = "insufficient_evidence"
-    elif result.state == "completed" and (synthesis is None or synthesis.confidence == "supported"):
+    elif (
+        result.state == "completed"
+        and not unknowns
+        and (synthesis is None or synthesis.confidence == "supported")
+    ):
         confidence = "supported"
     else:
         confidence = "partial"
-    if not facts and not narrative:
+    if not facts and not narrative and not result.links:
         lines.insert(
             0, "Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.\n"
         )
@@ -156,5 +200,6 @@ def compose(
         index_generation=generation,
         instructions_version=instructions_version,
         skill=skill,
+        system_facts=system_facts or [],
         workflow=result,
     )

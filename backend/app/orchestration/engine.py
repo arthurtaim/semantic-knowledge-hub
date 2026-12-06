@@ -25,6 +25,7 @@ from app.domain.workflow import (
     ConflictItem,
     EvidenceItem,
     GapItem,
+    LinkInfo,
     ScopeStatement,
     TraceStepInfo,
     WorkflowResult,
@@ -33,6 +34,7 @@ from app.domain.workflow import (
     WorkflowTrace,
 )
 from app.errors import ApiError
+from app.orchestration.claims import analyse, uncovered
 from app.orchestration.compose import compose
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
@@ -303,6 +305,7 @@ class WorkflowOrchestrator:
         )
         result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
         result.state = state or self._state(infos, verified, outputs)
+        self._compare(result, verified)
 
         synthesis: AskResponse | None = None
         notes: list[str] = []
@@ -334,9 +337,21 @@ class WorkflowOrchestrator:
         )
         excluded = self._excluded(outputs, steps)
         unknowns = [u for s in steps if s.id in outputs for u in outputs[s.id].unknowns]
+        if skill.report_uncovered:
+            read = [
+                d
+                for i in dict.fromkeys(c.document_id for _s, c in ordered)
+                if (d := snapshot.get(i)) is not None
+            ]
+            unknowns += uncovered(plan.request.question, verified.items, read, snapshot)
+        facts = [
+            f.model_copy(update={"ref": f"F{n}"})
+            for n, f in enumerate((f for s in steps if s.id in outputs for f in outputs[s.id].facts), 1)
+        ]
         response = compose(
             result,
             snapshot=snapshot,
+            system_facts=facts,
             synthesis=synthesis,
             excluded=excluded,
             unknowns=unknowns,
@@ -366,8 +381,6 @@ class WorkflowOrchestrator:
     def _state(
         infos: dict[str, WorkflowStepInfo], verified: Verified, outputs: dict[str, StepOutput]
     ) -> WorkflowState:
-        if verified.stale and not verified.items:
-            return "stale_snapshot"
         if verified.stale:
             return "stale_snapshot"
         states = {i.state for i in infos.values()}
@@ -394,6 +407,7 @@ class WorkflowOrchestrator:
         claims: list[ClaimInfo] = []
         conflicts: list[ConflictItem] = []
         gaps: list[GapItem] = []
+        links: list[LinkInfo] = []
         outline = None
         for step in steps:
             output = outputs.get(step.id)
@@ -439,6 +453,19 @@ class WorkflowOrchestrator:
                         evidence_ids=[verified.by_key[k] for k in gap.candidate_keys if k in verified.by_key],
                     )
                 )
+            for link in output.links:
+                links.append(
+                    LinkInfo(
+                        source=link.source,
+                        target=link.target,
+                        relation=link.relation,
+                        declared=link.relation != "references",
+                        via=link.via,
+                        direction=cast(Any, link.direction),
+                        status=link.status,
+                        evidence_id=verified.by_key.get(link.candidate_key) if link.candidate_key else None,
+                    )
+                )
             for statement, keys in output.inferences:
                 premises = [verified.by_key[k] for k in keys if k in verified.by_key]
                 if premises:
@@ -462,6 +489,7 @@ class WorkflowOrchestrator:
             claims=claims,
             conflicts=conflicts,
             gaps=gaps,
+            links=links,
             outline=outline,
             scope=ScopeStatement(
                 checked=(
@@ -469,13 +497,36 @@ class WorkflowOrchestrator:
                     + ", ".join(f"«{s}»" for s in statuses)
                     + f" (поколение индекса {generation})"
                 ),
-                not_checked=NOT_CHECKED,
+                not_checked=[*NOT_CHECKED, *skill.not_checked],
                 statuses=statuses,
                 generation=generation,
             ),
             dropped_evidence=verified.dropped,
             tool_calls=budget.tool_calls,
         )
+
+    @staticmethod
+    def _compare(result: WorkflowResult, verified: Verified) -> None:
+        """Typed claims of the verified facts and the conflicts between them (claims.py); each conflict's inference
+        cites its premises. Specialists' own conflicts stay; an identical one is not repeated."""
+        claims, conflicts, inferences = analyse(verified.items)
+        result.claims += claims
+        seen = {(c.subject.casefold(), c.predicate, tuple(sorted(c.evidence_ids))) for c in result.conflicts}
+        for conflict in conflicts:
+            key = (conflict.subject.casefold(), conflict.predicate, tuple(sorted(conflict.evidence_ids)))
+            if key not in seen:
+                seen.add(key)
+                result.conflicts.append(conflict)
+        for statement, premises in inferences:
+            result.evidence.append(
+                EvidenceItem(
+                    id=f"E{len(result.evidence) + 1}",
+                    kind="inference",
+                    step_id="server",
+                    statement=statement,
+                    premises=premises,
+                )
+            )
 
     @staticmethod
     def _excluded(outputs: dict[str, StepOutput], steps: tuple[PlannedStep, ...]) -> list[ExcludedSource]:

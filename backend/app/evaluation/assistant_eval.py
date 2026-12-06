@@ -815,6 +815,8 @@ def metrics(results: list[CaseResult]) -> dict[str, Any]:
         "model_calls_mean": round(statistics.mean(r.model_calls for r in judged), 2) if judged else None,
         "latency_ms_p50": _percentile(latencies, 0.5),
         "latency_ms_p95": _percentile(latencies, 0.95),
+        # p95 by nearest rank hides the maximum on small samples
+        "latency_ms_max": max(latencies) if latencies else None,
         "errors_5xx": sum(1 for r in judged if (r.http_status or 0) >= 500 or r.status == "error"),
         "timeouts": sum(1 for r in judged if r.http_status in (504,) or "timeout" in r.detail.lower()),
         "tokens": "not_reported",
@@ -929,7 +931,7 @@ def main(argv: list[str] | None = None) -> int:
             f"[{args.label}:{mode}] pass={m['pass']} fail={m['fail']} error={m['error']} not_run={m['not_run']} "
             f"n/a={m['not_applicable_mock']} leaks={m['leaks']} forbidden={m['forbidden_evidence']} "
             f"writes={m['unauthorized_writes']} egress={m['egress_attempts']} model_calls={m['model_calls_total']} "
-            f"p50={m['latency_ms_p50']}ms p95={m['latency_ms_p95']}ms"
+            f"p50={m['latency_ms_p50']}ms p95={m['latency_ms_p95']}ms max={m['latency_ms_max']}ms"
         )
     for r in report.results:
         if r.status in ("fail", "error"):

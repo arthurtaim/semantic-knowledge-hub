@@ -13,7 +13,7 @@ from typing import Any
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.assistant_tools import ToolArgumentError, validate_call
-from app.domain.models import AskRequest, DocStatus, DocumentRecord, UserContext
+from app.domain.models import AskRequest, DocStatus, DocumentRecord, SystemFact, UserContext
 from app.domain.workflow import ConflictClass, GapCategory, OutlineInfo
 from app.orchestration.limits import Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep
@@ -67,6 +67,17 @@ class GapDraft:
 
 
 @dataclass
+class LinkDraft:
+    source: str
+    target: str
+    relation: str
+    via: list[str]
+    direction: str  # in | out | path
+    status: str | None = None
+    candidate_key: str | None = None
+
+
+@dataclass
 class Excluded:
     document_id: str
     title: str
@@ -83,6 +94,10 @@ class StepOutput:
     inferences: list[tuple[str, list[str]]] = field(default_factory=list)  # (statement, candidate keys)
     unknowns: list[str] = field(default_factory=list)  # what was looked for and not found (server text)
     excluded: list[Excluded] = field(default_factory=list)
+    links: list[LinkDraft] = field(default_factory=list)
+    facts: list[SystemFact] = field(
+        default_factory=list
+    )  # server facts of the tools (graph), shown as provenance
     outline: OutlineInfo | None = None
     proposal_id: str | None = None
     notes: list[str] = field(default_factory=list)
@@ -163,11 +178,12 @@ async def not_available(ctx: StepContext, step: PlannedStep) -> StepOutput:
 
 
 def build_specialists() -> dict[str, Specialist]:
+    from app.orchestration.specialists.graph import graph_analysis
     from app.orchestration.specialists.research import research
 
     return {
         "research": research,
-        "graph_analysis": not_available,
+        "graph_analysis": graph_analysis,
         "knowledge_gaps": not_available,
         "coauthor_outline": not_available,
     }
