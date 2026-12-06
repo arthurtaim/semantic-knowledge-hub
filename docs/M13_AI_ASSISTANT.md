@@ -317,3 +317,24 @@ Accept — 409; таблица сравнения с клавиатуры; от�
 
 До SSO, RBAC и персональных ACL M13 — не промышленная многопользовательская система: права читателя в демо — это
 локальный режим одного оператора и тестовые двойники. Живая модель проверяется только на синтетических данных.
+
+## 6. Включение и откат на стенде
+
+Флаг `M13_ORCHESTRATION_ENABLED` попадает в контейнер backend через `docker-compose.yml`
+(`${M13_ORCHESTRATION_ENABLED:-false}`). Значение задаёт файл окружения стенда: для личного стенда с Claude —
+`deploy/claude-test/claude-test.env`, образец — `claude-test.env.example`. Ни один оверлей compose флаг не
+переопределяет. Бюджет процесса в 45 секунд — значение по умолчанию в коде, через compose он не передаётся. Это
+закрепляет `backend/tests/test_m13_compose_flag.py`.
+
+Включение:
+1. Развернуть версию с выключенным флагом.
+2. Проверить старый ассистент, M12, GitLab и Claude.
+3. Записать `M13_ORCHESTRATION_ENABLED=true` в файл окружения.
+4. Пересоздать только backend: `deploy/claude-test/stack.sh up -d backend`.
+5. Проверить `GET /api/session` → `features.orchestration: true` и навыки M13 в каталоге.
+
+Миграции данных нет. При первом запуске с включённым флагом в `app_state.sqlite3` добавляется только таблица
+`m13_proposal_keys` (`CREATE TABLE IF NOT EXISTS`); с выключенным флагом схема не меняется.
+
+Откат: `M13_ORCHESTRATION_ENABLED=false` и тот же `stack.sh up -d backend`. Ассистент снова работает ровно как в M12.
+Таблица `m13_proposal_keys` остаётся, старый путь её не читает.
