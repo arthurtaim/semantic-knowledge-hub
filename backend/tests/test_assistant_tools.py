@@ -486,7 +486,7 @@ def test_needs_attention_is_the_documents_tree_rule_in_the_readers_scope(env: En
     for words in (
         "Требуют внимания",
         "«Документы»",
-        "на ревью",
+        "на рассмотрении",
         "черновик",
         "устарел",
         "180 дней",

@@ -20,6 +20,7 @@ from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRe
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.config import Settings
 from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
+from app.domain.status_labels import status_label
 from app.domain.workflow import (
     ClaimInfo,
     ConflictItem,
@@ -575,7 +576,7 @@ class WorkflowOrchestrator:
             scope=ScopeStatement(
                 checked=(
                     "документы базы SKH, доступные вам, в статусе "
-                    + ", ".join(f"«{s}»" for s in statuses)
+                    + ", ".join(f"«{status_label(s, lower=True)}»" for s in statuses)
                     + f" (поколение индекса {generation})"
                 ),
                 not_checked=[*NOT_CHECKED, *skill.not_checked],

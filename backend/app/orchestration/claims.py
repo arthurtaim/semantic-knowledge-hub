@@ -35,6 +35,7 @@ from itertools import pairwise
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.attribution import governed as governed_names
 from app.domain.models import DocumentRecord
+from app.domain.status_labels import status_label
 from app.domain.workflow import QUOTE_KINDS, ClaimInfo, ConflictItem, EvidenceItem
 from app.services.quality_review import _FREQUENCY_RE, _FREQUENCY_RU, _KEY_RE, CONDITIONAL_RE
 from app.services.relationship_discovery.extract import NEGATION_RE
@@ -192,7 +193,7 @@ def analyse(
             if other.conditional:
                 why = "только при условии (гипотеза, не установленный факт)"
             elif status != "approved":
-                why = f"источник в статусе {status or 'неизвестно'} — не подтверждение"
+                why = f"источник в статусе «{status_label(status, lower=True)}» — не подтверждение"
             else:
                 continue
             conflicts.append(

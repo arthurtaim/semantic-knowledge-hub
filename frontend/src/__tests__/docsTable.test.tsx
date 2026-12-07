@@ -201,7 +201,7 @@ describe("Таблица: columns and rows", () => {
     // deprecated: struck through, the dash shape; no owner: «не назначен» in red; overdue: amber with a clock
     const old = rowOf("Устаревший порядок согласования правок по почте (демо)");
     expect(old).toHaveClass("docs-table__row--deprecated");
-    expect(within(old).getByText("Устарел").closest(".status-mark")).toHaveClass("status-mark--deprecated");
+    expect(within(old).getByText("Устаревший").closest(".status-mark")).toHaveClass("status-mark--deprecated");
     expect(within(old).getByText("не назначен")).toHaveClass("docs-table__no-owner");
     const overdue = within(rowOf("Стандарт оформления документов базы знаний (демо)")).getByTitle("Проверен 15 янв. 2025, проверка устарела");
     expect(overdue).toHaveClass("docs-table__review--warn");

@@ -114,7 +114,7 @@ describe("DocTree", () => {
     // the server's order: needing attention first; a status other than «Утверждён» is part of the name
     expect(docs.map((el) => el.getAttribute("aria-label"))).toEqual([
       "ARIS integration — questions for discovery, Черновик",
-      "Ночная полная выгрузка ARIS (устаревший поток), Устарел",
+      "Ночная полная выгрузка ARIS (устаревший поток), Устаревший",
       "ARIS → Catalog: обзор потока (демо)",
       "ARIS → Catalog: маппинг полей (демо)",
     ]);

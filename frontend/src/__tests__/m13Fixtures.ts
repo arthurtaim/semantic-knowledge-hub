@@ -37,7 +37,7 @@ const trace = (skill: string, steps: WorkflowTrace["steps"], extra: Partial<Work
 });
 
 const scope = {
-  checked: "документы базы SKH, доступные вам, в статусе «approved» (поколение индекса g2)",
+  checked: "документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g2)",
   not_checked: ["Confluence", "GitLab вне опубликованного снимка базы", "документы, недоступные вам", "другие системы банка"],
   statuses: ["approved"],
   generation: "g2",

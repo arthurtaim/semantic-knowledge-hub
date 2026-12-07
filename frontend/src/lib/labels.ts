@@ -57,12 +57,18 @@ export const TYPE_LABEL: Record<DocType, string> = {
 
 export const STATUS_ORDER: DocStatus[] = ["approved", "in_review", "draft", "deprecated"];
 
+/** The ONE mapping of document statuses to words (M13.1 R3, DEF-M13-007); the API keeps the machine values. */
 export const STATUS_LABEL: Record<DocStatus, string> = {
-  draft: "Черновик",
-  in_review: "На ревью",
   approved: "Утверждён",
-  deprecated: "Устарел",
+  draft: "Черновик",
+  in_review: "На рассмотрении",
+  deprecated: "Устаревший",
 };
+
+/** A status the reader sees: a known one in words, anything else as «Статус неизвестен» — never the raw value. */
+export function docStatusLabel(status: string | null | undefined): string {
+  return (status && STATUS_LABEL[status as DocStatus]) || "Статус неизвестен";
+}
 
 export const SOURCE_LABEL: Record<CitationSourceType, string> = {
   local: "Локальный workspace",

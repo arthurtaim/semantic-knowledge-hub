@@ -189,9 +189,10 @@ export function filterParts(fact: SystemFact): string[] {
 
 /** Why a document needs attention (`catalog_query` with `needs_attention`; the documents tree's rule). */
 export const ATTENTION_REASON_LABEL: Record<string, string> = {
-  in_review: "на ревью",
-  draft: "черновик",
-  deprecated: "устарел",
+  // the document statuses in the same words as STATUS_LABEL (M13.1 R3)
+  in_review: STATUS_LABEL.in_review.toLocaleLowerCase("ru"),
+  draft: STATUS_LABEL.draft.toLocaleLowerCase("ru"),
+  deprecated: STATUS_LABEL.deprecated.toLocaleLowerCase("ru"),
   review_stale: "проверка устарела",
   never_reviewed: "не проверялся",
   owner_missing: "без владельца",

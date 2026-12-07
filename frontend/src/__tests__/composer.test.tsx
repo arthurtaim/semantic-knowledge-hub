@@ -260,7 +260,7 @@ describe("Composer: documents («Документ» and «@»)", () => {
     expect(rows[0]).toHaveTextContent("ARIS → Catalog: маппинг полей (демо)");
     expect(rows[0]).toHaveTextContent("DEMO-INT-002, раздел «Входные данные (Inputs)»");
     expect(rows[0]).toHaveTextContent("Утверждён");
-    expect(rows[1]).toHaveTextContent("На ревью");
+    expect(rows[1]).toHaveTextContent("На рассмотрении");
     expect(calls.map((c) => c.url)).toContain(`/api/search?q=${encodeURIComponent("маппинг")}&limit=8`);
     await userEvent.keyboard("{Enter}");
     expect(field).toHaveValue("Сравни с ");

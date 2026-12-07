@@ -49,6 +49,7 @@ from app.domain.models import (
 from app.domain.provenance import apply_provenance
 from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 from app.domain.skills import DEFAULT_SKILL
+from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING, status_label
 from app.domain.text import QueryTerm, reportable_terms, term_matches_text, tokenize
 from app.services.assistant_tools import ToolContext
 from app.services.attachments import Unit, format_locator
@@ -1267,7 +1268,7 @@ class AssistantService:
             answer = result.answer if trusted_text else insufficient_text
             answer = _FACT_RE.sub("", _MARKER_RE.sub("", answer))
         if excluded and confidence != "supported" and not facts and not general_knowledge:
-            titles = ", ".join(f"{e.document_id} ({e.status.value})" for e in excluded)
+            titles = ", ".join(f"{e.document_id} ({status_label(e.status, lower=True)})" for e in excluded)
             answer += f"\n\nИсключены из доказательной базы по статусу: {titles}."
         if general_knowledge and confidence != "insufficient_evidence":
             warnings.append(GENERAL_WARNING)
@@ -1280,9 +1281,9 @@ class AssistantService:
         # Provenance (synthetic or not) is metadata of the validated evidence: `_record` summarizes it
         # (app/domain/provenance.py) — no fixed «only demo» warning on every answer.
         if any(c.status in (DocStatus.draft, DocStatus.in_review) for c in citations):
-            warnings.append("Среди цитируемых источников есть неутверждённые документы (draft / in_review).")
+            warnings.append(DRAFT_SOURCES_WARNING)
         if any(c.status == DocStatus.deprecated for c in citations):
-            warnings.append("Среди цитируемых источников есть устаревшие документы (deprecated).")
+            warnings.append(DEPRECATED_SOURCES_WARNING)
         unconfirmed = sorted(
             {
                 c.title
