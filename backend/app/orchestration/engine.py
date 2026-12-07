@@ -385,9 +385,12 @@ class WorkflowOrchestrator:
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
         # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model
-        apply_focus(
-            result, question_focus(plan.request.question, snapshot, (d.id for d in plan.documents)), snapshot
+        # (a skill whose own first step is graph_analysis — explain_graph — is about links whatever the wording)
+        about_links = skill.default_plan[0].task == "graph_analysis"
+        focus = question_focus(
+            plan.request.question, snapshot, (d.id for d in plan.documents), links=about_links
         )
+        apply_focus(result, focus, snapshot)
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
             verified.items

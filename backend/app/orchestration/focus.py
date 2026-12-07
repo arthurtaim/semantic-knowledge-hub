@@ -8,8 +8,9 @@ no score threshold tuned on the gold cases — and only LEAVES QUOTES OUT; it ne
 a link, and never adds anything.
 
 A quote stays when
-1. a conclusion uses it: a conflict (real, possible or insufficient — both sides stay), a gap about the question, a
-   graph link, an outline section, or the premise of a server inference;
+1. a conclusion about the question uses it: a conflict about the question (real, possible or insufficient — both sides
+   stay), a gap about the question, a graph link when the question is about links, an outline section, or the premise
+   of a server inference;
 2. it is directly about the question:
    - the question asks a typed predicate the server reads (today: frequency) — the quote states that predicate
      (a typed claim, negated or conditional included — the marks stay) or names it, about the question's subject when
@@ -23,7 +24,15 @@ A quote stays when
    (best ranked) quote of that document keeps it represented.
 A quote that only lists ids is never «directly about the question» (a link shows a reference better).
 Gaps found from a generic word on a document the question does not name, whose quotes are all left out, are left out
-too. Claims follow their quotes. The count of quotes left out is reported (`WorkflowResult.unfocused_evidence`).
+too. The same holds for what a model plan adds next to the question (R4 live run):
+- links are the answer of a question about links — the skill is about links (its first step is graph_analysis) or the
+  question asks about them («связаны», «ссылается», «зависит», «граф», depends, links …); otherwise a link stays only
+  when its quote is directly about the question («See also: SYN-DEC-001 and SYN-MAP-001» proves a reference, nothing
+  about a rename);
+- a conflict is about the question when one of its quotes is, a document of it is named or chosen, its subject is a
+  name of the question, or it compares the asked predicate of the question's subject. A conflict that is not is left
+  out WHOLE — both sides and its gap together, never one side (principle 5 holds for every conflict that is shown).
+Claims follow their quotes. The count of quotes left out is reported (`WorkflowResult.unfocused_evidence`).
 """
 
 from __future__ import annotations
@@ -34,7 +43,7 @@ from dataclasses import dataclass
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.text import stem, tokenize
-from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, ConflictItem, EvidenceItem, LinkInfo, WorkflowResult
 from app.orchestration.claims import claims_of
 from app.orchestration.specialists.research import DOC_ID_RE, FREQUENCY_CUES, question_terms
 
@@ -44,7 +53,21 @@ _NAME_STOP = frozenset({"id", "ids"})
 # what is left of a reference list once its ids are gone: «См.», «и», «and», punctuation
 _REFERENCE_WORDS = frozenset({"см", "и", "and", "also", "see", "также", "ссылки"})
 PREDICATE_CUES: dict[str, frozenset[str]] = {"frequency": FREQUENCY_CUES}
-# gaps derived from a conflict carry both sides of it — they are never left out
+# a question about links: stems that start so («связаны», «ссылается», «зависит», «граф», depends_on, links, references)
+_LINK_CUE_PREFIXES = (
+    "связ",
+    "ссыл",
+    "завис",
+    "граф",
+    "упомина",
+    "link",
+    "refer",
+    "depend",
+    "relat",
+    "backlink",
+)
+_LINK_CUE_STEMS = frozenset({"пут"})  # «путь между документами»
+# gaps derived from a conflict carry both sides of it — they stay exactly when their conflict stays
 _CONFLICT_GAPS = frozenset({"conflicting", "ambiguous"})
 
 
@@ -54,6 +77,7 @@ class QuestionFocus:
     topics: frozenset[str]  # stems of the question's other content words
     predicates: frozenset[str]  # typed predicates the question asks about
     named: frozenset[str]  # ids (casefolded) of documents the question names or the reader chose
+    links: bool = False  # the question (or the skill) is about links: a link is a conclusion of the answer
 
 
 def _is_name(token: str) -> bool:
@@ -62,7 +86,14 @@ def _is_name(token: str) -> bool:
     return any(ch in "-_" or ch.isdigit() for ch in token) or (len(token) >= 2 and token.isupper())
 
 
-def question_focus(question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[str] = ()) -> QuestionFocus:
+def _asks_links(topics: frozenset[str]) -> bool:
+    return any(t in _LINK_CUE_STEMS or t.startswith(_LINK_CUE_PREFIXES) for t in topics)
+
+
+def question_focus(
+    question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[str] = (), *, links: bool = False
+) -> QuestionFocus:
+    """`links`: the skill itself is about links (explain_graph) — its links are the answer whatever the wording."""
     names = tuple(dict.fromkeys(m.group(0) for m in _NAME_RE.finditer(question) if _is_name(m.group(0))))
     rest = question
     for name in names:
@@ -71,7 +102,13 @@ def question_focus(question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[
     predicates = frozenset(p for p, cues in PREDICATE_CUES.items() if topics & cues)
     named = {d.casefold() for d in DOC_ID_RE.findall(question) if snapshot.get(d) is not None}
     named |= {d.casefold() for d in chosen}
-    return QuestionFocus(names=names, topics=topics, predicates=predicates, named=frozenset(named))
+    return QuestionFocus(
+        names=names,
+        topics=topics,
+        predicates=predicates,
+        named=frozenset(named),
+        links=links or _asks_links(topics),
+    )
 
 
 def reference_only(quote: str) -> bool:
@@ -153,17 +190,33 @@ class _Selector:
     def _named(self, e: EvidenceItem) -> bool:
         return (e.document_id or "").casefold() in self.focus.named
 
+    def conflict_about(self, conflict: ConflictItem, relevant: set[str]) -> bool:
+        """A conflict the answer shows: one of its quotes is about the question, a document of it is named, its
+        subject is a name of the question, or it compares the asked predicate of the question's subject."""
+        if any(i in relevant for i in conflict.evidence_ids):
+            return True
+        docs = {(e.document_id or "").casefold() for e in self.quotes if e.id in conflict.evidence_ids}
+        if docs & self.focus.named:
+            return True
+        subject = conflict.subject.casefold()
+        if subject in {n.casefold() for n in self.focus.names}:
+            return True
+        return conflict.predicate in self.focus.predicates and (not self.subjects or subject in self.subjects)
+
+    def link_about(self, link: LinkInfo, relevant: set[str]) -> bool:
+        return self.focus.links or (link.evidence_id is not None and link.evidence_id in relevant)
+
 
 def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: KnowledgeSnapshot) -> int:
     """Leaves out the quotes that support no conclusion about the question; returns how many."""
     selector = _Selector(result, focus, snapshot)
-    if not selector.quotes:
-        return 0
     relevant = {e.id for e in selector.quotes if selector.relevant(e)}
     keep: set[str] = set(relevant)
-    for conflict in result.conflicts:
-        keep |= set(conflict.evidence_ids)
-    for link in result.links:
+    conflicts = [c for c in result.conflicts if selector.conflict_about(c, relevant)]
+    sides = {i for c in conflicts for i in c.evidence_ids}
+    keep |= sides  # both sides of every conflict that is shown
+    links = [link for link in result.links if selector.link_about(link, relevant)]
+    for link in links:
         if link.evidence_id:
             keep.add(link.evidence_id)
     if result.outline is not None:
@@ -175,7 +228,7 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
     gaps = []
     for gap in result.gaps:
         on_topic = (
-            gap.category in _CONFLICT_GAPS
+            (gap.category in _CONFLICT_GAPS and any(i in sides for i in gap.evidence_ids))
             or not gap.evidence_ids
             or (gap.document_id or "").casefold() in focus.named
             or any(i in relevant for i in gap.evidence_ids)
@@ -189,6 +242,8 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
             keep.add(e.id)
             represented.add(e.document_id)
     result.gaps = gaps
+    result.conflicts = conflicts
+    result.links = links
     left_out = {e.id for e in selector.quotes if e.id not in keep}
     if left_out:
         result.evidence = [e for e in result.evidence if e.id not in left_out]

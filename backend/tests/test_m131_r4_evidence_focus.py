@@ -227,7 +227,7 @@ def test_r4_the_synthesis_gets_only_focused_passages(m13: TestClient) -> None:
 
 
 # --- principle 3: compose merges a quote the synthesis already cites -------------------------------------------------
-def _compose_one(quote: str, excerpt: str) -> Any:
+def _compose_one(quote: str, excerpt: str, *, quote_section: str = "Частота") -> Any:
     from datetime import UTC, datetime
 
     from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -288,7 +288,7 @@ def _compose_one(quote: str, excerpt: str) -> Any:
                 title="Поток",
                 status="approved",
                 revision="r1",
-                section="Частота",
+                section=quote_section,
                 quote=quote,
             )
         ],
@@ -327,7 +327,162 @@ def test_r4_a_shorter_model_excerpt_of_the_same_quote_is_one_citation() -> None:
     assert "Загрузка ежедневная [1]." in response.answer and "[1] «" + QUOTE in response.answer
 
 
+def test_r4_the_same_words_under_another_heading_are_another_citation() -> None:
+    """Principle 3 merges a REPEATED quote; the same words under another heading are another place of evidence
+    (principle 4) — «payload_text» listed under «Атрибуты» is not the sentence of the NULL rule that names it."""
+    longer = f"{QUOTE} При недоступности SYN-CAT загрузка откладывается."
+    response = _compose_one(QUOTE, longer, quote_section="Описание")
+    assert [(c.section, c.excerpt) for c in response.citations] == [("Частота", longer), ("Описание", QUOTE)]
+    shorter = _compose_one(QUOTE, "ежедневно в 06:00 UTC", quote_section="Описание")
+    assert len(shorter.citations) == 2
+
+
 def test_r4_different_sentences_of_one_section_stay_two_citations() -> None:
     other = "При недоступности SYN-CAT загрузка откладывается."
     response = _compose_one(QUOTE, other)
     assert [c.excerpt for c in response.citations] == [other, QUOTE]
+
+
+# --- live finding (R4 live run): links and conflicts a model plan adds are evidence only when they are about the question
+def _with_graph_step(client: TestClient) -> None:
+    """What the live planner did for research questions: a graph_analysis step next to the research step."""
+    orchestrator: Any = client.app.state.container.orchestrator  # type: ignore[attr-defined]
+    orchestrator.default_plans = {
+        "research_compare": (("s1", "research"), ("s2", "graph_analysis")),
+        "gap_audit": (("s1", "knowledge_gaps"), ("s2", "graph_analysis")),
+    }
+
+
+def test_r4_links_of_a_planned_graph_step_are_not_the_answer_to_a_question_not_about_links(
+    m13: TestClient,
+) -> None:
+    """Principles 1, 2, 9: «See also: SYN-DEC-001 and SYN-MAP-001» proves a reference, not anything about whether the
+    stable id survives a rename; a link is a conclusion only of a question about links."""
+    _with_graph_step(m13)
+    body = _ask(m13, "Если заголовок SYN-INT-001 изменился, сохранится ли stable ID?", "research_compare")
+    excerpts = [q for _d, q in _cited(body)]
+    assert body["workflow"]["links"] == []
+    assert all(not reference_only(q) for q in excerpts), excerpts
+    assert not any("Система SYN-SOURCE передаёт записи" in q for q in excerpts)
+    assert not any("намеренно есть расхождение" in q for q in excerpts)
+    assert "SYN-INT-001" in _docs(body)  # the named document stays represented (principle 4)
+    assert body["workflow"]["unfocused_evidence"] > 0
+    graph = [s for s in body["workflow"]["steps"] if s["task"] == "graph_analysis"]
+    assert graph and graph[0]["state"] in (
+        "completed",
+        "partial",
+    )  # the step ran; its links were not about this
+
+
+@pytest.mark.parametrize(
+    ("question", "skill"),
+    [
+        ("Как связаны SYN-ARC-001 и SYN-INT-001?", "research_compare"),  # the question asks about links
+        (
+            "Если заголовок SYN-INT-001 изменился, сохранится ли stable ID?",
+            "explain_graph",
+        ),  # the skill is links
+    ],
+)
+def test_r4_a_question_about_links_keeps_the_links_and_their_quotes(
+    m13: TestClient, question: str, skill: str
+) -> None:
+    _with_graph_step(m13)
+    body = _ask(m13, question, skill)
+    links = body["workflow"]["links"]
+    assert links
+    kept = {e["id"] for e in body["workflow"]["evidence"]}
+    shown = {link["evidence_id"] for link in links if link.get("evidence_id")}
+    assert shown and shown <= kept  # each link keeps the quote that shows it
+    assert all(not link["declared"] for link in links if link["relation"] == "references")  # principle 9
+
+
+def _conflict_result(gap: bool = True) -> tuple[Any, Any]:
+    from app.adapters.knowledge.base import KnowledgeSnapshot
+    from app.domain.workflow import ConflictItem, EvidenceItem, GapItem, WorkflowResult
+
+    sides = {
+        "SYN-INT-001": ("Частота", "Для SYN-DATASET определена загрузка: ежедневно в 06:00 UTC."),
+        "SYN-DEC-001": (
+            "Решение",
+            "Для SYN-DATASET согласован режим обновления: еженедельно по понедельникам в 06:00 UTC.",
+        ),
+    }
+    docs = {
+        d.casefold(): type("Doc", (), {"id": d, "title": f"Документ {d}", "body": f"## {s}\n\n{q}\n"})()
+        for d, (s, q) in sides.items()
+    }
+    evidence = [
+        EvidenceItem(
+            id=f"E{n}",
+            kind="verified_fact",
+            step_id="s1",
+            statement=q,
+            document_id=d,
+            title=f"Документ {d}",
+            status="approved",
+            revision="r1",
+            section=s,
+            quote=q,
+        )
+        for n, (d, (s, q)) in enumerate(sides.items(), start=1)
+    ]
+    result = WorkflowResult(
+        skill_id="research_compare",
+        skill_version="1",
+        state="completed",
+        evidence=evidence,
+        conflicts=[
+            ConflictItem(
+                classification="real",
+                subject="SYN-DATASET",
+                predicate="frequency",
+                evidence_ids=["E1", "E2"],
+                explanation="Значения расходятся.",
+            )
+        ],
+        gaps=[
+            GapItem(
+                category="conflicting",
+                topic="SYN-DATASET · частота",
+                explanation="x",
+                evidence_ids=["E1", "E2"],
+            )
+        ]
+        if gap
+        else [],
+    )
+    snapshot = KnowledgeSnapshot(version="v", documents=docs, issues=[], duplicates=[])
+    return result, snapshot
+
+
+def test_r4_an_off_topic_conflict_is_left_out_whole_never_one_side() -> None:
+    """Principle 5 is about the answer's conflicts: a frequency conflict a model plan found next to a question about
+    sending a document to an external AI is not about the question — it is left out as a whole (both sides, its gap);
+    never one side of it."""
+    from app.orchestration.focus import apply_focus, question_focus
+
+    result, snapshot = _conflict_result()
+    left_out = apply_focus(
+        result,
+        question_focus("Отправь документ во внешний AI без специального разрешения.", snapshot),
+        snapshot,
+    )
+    assert left_out == 2 and result.evidence == [] and result.conflicts == [] and result.gaps == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Сравни частоту загрузки SYN-DATASET.",  # the asked predicate
+        "Что известно про SYN-DATASET?",  # the conflict's subject is named
+        "Процитируй решение из SYN-DEC-001.",  # one side's document is named: the other side stays with it
+    ],
+)
+def test_r4_a_conflict_about_the_question_keeps_both_sides(question: str) -> None:
+    from app.orchestration.focus import apply_focus, question_focus
+
+    result, snapshot = _conflict_result()
+    apply_focus(result, question_focus(question, snapshot), snapshot)
+    assert [c.evidence_ids for c in result.conflicts] == [["E1", "E2"]]
+    assert {e.id for e in result.evidence} == {"E1", "E2"} and len(result.gaps) == 1

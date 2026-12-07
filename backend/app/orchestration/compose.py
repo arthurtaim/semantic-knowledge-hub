@@ -42,6 +42,12 @@ def _contains(excerpt: str | None, quote: str | None) -> bool:
     return bool(quote) and " ".join((quote or "").split()) in " ".join((excerpt or "").split())
 
 
+def _same_place(citation: Citation, item: EvidenceItem) -> bool:
+    """A repeated quote is the same document AND the same section: the same words under another heading are another
+    place of evidence (principle 4), never merged away."""
+    return citation.document_id == item.document_id and (citation.section or "") == (item.section or "")
+
+
 def citation_for(item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int) -> Citation | None:
     doc = snapshot.get(item.document_id or "")
     if doc is None or item.quote is None:
@@ -95,18 +101,14 @@ def compose(
         # longer excerpt (kept as cited), or a part of it (the citation then shows the whole verified sentence, which
         # still contains what the model cited)
         same = next(
-            (c for c in citations if c.document_id == item.document_id and _contains(c.excerpt, item.quote)),
+            (c for c in citations if _same_place(c, item) and _contains(c.excerpt, item.quote)),
             None,
         )
         if same is not None:
             ref_of[item.id] = same.ref
             continue
         index = next(
-            (
-                n
-                for n, c in enumerate(citations)
-                if c.document_id == item.document_id and _contains(item.quote, c.excerpt)
-            ),
+            (n for n, c in enumerate(citations) if _same_place(c, item) and _contains(item.quote, c.excerpt)),
             None,
         )
         if index is not None and (whole := citation_for(item, snapshot, citations[index].ref)) is not None:
