@@ -398,7 +398,8 @@ class WorkflowOrchestrator:
             and not result.gaps
             and not result.links
             and result.outline is None
-            and result.state in ("completed", "completed_partial")
+            and result.state
+            == "completed"  # a step cut by the budget / deadline stays «partial»: that is the reason
         ):
             result.state = (
                 "insufficient_evidence"  # verified sentences, none about the question: said, not padded
@@ -406,6 +407,9 @@ class WorkflowOrchestrator:
 
         synthesis: AskResponse | None = None
         notes: list[str] = [unchecked_note] if unchecked_note else []
+        # what a cut step tells the reader («the draft did not make it in time: ask again») reaches the answer, not only
+        # the trace (M13.1, live GOLD-022)
+        notes += [n for s in steps if s.id in outputs and outputs[s.id].partial for n in outputs[s.id].notes]
         if focused and result.state not in ("budget_exhausted", "stale_snapshot"):
             synthesis_started = self._clock()
             synthesis, note = await self._synthesize(user, plan, focused, snapshot, budget)
@@ -488,7 +492,9 @@ class WorkflowOrchestrator:
         if "failed" in states and not verified.items:
             return "tool_error"
         if not verified.items and not any(o.gaps or o.outline for o in outputs.values()):
-            return "insufficient_evidence"
+            # M13.1: a step cut by the budget or the deadline (the draft did not make it in time) — the reason is the
+            # cut, said as such, not «no sources»
+            return "completed_partial" if states & {"partial", "cancelled"} else "insufficient_evidence"
         if states - {"completed"}:
             return "completed_partial"
         return "completed"

@@ -486,3 +486,30 @@ def test_r4_a_conflict_about_the_question_keeps_both_sides(question: str) -> Non
     apply_focus(result, question_focus(question, snapshot), snapshot)
     assert [c.evidence_ids for c in result.conflicts] == [["E1", "E2"]]
     assert {e.id for e in result.evidence} == {"E1", "E2"} and len(result.gaps) == 1
+
+
+def test_r4_a_draft_cut_by_the_deadline_is_partial_not_insufficient_evidence(
+    client_factory: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    """Live GOLD-022 (R4 re-run): the draft model call ran out of the process time. The honest state is «partial —
+    the draft did not make it in time, ask again», not «insufficient evidence»: that note reached only the trace, and
+    the answer said «nothing found» (pre-existing since M13 — reproduced on c55bbe3, before R4)."""
+    import asyncio
+
+    kb = tmp_path / "m13-kb-deadline"
+    shutil.copytree(CORPUS, kb)
+    client = client_factory(
+        local_knowledge_dir=kb, m13_orchestration_enabled=True, m13_orchestration_wall_seconds=2.0
+    )
+    workflows: Any = client.app.state.container.orchestrator._services["workflows"]  # type: ignore[attr-defined]
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(5)  # the model call of the draft outlives the process deadline
+
+    workflows.propose = slow
+    body = _ask(client, "Подготовь черновик, не утверждай его.", "coauthor_outline")
+    assert body["proposal"] is None
+    assert body["workflow"]["state"] == "completed_partial", body["workflow"]["state"]
+    assert any("не успел подготовиться" in w and "Повторите запрос" in w for w in body["warnings"]), body[
+        "warnings"
+    ]
