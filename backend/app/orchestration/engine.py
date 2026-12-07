@@ -97,6 +97,25 @@ class WorkflowOrchestrator:
     def provider(self) -> Any:
         return self._assistant.provider
 
+    def now(self) -> float:
+        """The orchestrator's monotonic clock: a workflow's deadline starts at this value (M13.1 R2)."""
+        return self._clock()
+
+    async def timed_snapshot(self, user: UserContext, started: float) -> KnowledgeSnapshot:
+        """The reader's snapshot of a workflow, taken inside its wall budget: a repository that does not answer
+        before the deadline ends the request (504) instead of starting a workflow with no time left."""
+        left = self.limits.wall_seconds - (self._clock() - started)
+        try:
+            async with asyncio.timeout(max(left, 0.001)):
+                return await self._knowledge.snapshot(user)
+        except TimeoutError:
+            logger.warning(
+                "workflow snapshot did not answer within the budget (%.1f s)", self.limits.wall_seconds
+            )
+            raise ApiError(
+                504, "workflow_timeout", "База знаний не ответила за время процесса. Повторите запрос позже."
+            ) from None
+
     def budget_contract(self) -> dict[str, float]:
         """The effective ceilings of every M13 workflow (stricter-of, ADR §2.2) as published in a skill descriptor."""
         return {
@@ -223,7 +242,7 @@ class WorkflowOrchestrator:
     async def run_stream(self, user: UserContext, plan: AskPlan) -> AsyncGenerator[dict[str, Any], None]:
         """The workflow as stream events. A cancel (the reader pressed «Остановить» or left) is logged with codes and
         counts only — never the question — and propagates: nothing is saved."""
-        budget = Budget(self.limits, self._clock)
+        budget = Budget(self.limits, self._clock, started_at=plan.started)
         operation_id = f"wf-{uuid.uuid4().hex[:12]}"
         stream = self._run(user, plan, budget, operation_id)
         try:
@@ -325,9 +344,24 @@ class WorkflowOrchestrator:
                 info.state, info.note = "cancelled", info.note or "Бюджет времени исчерпан."
 
         validate_started = self._clock()
-        current = await self._knowledge.snapshot(user)
         ordered = [(s.id, c) for s in steps if s.id in outputs for c in outputs[s.id].candidates]
-        verified = verify(ordered, snapshot, current, allowed)
+        current: KnowledgeSnapshot | None = None
+        try:  # the re-check uses the reserve up to the deadline itself, never beyond it
+            async with asyncio.timeout(max(budget.hard_remaining(), 0.001)):
+                current = await self._knowledge.snapshot(user)
+        except TimeoutError:
+            logger.warning(
+                "workflow re-check snapshot did not answer before the deadline op=%s", operation_id
+            )
+        if current is None:  # nothing could be re-checked: no quote is presented as verified
+            verified = Verified(dropped=len(ordered))
+            state = "budget_exhausted"
+            unchecked_note = (
+                "Источники не успели пройти повторную проверку до конца времени процесса: цитаты не показаны."
+            )
+        else:
+            verified = verify(ordered, snapshot, current, allowed)
+            unchecked_note = None
         yield {
             "type": "evidence_checked",
             "kept": len(verified.items),
@@ -349,7 +383,7 @@ class WorkflowOrchestrator:
             self._conflict_gaps(result)
 
         synthesis: AskResponse | None = None
-        notes: list[str] = []
+        notes: list[str] = [unchecked_note] if unchecked_note else []
         if verified.items and result.state not in ("budget_exhausted", "stale_snapshot"):
             synthesis_started = self._clock()
             synthesis, note = await self._synthesize(user, plan, verified.items, snapshot, budget)
