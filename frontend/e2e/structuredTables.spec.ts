@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { shotsDir } from "./shots";
 
 /*
  * M12-G4 structured tables (docs/ADR_M12_STRUCTURED_TABLES.md) end to end.
@@ -14,7 +15,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 const GITLAB = "http://127.0.0.1:8929";
 const CONFLUENCE = "http://127.0.0.1:8931";
 const HEADERS = { "X-SKH-Client": "e2e" };
-const SHOTS = "../reports/m12/g4-tables/screenshots";
+const SHOTS = shotsDir("../reports/m12/g4-tables/screenshots");
 
 const GFM = [
   "| Сводка | выгрузки |",

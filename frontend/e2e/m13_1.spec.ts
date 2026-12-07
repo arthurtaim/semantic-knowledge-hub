@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { shotsDir } from "./shots";
 
 /*
  * M13.1 R6.4: what the M13-A6 browser run (e2e/m13.spec.ts) left uncovered, on the same offline stack (E2E_M13=1,
@@ -18,7 +19,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const HEADERS = { "X-SKH-Client": "e2e" };
 const STREAM = /\/api\/assistant\/ask\/stream/;
-const SHOTS = "test-results/m13-1";
+const SHOTS = shotsDir("test-results/m13-1");
 const COMPARE = "Какая частота обновления SYN-DATASET указана в разных документах?";
 const BUSY = {
   type: "error",

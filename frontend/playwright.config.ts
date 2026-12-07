@@ -17,6 +17,9 @@ import { defineConfig, devices } from "@playwright/test";
  *   backend talks to the SCRIPTED MODEL double (backend/tests/support/scripted_model.py, docs/AI_NATIVE_TOOLS.md
  *   «Scripted model»). The double stands in for a model that chooses tools; it is not evidence about a real model.
  *   Without the variable these specs are not selected at all, so the ordinary suites stay as they are.
+ * - "desktop" / "mobile" with E2E_OFFLINE_STACK=1 (M13.1 R6.4): instead of a manually started stand on :5173, a stack
+ *   started here with the `make up` defaults (e2e/offline-stack.sh: mock AI, M13 flag off) on :8015 and Vite on :5179.
+ *   E2E_SHOTS_DIR moves the screenshots of the report specs to a separate folder (e2e/shots.ts).
  * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts and e2e/m13_1.spec.ts (M13.1 R6.4) against
  *   a stack started here — an offline backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus
  *   (e2e/m13-stack.sh, mock AI) on :8014 and a Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
@@ -28,6 +31,7 @@ const withGitLabStack = !process.env.E2E_SKIP_GITLAB_STACK;
 const withTrackerStack = Boolean(process.env.E2E_TRACKER);
 const TRACKER_SPEC = /tracker\.spec\.ts$/;
 const withM13Stack = Boolean(process.env.E2E_M13);
+const withOfflineStack = Boolean(process.env.E2E_OFFLINE_STACK);
 const M13_SPEC = /m13(_1)?\.spec\.ts$/;
 const scriptedUrl = process.env.E2E_SCRIPTED_URL;
 const SCRIPTED_SPECS =
@@ -40,10 +44,27 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
+    baseURL: process.env.E2E_BASE_URL ?? (withOfflineStack ? "http://127.0.0.1:5179" : "http://127.0.0.1:5173"),
     trace: "retain-on-failure",
   },
   webServer: [
+    ...(withOfflineStack
+      ? [
+          {
+            command: "sh e2e/offline-stack.sh",
+            url: "http://127.0.0.1:8015/api/health",
+            reuseExistingServer: false,
+            timeout: 90_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8015", FRONTEND_PORT: "5179" },
+            url: "http://127.0.0.1:5179",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     ...(withM13Stack
       ? [
           {
