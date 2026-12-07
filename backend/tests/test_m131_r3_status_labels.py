@@ -67,7 +67,9 @@ def test_r3_labels_cover_every_document_status() -> None:
 )
 @pytest.mark.parametrize("skill", ["research_compare", "gap_audit", "explain_graph", "coauthor_outline"])
 def test_r3_m13_answers_show_no_raw_status(m13: TestClient, skill: str, extra: dict[str, Any]) -> None:
-    response = m13.post("/api/assistant/ask", json={"question": FREQUENCY, "skill_id": skill, **extra}, headers=H)
+    response = m13.post(
+        "/api/assistant/ask", json={"question": FREQUENCY, "skill_id": skill, **extra}, headers=H
+    )
     assert response.status_code == 200, response.text
     body = response.json()
     leaked = [t for t in _visible_text(body) if RAW.search(t)]

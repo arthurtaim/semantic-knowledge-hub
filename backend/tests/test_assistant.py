@@ -72,7 +72,8 @@ def test_aris_flow_is_not_invented(client: TestClient) -> None:
     answer = ask(client, "Какие данные ARIS передаёт в семантический слой?")
     assert answer["confidence"] == "insufficient_evidence"
     assert [e["document_id"] for e in answer["excluded_sources"]] == ["SEM-INT-ARIS-001"]
-    assert "SEM-INT-ARIS-001 (черновик)" in answer["answer"]  # M13.1 R3: the status in words, not the raw value
+    # M13.1 R3: the status in words, not the raw value
+    assert "SEM-INT-ARIS-001 (черновик)" in answer["answer"]
 
     with_drafts = ask(client, "Какие данные ARIS передаёт в семантический слой?", include_drafts=True)
     assert with_drafts["confidence"] in ("partial", "insufficient_evidence")
