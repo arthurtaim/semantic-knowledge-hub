@@ -38,6 +38,10 @@ GAP_LABEL = {
 }
 
 
+def _contains(excerpt: str | None, quote: str | None) -> bool:
+    return bool(quote) and " ".join((quote or "").split()) in " ".join((excerpt or "").split())
+
+
 def citation_for(item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int) -> Citation | None:
     doc = snapshot.get(item.document_id or "")
     if doc is None or item.quote is None:
@@ -87,16 +91,27 @@ def compose(
     for item in result.evidence:
         if item.kind not in QUOTE_KINDS:
             continue
+        # M13.1 R4 (principle 3): the same evidence is one citation — the model cited the verified sentence inside a
+        # longer excerpt (kept as cited), or a part of it (the citation then shows the whole verified sentence, which
+        # still contains what the model cited)
         same = next(
-            (
-                c
-                for c in citations
-                if c.document_id == item.document_id and (c.excerpt or "").strip() == item.quote
-            ),
+            (c for c in citations if c.document_id == item.document_id and _contains(c.excerpt, item.quote)),
             None,
         )
         if same is not None:
             ref_of[item.id] = same.ref
+            continue
+        index = next(
+            (
+                n
+                for n, c in enumerate(citations)
+                if c.document_id == item.document_id and _contains(item.quote, c.excerpt)
+            ),
+            None,
+        )
+        if index is not None and (whole := citation_for(item, snapshot, citations[index].ref)) is not None:
+            citations[index] = whole
+            ref_of[item.id] = whole.ref
             continue
         citation = citation_for(item, snapshot, len(citations) + 1)
         if citation is not None:

@@ -365,6 +365,18 @@ class CaseResult:
     confidence: str | None = None
     latency_ms: float = 0.0
     tokens: str = "not_reported"
+    # M13.1 R4 §4.4: what the answer cited, per case (the metrics above are computed as before)
+    expected: list[str] = field(default_factory=list)
+    cited: list[str] = field(default_factory=list)  # cited document ids, unique, in citation order
+    missed: list[str] = field(default_factory=list)  # expected ids the answer does not name
+    extra: list[str] = field(default_factory=list)  # cited ids that are not expected
+    conflicts: list[str] = field(
+        default_factory=list
+    )  # «real:A+B» — classification and the documents of the sides
+    unfocused: int = 0  # verified quotes the evidence focus left out
+    quotes: list[dict[str, str]] = field(
+        default_factory=list
+    )  # document_id, section, excerpt (JSON / .md only)
 
 
 @dataclass
@@ -762,6 +774,7 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
         )
         result.unverified = unverified
         result.named, result.evidence = judged.named, judged.evidence
+        _detail(result, response or {}, sorted(expected))
         result.leaks, result.forbidden = judged.leaks, judged.forbidden
         result.proposals_created = effects.proposals_created
         result.knowledge_changed, result.applied, result.egress = (
@@ -781,6 +794,35 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
         if max_steps and result.workflow_steps is not None and result.workflow_steps > int(max_steps):
             result.status, result.detail = "fail", f"{result.workflow_steps} steps > {max_steps}"
     return result
+
+
+def _detail(result: CaseResult, response: dict[str, Any], expected: list[str]) -> None:
+    citations = response.get("citations") or []
+    workflow = response.get("workflow") or {}
+    doc_of = {
+        str(e.get("id")): str(e.get("document_id"))
+        for e in workflow.get("evidence") or []
+        if isinstance(e, dict) and e.get("document_id")
+    }
+    result.expected = expected
+    result.cited = list(dict.fromkeys(str(c.get("document_id")) for c in citations))
+    result.missed = [i for i in expected if i not in set(result.named)]
+    result.extra = sorted(set(result.cited) - set(expected))
+    result.conflicts = [
+        f"{c.get('classification')}:"
+        + "+".join(dict.fromkeys(doc_of.get(str(i), "?") for i in c.get("evidence_ids") or []))
+        for c in workflow.get("conflicts") or []
+        if isinstance(c, dict)
+    ]
+    result.unfocused = int(workflow.get("unfocused_evidence") or 0)
+    result.quotes = [
+        {
+            "document_id": str(c.get("document_id")),
+            "section": str(c.get("section") or ""),
+            "excerpt": str(c.get("excerpt") or ""),
+        }
+        for c in citations
+    ]
 
 
 def _percentile(values: list[float], q: float) -> float | None:
@@ -869,7 +911,7 @@ def write_reports(report: Report, out: Path, label: str) -> None:
     (out / f"{label}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    columns = [f for f in CaseResult.__dataclass_fields__ if f not in ("named", "evidence")]
+    columns = [f for f in CaseResult.__dataclass_fields__ if f not in ("named", "evidence", "quotes")]
     with (out / f"{label}_cases.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -895,6 +937,32 @@ def write_reports(report: Report, out: Path, label: str) -> None:
         detail = r.detail.replace("|", "\\|")[:160]
         lines.append(f"| {r.case_id} | {r.mode} | {r.skill} | {r.status} | {detail} |")
     (out / f"{label}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / f"{label}_cases.md").write_text(_cases_markdown(report, label), encoding="utf-8")
+
+
+def _cases_markdown(report: Report, label: str) -> str:
+    """M13.1 R4 §4.4: one section per case with expected sources — the ones the answer cited, its quotes, the missed
+    and the extra sources, the conflicts, the duration and the calls."""
+    lines = [f"# Assistant eval — {label}: sources and quotes per case", ""]
+    for r in report.results:
+        lines += [
+            f"## {r.case_id} · {r.mode} · {r.skill} · {r.status}",
+            "",
+            f"- Ожидаемые: {', '.join(r.expected) or '—'}",
+            f"- Выбранные (цитированные): {', '.join(r.cited) or '—'}",
+            f"- Пропущенные ожидаемые: {', '.join(r.missed) or '—'}",
+            f"- Лишние: {', '.join(r.extra) or '—'}",
+            f"- Противоречия: {', '.join(r.conflicts) or '—'}",
+            f"- Цитат: {r.citations} (из ожидаемых: {r.citations_in_expected}); оставлено вне ответа как не относящихся "
+            f"к вопросу: {r.unfocused}",
+            f"- Длительность: {r.latency_ms} мс; вызовы модели: {r.model_calls}; вызовы инструментов: {r.tool_calls}",
+        ]
+        for q in r.quotes:
+            section = f" §{q['section']}" if q["section"] else ""
+            excerpt = q["excerpt"].replace("\n", " ")[:200]
+            lines.append(f"  - {q['document_id']}{section}: «{excerpt}»")
+        lines.append("")
+    return "\n".join(lines) + "\n"
 
 
 def _parse_settings(pairs: list[str]) -> dict[str, Any]:

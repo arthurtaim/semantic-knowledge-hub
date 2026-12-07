@@ -297,3 +297,28 @@ def test_harness_checks_quotes_against_the_documents_the_answer_was_given_from(
     )
     (result,) = report.results
     assert result.unverified == 0, result.detail
+
+
+def test_harness_reports_each_case_sources_quotes_and_conflicts(tmp_path: Path) -> None:
+    """M13.1 R4 §4.4: per case — the expected sources, the chosen ones, the quotes, the missed and the extra sources,
+    the conflicts found, the duration and the model / tool calls. The metrics themselves are unchanged."""
+    report = ae.run(
+        ae.RunConfig(
+            kb=M13 / "knowledge",
+            cases=M13 / "eval",
+            modes=("m13",),
+            provider="mock",
+            label="detail",
+            out=tmp_path,
+            only=("M13-GOLD-001",),
+        )
+    )
+    (result,) = report.results
+    assert result.expected == ["SYN-DEC-001", "SYN-INT-001"]
+    assert set(result.cited) >= {"SYN-DEC-001", "SYN-INT-001"}
+    assert result.missed == []
+    assert result.extra == sorted(set(result.cited) - set(result.expected))
+    assert any(q["document_id"] == "SYN-INT-001" and "ежедневно" in q["excerpt"] for q in result.quotes)
+    assert any(c.startswith("real:") and "SYN-INT-001" in c and "SYN-DEC-001" in c for c in result.conflicts)
+    detail = (tmp_path / "detail_cases.md").read_text(encoding="utf-8")
+    assert "M13-GOLD-001" in detail and "ежедневно" in detail and "Лишние" in detail

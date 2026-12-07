@@ -234,5 +234,8 @@ class WorkflowResult(BaseModel):
     dropped_evidence: int = (
         0  # candidate quotes the validator refused (not verbatim, hidden, ineligible, stale)
     )
+    # M13.1 R4: verified quotes left out as not supporting a conclusion about the question (orchestration/focus.py);
+    # not shown, not given to the model
+    unfocused_evidence: int = 0
     tool_calls: int = 0
     trace: WorkflowTrace | None = None

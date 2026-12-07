@@ -206,8 +206,10 @@ def test_m13_invented_quote_is_dropped(m13_client: TestClient) -> None:
                 Candidate(
                     "s1:x:1", "SYN-INT-001", "SYN-DATASET обновляется ежеминутно согласно регламенту банка."
                 ),
+                # M13.1 R4: the verbatim carrier is on the asked topic (the evidence focus leaves out a verified
+                # sentence that says nothing about the frequency asked)
                 Candidate(
-                    "s1:x:2", "SYN-INT-001", "Интеграция SYN-INT-001 передаёт объект SYN-DATASET в SYN-CAT."
+                    "s1:x:2", "SYN-INT-001", "Для SYN-DATASET определена загрузка: ежедневно в 06:00 UTC."
                 ),
             ]
         )
@@ -216,7 +218,7 @@ def test_m13_invented_quote_is_dropped(m13_client: TestClient) -> None:
     body = _ask(m13_client, "research_compare", "Как часто обновляется SYN-DATASET?")
     workflow = body["workflow"]
     quotes = [e["quote"] for e in _facts(workflow)]
-    assert quotes == ["Интеграция SYN-INT-001 передаёт объект SYN-DATASET в SYN-CAT."]
+    assert quotes == ["Для SYN-DATASET определена загрузка: ежедневно в 06:00 UTC."]
     assert workflow["dropped_evidence"] == 1
     assert "ежеминутно" not in body["answer"]
     assert all("ежеминутно" not in (c["excerpt"] or "") for c in body["citations"])

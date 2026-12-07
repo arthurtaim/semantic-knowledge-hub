@@ -383,6 +383,9 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
               {result.dropped_evidence > 0
                 ? ` Сервер отклонил ${result.dropped_evidence} ${pluralRu(result.dropped_evidence, "цитату", "цитаты", "цитат")}.`
                 : ""}
+              {result.unfocused_evidence
+                ? ` Не показано как не относящееся к вопросу: ${result.unfocused_evidence} ${pluralRu(result.unfocused_evidence, "цитата", "цитаты", "цитат")}.`
+                : ""}
             </p>
             <p>Токены: {trace.tokens === "not_reported" ? "провайдер не сообщает" : trace.tokens}.</p>
           </>

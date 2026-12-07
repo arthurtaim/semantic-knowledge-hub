@@ -22,6 +22,7 @@ from app.config import Settings
 from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
 from app.domain.status_labels import status_label
 from app.domain.workflow import (
+    QUOTE_KINDS,
     ClaimInfo,
     ConflictItem,
     EvidenceItem,
@@ -40,6 +41,7 @@ from app.domain.workflow import (
 from app.errors import ApiError
 from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import compose
+from app.orchestration.focus import apply_focus, question_focus
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
 from app.orchestration.skills import RuntimeSkill, runtime_skill
@@ -382,12 +384,28 @@ class WorkflowOrchestrator:
         self._compare(result, verified)
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
+        # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model
+        apply_focus(
+            result, question_focus(plan.request.question, snapshot, (d.id for d in plan.documents)), snapshot
+        )
+        focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
+        if (
+            verified.items
+            and not focused
+            and not result.gaps
+            and not result.links
+            and result.outline is None
+            and result.state in ("completed", "completed_partial")
+        ):
+            result.state = (
+                "insufficient_evidence"  # verified sentences, none about the question: said, not padded
+            )
 
         synthesis: AskResponse | None = None
         notes: list[str] = [unchecked_note] if unchecked_note else []
-        if verified.items and result.state not in ("budget_exhausted", "stale_snapshot"):
+        if focused and result.state not in ("budget_exhausted", "stale_snapshot"):
             synthesis_started = self._clock()
-            synthesis, note = await self._synthesize(user, plan, verified.items, snapshot, budget)
+            synthesis, note = await self._synthesize(user, plan, focused, snapshot, budget)
             if note:
                 notes.append(note)
             trace_steps.append(
@@ -440,7 +458,8 @@ class WorkflowOrchestrator:
         )
         response.proposal = self._proposal_ref(user, outputs)
         logger.info(
-            "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d ms=%d",
+            "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d "
+            "unfocused=%d ms=%d",
             skill.id,
             result.state,
             len(steps),
@@ -448,6 +467,7 @@ class WorkflowOrchestrator:
             budget.model_calls,
             len(verified.items),
             verified.dropped,
+            result.unfocused_evidence,
             budget.elapsed_ms(),
         )
         yield {"type": "workflow_completed", "state": result.state}
