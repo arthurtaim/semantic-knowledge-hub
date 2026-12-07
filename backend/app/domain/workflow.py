@@ -235,7 +235,8 @@ class WorkflowResult(BaseModel):
         0  # candidate quotes the validator refused (not verbatim, hidden, ineligible, stale)
     )
     # M13.1 R4: verified quotes left out as not supporting a conclusion about the question (orchestration/focus.py);
-    # not shown, not given to the model
+    # not shown as evidence; the model gets only the sections of the quotes that stay (a sentence left out can still be
+    # part of such a section — it is then cited verbatim or not at all)
     unfocused_evidence: int = 0
     tool_calls: int = 0
     trace: WorkflowTrace | None = None

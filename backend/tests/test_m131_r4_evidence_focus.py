@@ -523,3 +523,31 @@ def test_r4_a_draft_cut_by_the_deadline_is_partial_not_insufficient_evidence(
     assert any("не успел подготовиться" in w and "Повторите запрос" in w for w in body["warnings"]), body[
         "warnings"
     ]
+
+
+# --- bounded review after R4: a name written as part of a Russian compound; the number of names ---------------------
+
+
+def test_r4_a_name_inside_a_russian_compound_is_a_mention() -> None:
+    """«Какие DQ проверки …» — the documents write «DQ-проверки». A hyphen followed by a Cyrillic word continues the
+    word, not the identifier: the document mentions DQ. A hyphen followed by Latin or a digit still continues an
+    identifier: SYN-CAT does not mention SYN (no prefix match of ids)."""
+    from app.orchestration.focus import _mentions
+
+    assert _mentions("DQ", "Для витрины выполняются DQ-проверки полноты.")
+    assert _mentions("API", "Через API-шлюз.")
+    assert not _mentions("SYN", "Каталог SYN-CAT хранит описания.")
+    assert not _mentions("SYN-CAT", "Каталог SYN-CAT-2 хранит описания.")
+    assert not _mentions("DQ", "Правило ARIS-DQ.")
+
+
+def test_r4_the_names_of_a_long_question_are_bounded() -> None:
+    """A question may be 2000 characters long: the focus reads at most MAX_FOCUS_NAMES of its names (in order), so it
+    never scans every document body for hundreds of names on the event loop."""
+    from app.adapters.knowledge.base import KnowledgeSnapshot
+    from app.orchestration.focus import MAX_FOCUS_NAMES, question_focus
+
+    question = " ".join(f"SYN-X{i:03d}" for i in range(150))
+    focus = question_focus(question[:2000], KnowledgeSnapshot(version="v", documents={}))
+    assert len(focus.names) == MAX_FOCUS_NAMES
+    assert focus.names[0] == "SYN-X000"

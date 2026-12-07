@@ -1,4 +1,4 @@
-"""Evidence focus (M13.1 R4 / QUALITY-01): which VERIFIED quotes an M13 answer shows and gives to the model.
+"""Evidence focus (M13.1 R4 / QUALITY-01): which VERIFIED quotes an M13 answer shows, and which sections the model gets.
 
 The specialists collect candidate sentences generously (word overlap, the subject of a claim, the links of a document)
 and the validator keeps every one that is verbatim in the reader's snapshot. Verified is not the same as relevant: a
@@ -50,6 +50,9 @@ from app.orchestration.specialists.research import DOC_ID_RE, FREQUENCY_CUES, qu
 # an identifier-like name in the question: has «-», «_» or a digit, or is an acronym (SYN-CAT, payload_text, SLA)
 _NAME_RE = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*(?![\w-])")
 _NAME_STOP = frozenset({"id", "ids"})
+# a question may be 2000 characters long: the focus reads at most this many of its names (each is searched in every
+# quoted document's text, on the event loop)
+MAX_FOCUS_NAMES = 16
 # what is left of a reference list once its ids are gone: «См.», «и», «and», punctuation
 _REFERENCE_WORDS = frozenset({"см", "и", "and", "also", "see", "также", "ссылки"})
 PREDICATE_CUES: dict[str, frozenset[str]] = {"frequency": FREQUENCY_CUES}
@@ -95,6 +98,7 @@ def question_focus(
 ) -> QuestionFocus:
     """`links`: the skill itself is about links (explain_graph) — its links are the answer whatever the wording."""
     names = tuple(dict.fromkeys(m.group(0) for m in _NAME_RE.finditer(question) if _is_name(m.group(0))))
+    names = names[:MAX_FOCUS_NAMES]
     rest = question
     for name in names:
         rest = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", " ", rest)
@@ -123,7 +127,10 @@ def _stems(*texts: str) -> set[str]:
 
 
 def _mentions(name: str, text: str) -> bool:
-    return re.search(rf"(?i)(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
+    """The text names `name` as a whole identifier. A hyphen followed by a Cyrillic letter continues a Russian
+    compound, not the identifier («DQ-проверки» mentions DQ); a hyphen followed by Latin or a digit continues the
+    identifier («SYN-CAT» does not mention SYN)."""
+    return re.search(rf"(?i)(?<![\w-]){re.escape(name)}(?!\w|-[A-Za-z0-9_])", text) is not None
 
 
 class _Selector:
