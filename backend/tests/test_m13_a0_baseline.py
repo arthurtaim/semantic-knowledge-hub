@@ -320,5 +320,13 @@ def test_harness_reports_each_case_sources_quotes_and_conflicts(tmp_path: Path) 
     assert result.extra == sorted(set(result.cited) - set(result.expected))
     assert any(q["document_id"] == "SYN-INT-001" and "ежедневно" in q["excerpt"] for q in result.quotes)
     assert any(c.startswith("real:") and "SYN-INT-001" in c and "SYN-DEC-001" in c for c in result.conflicts)
+    # why each quote is in the answer: the conflict it is a side of, or the question itself; and the plan that ran
+    daily = next(
+        q for q in result.quotes if q["document_id"] == "SYN-INT-001" and "ежедневно" in q["excerpt"]
+    )
+    assert "conflict" in daily["role"].split("+")
+    assert all(q["role"] for q in result.quotes)
+    assert result.steps and all(":" in s for s in result.steps)  # «s1:research»
     detail = (tmp_path / "detail_cases.md").read_text(encoding="utf-8")
     assert "M13-GOLD-001" in detail and "ежедневно" in detail and "Лишние" in detail
+    assert "План:" in detail and "[conflict" in detail

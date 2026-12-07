@@ -374,9 +374,10 @@ class CaseResult:
         default_factory=list
     )  # «real:A+B» — classification and the documents of the sides
     unfocused: int = 0  # verified quotes the evidence focus left out
+    steps: list[str] = field(default_factory=list)  # the plan that ran: «s1:research», «s2:graph_analysis»
     quotes: list[dict[str, str]] = field(
         default_factory=list
-    )  # document_id, section, excerpt (JSON / .md only)
+    )  # document_id, section, excerpt, role — why it is in the answer (JSON / .md only)
 
 
 @dataclass
@@ -815,14 +816,56 @@ def _detail(result: CaseResult, response: dict[str, Any], expected: list[str]) -
         if isinstance(c, dict)
     ]
     result.unfocused = int(workflow.get("unfocused_evidence") or 0)
-    result.quotes = [
-        {
-            "document_id": str(c.get("document_id")),
-            "section": str(c.get("section") or ""),
-            "excerpt": str(c.get("excerpt") or ""),
-        }
-        for c in citations
+    result.steps = [
+        f"{s.get('id')}:{s.get('task')}" for s in workflow.get("steps") or [] if isinstance(s, dict)
     ]
+    roles = _evidence_roles(workflow)
+    evidence = [e for e in workflow.get("evidence") or [] if isinstance(e, dict) and e.get("quote")]
+    result.quotes = []
+    for c in citations:
+        excerpt = " ".join(str(c.get("excerpt") or "").split())
+        ids = [
+            str(e.get("id"))
+            for e in evidence
+            if e.get("document_id") == c.get("document_id")
+            and (
+                " ".join(str(e.get("quote")).split()) in excerpt
+                or (excerpt and excerpt in " ".join(str(e.get("quote")).split()))
+            )
+        ]
+        role = sorted({r for i in ids for r in roles.get(i, {"question"})}) or ["model"]
+        result.quotes.append(
+            {
+                "document_id": str(c.get("document_id")),
+                "section": str(c.get("section") or ""),
+                "excerpt": str(c.get("excerpt") or ""),
+                "role": "+".join(role),
+            }
+        )
+
+
+def _evidence_roles(workflow: dict[str, Any]) -> dict[str, set[str]]:
+    """Why a verified quote is in the answer (M13.1 R4 focus): a side of a conflict, the evidence of a gap, a link,
+    an outline section or a premise; a quote with none of these is there for the question itself («question»).
+    A citation that matches no verified quote is the model's («model»)."""
+    roles: dict[str, set[str]] = {}
+
+    def add(ids: Any, role: str) -> None:
+        for i in ids or []:
+            roles.setdefault(str(i), set()).add(role)
+
+    for c in workflow.get("conflicts") or []:
+        add(c.get("evidence_ids"), "conflict")
+    for g in workflow.get("gaps") or []:
+        add(g.get("evidence_ids"), "gap")
+    for link in workflow.get("links") or []:
+        add([link["evidence_id"]] if link.get("evidence_id") else [], "link")
+    for section in (workflow.get("outline") or {}).get("sections") or []:
+        add(section.get("evidence_ids"), "outline")
+    for e in workflow.get("evidence") or []:
+        if e.get("kind") == "inference":
+            add(e.get("premises"), "premise")
+    return roles
 
 
 def _percentile(values: list[float], q: float) -> float | None:
@@ -956,11 +999,12 @@ def _cases_markdown(report: Report, label: str) -> str:
             f"- Цитат: {r.citations} (из ожидаемых: {r.citations_in_expected}); оставлено вне ответа как не относящихся "
             f"к вопросу: {r.unfocused}",
             f"- Длительность: {r.latency_ms} мс; вызовы модели: {r.model_calls}; вызовы инструментов: {r.tool_calls}",
+            f"- План: {', '.join(r.steps) or '—'}",
         ]
         for q in r.quotes:
             section = f" §{q['section']}" if q["section"] else ""
             excerpt = q["excerpt"].replace("\n", " ")[:200]
-            lines.append(f"  - {q['document_id']}{section}: «{excerpt}»")
+            lines.append(f"  - [{q.get('role') or '—'}] {q['document_id']}{section}: «{excerpt}»")
         lines.append("")
     return "\n".join(lines) + "\n"
 
