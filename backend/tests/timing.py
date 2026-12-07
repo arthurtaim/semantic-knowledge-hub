@@ -6,8 +6,11 @@ preemption in the middle of the call). The bound then fails on a busy machine al
 (BASELINE.md: 1.61-1.92 s against 1.5 s on an unchanged `main`). Here the parts are separated:
 
 - correctness: asserted on the result, by the test itself, never inside a timing;
-- absolute speed: the MINIMUM of a few repeats after a warm-up, in PROCESS CPU time (`time.process_time`) — a busy
-  machine or a preemption adds wall time, not CPU time of this process; the bounds stay as they were;
+- absolute speed: the MINIMUM of a few repeats after a warm-up, in the CPU time of the MEASURING THREAD
+  (`time.thread_time`) — a busy machine or a preemption adds wall time, and another thread of this process (a parse
+  left running by an earlier test, an M12 worker) adds CPU time of the process, neither is CPU time of the call; the
+  bounds stay as they were. The measured call runs in the calling thread (a coroutine helper such as `off_loop` runs
+  inline without an event loop);
 - complexity: the growth ratio — the same call at N and at N/4; linear code grows ~4x, a quadratic regression ~16x.
   The ratio is independent of how fast or loaded the machine is.
 """
@@ -23,14 +26,14 @@ LINEAR_RATIO = 10.0
 
 
 def cpu_seconds(call: Callable[[], object], *, repeats: int = 3, warmup: int = 1) -> float:
-    """The smallest process CPU time of `call` over `repeats` runs after `warmup` unmeasured ones."""
+    """The smallest CPU time of the calling thread spent in `call` over `repeats` runs after `warmup` unmeasured ones."""
     for _ in range(warmup):
         call()
     best = float("inf")
     for _ in range(repeats):
-        started = time.process_time()
+        started = time.thread_time()
         call()
-        best = min(best, time.process_time() - started)
+        best = min(best, time.thread_time() - started)
     return best
 
 
