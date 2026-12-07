@@ -83,6 +83,25 @@ def roles(clause: str, name_re: re.Pattern[str]) -> tuple[list[re.Match[str]], t
     return free, mentions
 
 
+_RELATIVE_RE = re.compile(r"(?i)\s*(?:где|котор\w+|which|where)(?![\w-])")
+
+
+def relative(clause: str) -> bool:
+    """A relative clause («…, который …», «…, где …», «…, which …») is about a name of the clause before it (the
+    antecedent): an identifier of its own is then not safely its subject — «SYN-A, который обновляется ежечасно,
+    передаёт данные в SYN-B» states nothing about SYN-B's frequency."""
+    return _RELATIVE_RE.match(clause) is not None
+
+
+def elliptical(parts: Sequence[tuple[bool, bool]]) -> bool:
+    """(states a value, names something) per clause of a sentence → True when a value is stated with no name at all
+    while another clause states a value too: the unnamed value may belong to any subject of the sentence («SYN-A …
+    ежечасно в будни, а ежедневно — в выходные»), so no value of the sentence has a safe subject. A relative clause
+    names its antecedent (the caller counts it as naming when the clause before it has a free name)."""
+    stating = [names for value, names in parts if value]
+    return len(stating) > 1 and not all(stating)
+
+
 def subjects(clause: str, free: Sequence[re.Match[str]]) -> list[str]:
     """The subject names of a clause with these free names; empty when there is none or it is ambiguous."""
     if len(free) == 1 or (free and coordinated(clause, free)):

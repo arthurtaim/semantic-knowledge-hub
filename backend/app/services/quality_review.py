@@ -46,7 +46,7 @@ from app.adapters.ai.base import QualityReviewDocument, QualityReviewRequest
 from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse_reply
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
-from app.domain.attribution import clauses, roles, subjects
+from app.domain.attribution import clauses, elliptical, relative, roles, subjects
 from app.domain.headings import atx_heading
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, SourceType, UserContext
 from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize, table_blocks
@@ -795,13 +795,24 @@ def _claims(doc: DocumentRecord) -> list[_Claim]:
             continue
         negated = NEGATION_RE.search(text) is not None
         conditional = CONDITIONAL_RE.search(text) is not None
-        parts = [(clause, _frequencies(clause), roles(clause, _KEY_RE)[0]) for clause in clauses(text)]
-        sole = {k.group(0) for _clause, _stated, free in parts for k in free}
-        for clause, frequencies, free in parts:
+        parts = [(clause, _frequencies(clause), *roles(clause, _KEY_RE)) for clause in clauses(text)]
+        priors = [[], *(free for _c, _f, free, _m in parts[:-1])]
+        naming = [
+            (bool(found), bool(free or mentions or (prior and relative(clause))))
+            for (clause, found, free, mentions), prior in zip(parts, priors, strict=True)
+        ]
+        if elliptical(naming):
+            continue  # an unnamed value may be any subject's: no claim (as before R6.1 for two frequencies)
+        sole = {k.group(0) for _clause, _stated, free, _mentions in parts for k in free}
+        for (clause, frequencies, free, mentions), prior in zip(parts, priors, strict=True):
             if len(frequencies) != 1:
                 continue  # none, or several in one clause: no single claim to compare
+            if free and prior and relative(clause):
+                continue  # the relative clause is about the name before it, its own name is an object: ambiguous
             if free:
                 named = subjects(clause, free)
+            elif mentions:
+                named = []  # a value next to a mention only is about something else («Согласно B, данные …»)
             else:
                 named = list(sole) if len(sole) == 1 and len(stated) == 1 else []
             for subject in sorted(set(named)):

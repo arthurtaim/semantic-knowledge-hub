@@ -152,6 +152,42 @@ def test_an_ambiguous_claim_is_never_a_side_of_a_conflict() -> None:
     assert ambiguous.subject is None and ambiguous.candidates == ["SYN-INT-001", "SYN-DATASET"]
 
 
+def test_a_relative_clause_does_not_make_the_object_a_subject() -> None:
+    """«SYN-A, который обновляется ежечасно, передаёт данные в SYN-B»: the value is about the antecedent through
+    «который»; the relative clause's own identifier is an object. Ambiguous across the clauses: no subject."""
+    for text in (
+        "Набор SYN-A, который обновляется ежечасно, передаёт данные в SYN-B.",
+        "Dataset SYN-A, which is refreshed hourly, feeds SYN-B.",
+    ):
+        claims = claims_of(text)
+        assert [(c.subject, c.value) for c in claims] == [(None, "hourly")], text
+        assert set(claims[0].candidates) == {"SYN-A", "SYN-B"}, text
+
+
+def test_an_elliptical_value_makes_every_value_of_the_sentence_ambiguous() -> None:
+    """«SYN-A … ежечасно в будни, а ежедневно — в выходные»: the unnamed second value may be SYN-A's too, so neither
+    value is a plain claim about SYN-A (before M13.1 a sentence with two values gave no claim at all)."""
+    claims = claims_of("Набор SYN-A обновляется ежечасно в будни, а ежедневно — в выходные.")
+    assert all(c.subject is None for c in claims)
+    items = [
+        _item("E1", "SYN-DEC-001", "Набор SYN-A обновляется ежедневно."),
+        _item("E2", "SYN-INT-001", "Набор SYN-A обновляется ежечасно в будни, а ежедневно — в выходные."),
+    ]
+    _claims, conflicts, _inferences = analyse(items)
+    assert conflicts == []
+
+
+def test_a_relative_clause_without_its_own_identifier_keeps_the_plain_claims() -> None:
+    """Control: two independent clauses with their own subjects are unchanged; the relative-clause rule applies only
+    when the relative clause names an identifier of its own."""
+    assert _triples("SYN-A обновляется ежедневно, а SYN-B, который хранит архив, — еженедельно.")[0] == (
+        "SYN-A",
+        "daily",
+        False,
+        False,
+    )
+
+
 def test_coordinated_subjects_share_the_value() -> None:
     assert _triples("SYN-A и SYN-B обновляются ежедневно.") == [
         ("SYN-A", "daily", False, False),

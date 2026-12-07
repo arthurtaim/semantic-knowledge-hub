@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.attribution import clauses as _clauses
-from app.domain.attribution import roles, subjects
+from app.domain.attribution import elliptical, relative, roles, subjects
 from app.domain.models import DocumentRecord
 from app.domain.status_labels import status_label
 from app.domain.workflow import QUOTE_KINDS, ClaimInfo, ConflictItem, EvidenceItem
@@ -79,20 +79,31 @@ def claims_of(text: str) -> list[TypedClaim]:
         parsed.append((clause, values, free, mentions))
     # identifiers of clauses that state no value: what an unattributed value elsewhere in the sentence could be about
     idle = tuple(dict.fromkeys(k.group(0) for _c, values, free, _m in parsed if not values for k in free))
+    priors: list[list[re.Match[str]]] = [[], *(free for _c, _v, free, _m in parsed[:-1])]
+    # an unnamed value next to another value («… ежечасно в будни, а ежедневно — в выходные») may be any subject's
+    ellipsis = elliptical(
+        [
+            (bool(values), bool(free or mentions or (prior and relative(clause))))
+            for (clause, values, free, mentions), prior in zip(parsed, priors, strict=True)
+        ]
+    )
     claims: list[TypedClaim] = []
-    for clause, values, free, mentions in parsed:
+    for (clause, values, free, mentions), prior in zip(parsed, priors, strict=True):
         if len(values) != 1:
             continue  # none, or several in one clause: no single claim
         value = next(iter(values))
         negated = frame_negated or NEGATION_RE.search(clause) is not None
         conditional = frame_conditional or CONDITIONAL_RE.search(clause) is not None
-        if named := subjects(clause, free):
+        # a relative clause is about the name before it; its own identifier is then not safely the subject
+        clash = bool(free and prior and relative(clause))
+        if not ellipsis and not clash and (named := subjects(clause, free)):
             claims += [
                 TypedClaim(name, "frequency", value, negated, conditional, mentions=mentions)
                 for name in named
             ]
             continue
-        candidates = tuple(k.group(0) for k in free) or idle
+        own = [k.group(0) for k in free]
+        candidates = tuple(dict.fromkeys([*(k.group(0) for k in prior if clash), *own])) or idle
         if candidates or mentions:
             claims.append(
                 TypedClaim(

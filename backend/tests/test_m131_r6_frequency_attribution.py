@@ -200,3 +200,46 @@ def test_a_reference_after_see_is_no_claim_of_the_referenced_identifier() -> Non
         _claimed("Если модуль A (см. DATASET-DEMO) доступен, он еженедельно передаёт метаданные в модуль B.")
         == []
     )
+
+
+# --- review findings (bounded review after R6): ellipsis, relative clauses, a value next to a mention only ------------
+
+
+def test_an_elliptical_second_frequency_leaves_the_sentence_without_a_claim() -> None:
+    """«… ежечасно в будни, а ежедневно — в выходные»: the second value has no name of its own and may be the same
+    subject's (ellipsis). Before R6.1 a sentence with two frequencies gave no claim; the clause split must not turn it
+    into «SYN-A · ежечасно» and a false mismatch against a document saying «ежедневно»."""
+    for mine in (
+        "Набор SYN-A обновляется ежечасно в будни, а ежедневно — в выходные.",
+        "Dataset SYN-A is refreshed hourly on weekdays, but daily on weekends.",
+    ):
+        findings, _ = _review(mine, "Набор SYN-A обновляется ежедневно.")
+        assert findings == [], mine
+        assert _claimed(mine) == [], mine
+
+
+def test_a_relative_clause_does_not_give_the_antecedents_frequency_to_the_object() -> None:
+    """«Набор SYN-A, который обновляется ежечасно, передаёт данные в SYN-B»: the value is SYN-A's (через «который»);
+    SYN-B is an object. Two names across a relative clause are an ambiguous subject: no claim about SYN-B."""
+    for mine in (
+        "Набор SYN-A, который обновляется ежечасно, передаёт данные в SYN-B.",
+        "Dataset SYN-A, which is refreshed hourly, feeds SYN-B.",
+    ):
+        findings, _ = _review(mine, "Набор SYN-B обновляется ежедневно.")
+        assert findings == [], mine
+        assert all(subject != "SYN-B" for subject, _ in _claimed(mine)), mine
+
+
+def test_a_value_next_to_a_mention_only_is_not_given_to_a_name_of_another_clause() -> None:
+    mine = "Согласно SYN-B, данные обновляются ежечасно; SYN-A хранит историю."
+    findings, _ = _review(mine, "Набор SYN-A обновляется ежедневно.")
+    assert findings == []
+    assert _claimed(mine) == []
+
+
+def test_a_relative_clause_about_the_only_name_still_gives_it_the_value() -> None:
+    """Control: «Набор SYN-A, который хранит историю, обновляется ежечасно» names one identifier — it keeps the value."""
+    mine = "Набор SYN-A, который хранит историю, обновляется ежечасно."
+    assert _claimed(mine) == [("SYN-A", "hourly")]
+    findings, _ = _review(mine, "Набор SYN-A обновляется ежедневно.")
+    assert _about(findings) == ["SYN-A"]
