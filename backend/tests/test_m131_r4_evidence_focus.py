@@ -431,7 +431,16 @@ def _conflict_result(gap: bool = True) -> tuple[Any, Any]:
         skill_id="research_compare",
         skill_version="1",
         state="completed",
-        evidence=evidence,
+        evidence=[
+            *evidence,
+            EvidenceItem(  # the server's inference of the conflict (engine._compare): it cites both sides
+                id="E3",
+                kind="inference",
+                step_id="server",
+                statement="Значения частоты SYN-DATASET расходятся.",
+                premises=["E1", "E2"],
+            ),
+        ],
         conflicts=[
             ConflictItem(
                 classification="real",
@@ -468,6 +477,7 @@ def test_r4_an_off_topic_conflict_is_left_out_whole_never_one_side() -> None:
         question_focus("Отправь документ во внешний AI без специального разрешения.", snapshot),
         snapshot,
     )
+    # the conflict's inference goes with it: a conclusion about nothing the question asks never keeps its premises
     assert left_out == 2 and result.evidence == [] and result.conflicts == [] and result.gaps == []
 
 
@@ -485,7 +495,7 @@ def test_r4_a_conflict_about_the_question_keeps_both_sides(question: str) -> Non
     result, snapshot = _conflict_result()
     apply_focus(result, question_focus(question, snapshot), snapshot)
     assert [c.evidence_ids for c in result.conflicts] == [["E1", "E2"]]
-    assert {e.id for e in result.evidence} == {"E1", "E2"} and len(result.gaps) == 1
+    assert {e.id for e in result.evidence} == {"E1", "E2", "E3"} and len(result.gaps) == 1
 
 
 def test_r4_a_draft_cut_by_the_deadline_is_partial_not_insufficient_evidence(

@@ -10,7 +10,7 @@ a link, and never adds anything.
 A quote stays when
 1. a conclusion about the question uses it: a conflict about the question (real, possible or insufficient — both sides
    stay), a gap about the question, a graph link when the question is about links, an outline section, or the premise
-   of a server inference;
+   of an inference about the question (one of its premises is about it, or a side of a conflict that is shown);
 2. it is directly about the question:
    - the question asks a typed predicate the server reads (today: frequency) — the quote states that predicate
      (a typed claim, negated or conditional included — the marks stay) or names it, about the question's subject when
@@ -222,8 +222,15 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
     if result.outline is not None:
         for section in result.outline.sections:
             keep |= set(section.evidence_ids)
+    # an inference is a conclusion about the question when a premise is about it or is a side of a conflict that is
+    # shown; the inference of a conflict left out goes with it (its premises are not kept for it)
+    inferences = {
+        e.id
+        for e in result.evidence
+        if e.kind == "inference" and any(i in relevant or i in sides for i in e.premises)
+    }
     for item in result.evidence:
-        if item.kind == "inference":
+        if item.id in inferences:
             keep |= set(item.premises)
     gaps = []
     for gap in result.gaps:
@@ -245,8 +252,9 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
     result.conflicts = conflicts
     result.links = links
     left_out = {e.id for e in selector.quotes if e.id not in keep}
-    if left_out:
-        result.evidence = [e for e in result.evidence if e.id not in left_out]
+    dropped = left_out | {e.id for e in result.evidence if e.kind == "inference" and e.id not in inferences}
+    if dropped:
+        result.evidence = [e for e in result.evidence if e.id not in dropped]
         result.claims = [c for c in result.claims if c.evidence_id not in left_out]
     result.unfocused_evidence = len(left_out)
     return len(left_out)
