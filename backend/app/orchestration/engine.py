@@ -56,6 +56,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("skh.orchestration")
 
+# The worker runs one request at a time (CLAUDE_WORKER_MAX_CONCURRENCY=1): «busy» is not «unavailable» — the reader can
+# repeat the request in a minute. The code stays in the trace (`plan_rejected`), never in the text (M13.1 R6.5).
+MODEL_BUSY = "Модель занята другим запросом"
+
+
+def _model_note(exc: AIProviderError) -> str:
+    return f"{MODEL_BUSY}." if exc.code == "ai_busy" else f"Модель недоступна ({exc.code})."
+
+
 NOT_CHECKED = [
     "Confluence",
     "GitLab вне опубликованного снимка базы",
@@ -202,7 +211,7 @@ class WorkflowOrchestrator:
             try:
                 outputs[step.id] = await specialist(contexts[step.id], step)
             except AIProviderError as exc:
-                infos[step.id].state, infos[step.id].note = "failed", f"Модель недоступна ({exc.code})."
+                infos[step.id].state, infos[step.id].note = "failed", _model_note(exc)
             except ApiError as exc:
                 infos[step.id].state, infos[step.id].note = "failed", exc.message[:200]
             finally:
@@ -758,5 +767,10 @@ class WorkflowOrchestrator:
             return None, "Модель не успела в бюджет времени: ответ составлен сервером."
         except AIProviderError as exc:
             logger.info("workflow synthesis unavailable code=%s", exc.code)
+            if exc.code == "ai_busy":
+                return None, (
+                    f"{MODEL_BUSY}: ответ составлен сервером по проверенным фрагментам. Повторите запрос позже, "
+                    "чтобы получить ответ модели."
+                )
             return None, "Модель недоступна: ответ составлен сервером по проверенным фрагментам."
         return response, None
