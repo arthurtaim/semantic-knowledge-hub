@@ -39,6 +39,7 @@ from app.domain.template_apply import AppliedDocument, apply_template_to_content
 from app.domain.templates import DocumentTemplate
 from app.errors import ApiError
 from app.services.authoring import AuthoringService
+from app.services.offload import off_loop
 from app.services.proposals import ProposalService, compute_diff, validate_proposal
 
 logger = logging.getLogger("skh.template_apply")
@@ -152,7 +153,8 @@ class TemplateApplyService:
             else doc.model_copy(update={"raw": draft.base_content, "path": draft.document_path})
         )
         origin = draft.origin if draft is not None else "manual"
-        return validate_proposal(
+        return await off_loop(  # M13.1 R5 / PRE-03: the parse never holds the event loop
+            validate_proposal,
             base,
             content,
             origin,

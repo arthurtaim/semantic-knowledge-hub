@@ -86,6 +86,7 @@ from app.domain.schema import FrontmatterError, is_valid_document_id, parse_docu
 from app.domain.structured_table import STRUCTURED_TABLE_INVALID
 from app.domain.templates import suggest_path
 from app.errors import ApiError
+from app.services.offload import off_loop
 
 if TYPE_CHECKING:
     from app.services.authoring import AuthoringService, NewDocumentCheck
@@ -1055,13 +1056,16 @@ class ProposalService:
             )
         # Committed in the line endings and with the BOM of the file it changes: the MR diff is the diff shown here.
         proposed = match_line_format(doc.raw, payload.proposed_content)
-        issues = validate_proposal(
-            doc,
-            proposed,
-            payload.origin,
-            max_bytes=self._max_bytes,
-            knowledge_prefix=self._prefix,
-            structured_tables=self.structured_tables,
+        issues = (
+            await off_loop(  # M13.1 R5 / PRE-03: the parse never holds the event loop; the insert stays below
+                validate_proposal,
+                doc,
+                proposed,
+                payload.origin,
+                max_bytes=self._max_bytes,
+                knowledge_prefix=self._prefix,
+                structured_tables=self.structured_tables,
+            )
         )
         diff = compute_diff(doc.raw, proposed, doc.path)
         proposal_id = uuid.uuid4().hex
@@ -1223,7 +1227,7 @@ class ProposalService:
             existing = self._store.find_client_request(user.user_id, client_request_id)
             if existing is not None:
                 return await self._detail(existing, user)
-        parsed = parse_document(content)
+        parsed = await off_loop(parse_document, content)  # M13.1 R5: off the event loop
         # only load-tolerated errors: name the one that is there
         if parsed.errors and not parsed.fatal_errors:
             if any(i.code == "invalid_importance" for i in parsed.errors):  # say which values are allowed
@@ -1346,13 +1350,16 @@ class ProposalService:
                 )
             doc = await self._document(row["document_id"], user)
             proposed = match_line_format(row["base_content"], payload.proposed_content)
-            issues = validate_proposal(
-                doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
-                proposed,
-                origin,
-                max_bytes=self._max_bytes,
-                knowledge_prefix=self._prefix,
-                structured_tables=self.structured_tables,
+            issues = (
+                await off_loop(  # M13.1 R5: off the event loop; the guarded save stays below, on the loop
+                    validate_proposal,
+                    doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
+                    proposed,
+                    origin,
+                    max_bytes=self._max_bytes,
+                    knowledge_prefix=self._prefix,
+                    structured_tables=self.structured_tables,
+                )
             )
             diff = compute_diff(row["base_content"], proposed, row["document_path"])
             fields.update(
