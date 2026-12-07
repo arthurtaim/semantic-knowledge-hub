@@ -23,6 +23,7 @@ these tests instead of hanging them. Synthetic texts only."""
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import os
 import random
@@ -42,6 +43,7 @@ from app.services.relationship_discovery import extract
 from tests.conftest import write_doc
 from tests.test_onboarding import upload, zip_bytes
 from tests.test_onboarding_relations import DATASET_FILE
+from tests.timing import GROWTH_FACTOR, LINEAR_RATIO
 
 BACKEND = Path(__file__).resolve().parents[1]
 LIMIT = 0.5  # seconds for one call at the limit; the old expressions needed minutes there
@@ -112,16 +114,38 @@ NEW_SECRET: dict[str, Any] = {
 }
 
 
-def _seconds(setup: str, text: str, call: str) -> float:
-    """Seconds of `call` on `text` (both Python expressions) in a fresh interpreter; `inf` past DEADLINE."""
-    code = (
-        "import json, time\n"
-        f"{setup}\n"
+def _measure(text: str, call: str) -> str:
+    """Child code: one unmeasured warm-up run, then the smallest PROCESS CPU time of three (tests/timing.py: a busy
+    machine adds wall time, not CPU time of this process)."""
+    return (
         f"text = {text}\n"
-        "started = time.perf_counter()\n"
         f"{call}\n"
-        "print(json.dumps(time.perf_counter() - started))\n"
+        "best = float('inf')\n"
+        "for _ in range(3):\n"
+        "    started = time.process_time()\n"
+        f"    {call}\n"
+        "    best = min(best, time.process_time() - started)\n"
     )
+
+
+def _seconds(setup: str, text: str, call: str) -> float:
+    """CPU seconds of `call` on `text` (both Python expressions) in a fresh interpreter (warm-up, minimum of three);
+    `inf` past DEADLINE."""
+    return float(_child(setup, _measure(text, call) + "print(json.dumps(best))\n"))
+
+
+def _growth(setup: str, small: str, large: str, call: str) -> tuple[float, float]:
+    """CPU seconds of `call` on a text 4x shorter and on the text itself (one child, as `_seconds`)."""
+    code = _measure(small, call) + "low = best\n" + _measure(large, call) + "print(json.dumps([low, best]))\n"
+    child = _child(setup, code, pair=True)
+    if child == math.inf:
+        return math.inf, math.inf
+    low, high = child
+    return float(low), float(high)
+
+
+def _child(setup: str, body: str, *, pair: bool = False) -> Any:
+    code = f"import json, time\n{setup}\n{body}"
     try:
         done = subprocess.run(  # noqa: S603 — this interpreter, test code of this file only
             [sys.executable, "-c", code],
@@ -134,7 +158,8 @@ def _seconds(setup: str, text: str, call: str) -> float:
     except subprocess.TimeoutExpired:
         return math.inf
     assert done.returncode == 0, done.stderr[-2000:]
-    return float(done.stdout.strip().splitlines()[-1])
+    value = json.loads(done.stdout.strip().splitlines()[-1])
+    return [float(v) for v in value] if pair else float(value)
 
 
 def _texts(tokens: list[str], exhaustive: int, samples: int, longest: int, seed: int) -> Iterator[str]:
@@ -152,33 +177,43 @@ def _spans(pattern: Any, text: str) -> list[tuple[int, int]]:
 
 # --- R5-01: the M10 relation grammar --------------------------------------------------------------------------------
 
+
+def _grammar_shapes(n: int) -> dict[str, tuple[str, str]]:
+    return {
+        "ошибочно + пробелы": ("NEGATION_RE", f"'ошибочно' + ' ' * {n} + 'x'"),
+        "ошибочно + пробелы, запятая, пробелы": (
+            "NEGATION_RE",
+            f"'ошибочно' + ' ' * {n // 2} + ',' + ' ' * {n // 2}",
+        ),
+        "миф + пробелы": ("NEGATION_RE", f"'миф' + ' ' * {n} + 'x'"),
+        "wrong + пробелы": ("NEGATION_RE", f"'wrong' + ' ' * {n} + 'x'"),
+        "Утверждение + пробелы": ("CLAIM_FRAME_RE", f"'Утверждение' + ' ' * {n} + 'x'"),
+        "утверждение о … том + пробелы": (
+            "CLAIM_FRAME_RE",
+            f"'утверждение о' + ' ' * {n // 2} + 'том' + ' ' * {n // 2} + 'x'",
+        ),
+        "is to be to be …": ("FRAME_REFUTED_RE", f"'is' + ' to be' * {n // 6} + ' x'"),
+        "seems to be also …": ("FRAME_REFUTED_RE", f"'seems' + ' to be also' * {n // 11} + ' x'"),
+    }
+
+
 L = AT_THE_LIMIT
-GRAMMAR_SHAPES = {
-    "ошибочно + пробелы": ("NEGATION_RE", f"'ошибочно' + ' ' * {L} + 'x'"),
-    "ошибочно + пробелы, запятая, пробелы": (
-        "NEGATION_RE",
-        f"'ошибочно' + ' ' * {L // 2} + ',' + ' ' * {L // 2}",
-    ),
-    "миф + пробелы": ("NEGATION_RE", f"'миф' + ' ' * {L} + 'x'"),
-    "wrong + пробелы": ("NEGATION_RE", f"'wrong' + ' ' * {L} + 'x'"),
-    "Утверждение + пробелы": ("CLAIM_FRAME_RE", f"'Утверждение' + ' ' * {L} + 'x'"),
-    "утверждение о … том + пробелы": (
-        "CLAIM_FRAME_RE",
-        f"'утверждение о' + ' ' * {L // 2} + 'том' + ' ' * {L // 2} + 'x'",
-    ),
-    "is to be to be …": ("FRAME_REFUTED_RE", f"'is' + ' to be' * {L // 6} + ' x'"),
-    "seems to be also …": ("FRAME_REFUTED_RE", f"'seems' + ' to be also' * {L // 11} + ' x'"),
-}
+GRAMMAR_SHAPES = _grammar_shapes(L)
 
 
 @pytest.mark.parametrize("shape", sorted(GRAMMAR_SHAPES))
 def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
-    name, text = GRAMMAR_SHAPES[shape]
-    seconds = _seconds(
+    """M13.1 R5 §5.2: the complexity (a 4x longer text takes ~4x, not ~16x) and the absolute bound (unchanged), both
+    in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over the bound."""
+    name, large = GRAMMAR_SHAPES[shape]
+    _name, small = _grammar_shapes(AT_THE_LIMIT // GROWTH_FACTOR)[shape]
+    low, seconds = _growth(
         "from app.services.relationship_discovery import extract",
-        text,
+        small,
+        large,
         f"list(extract.{name}.finditer(text))",
     )
+    assert seconds / max(low, 1e-4) < LINEAR_RATIO, f"{name} on «{shape}»: {low:.3f}s → {seconds:.3f}s for 4x"
     assert seconds < LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
 
 

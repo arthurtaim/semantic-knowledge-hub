@@ -21,6 +21,7 @@ import app.domain.schema as schema_mod
 import app.services.impact as impact_mod
 from app.domain.wikilinks import extract_wikilinks
 from tests.conftest import CLIENT_HEADERS, write_doc
+from tests.timing import GROWTH_FACTOR, LINEAR_RATIO, growth_ratio
 
 TARGET = "DEF5-TGT-001"
 
@@ -199,21 +200,31 @@ def test_def005_the_quote_scan_also_bounds_the_distinct_words_it_stems(
     assert any("не проверены в 1 из 2" in w for w in result["warnings"]), result["warnings"]
 
 
+def _links_on_one_line(n: int) -> str:
+    return "Начало. " + " ".join(f"[[DEF5-X-{i:05d}]]" for i in range(n)) + "\n"
+
+
 def test_def005_many_wikilinks_on_one_line_are_parsed_in_linear_time() -> None:
-    body = "Начало. " + " ".join(f"[[DEF5-X-{i:05d}]]" for i in range(12000)) + "\n"
-    started = time.perf_counter()
-    links = extract_wikilinks(body)
-    elapsed = time.perf_counter() - started
+    """M13.1 R5 §5.2: correctness on the result; complexity by the growth ratio; the absolute bound (unchanged) on the
+    CPU minimum after a warm-up (tests/timing.py) — the machine's load is not the code's speed."""
+    links = extract_wikilinks(_links_on_one_line(12000))
     assert len(links) == 12000
     assert [link.line for link in links[:2]] == [1, 1] and all(len(link.excerpt) <= 200 for link in links)
-    assert elapsed < 1.5, f"{elapsed:.2f}s for 12 000 links on one line"
+    bodies = {n: _links_on_one_line(n) for n in (12000 // GROWTH_FACTOR, 12000)}
+    ratio, small, large = growth_ratio(lambda n: extract_wikilinks(bodies[n]), 12000, repeats=2)
+    assert ratio < LINEAR_RATIO, f"{small:.2f}s → {large:.2f}s for 4x the links on one line: not linear"
+    assert large < 1.5, f"{large:.2f}s CPU for 12 000 links on one line"
 
 
 def test_def005_unclosed_wikilink_brackets_are_parsed_in_linear_time() -> None:
-    started = time.perf_counter()
+    """As above: 1.61-1.92 s of wall time on a busy machine against 1.5 s (BASELINE.md) was the machine, not the
+    parser; the growth ratio and the CPU minimum say which."""
     assert extract_wikilinks("Текст " + "[[" * 60000 + " конец.\n") == []
-    elapsed = time.perf_counter() - started
-    assert elapsed < 1.5, f"{elapsed:.2f}s for 60 000 unclosed «[[»"
+    ratio, small, large = growth_ratio(
+        lambda n: extract_wikilinks("Текст " + "[[" * n + " конец.\n"), 60000, repeats=2
+    )
+    assert ratio < LINEAR_RATIO, f"{small:.2f}s → {large:.2f}s for 4x the unclosed «[[»: not linear"
+    assert large < 1.5, f"{large:.2f}s CPU for 60 000 unclosed «[[»"
 
 
 _OLD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
