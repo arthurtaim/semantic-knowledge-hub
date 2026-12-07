@@ -46,6 +46,7 @@ from app.adapters.ai.base import QualityReviewDocument, QualityReviewRequest
 from app.adapters.ai.quality_protocol import PROMPT_VERSION, ReplyFinding, parse_reply
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.adapters.knowledge.records import build_record
+from app.domain.attribution import clauses, roles, subjects
 from app.domain.headings import atx_heading
 from app.domain.models import DocStatus, DocumentRecord, LoadIssue, RelationType, SourceType, UserContext
 from app.domain.sentences import FENCE_RE, PROSE_KINDS, SentenceIndex, normalize, table_blocks
@@ -772,34 +773,54 @@ class _Claim:
 
 
 def _claims(doc: DocumentRecord) -> list[_Claim]:
-    """One claim per identifier of a prose sentence naming exactly one frequency. The sentence is the Markdown sentence
+    """One claim per SUBJECT of a prose clause naming exactly one frequency. The sentence is the Markdown sentence
     of `app.domain.sentences` — a soft wrap or a list item's continuation line does not cut it, an abbreviation's period
-    does not end it (DEF-M12-003/004) — so a negation or a condition anywhere in it governs the claim."""
+    does not end it (DEF-M12-003/004) — so a negation or a condition anywhere in it governs the claim.
+
+    Attribution (M13.1 R6.1, `app/domain/attribution.py` — the same rule as the assistant's claims and M10): an
+    identifier is not a subject just because the sentence names it. A value belongs to the clause that states it
+    («SYN-A … ежечасно, а SYN-B — ежедневно»); an identifier governed by a relation word («вместо», «в отличие от»,
+    «согласно», «instead of» …) is a mention; the clause's subject is its one free identifier, or several coordinated
+    ones («SYN-A и SYN-B»). Several free identifiers that are not coordinated are an ambiguous subject: no claim, so no
+    finding. A sentence with ONE free identifier and one frequency keeps it as the subject, wherever the value stands
+    (as before: «SYN-A хранит историю, а обновляется ежечасно»)."""
     claims: list[_Claim] = []
     sections = _section_map(doc)
     for sentence in SentenceIndex(doc.body).sentences(PROSE_KINDS):
         text = sentence.text
-        frequencies = {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(text)}
-        if len(frequencies) != 1:
-            continue  # none, or several in one sentence: no single claim to compare
-        subjects = sorted({m.group(0) for m in _KEY_RE.finditer(text)})
-        if not subjects:
+        if _KEY_RE.search(text) is None:
+            continue
+        stated = _frequencies(text)
+        if not stated:
             continue
         negated = NEGATION_RE.search(text) is not None
         conditional = CONDITIONAL_RE.search(text) is not None
-        for subject in subjects:
-            claims.append(
-                _Claim(
-                    subject=subject,
-                    frequency=next(iter(frequencies)),
-                    sentence=text[:MAX_QUOTE_CHARS],
-                    line=sentence.line,
-                    section=sections.get(sentence.line),
-                    negated=negated,
-                    conditional=conditional,
+        parts = [(clause, _frequencies(clause), roles(clause, _KEY_RE)[0]) for clause in clauses(text)]
+        sole = {k.group(0) for _clause, _stated, free in parts for k in free}
+        for clause, frequencies, free in parts:
+            if len(frequencies) != 1:
+                continue  # none, or several in one clause: no single claim to compare
+            if free:
+                named = subjects(clause, free)
+            else:
+                named = list(sole) if len(sole) == 1 and len(stated) == 1 else []
+            for subject in sorted(set(named)):
+                claims.append(
+                    _Claim(
+                        subject=subject,
+                        frequency=next(iter(frequencies)),
+                        sentence=text[:MAX_QUOTE_CHARS],
+                        line=sentence.line,
+                        section=sections.get(sentence.line),
+                        negated=negated,
+                        conditional=conditional,
+                    )
                 )
-            )
     return claims
+
+
+def _frequencies(text: str) -> set[str]:
+    return {canon for canon, _, pattern in _FREQUENCY_RE if pattern.search(text)}
 
 
 class _ClaimIndex:

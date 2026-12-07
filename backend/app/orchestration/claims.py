@@ -30,10 +30,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from itertools import pairwise
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
-from app.domain.attribution import governed as governed_names
+from app.domain.attribution import clauses as _clauses
+from app.domain.attribution import roles, subjects
 from app.domain.models import DocumentRecord
 from app.domain.status_labels import status_label
 from app.domain.workflow import QUOTE_KINDS, ClaimInfo, ConflictItem, EvidenceItem
@@ -60,27 +60,11 @@ class TypedClaim:
     mentions: tuple[str, ...] = ()  # governed by a relation word in the clause: never the subject
 
 
-# A clause boundary: «;», or a comma before a contrastive / relative conjunction («, а также» and «, но и» coordinate).
-_CLAUSE_BREAK_RE = re.compile(
-    r"(?i)\s*;\s*|,\s*(?=(?:а(?!\s+также)|но(?!\s+и(?![\w-]))|однако|тогда\s+как|в\s+то\s+время\s+как|где|"
-    r"котор\w+|whereas|while|but|which|where)(?![\w-]))"
-)
-_COORDINATION_RE = re.compile(r"(?i)\s*(?:,\s*)?(?:(?:и|and|&)\s+)?")
-
-
-def _clauses(text: str) -> list[str]:
-    return [c for c in _CLAUSE_BREAK_RE.split(text) if c.strip()]
-
-
 def _frame(clause: str) -> tuple[bool, bool]:
     """A negation / condition of the first clause BEFORE its first identifier frames the whole sentence."""
     first = _KEY_RE.search(clause)
     head = clause[: first.start()] if first else clause
     return NEGATION_RE.search(head) is not None, CONDITIONAL_RE.search(head) is not None
-
-
-def _coordinated(clause: str, keys: list[re.Match[str]]) -> bool:
-    return all(_COORDINATION_RE.fullmatch(clause[a.end() : b.start()]) for a, b in pairwise(keys))
 
 
 def claims_of(text: str) -> list[TypedClaim]:
@@ -91,13 +75,7 @@ def claims_of(text: str) -> list[TypedClaim]:
     parsed: list[tuple[str, set[str], list[re.Match[str]], tuple[str, ...]]] = []
     for clause in clauses:
         values = {canon for canon, _label, pattern in _FREQUENCY_RE if pattern.search(clause)}
-        governed = governed_names(clause, [m.span() for m in _KEY_RE.finditer(clause)])
-        keys = [m for m in _KEY_RE.finditer(clause) if m.start() not in governed]
-        free: list[re.Match[str]] = []
-        for key in keys:
-            if all(k.group(0) != key.group(0) for k in free):
-                free.append(key)
-        mentions = tuple(dict.fromkeys(m.group(0) for m in _KEY_RE.finditer(clause) if m.start() in governed))
+        free, mentions = roles(clause, _KEY_RE)
         parsed.append((clause, values, free, mentions))
     # identifiers of clauses that state no value: what an unattributed value elsewhere in the sentence could be about
     idle = tuple(dict.fromkeys(k.group(0) for _c, values, free, _m in parsed if not values for k in free))
@@ -108,10 +86,10 @@ def claims_of(text: str) -> list[TypedClaim]:
         value = next(iter(values))
         negated = frame_negated or NEGATION_RE.search(clause) is not None
         conditional = frame_conditional or CONDITIONAL_RE.search(clause) is not None
-        if len(free) == 1 or (free and _coordinated(clause, free)):
+        if named := subjects(clause, free):
             claims += [
-                TypedClaim(k.group(0), "frequency", value, negated, conditional, mentions=mentions)
-                for k in free
+                TypedClaim(name, "frequency", value, negated, conditional, mentions=mentions)
+                for name in named
             ]
             continue
         candidates = tuple(k.group(0) for k in free) or idle

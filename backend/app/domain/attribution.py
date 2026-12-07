@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections.abc import Sequence
+from itertools import pairwise
 
 RELATION_WORD_RE = re.compile(
     r"(?i)(?<![\w-])(?:вместо|взамен|в\s+отличие\s+от|противореч\w*|расход\w*\s+с|отлича\w*\s+от|замен\w*|"
@@ -45,3 +46,45 @@ def governed(text: str, names: Sequence[tuple[int, int]]) -> set[int]:
             i += 1
             out.add(names[i][0])
     return out
+
+
+# --- clauses and the roles of the names in one clause (M13 claims and, since M13.1 R6.1, M12 frequency_mismatch/1) ---
+
+# A clause boundary: «;», or a comma before a contrastive / relative conjunction («, а также» and «, но и» coordinate).
+_CLAUSE_BREAK_RE = re.compile(
+    r"(?i)\s*;\s*|,\s*(?=(?:а(?!\s+также)|но(?!\s+и(?![\w-]))|однако|тогда\s+как|в\s+то\s+время\s+как|где|"
+    r"котор\w+|whereas|while|but|which|where)(?![\w-]))"
+)
+_COORDINATION_RE = re.compile(r"(?i)\s*(?:,\s*)?(?:(?:и|and|&)\s+)?")
+
+
+def clauses(text: str) -> list[str]:
+    """The clauses of one sentence: a value stated in one clause belongs to that clause's subject."""
+    return [c for c in _CLAUSE_BREAK_RE.split(text) if c.strip()]
+
+
+def coordinated(clause: str, keys: Sequence[re.Match[str]]) -> bool:
+    """The names are a coordinated list («A и B», «A, B and C»): they share what the clause states."""
+    return all(_COORDINATION_RE.fullmatch(clause[a.end() : b.start()]) for a, b in pairwise(keys))
+
+
+def roles(clause: str, name_re: re.Pattern[str]) -> tuple[list[re.Match[str]], tuple[str, ...]]:
+    """(the FREE names of the clause — each once, in order —, the names a relation word governs: mentions).
+
+    The clause's subject is its only free name, or several free names when they are `coordinated`; any other set of
+    free names is an ambiguous subject — the caller must not pick one."""
+    found = list(name_re.finditer(clause))
+    governed_at = governed(clause, [m.span() for m in found])
+    free: list[re.Match[str]] = []
+    for name in found:
+        if name.start() not in governed_at and all(k.group(0) != name.group(0) for k in free):
+            free.append(name)
+    mentions = tuple(dict.fromkeys(m.group(0) for m in found if m.start() in governed_at))
+    return free, mentions
+
+
+def subjects(clause: str, free: Sequence[re.Match[str]]) -> list[str]:
+    """The subject names of a clause with these free names; empty when there is none or it is ambiguous."""
+    if len(free) == 1 or (free and coordinated(clause, free)):
+        return [k.group(0) for k in free]
+    return []
