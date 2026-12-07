@@ -76,8 +76,16 @@ def test_claims_of_types_frequency_negation_and_condition() -> None:
     assert conditional[0].value == "hourly" and conditional[0].conditional
     assert claims_of("Ни отрицания, ни условные утверждения не доказывают текущую частоту.") == []
     assert (
-        claims_of("SYN-DATASET обновляется ежедневно, а SYN-REPORT еженедельно.") == []
-    )  # two values: no claim
+        claims_of("SYN-DATASET обновляется ежедневно или еженедельно.") == []
+    )  # two values, one clause: no claim
+    # M13.1-CLAIM-ATTRIBUTION: two independent clauses are two claims (test_m131_claim_attribution.py)
+    assert [
+        (c.subject, c.value)
+        for c in claims_of("SYN-DATASET обновляется ежедневно, а SYN-REPORT еженедельно.")
+    ] == [
+        ("SYN-DATASET", "daily"),
+        ("SYN-REPORT", "weekly"),
+    ]
 
 
 def test_compare_classifies_real_possible_and_ignores_negations() -> None:

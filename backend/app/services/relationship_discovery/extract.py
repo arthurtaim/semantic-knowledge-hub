@@ -33,6 +33,7 @@ from typing import Literal, Protocol
 
 from app.adapters.ai.base import AIProviderError, RelationDiscoveryRequest
 from app.adapters.ai.discovery_protocol import PROMPT_VERSION, ReplyRelation, parse_reply
+from app.domain.attribution import governed
 from app.domain.entities import (
     DOMAIN_RANGE,
     ENTITY_KEY_RE,
@@ -195,6 +196,8 @@ CONTRAST_RE = re.compile(
 REACH_BREAK_RE = re.compile(
     r"(?i)(;|"
     rf"{_B}(?:but(?!\s+also{_E})|however|whereas|но(?!\s+и{_E})|однако|зато|тогда\s+как){_E}|"
+    # «, while» after a comma is a contrast («A may write into B, while C writes into D»), M13.1-CLAIM-ATTRIBUTION
+    rf",\s*while{_E}|"
     rf"{_B}а{_E}(?!\s+(?:также|затем|потом|ещё|еще|именно){_E}))"
 )
 # Hedged or hypothetical wording: the candidate is `uncertain`, never an ordinary (explicit) one. A question too.
@@ -296,6 +299,7 @@ class _Clauses:
         self._breaks = _Spans(REACH_BREAK_RE, masked)
         self.hedged = HEDGE_RE.search(masked) is not None or masked.rstrip().endswith("?")
         self._words: list[tuple[int, int, str, bool]] | None = None  # predicate words, built on first use
+        self._governed_names: tuple[tuple[tuple[int, int], ...], set[int]] | None = None
         self._word_starts: list[int] = []
 
     def negated(self, cue_start: int, cue_end: int) -> bool:
@@ -310,6 +314,14 @@ class _Clauses:
         if self._frames.last_within(0, cue_start) is None:
             return False
         return self._refutations.within(cue_end, self._frames.first_start(cue_end, len(self.text)))
+
+    def mentions(self, names: Sequence[tuple[int, int]]) -> set[int]:
+        """Starts of the names a relation word governs («вместо B», «instead of B», «Unlike Q», «противоречит H»): named,
+        but not an end of a statement of this sentence (`app/domain/attribution.py`, M13.1-CLAIM-ATTRIBUTION)."""
+        key = tuple(names)
+        if self._governed_names is None or self._governed_names[0] != key:
+            self._governed_names = (key, governed(self.text, key))
+        return self._governed_names[1]
 
     def broken(self, lo: int, hi: int) -> bool:
         return self._breaks.within(lo, hi)
@@ -434,7 +446,12 @@ def _clause_reason(
     `out_of_clause`: a contrast between the cue and the later name («A записывает в B, а C обслуживает …»), or a
     contrast between the first name and the cue followed by another name — the cue has a subject of its own («A reads
     from S, but C writes to D»); `negated`: the cue's clause negates or refutes it, or the general clause check denies
-    the statement («A writes reports and is not writing into B», «A writes into C, not into B»; post-audit R-5)."""
+    the statement («A writes reports and is not writing into B», «A writes into C, not into B»; post-audit R-5).
+    A name governed by a relation word is a mention, never an end («A writes into C instead of D», «Unlike Q, R writes
+    into D»): `out_of_clause` too (M13.1-CLAIM-ATTRIBUTION)."""
+    mentioned = clauses.mentions(names)
+    if first[0] in mentioned or later[0] in mentioned:
+        return "out_of_clause"
     if clauses.broken(cue[1], later[0]):
         return "out_of_clause"
     turn = clauses.last_break(first[1], cue[0])
