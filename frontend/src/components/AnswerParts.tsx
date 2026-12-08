@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { AskRequest, AskResponse, Citation, Confidence, IntegrationState, ProvenanceOrigin, SystemFact } from "../api/types";
 import { answerPlainText } from "../lib/answerMarkdown";
 import { citationGroup, type CitationGroup } from "../lib/assistant";
+import { documentEditHref } from "../lib/authoring";
 import { CONFIDENCE_LABEL, shortRevision } from "../lib/labels";
 import { citationOrigin, ORIGIN_LABEL, provenanceCopyLine, showsSourceOrigins } from "../lib/provenance";
 import { factLabels, factPlainText } from "../lib/systemFacts";
@@ -345,7 +346,7 @@ export function AnswerActions({ answer, question, labels, demo, hasProposal, onR
   const primary = hasProposal || !team ? null : gap ? "propose" : "open";
   const propose = team ? (
     <Link
-      to={`/proposals/new?document=${encodeURIComponent(team.document_id)}`}
+      to={documentEditHref(team.document_id)}
       className={buttonClass(primary === "propose" ? "primary" : "secondary")}
       aria-describedby={noteId}
     >

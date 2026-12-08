@@ -10,6 +10,7 @@ import type {
   QualityReviewState,
   QualityScope,
 } from "../api/types";
+import { documentEditHref } from "../lib/authoring";
 import { formatDateTime, shortRevision, STATUS_LABEL } from "../lib/labels";
 import { quoteHref } from "../lib/quoteLink";
 import {
@@ -275,7 +276,7 @@ export function QualityReviewSection({ target }: { target: QualityTarget }) {
   }
 
   const aiAvailable = state?.model.available ?? false;
-  const fixHref = target.kind === "document" ? `/proposals/new?document=${encodeURIComponent(target.id)}` : target.editHref;
+  const fixHref = target.kind === "document" ? documentEditHref(target.id) : target.editHref;
   return (
     <section className="quality" aria-labelledby={titleId}>
       <h2 id={titleId}>Проверка качества</h2>

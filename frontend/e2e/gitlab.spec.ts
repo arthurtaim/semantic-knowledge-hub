@@ -14,7 +14,7 @@ async function mock(request: APIRequestContext, path: string, data?: unknown): P
 }
 
 async function createReadyProposal(page: Page, docId: string, line: string): Promise<void> {
-  await page.goto(`/proposals/new?document=${docId}`);
+  await page.goto(`/proposals/new?document=${docId}&raw=1`); // the raw editor (YAML + Markdown)
   const editor = page.getByLabel(/Текст документа/);
   await editor.fill((await editor.inputValue()) + `\n${line}\n`);
   await page.getByLabel("Причина изменения", { exact: true }).fill(`E2E: ${line}`);
