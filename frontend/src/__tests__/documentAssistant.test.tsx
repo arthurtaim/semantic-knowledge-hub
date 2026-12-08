@@ -384,7 +384,7 @@ describe("Document assistant panel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ассистент" }));
     const actions = within(panel()).getByRole("list", { name: "Быстрые действия" });
     const manual = await within(actions).findByRole("link", { name: "Предложить правку" });
-    expect(manual).toHaveAttribute("href", `/proposals/new?document=${DOC_ID}`);
+    expect(manual).toHaveAttribute("href", `/documents/${DOC_ID}/edit`);
     expect(manual).toHaveAccessibleDescription(
       "Нет языковой модели (режим mock): переписать раздел нельзя. Откроется ручное предложение изменения.",
     );
@@ -440,6 +440,11 @@ describe("Document assistant panel", () => {
     await userEvent.click(within(card).getByRole("button", { name: /Применить выбранное \(1\)/ }));
     expect(calls.filter((call) => call.url.endsWith("/accept")).map((call) => call.body)).toEqual([{ item_ids: ["tags"] }]);
     expect(await within(card).findByRole("link", { name: "Открыть черновик" })).toHaveAttribute("href", `/proposals/${draftId}`);
+    // the quick AI edit continues in the unified editor (docs/UNIFIED_DOCUMENT_EDITOR.md)
+    expect(within(card).getByRole("link", { name: "Открыть в редакторе" })).toHaveAttribute(
+      "href",
+      `/documents/${DOC_ID}/edit?draft=${draftId}`,
+    );
   });
 
   it("lists the document's earlier AI proposals that wait for a decision, with Reject in place — and only those", async () => {
@@ -513,7 +518,7 @@ describe("Document assistant panel", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect(bar()).toBeNull();
     // The manual path stays.
-    expect(screen.getByRole("link", { name: "Предложить изменение" })).toHaveAttribute("href", `/proposals/new?document=${DOC_ID}`);
+    expect(screen.getByRole("link", { name: "Редактировать" })).toHaveAttribute("href", `/documents/${DOC_ID}/edit`);
     expect(calls.some((call) => call.url === "/api/assistant/skills")).toBe(false);
   });
 });
@@ -532,7 +537,7 @@ describe("Selection bar", () => {
     const toolbar = await screen.findByRole("toolbar", { name: "Действия с выделением" });
     await waitFor(() => expect(toolbar).toBeVisible());
     expect(within(toolbar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Объяснить", "Найти связанные"]);
-    expect(within(toolbar).getByRole("link", { name: "Предложить правку" })).toHaveAttribute("href", `/proposals/new?document=${DOC_ID}`);
+    expect(within(toolbar).getByRole("link", { name: "Предложить правку" })).toHaveAttribute("href", `/documents/${DOC_ID}/edit`);
   });
 
   it("appears for a keyboard selection, and not for blanks or a selection outside the text", async () => {

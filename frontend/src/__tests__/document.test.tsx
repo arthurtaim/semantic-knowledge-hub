@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe("Document detail", () => {
-  it("shows the status line, the title and the seven properties instead of a boxed passport", async () => {
+  it("shows the status line, the title and the eight properties instead of a boxed passport", async () => {
     mockApi(documentRoutes([{ path: "/api/documents/SEM-INT-ARIS-001/links", body: links }]));
     renderAt("/documents/SEM-INT-ARIS-001", "/documents/:id", <DocumentPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "ARIS integration — questions for discovery" })).toBeInTheDocument();
@@ -72,12 +72,15 @@ describe("Document detail", () => {
       "Владелец",
       "Раздел",
       "Важность",
+      "Актуальность",
       "Проверен",
       "Источник",
       "Ревизия",
       "Связи",
     ]);
     expect(value("Владелец")).toHaveTextContent("demo-team");
+    // the analyst's assessment: «Не оценён» without one (an older backend without the field reads the same)
+    expect(value("Актуальность")).toHaveTextContent("Не оценён");
     // a document without a level: said plainly, never a default level
     expect(value("Важность")).toHaveTextContent("Важность не определена");
     expect(within(value("Раздел")).getByRole("link", { name: "Интеграции" })).toHaveAttribute("href", "/documents?type=integration");
@@ -87,9 +90,9 @@ describe("Document detail", () => {
     expect(within(value("Ревизия")).getByText("sha256:df6c505c")).toHaveAttribute("title", "sha256:df6c505c42a7e51e");
     // A real number from the links API: distinct documents across outgoing links and backlinks.
     expect(await within(value("Связи")).findByRole("button", { name: "2 документа" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Предложить изменение" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Редактировать" })).toHaveAttribute(
       "href",
-      "/proposals/new?document=SEM-INT-ARIS-001",
+      "/documents/SEM-INT-ARIS-001/edit",
     );
   });
 

@@ -28,6 +28,9 @@ class Action(StrEnum):
     ask_assistant = "ask_assistant"  # grounded answers over readable sources
     view_system = "view_system"  # session, integration and sync status
     create_proposal = "create_proposal"  # proposals and AI edit suggestions (never modify the source)
+    # «Актуальность» (docs/DOCUMENT_ACTUALITY.md): the analyst's assessment of a document, kept in the application state
+    # (no proposal, no MR, no revision). A separate right, so a future RBAC can give it to analysts only.
+    assess_actuality = "assess_actuality"
     review_proposal = "review_proposal"  # mark ready for review / reject locally
     submit_proposal = "submit_proposal"  # GitLab write: branch, commit, MR (and MR status checks)
     sync_knowledge = "sync_knowledge"  # manual re-synchronisation / re-index

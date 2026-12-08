@@ -30,6 +30,7 @@ import { pluralRu } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { EMPTY_WORK, MAX_CONTEXT_DOCUMENTS, type ComposerController, type ComposerFile, type ComposerMessage } from "../lib/useComposer";
 import { useSkills, type SkillsState } from "../lib/useSkills";
+import { MAX_DICTATION_SECONDS, SPEECH_ADAPTERS, useVoiceDictation, type VoiceDictation } from "../lib/useVoiceDictation";
 import { Chip } from "./ui/Chip";
 import { Icon, type IconName } from "./ui/Icon";
 import { Popover } from "./ui/Popover";
@@ -44,6 +45,11 @@ import { StatusMark } from "./ui/StatusMark";
  * With `AI_PROVIDER=disabled` it is a search field: no file or skill controls at all, Enter searches the catalogue
  * and ↑/↓ pick an instant match. The skill and document lists are listboxes driven from the text field
  * (`aria-activedescendant`): ↑/↓ move, Enter chooses, Esc closes.
+ *
+ * Voice dictation (docs/SPEECH_TO_TEXT.md, only when the session names a `speech_to_text` adapter): the microphone
+ * next to «Отправить» takes one spoken question through the browser's speech recognition; the recognised text is
+ * APPENDED to the field and never sent by itself. Spoken «@» / «/» stay plain text (no list opens until the person types), the skill, documents and files
+ * stay as they are, and a result over the 2000-character limit is refused with a message, never cut.
  */
 
 /** Debounce of document lookups while typing after «@» (and of instant matches in search mode). */
@@ -175,6 +181,40 @@ export function Composer({
   const [drag, setDrag] = useState<{ count: number; bytes: number | null } | null>(null);
   const dragDepth = useRef(0);
   const caretAfter = useRef<number | null>(null);
+  // The text ends with dictated words: «@» / «/» in them open no list until the person types.
+  const dictated = useRef(false);
+
+  const speech = searchMode ? undefined : session?.features.speech_to_text;
+  // An adapter id this page does not know (a newer server) shows no microphone rather than a broken one.
+  const speechAdapter = speech && speech.adapter !== "disabled" ? (SPEECH_ADAPTERS[speech.adapter] ?? null) : null;
+  const dictationShown = speechAdapter !== null;
+
+  /** Appends the recognised text to what is already in the field (never replaces it, never sends it). */
+  function insertTranscript(transcript: string) {
+    const separator = text === "" || /\s$/.test(text) ? "" : " ";
+    const next = `${text}${separator}${transcript}`;
+    if (next.length > MAX_QUESTION) {
+      setLocalError(
+        `Распознанный текст не добавлен: вместе с уже написанным получается ${next.length} символов, а можно не больше ${MAX_QUESTION}. Сократите текст в поле или продиктуйте вопрос короче.`,
+      );
+      return;
+    }
+    dictated.current = true;
+    setPopup(null);
+    setLocalError(null);
+    composer.setText(next);
+    caretAfter.current = next.length;
+    setAnnouncement("Распознанный текст добавлен в поле. Проверьте его и нажмите «Отправить».");
+    composer.focus();
+  }
+
+  const dictation = useVoiceDictation({
+    adapter: speechAdapter,
+    allowCloud: speech?.allow_cloud === true,
+    onText: insertTranscript,
+    resetKey: composer.conversationId,
+  });
+  const dictating = dictation.state === "requesting" || dictation.state === "recording" || dictation.state === "transcribing";
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
@@ -261,6 +301,7 @@ export function Composer({
     ? true
     : !pending &&
       !composer.reading &&
+      !dictating &&
       missing === null &&
       foreignTasks.length === 0 &&
       (hasText || Boolean(draft.skill?.prompt_optional));
@@ -311,8 +352,10 @@ export function Composer({
 
   function onChange(event: ChangeEvent<HTMLTextAreaElement>) {
     const value = event.target.value.slice(0, MAX_QUESTION);
+    dictated.current = false;
     composer.setText(value);
     setLocalError(null);
+    if (dictation.error) dictation.dismissError();
     setActiveKey(null);
     sync(value, event.target.selectionStart ?? value.length, false);
   }
@@ -363,6 +406,10 @@ export function Composer({
       return;
     }
     if (pending) return;
+    if (dictating) {
+      setAnnouncement("Дождитесь окончания диктовки или отмените её.");
+      return;
+    }
     if (composer.reading) {
       setAnnouncement("Дождитесь, пока файлы будут прочитаны.");
       return;
@@ -391,6 +438,12 @@ export function Composer({
       event.preventDefault();
       event.stopPropagation();
       closePopup();
+      return;
+    }
+    if (event.key === "Escape" && dictating) {
+      event.preventDefault();
+      event.stopPropagation();
+      dictation.cancel();
       return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
@@ -499,6 +552,7 @@ export function Composer({
   const popupSide = variant === "home" ? "bottom" : "top";
   const listLabel = popup?.kind === "skills" ? "Навыки" : popup?.kind === "documents" ? "Документы" : "Подсказки";
   const hints: ReactNode[] = [];
+  const dictationError = dictationShown ? dictation.error : null;
   if (missing && skill) hints.push(`Навыку «${skill.name}» ${MISSING_INPUT_HINT[missing]}.`);
   if (foreignTasks.length > 0) hints.push(`Задачи ${foreignTasks.join(", ")} не из проекта ${work.projectKey}: укажите задачи выбранного проекта.`);
   if (!searchMode && draft.scope !== "team" && corporate === "disabled") {
@@ -593,6 +647,7 @@ export function Composer({
           onPaste={onPaste}
           onSelect={(event) => {
             const field = event.currentTarget;
+            if (dictated.current) return;
             if (field.selectionStart === field.selectionEnd) sync(field.value, field.selectionStart, true);
           }}
           onBlur={() => closePopup(false)}
@@ -664,6 +719,14 @@ export function Composer({
           {compact || searchMode || !mode ? null : (
             <span className="composer__mode">{skill ? SKILL_ACCESS_LABEL[skill.access] : AI_CHIP_LABEL[mode]}</span>
           )}
+          {speechAdapter ? (
+            <DictationControls
+              dictation={dictation}
+              unsupported={speechAdapter.unsupportedReason({ allowCloud: speech?.allow_cloud === true })}
+              compact={compact}
+              onUnavailable={(reason) => setLocalError(`Голосовой ввод недоступен: ${reason}`)}
+            />
+          ) : null}
           {/* Distinct keys: the stop button must never become the send button (a reused node would already be
               type="submit" when the browser runs the click's default action after the abort → a second request). */}
           {pending ? (
@@ -762,7 +825,7 @@ export function Composer({
         </p>
       </div>
 
-      {hints.length > 0 || localError || error || note ? (
+      {hints.length > 0 || localError || dictationError || error || note ? (
         <div className="composer__notes">
           {note ? (
             <p id={noteId} className="composer__hint">
@@ -783,6 +846,11 @@ export function Composer({
               {localError}
             </p>
           ) : null}
+          {dictationError ? (
+            <p className="composer__error" role="alert">
+              {dictationError}
+            </p>
+          ) : null}
           {error}
         </div>
       ) : null}
@@ -793,7 +861,123 @@ export function Composer({
       <p className="visually-hidden" role="status" aria-live="polite">
         {composer.announcement}
       </p>
+      {dictationShown ? (
+        <p className="visually-hidden" role="status" aria-live="polite">
+          {dictation.notice}
+        </p>
+      ) : null}
     </form>
+  );
+}
+
+/** 75 000 ms → «1:15». */
+export function formatClock(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The microphone (idle) or the running dictation: «Разрешите доступ к микрофону…», «Идёт запись 0:12» with «Отменить»
+ * and «Завершить», «Распознаю речь…» with «Отменить». Focus follows: «Завершить» while recording, the microphone again
+ * when the dictation ends without text (the text itself puts the focus into the field). Esc cancels.
+ */
+function DictationControls({
+  dictation,
+  unsupported,
+  compact,
+  onUnavailable,
+}: {
+  dictation: VoiceDictation;
+  /** Why this browser cannot dictate (feature detection), or null. */
+  unsupported: string | null;
+  compact: boolean;
+  onUnavailable: (reason: string) => void;
+}) {
+  const { state } = dictation;
+  const micButton = useRef<HTMLButtonElement>(null);
+  const finishButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const previous = useRef(state);
+
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = state;
+    if (state === was) return;
+    // The pressed button (microphone, «Завершить») is gone: keep the keyboard inside the dictation, Esc included.
+    const focusLost = document.activeElement === document.body || document.activeElement === null;
+    if (state === "recording") finishButton.current?.focus();
+    else if ((state === "requesting" || state === "transcribing") && focusLost) cancelButton.current?.focus();
+    else if ((state === "idle" || state === "error") && focusLost) micButton.current?.focus();
+  }, [state]);
+
+  if (state === "requesting" || state === "recording" || state === "transcribing") {
+    const limit = formatClock(MAX_DICTATION_SECONDS * 1000);
+    return (
+      <div
+        className={`composer__dictation composer__dictation--${state}`}
+        role="group"
+        aria-label="Голосовой ввод"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          dictation.cancel();
+        }}
+      >
+        <span className="composer__dictation-status">
+          <span className={state === "recording" ? "composer__rec-dot" : "composer__dictation-spinner"} aria-hidden="true" />
+          {state === "requesting" ? (
+            <span className="composer__dictation-label">Разрешите доступ к микрофону…</span>
+          ) : state === "transcribing" ? (
+            <span>{compact ? "Распознаю…" : "Распознаю речь…"}</span>
+          ) : (
+            <>
+              <span className={compact ? "visually-hidden" : "composer__dictation-label"}>Идёт запись</span>
+              <span className="composer__dictation-time">
+                {formatClock(dictation.elapsedMs)}
+                <span className="composer__dictation-limit"> / {limit}</span>
+              </span>
+            </>
+          )}
+        </span>
+        <button
+          ref={cancelButton}
+          type="button"
+          className="composer__tool composer__dictation-cancel"
+          aria-label={state === "transcribing" ? "Отменить распознавание" : "Отменить запись"}
+          title={state === "transcribing" ? "Отменить распознавание" : "Отменить запись (Esc)"}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={dictation.cancel}
+        >
+          <Icon name="close" size={15} />
+        </button>
+        {state === "recording" ? (
+          <button ref={finishButton} type="button" className="composer__dictation-finish" onClick={dictation.finish}>
+            <span className="composer__stop" aria-hidden="true" />
+            Завершить
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      ref={micButton}
+      type="button"
+      className="composer__tool composer__mic"
+      aria-label="Диктовать вопрос голосом"
+      aria-disabled={unsupported === null ? undefined : true}
+      title={
+        unsupported === null
+          ? `Диктовать вопрос голосом (до ${MAX_DICTATION_SECONDS} секунд). Текст появится в поле — отправите его сами.`
+          : `Голосовой ввод недоступен: ${unsupported}`
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={unsupported === null ? dictation.start : () => onUnavailable(unsupported)}
+    >
+      <Icon name="mic" />
+    </button>
   );
 }
 

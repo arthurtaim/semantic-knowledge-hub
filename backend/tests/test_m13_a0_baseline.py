@@ -43,7 +43,9 @@ M12_SKILL_IDS = [
     "propose_task_changes",
     "create_task",
 ]
-M12_INSTRUCTIONS_VERSION = "instr-c5c5bbcc73"
+# The old path's prompt bundle. M13 never changes it; a deliberate product change outside M13 re-pins it with its doc:
+# instr-c5c5bbcc73 (M12) → RETRIEVAL_GROUNDING v4, the analyst's actuality assessment (docs/DOCUMENT_ACTUALITY.md §5).
+M12_INSTRUCTIONS_VERSION = "instr-a25192b090"
 M13_SKILLS = {"research_compare", "explain_graph", "coauthor_outline", "gap_audit"}
 
 

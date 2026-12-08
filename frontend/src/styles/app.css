@@ -1625,6 +1625,125 @@ kbd {
   background: currentColor;
 }
 
+/* Voice dictation (docs/SPEECH_TO_TEXT.md): the microphone sits next to «Отправить»; a running recording is a quiet
+   red dot with a timer and two plain buttons — never a modal, never covering the text. */
+.composer__mic[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composer__dictation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 2.125rem;
+  /* when the bar wraps (a phone), the recording row keeps to the right, next to «Отправить» */
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+.composer__dictation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px 0 6px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.composer__dictation--recording .composer__dictation-status {
+  color: var(--text);
+}
+
+.composer__dictation-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer__dictation-limit {
+  color: var(--text-tertiary);
+}
+
+.composer__rec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: composer-rec 1.4s ease-in-out infinite;
+}
+
+@keyframes composer-rec {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.composer__dictation-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: composer-spin 0.8s linear infinite;
+}
+
+.composer--compact .composer__dictation-cancel,
+.composer__dictation-cancel {
+  width: 1.875rem;
+  padding: 0;
+  justify-content: center;
+}
+
+.composer__dictation-finish {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 1.875rem;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer__dictation-finish:hover {
+  background: var(--bg-hover);
+}
+
+.composer__dictation-finish .composer__stop {
+  width: 9px;
+  height: 9px;
+  background: var(--danger);
+}
+
+.composer--compact .composer__dictation-limit {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .composer__dictation-label,
+  .composer__dictation-limit {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__rec-dot,
+  .composer__dictation-spinner {
+    animation: none;
+  }
+}
+
 /* Dragging files over the field: the whole field lights up, not a separate zone. */
 .composer__drop {
   position: absolute;
@@ -17650,5 +17769,186 @@ input.plan-task__title {
 
   .workflow__list {
     padding-left: var(--space-4);
+  }
+}
+
+/* «Актуальность» (docs/DOCUMENT_ACTUALITY.md): the analyst's assessment — a quiet label, coloured only when it limits
+   the source; never the status colours (an approved document can be outdated). */
+.actuality-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.125rem;
+  max-width: 100%;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  padding: 0 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-secondary);
+}
+
+.actuality-mark--ok {
+  color: var(--accent-text);
+  border-color: var(--accent-wash-border);
+  background: var(--accent-wash);
+}
+
+.actuality-mark--warn {
+  color: var(--demo-text);
+  border-color: color-mix(in srgb, var(--demo-dot) 35%, transparent);
+  background: var(--demo-bg);
+}
+
+.actuality-mark--danger {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.actuality-mark--muted {
+  color: var(--text-tertiary);
+}
+
+.actuality-mark__earlier {
+  font-weight: 400;
+}
+
+.docs-table__status .actuality-mark,
+td > .actuality-mark,
+.docs-row__line .actuality-mark {
+  margin-left: 0.375rem;
+}
+
+.doc-props__actuality {
+  text-decoration: none;
+}
+
+.doc-props__actuality:hover .actuality-mark {
+  border-color: var(--text-tertiary);
+}
+
+.actuality-notice__comment {
+  white-space: pre-line;
+}
+
+.actuality-notice__meta {
+  margin-top: 0.25rem;
+  font-size: var(--fs-caption);
+}
+
+.actuality-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.actuality-form__current {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.actuality-form__current > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.75rem;
+}
+
+.actuality-form__current dt {
+  color: var(--text-secondary);
+}
+
+.actuality-form__current dd {
+  margin: 0;
+}
+
+.actuality-form__comment,
+.actuality-history__comment {
+  white-space: pre-line;
+}
+
+.actuality-form__earlier {
+  color: var(--demo-text);
+  font-size: var(--fs-caption);
+}
+
+.actuality-form__choices {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.actuality-form__choices legend {
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+}
+
+.actuality-choice {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.actuality-choice--on {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.actuality-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.actuality-form__history summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.actuality-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.actuality-history {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.actuality-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: var(--fs-caption);
+}
+
+.actuality-history__comment {
+  margin: 0.25rem 0 0;
+}
+
+.source__actuality {
+  margin: 0.25rem 0;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  white-space: pre-line;
+}
+
+@media (max-width: 640px) {
+  .actuality-form__current > div {
+    grid-template-columns: 1fr;
+    gap: 0.125rem;
   }
 }

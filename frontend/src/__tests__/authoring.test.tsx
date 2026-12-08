@@ -649,7 +649,7 @@ describe("Proposals list and change drafts", () => {
       { path: `/api/drafts/${ID}`, body: proposal({ edit_version: 4 }) },
       { method: "PUT", path: `/api/drafts/${ID}`, body: proposal({ edit_version: 5 }) },
     ]);
-    renderRoutes(`/proposals/new?edit=${ID}`, { "/proposals/new": <ProposalEditorPage /> });
+    renderRoutes(`/proposals/new?edit=${ID}&raw=1`, { "/proposals/new": <ProposalEditorPage /> });
     const editor = await screen.findByRole("textbox", { name: /Текст документа/ });
     expect(editor).toHaveValue("a\nnew line\nc");
     const save = screen.getByRole("button", { name: "Сохранить черновик" });
@@ -670,7 +670,7 @@ describe("Proposals list and change drafts", () => {
     renderRoutes(`/proposals/${ID}`, { "/proposals/:id": <ProposalDetailPage /> });
     expect(await screen.findByRole("link", { name: "Продолжить редактирование" })).toHaveAttribute(
       "href",
-      `/proposals/new?edit=${ID}`,
+      `/documents/SEM-INT-ARIS-001/edit?draft=${ID}`,
     );
     expect(screen.getByText("Изменение документа", { selector: ".op-badge" })).toBeInTheDocument();
   });

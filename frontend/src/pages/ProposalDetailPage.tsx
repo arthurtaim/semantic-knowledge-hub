@@ -21,6 +21,7 @@ import {
   PROPOSAL_STATUS_LABEL,
   shortRevision,
 } from "../lib/labels";
+import { documentEditHref } from "../lib/authoring";
 import { useSession } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
 import { When } from "../components/When";
@@ -386,9 +387,7 @@ export function ProposalDetailPage() {
   const showRefresh = p.can_refresh_status || p.status === "submitted_to_gitlab";
   const settled = p.status === "merged" || p.status === "rejected";
   const creating = p.operation === "create";
-  const editHref = creating
-    ? `/documents/new?draft=${encodeURIComponent(p.id)}`
-    : `/proposals/new?edit=${encodeURIComponent(p.id)}`;
+  const editHref = creating ? `/documents/new?draft=${encodeURIComponent(p.id)}` : documentEditHref(p.document_id, p.id);
   // A NEW document goes to review only with a level a person chose (the server refuses it the same way).
   const needsImportance = Boolean(p.importance_required);
 

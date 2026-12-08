@@ -13,7 +13,7 @@ import { IMPORTANCE_LEVELS } from "../lib/importance";
 import { formatDate } from "../lib/labels";
 import { Notice } from "./Feedback";
 
-export const CONFIRM_FRESHNESS_LABEL = "Предложить подтверждение актуальности";
+export const CONFIRM_FRESHNESS_LABEL = "Предложить подтверждение проверки";
 
 const NO_DEADLINE: Partial<Record<FreshnessState, string>> = {
   needs_classification: "Не рассчитана: у документа нет уровня важности",
@@ -59,7 +59,7 @@ export function DocumentFreshnessSection({ doc, onConfirm }: { doc: DocumentDeta
   const tone = freshnessTone(freshness.state);
   return (
     <section className="doc-details__group doc-freshness" aria-labelledby="meta-freshness-title">
-      <h3 id="meta-freshness-title">Актуальность</h3>
+      <h3 id="meta-freshness-title">Плановая проверка</h3>
       <p className="muted">{STATUS_NOT_AUTOMATIC} Сроки считает сервер по дате человеческой проверки и уровню важности.</p>
       <dl className="doc-details__fields">
         <Row term="Состояние">
