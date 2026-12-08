@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { DocStatus, DocumentImportance, HighlightSegment, SourceType } from "../../api/types";
+import type { DocStatus, DocumentActuality, DocumentImportance, HighlightSegment, SourceType } from "../../api/types";
 import { LIST_ORDERS, ORDER_LABEL, type ListOrder, type ReviewMark } from "../../lib/docTree";
 import { pluralRu, SOURCE_LABEL, STATUS_LABEL } from "../../lib/labels";
 import { Highlighted } from "../Highlighted";
+import { ActualityMark } from "../Actuality";
 import { ImportanceMark } from "../ImportanceMark";
 import { StaleMark } from "../StaleMark";
 import { buttonClass } from "../ui/Button";
@@ -38,6 +39,8 @@ export interface BranchRowData {
   systems: string[];
   /** The importance level a person chose (a quiet code in the meta line); null — none shown. */
   importance?: DocumentImportance | null;
+  /** The analyst's «Актуальность»; shown only once assessed (a «Не оценён» row stays quiet). */
+  actuality?: DocumentActuality | null;
   review: ReviewMark;
   ownerMissing: boolean;
   indexStale: boolean;
@@ -247,6 +250,7 @@ export function BranchList({
                     ) : null}
                     {row.indexStale ? <StaleMark /> : null}
                     {row.status !== "approved" ? <StatusMark status={row.status} className="docs-row__status" /> : null}
+                    <ActualityMark actuality={row.actuality} hideUnreviewed />
                   </span>
                   {row.highlights ? (
                     <span id={`${rowId}-summary`} className="docs-row__summary docs-row__summary--snippet">

@@ -21,6 +21,7 @@
 | `ask_assistant` | `POST /api/assistant/ask` | право пользоваться ассистентом; доказательства — только из документов, разрешённых по `read_knowledge` и `read_corporate` |
 | `view_system` | `/api/session`, `/api/integrations/status`, `/api/index/status` | без чувствительных данных; детали интеграций — администраторам |
 | `create_proposal` | `POST /api/drafts`, `POST /api/drafts/suggest`, `PUT`/`DELETE /api/drafts/{id}`, `POST /api/authoring/check`, `POST /api/authoring/ai-draft`, `POST /api/authoring/drafts` | роль «редактор» для раздела документа (для нового документа — для раздела его типа); править и удалять черновик — автор |
+| `assess_actuality` | `PUT /api/documents/{id}/actuality` | оценка актуальности документа (`docs/DOCUMENT_ACTUALITY.md`): роль «аналитик» для раздела документа; читать оценку и историю — `read_knowledge` |
 | `review_proposal` | `mark-ready`, `reject` | автор или редактор раздела; отклонение чужого — только владелец раздела |
 | `submit_proposal` | `submit`, `open-mr`, `refresh-status` | право создавать ветки и MR в проекте знаний. Ветка и MR создаются **от имени пользователя** (или с атрибуцией), а не сервисной учётной записью |
 | `sync_knowledge` | `POST /api/index/sync` | администратор или сервис |
@@ -50,6 +51,7 @@
 | Читатель | `read_knowledge`, `ask_assistant`, `view_system` (без деталей), `view_templates` |
 | Читатель корпоративных источников | + `read_corporate` (при наличии пользовательского ACL Confluence) |
 | Редактор раздела | + `create_proposal`, `review_proposal` для своих разделов |
+| Аналитик | + `assess_actuality` для своих разделов (оценка без MR) |
 | Публикатор | + `submit_proposal`, `prepare_publication`, `publish_confluence` |
 | Администратор | + `sync_knowledge`, детали интеграций |
 | Методолог шаблонов | + `create_template`, `edit_template` (просмотр `view_templates` есть у читателя) |

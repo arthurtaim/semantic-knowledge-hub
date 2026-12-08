@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
-import type { DocumentDetail, DocumentLinks, DocumentPublicationStatus, ProposalList, ProposalSummary } from "../api/types";
+import type {
+  DocumentActuality,
+  DocumentDetail,
+  DocumentLinks,
+  DocumentPublicationStatus,
+  ProposalList,
+  ProposalSummary,
+} from "../api/types";
+import { ActualityDialog, ActualityHistorySection, ActualityMark, ActualityNotice } from "../components/Actuality";
 import { ApplyTemplatePanel } from "../components/ApplyTemplate";
 import { isEditable } from "../components/ComposerPalette";
 import {
@@ -44,6 +52,7 @@ import {
   TYPE_LABEL,
 } from "../lib/labels";
 import { placeOf, type TreeIndex } from "../lib/docTree";
+import { ACTUALITY_LABEL } from "../lib/actuality";
 import { canConfirmFreshness } from "../lib/freshness";
 import { importanceLabel } from "../lib/importance";
 import type { Crumb } from "../lib/routes";
@@ -99,6 +108,17 @@ function rememberedPanel(aiOn: boolean): DocumentPanel | null {
 }
 
 /** ⌘J / Ctrl+J on any keyboard layout (the key code: «о» on a Russian layout is KeyJ). */
+const UNREVIEWED: DocumentActuality = {
+  status: "unreviewed",
+  comment: null,
+  author: null,
+  author_name: null,
+  updated_at: null,
+  assessed_revision: null,
+  previous_revision: false,
+  version: 0,
+};
+
 export function isAssistantShortcut(event: KeyboardEvent): boolean {
   return (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.code === "KeyJ" || event.key.toLowerCase() === "j");
 }
@@ -127,17 +147,21 @@ interface LinksState {
   loading: boolean;
 }
 
-/** The six facts under the title (design-04); everything else is in «Сведения». */
+/** The facts under the title (design-04); everything else is in «Сведения». */
 function DocumentProperties({
   doc,
+  actuality,
   links,
   onShowLinks,
   onShowDetails,
+  onShowActuality,
 }: {
   doc: DocumentDetail;
+  actuality: DocumentActuality;
   links: LinksState;
   onShowLinks: () => void;
   onShowDetails: () => void;
+  onShowActuality: () => void;
 }) {
   const count = links.data ? linkedDocumentCount(links.data) : null;
   const unresolved = links.data?.unresolved.length ?? 0;
@@ -160,6 +184,19 @@ function DocumentProperties({
           <dt>Важность</dt>
           <dd>
             <ImportanceMark value={doc.importance} />
+          </dd>
+        </div>
+        <div>
+          <dt>Актуальность</dt>
+          <dd>
+            <button
+              type="button"
+              className="link-button doc-props__actuality"
+              onClick={onShowActuality}
+              aria-label={`Актуальность: ${ACTUALITY_LABEL[actuality.status]}. Изменить или посмотреть историю`}
+            >
+              <ActualityMark actuality={actuality} />
+            </button>
           </dd>
         </div>
         <div>
@@ -279,6 +316,13 @@ function DocumentHistory({
             </>
           ) : null}
         </p>
+      </section>
+
+      <section className="doc-history__block" aria-labelledby="history-actuality-block">
+        <h2 id="history-actuality-block" className="visually-hidden">
+          Актуальность
+        </h2>
+        <ActualityHistorySection documentId={doc.id} revision={doc.revision} />
       </section>
 
       {decisions ? <DecisionHistorySection documentId={doc.id} revision={doc.revision} /> : null}
@@ -510,8 +554,16 @@ function DocumentBody({
   const [applyOpen, setApplyOpen] = useState(false);
   // «Изменить важность»: the same — a change proposal of the `importance` line, reviewed and merged in GitLab.
   const [importanceOpen, setImportanceOpen] = useState(false);
-  // «Подтвердить актуальность» (M12-G1): a change proposal of the `reviewed_at` line — never a direct write.
+  // «Подтвердить проверку» (M12-G1): a change proposal of the `reviewed_at` line — never a direct write.
   const [freshnessOpen, setFreshnessOpen] = useState(false);
+  // «Актуальность»: changed in place — the saved assessment is shown at once (the document and its revision stay).
+  const [actualityOpen, setActualityOpen] = useState(false);
+  const [actuality, setActuality] = useState<DocumentActuality>(doc.actuality ?? UNREVIEWED);
+  const [seenActuality, setSeenActuality] = useState(doc.actuality);
+  if (doc.actuality !== seenActuality) {
+    setSeenActuality(doc.actuality);
+    setActuality(doc.actuality ?? UNREVIEWED);
+  }
   const confirmable = canConfirmFreshness(doc);
   const more: MenuItem[] = [
     {
@@ -525,6 +577,13 @@ function DocumentBody({
       label: "Показать на карте знаний",
       icon: "map",
       onSelect: () => navigate(`/graph?focus=${encodeURIComponent(doc.id)}`),
+    },
+    {
+      id: "actuality",
+      label: "Актуальность",
+      icon: "check",
+      description: `Сейчас: ${ACTUALITY_LABEL[actuality.status]}`,
+      onSelect: () => setActualityOpen(true),
     },
     {
       id: "importance",
@@ -617,11 +676,15 @@ function DocumentBody({
             <h1 className="doc-head__title">{doc.title}</h1>
             <DocumentProperties
               doc={doc}
+              actuality={actuality}
               links={links}
               onShowLinks={() => showView("links", true)}
               onShowDetails={() => changePanel("details")}
+              onShowActuality={() => setActualityOpen(true)}
             />
           </header>
+
+          <ActualityNotice actuality={actuality} onOpen={() => setActualityOpen(true)} />
 
           {doc.index_state === "stale" ? (
             <Notice tone="warning">
@@ -758,6 +821,17 @@ function DocumentBody({
           />
         ) : null}
       </div>
+      {actualityOpen ? (
+        <ActualityDialog
+          doc={doc}
+          onClose={() => setActualityOpen(false)}
+          onSaved={setActuality}
+          onReload={() => {
+            setActualityOpen(false);
+            reloadDocument();
+          }}
+        />
+      ) : null}
       {importanceOpen ? (
         <ImportanceDialog
           doc={doc}
