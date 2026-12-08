@@ -90,6 +90,13 @@ const PATHS = {
     </>
   ),
   send: <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />,
+  mic: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21" />
+    </>
+  ),
   close: <path d="M18 6 6 18M6 6l12 12" />,
   plus: <path d="M12 5v14M5 12h14" />,
   trash: (

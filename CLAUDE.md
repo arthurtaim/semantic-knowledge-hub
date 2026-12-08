@@ -56,6 +56,9 @@ frozen and adopted without DDL); the core runs without it (`make core-only-check
 M11-A external task-tracker sync (FAKE_ONLY, `TRACKER_SYNC=disabled` by default): transactional outbox written by an
 observer inside WorkService's own transaction, inbound only through WorkService with a server-built integration
 principal, pure MappingEngine, two synthetic trackers; no real tracker (`docs/M11_TRACKER_SYNC_ARCHITECTURE.md`).
+Voice dictation: the composer's microphone → `POST /api/assistant/transcribe` (STT adapters disabled|mock|openai,
+independent of AI_PROVIDER, `disabled` by default) → the text fills the field and is never sent by itself; nothing is
+stored or logged (`docs/SPEECH_TO_TEXT.md`).
 Stack: FastAPI + Python 3.12, React + TypeScript + Vite, SQLite FTS5, Docker Compose. No default outbound
 AI service; no embeddings, vector DB, LLM re-ranker or orchestration framework by default. Claude Code is the
 current developer agent, GigaCode the future one — never couple app logic to either, never assume a

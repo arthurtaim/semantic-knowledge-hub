@@ -136,6 +136,7 @@ import type {
   WorkProposalApply,
   WorkProposalApplyResult,
   WorkProposalEdits,
+  TranscriptionResponse,
 } from "./types";
 import { browserId } from "../lib/browserId";
 
@@ -144,6 +145,8 @@ const TIMEOUT_MS = 30_000;
 const AI_DRAFT_TIMEOUT_MS = 300_000;
 /** Uploading up to 20 MB and extracting its text (the server bounds extraction at 20 s). */
 const ATTACHMENT_TIMEOUT_MS = 120_000;
+/** Voice dictation: upload of ≤ 10 MB plus the server's own STT time limit (STT_TIMEOUT_SECONDS ≤ 120 s). */
+const TRANSCRIBE_TIMEOUT_MS = 150_000;
 /** The answer stream has no total timeout: it is aborted only when no data arrives for this long. */
 const STREAM_IDLE_TIMEOUT_MS = 330_000;
 /** A single NDJSON line larger than this is treated as a broken stream (bounded memory). */
@@ -167,6 +170,15 @@ export class ApiError extends Error {
 }
 
 /** The user cancelled the request (an aborted caller signal). */
+/** The file extension of a MediaRecorder type (the server checks the bytes, not this name). */
+export function audioExtension(type: string): string {
+  const media = type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (media.endsWith("/mp4") || media.endsWith("/x-m4a")) return "m4a";
+  if (media.endsWith("/ogg")) return "ogg";
+  if (media.endsWith("/wav")) return "wav";
+  return "webm";
+}
+
 export function cancelledError(): ApiError {
   return new ApiError(0, "cancelled", "Запрос отменён.", null);
 }
@@ -567,6 +579,21 @@ export const api = {
       method: "POST",
       body: form,
       timeoutMs: ATTACHMENT_TIMEOUT_MS,
+      signal: options.signal,
+    });
+  },
+  /**
+   * Voice dictation (docs/SPEECH_TO_TEXT.md): one recording → `{text}`. The text only fills the composer; nothing is
+   * sent to the assistant here. Aborting the signal cancels the server-side transcription as well.
+   */
+  transcribe: (audio: Blob, durationMs: number, options: { signal?: AbortSignal } = {}) => {
+    const form = new FormData();
+    form.append("duration_ms", String(Math.max(0, Math.round(durationMs))));
+    form.append("file", audio, `dictation.${audioExtension(audio.type)}`);
+    return request<TranscriptionResponse>("/assistant/transcribe", {
+      method: "POST",
+      body: form,
+      timeoutMs: TRANSCRIBE_TIMEOUT_MS,
       signal: options.signal,
     });
   },

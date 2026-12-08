@@ -295,10 +295,37 @@ class Settings(BaseSettings):
     # Where the synthetic trackers keep their own state (one file per connection; never inside work.sqlite3).
     tracker_fake_state_dir: Path = Path("./workspace/tracker-fakes")
 
+    # --- speech-to-text: voice dictation in the assistant composer (docs/SPEECH_TO_TEXT.md) ---------------------
+    # Independent of AI_PROVIDER. disabled (default): no microphone in the UI. mock: a fixed synthetic phrase, offline.
+    # openai: file transcription (`gpt-transcribe`) — only after explicit permission: STT_EXTERNAL_AUDIO_ACK=true, an
+    # API key, the host in STT_ALLOWED_HOSTS and a non-offline INTEGRATION_PROFILE. A missing step makes the feature
+    # unavailable with a reason; it never blocks the start and never sends audio anywhere.
+    stt_provider: Literal["disabled", "mock", "openai"] = "disabled"
+    stt_base_url: str = "https://api.openai.com/v1"
+    stt_model: str = "gpt-transcribe"
+    stt_api_key: SecretStr = SecretStr("")
+    stt_api_key_file: str = ""
+    stt_allowed_hosts: str = ""
+    stt_external_audio_ack: bool = False
+    stt_ca_bundle: str = ""
+    # ISO-639-1 hints sent as `languages` (e.g. "ru,en"); empty = the model detects the language (mixed RU/EN works).
+    stt_languages: str = ""
+    stt_prompt: str = Field(default="", max_length=500)
+    stt_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    stt_max_audio_bytes: int = Field(default=10 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
+    stt_max_seconds: int = Field(default=90, ge=5, le=90)
+    stt_max_concurrent: int = Field(default=2, ge=1, le=8)
+
     @model_validator(mode="after")
     def _load_secret_files(self) -> Settings:
         """Read `*_FILE` secrets. A value and a file for the same secret are rejected as ambiguous."""
-        for name in ("gitlab_token", "ai_api_key", "confluence_mcp_auth_token", "confluence_rest_token"):
+        for name in (
+            "gitlab_token",
+            "ai_api_key",
+            "confluence_mcp_auth_token",
+            "confluence_rest_token",
+            "stt_api_key",
+        ):
             file_value: str = getattr(self, f"{name}_file")
             if not file_value:
                 continue
@@ -431,6 +458,14 @@ class Settings(BaseSettings):
     @property
     def ai_allowed_host_list(self) -> list[str]:
         return [h.lower() for h in _split_csv(self.ai_allowed_hosts)]
+
+    @property
+    def stt_allowed_host_list(self) -> list[str]:
+        return [h.lower() for h in _split_csv(self.stt_allowed_hosts)]
+
+    @property
+    def stt_language_list(self) -> list[str]:
+        return [code.lower() for code in _split_csv(self.stt_languages)]
 
     @property
     def gitlab_write_allowed_project_id_list(self) -> list[str]:

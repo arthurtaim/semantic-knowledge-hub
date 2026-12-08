@@ -1195,7 +1195,23 @@ export interface SessionResponse {
     structured_tables?: boolean;
     /** M13 AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); absent or false = off. */
     orchestration?: boolean;
+    /** Voice dictation (docs/SPEECH_TO_TEXT.md); absent or `disabled` = no microphone in the composer. */
+    speech_to_text?: SpeechToTextFeature;
   };
+}
+
+/** `features.speech_to_text`: `ready` — the microphone works; `unavailable` — shown disabled with `reason`. */
+export interface SpeechToTextFeature {
+  state: "disabled" | "ready" | "unavailable";
+  provider: string;
+  reason: string | null;
+  max_seconds: number;
+  max_bytes: number;
+}
+
+/** `POST /api/assistant/transcribe`: the recognised text for the composer field (never sent automatically). */
+export interface TranscriptionResponse {
+  text: string;
 }
 
 export interface DiffLine {

@@ -1625,6 +1625,125 @@ kbd {
   background: currentColor;
 }
 
+/* Voice dictation (docs/SPEECH_TO_TEXT.md): the microphone sits next to «Отправить»; a running recording is a quiet
+   red dot with a timer and two plain buttons — never a modal, never covering the text. */
+.composer__mic[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composer__dictation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 2.125rem;
+  /* when the bar wraps (a phone), the recording row keeps to the right, next to «Отправить» */
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+.composer__dictation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px 0 6px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.composer__dictation--recording .composer__dictation-status {
+  color: var(--text);
+}
+
+.composer__dictation-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer__dictation-limit {
+  color: var(--text-tertiary);
+}
+
+.composer__rec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: composer-rec 1.4s ease-in-out infinite;
+}
+
+@keyframes composer-rec {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.composer__dictation-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: composer-spin 0.8s linear infinite;
+}
+
+.composer--compact .composer__dictation-cancel,
+.composer__dictation-cancel {
+  width: 1.875rem;
+  padding: 0;
+  justify-content: center;
+}
+
+.composer__dictation-finish {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 1.875rem;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer__dictation-finish:hover {
+  background: var(--bg-hover);
+}
+
+.composer__dictation-finish .composer__stop {
+  width: 9px;
+  height: 9px;
+  background: var(--danger);
+}
+
+.composer--compact .composer__dictation-limit {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .composer__dictation-label,
+  .composer__dictation-limit {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__rec-dot,
+  .composer__dictation-spinner {
+    animation: none;
+  }
+}
+
 /* Dragging files over the field: the whole field lights up, not a separate zone. */
 .composer__drop {
   position: absolute;

@@ -20,6 +20,10 @@ import { defineConfig, devices } from "@playwright/test";
  * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts against a stack started here — an offline
  *   backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus (e2e/m13-stack.sh, mock AI) on :8014 and a
  *   Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
+ * - "dictation" / "dictation-mobile" (voice dictation, only when E2E_DICTATION=1): e2e/dictation.spec.ts against a stack
+ *   started here — an offline backend with STT_PROVIDER=mock (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite dev
+ *   server on :5179; Chromium records from its FAKE microphone (--use-fake-device-for-media-stream). The mock STT
+ *   returns a fixed phrase: passing here is NOT evidence about a real STT service or a real microphone.
  * - "tracker" (M11-A, only when E2E_TRACKER=1): e2e/tracker.spec.ts against a stack started here — an offline backend
  *   with TRACKER_SYNC=fake (e2e/tracker-stack.sh, synthetic «Тестовый трекер A/B», FAKE_ONLY) on :8013 and a Vite
  *   dev server on :5177. Passing here is NOT evidence about any real tracker.
@@ -29,6 +33,12 @@ const withTrackerStack = Boolean(process.env.E2E_TRACKER);
 const TRACKER_SPEC = /tracker\.spec\.ts$/;
 const withM13Stack = Boolean(process.env.E2E_M13);
 const M13_SPEC = /m13\.spec\.ts$/;
+const withDictationStack = Boolean(process.env.E2E_DICTATION);
+const DICTATION_SPEC = /dictation\.spec\.ts$/;
+const FAKE_MICROPHONE = {
+  permissions: ["microphone"],
+  launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] },
+};
 const scriptedUrl = process.env.E2E_SCRIPTED_URL;
 const SCRIPTED_SPECS =
   /(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\.spec\.ts$/;
@@ -44,6 +54,23 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: [
+    ...(withDictationStack
+      ? [
+          {
+            command: "sh e2e/dictation-stack.sh",
+            url: "http://127.0.0.1:8015/api/health",
+            reuseExistingServer: false,
+            timeout: 90_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8015", FRONTEND_PORT: "5179" },
+            url: "http://127.0.0.1:5179",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     ...(withM13Stack
       ? [
           {
@@ -120,9 +147,9 @@ export default defineConfig({
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 } },
       grepInvert: /@mobile|@gitlab/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
     },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC] },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC] },
     {
       name: "gitlab-mock",
       use: {
@@ -131,14 +158,30 @@ export default defineConfig({
         baseURL: "http://127.0.0.1:5175",
       },
       grep: /@gitlab(?!-mobile)/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
     },
     {
       name: "gitlab-mock-mobile",
       use: { ...devices["Pixel 7"], baseURL: "http://127.0.0.1:5175" },
       grep: /@gitlab-mobile/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
     },
+    ...(withDictationStack
+      ? [
+          {
+            name: "dictation",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 }, baseURL: "http://127.0.0.1:5179", ...FAKE_MICROPHONE },
+            testMatch: DICTATION_SPEC,
+            grepInvert: /@mobile/,
+          },
+          {
+            name: "dictation-mobile",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5179", ...FAKE_MICROPHONE },
+            testMatch: DICTATION_SPEC,
+            grep: /@mobile/,
+          },
+        ]
+      : []),
     ...(withM13Stack
       ? [
           {

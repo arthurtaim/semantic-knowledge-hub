@@ -36,6 +36,7 @@ from app.services.conversations import (
     valid_browser_id,
 )
 from app.services.skills import AskPlan
+from app.services.speech import SpeechError, TranscriptionResponse
 from app.services.work_skills import global_actions
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
@@ -259,6 +260,87 @@ async def delete_attachment(
     """Idempotent: 204 also when the attachment was already deleted, expired or never stored (an error result)."""
     container.attachments.delete(user, attachment_id)
     return Response(status_code=204)
+
+
+# --- voice dictation (docs/SPEECH_TO_TEXT.md): audio in, the text for the composer out — nothing kept ---------------
+
+
+@router.post(
+    "/transcribe",
+    response_model=TranscriptionResponse,
+    responses={
+        413: {"description": "`audio_too_large`: запись больше лимита (по умолчанию 10 МБ)."},
+        415: {"description": "`unsupported_audio_format`: не WebM, MP4/M4A, Ogg, WAV, MP3 или FLAC."},
+        422: {
+            "description": "`invalid_audio`, `audio_too_long`, `empty_transcript`, `audio_rejected`, поля."
+        },
+        429: {"description": "`speech_busy` / `speech_rate_limited`: повторите через несколько секунд."},
+        502: {"description": "`speech_provider_error`, `speech_unreachable`, `speech_auth_failed`."},
+        503: {
+            "description": "`speech_unavailable`: распознавание выключено или не настроено (причина в тексте)."
+        },
+        504: {"description": "`speech_timeout`."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "duration_ms": {"type": "integer", "minimum": 0},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+async def transcribe(
+    request: Request,
+    container: Annotated[Container, Depends(get_container)],
+    user: Annotated[UserContext, Depends(require(Action.ask_assistant))],
+) -> TranscriptionResponse:
+    """multipart/form-data: `file` (one recording) and optional `duration_ms`. Answers `{"text": "..."}` — the text
+    goes into the composer and is sent only by the person. Independent of AI_PROVIDER; the audio stays in memory for
+    this request only, and neither the audio nor the text is stored or logged."""
+    speech = container.speech
+    status = speech.status()
+    if status.state != "ready":  # before reading the body: nothing is received when the feature is off
+        raise ApiError(503, "speech_unavailable", status.reason or "Распознавание речи недоступно.")
+    try:
+        form = await read_form(
+            request, max_bytes=speech.limits.max_audio_bytes + FORM_OVERHEAD_BYTES, max_parts=4
+        )
+    except MultipartError as exc:
+        raise ApiError(
+            422, "invalid_multipart", str(exc) or "Некорректное тело multipart/form-data."
+        ) from exc
+    if form.truncated:
+        error = speech.too_large()
+        raise ApiError(error.status, error.code, error.message)
+    part = form.file("file")
+    if part is None:
+        raise _invalid("file")
+    raw_duration = form.field("duration_ms")
+    duration_ms: int | None = None
+    if raw_duration is not None:
+        if not raw_duration.isdigit() or len(raw_duration) > 9:
+            raise _invalid("duration_ms")
+        duration_ms = int(raw_duration)
+    try:
+        text = await speech.transcribe(
+            part.data,
+            declared_type=part.content_type,
+            duration_ms=duration_ms,
+            is_cancelled=request.is_disconnected,
+        )
+    except SpeechError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from exc
+    return TranscriptionResponse(text=text)
 
 
 # --- chat history (v0.7): this user's conversations in THIS browser --------------------------------------------

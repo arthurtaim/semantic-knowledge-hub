@@ -6,7 +6,7 @@ from contextlib import suppress
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import __version__
 from app.adapters.knowledge.base import RepositoryUnavailableError
@@ -15,6 +15,7 @@ from app.authz import Action, require
 from app.container import Container
 from app.domain.models import IntegrationsResponse, SyncStatus, UserContext
 from app.errors import ApiError
+from app.services.speech import SpeechStatus
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -47,6 +48,12 @@ class SessionFeatures(BaseModel):
     structured_tables: bool = False
     # M13: AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); off by default
     orchestration: bool = False
+    # Voice dictation (docs/SPEECH_TO_TEXT.md): `disabled` by default — the composer shows no microphone
+    speech_to_text: SpeechStatus = Field(
+        default_factory=lambda: SpeechStatus(
+            state="disabled", provider="disabled", max_seconds=90, max_bytes=0
+        )
+    )
 
 
 class SessionResponse(BaseModel):
@@ -94,6 +101,7 @@ async def session(
             decision_history=container.settings.decision_history_enabled,
             structured_tables=container.settings.structured_tables_enabled,
             orchestration=container.settings.m13_orchestration_enabled,
+            speech_to_text=container.speech.status(),
         ),
     )
 

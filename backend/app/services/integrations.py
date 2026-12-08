@@ -13,6 +13,7 @@ from app.adapters.search.base import SearchProvider
 from app.adapters.tasks.base import TaskSystemAdapter
 from app.config import Settings
 from app.domain.models import IntegrationAccess, IntegrationsResponse, IntegrationStatus, IntegrationTarget
+from app.services.speech import SpeechTranscriptionService
 
 
 def gitlab_placeholder_status(settings: Settings) -> IntegrationStatus:
@@ -42,6 +43,7 @@ class IntegrationService:
         confluence_publisher: ConfluencePublisher,
         tasks: TaskSystemAdapter,
         extension_rows: Callable[[], list[IntegrationStatus]] = list,
+        speech: SpeechTranscriptionService | None = None,
     ) -> None:
         self._settings = settings
         # Rows of installed optional modules (docs/OPTIONAL_MODULES.md); each module labels its own row.
@@ -53,6 +55,7 @@ class IntegrationService:
         self._proposal_publisher = proposal_publisher
         self._confluence_publisher = confluence_publisher
         self._tasks = tasks
+        self._speech = speech
 
     def _labels(self, item: IntegrationStatus) -> tuple[IntegrationTarget, IntegrationAccess]:
         """Where a status points and what the app may do there — derived from configuration and the
@@ -80,6 +83,11 @@ class IntegrationService:
                 return s.target_kind(s.confluence_mcp_url), "read"
             case "task_system":
                 return "local", self._tasks.access  # the built-in M6 module, never an external service
+            case "speech_to_text":
+                # The mock is built in; `openai` (or a later internal STT) is an external service receiving audio.
+                return (
+                    ("local", "read") if s.stt_provider == "mock" else (s.target_kind(s.stt_base_url), "read")
+                )
             case "confluence_publisher":
                 pub = self._confluence_publisher
                 if not pub.enabled:
@@ -101,6 +109,9 @@ class IntegrationService:
                 await self._tasks.status(),
             ]
         )
+        speech = await self._speech_status()
+        if speech is not None:
+            items.append(speech)
         now = datetime.now(UTC)
         labelled = []
         for item in items:
@@ -109,3 +120,41 @@ class IntegrationService:
         for item in self._extension_rows():
             labelled.append(item.model_copy(update={"checked_at": now}))
         return IntegrationsResponse(items=labelled, checked_at=now)
+
+    async def _speech_status(self) -> IntegrationStatus | None:
+        """Voice dictation (docs/SPEECH_TO_TEXT.md): a row only when configured — `disabled` leaves the page as it was."""
+        if self._speech is None:
+            return None
+        status = self._speech.status()
+        if status.state == "disabled":
+            return None
+        if status.state == "unavailable":
+            state, message = "error", f"Недоступно: {status.reason}"
+        elif status.provider == "mock":
+            state, message = (
+                "mock",
+                "Тестовый распознаватель: возвращает фиксированную синтетическую фразу, без сети.",
+            )
+        else:
+            probe = getattr(self._speech.provider, "probe", None)
+            reachable, note = (
+                await probe() if probe is not None else (False, "Проверка связи не поддерживается.")
+            )
+            state = "connected" if reachable else "error"
+            message = (
+                f"{note} Запись уходит в сервис ({status.provider}) только по кнопке микрофона; аудио и текст не "
+                "сохраняются."
+            )
+        return IntegrationStatus(
+            name="speech_to_text",
+            title="Распознавание речи (диктовка)",
+            kind="speech_to_text",
+            state=state,
+            capabilities=["transcribe"] if status.state == "ready" else [],
+            human_readable_message=message,
+            details={
+                "provider": status.provider,
+                "max_seconds": str(status.max_seconds),
+                "max_bytes": str(status.max_bytes),
+            },
+        )
