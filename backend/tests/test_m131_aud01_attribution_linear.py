@@ -104,6 +104,30 @@ def test_aud01_the_auditor_reproduction_is_fast_at_every_size() -> None:
             assert spent < BOUND, f"{name} at {size // 1000} KB: {spent:.2f} s CPU"
 
 
+INSIDE_ONE_TOKEN = [
+    "relation_words_in_one_token",
+    "source_words_in_one_token",
+    "bracketed_relation_words",
+    "source_words_before_a_chain",
+    "source_words_before_spaces",
+]
+
+
+@pytest.mark.parametrize("shape", INSIDE_ONE_TOKEN)
+def test_aud01_relation_words_inside_one_token_are_read_once_per_name(shape: str) -> None:
+    """Found after the first fix (c0bdbcf), before the hand-off: «вместо/вместо/…» — thousands of relation words in ONE
+    whitespace-free token before a name they cannot govern (more than MAX_GOVERN_WORDS words, or a pending source
+    word). Every relation word re-read the rest of the token, and every source word re-read the gap for its last word,
+    the run of spaces after the name and the chain: claims_of 1.2 / 5.8 / 28.4 s CPU at 40 / 80 / 160 KB. Now the
+    stretch before a name is read once (`_Reach`): ~0.02 s at 64 KB."""
+    text = body(shape, 64_000)
+    names = [m.span() for m in qr._KEY_RE.finditer(text)]
+    started = time.thread_time()
+    attribution.governance(text, names)
+    spent = time.thread_time() - started
+    assert spent < 0.25, f"{shape}: {spent:.2f} s CPU at 64 KB"
+
+
 # --- end to end: the bulk import and the M12 review do not stop the app ---------------------------------------------
 def _beat_while(client: TestClient, request: Callable[[httpx.AsyncClient], object]) -> tuple[object, float]:
     """The response and the longest pause of a 10 ms heartbeat on the app's event loop while the request ran."""

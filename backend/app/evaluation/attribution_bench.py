@@ -22,6 +22,7 @@ measurements of THIS machine at THIS moment (`reports/m13.1/audit/AUD01_AUD02_RE
 from __future__ import annotations
 
 import argparse
+import io
 import itertools
 import json
 import os
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -47,6 +49,13 @@ SHAPES = (
     "no_ids",
     "wikilinks",
     "ru_en_operators",
+    # relation words inside ONE long whitespace-free token: every one of them reads the rest of the token unless the
+    # stretch before the name is read once per name (AUD-01, found after the first fix)
+    "relation_words_in_one_token",
+    "source_words_in_one_token",
+    "bracketed_relation_words",
+    "source_words_before_a_chain",
+    "source_words_before_spaces",
 )
 CONSUMERS = ("claims_of", "m12_claims", "m10_rules", "governed", "clauses", "roles")
 FRONT = "---\nid: SYN-AUD-001\ntitle: AUD-01\ntype: process\nstatus: approved\nowner: team\ntags: [aud01]\nsynthetic: true\n---\n"
@@ -119,6 +128,24 @@ def body(shape: str, size: int) -> str:
                 f"according to SYN-R{i} согласно SYN-S{i} see SYN-T{i} unlike SYN-U{i} заменяет SYN-V{i}"
             ),
             size,
+        )
+    if (
+        shape == "relation_words_in_one_token"
+    ):  # more than MAX_GOVERN_WORDS words after the token: governs nothing
+        return _fit("", "вместо/", " a b c d DATASET-RELA-DEMO обновляется ежечасно.", size)
+    if shape == "source_words_in_one_token":  # a source word, then a pending name
+        return _fit("", "согласно/", " DATASET-RELA-DEMO обновляется ежечасно.", size)
+    if shape == "bracketed_relation_words":
+        return _fit("", "вместо(x)", " a b c d DATASET-RELA-DEMO обновляется ежечасно.", size)
+    if shape == "source_words_before_a_chain":
+        chain = " и ".join(f"DATASET-C{i}-DEMO" for i in range(max(1, size // 80)))
+        return _fit("", "согласно/", " " + chain + " обновляются ежечасно.", size)
+    if shape == "source_words_before_spaces":  # the name, then a run of spaces read by `_set_off`
+        return (
+            "согласно/" * max(1, size // 34)
+            + " DATASET-RELA-DEMO"
+            + " " * (size // 2)
+            + "обновляется ежечасно."
         )
     raise ValueError(shape)
 
@@ -324,9 +351,29 @@ def http(args: argparse.Namespace) -> list[dict[str, Any]]:
                             json={"mode": "rules", "scope": "linked"},
                         )
 
-                    routes = {"onboarding_upload": upload, "draft_quality_review": review}
+                    def upload_zip(text: str) -> Callable[[httpx.Client], httpx.Response]:
+                        # the auditor's path: one .md in a ZIP without compression (DEFLATE of a run of spaces
+                        # trips the archive ratio guard before the parser)
+                        buffer = io.BytesIO()
+                        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+                            archive.writestr("aud01/aud01.md", "# AUD-01\n\n" + text + "\n")
+                        content = buffer.getvalue()
+                        return lambda c: c.post(
+                            "/api/onboarding/batches",
+                            files=[("files", ("aud01.zip", content, "application/zip"))],
+                            data={"source_kind": "zip"},
+                        )
+
+                    routes = {
+                        "onboarding_upload": upload,
+                        "onboarding_zip": upload_zip,
+                        "draft_quality_review": review,
+                    }
                     for name in routes:  # warm-up
                         routes[name]("Прогрев SYN-A обновляется ежечасно.")(client)
+                    routes = {
+                        name: build for name, build in routes.items() if name in (args.routes or routes)
+                    }
                     for shape in args.shapes or SHAPES:
                         for route, build in routes.items():
                             stopped = False
@@ -348,10 +395,9 @@ def http(args: argparse.Namespace) -> list[dict[str, Any]]:
                                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                                     out.flush()
                                     print(json.dumps(row, ensure_ascii=False), flush=True)
+                                    # the larger sizes of this series would only take longer
                                     if float(row["t_s"]) > args.stop_after:
-                                        stopped = (
-                                            True  # the larger sizes of this series would only take longer
-                                        )
+                                        stopped = True
                                         break
             finally:
                 server.stop()
@@ -411,6 +457,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=18741)
     parser.add_argument("--shapes", nargs="*", default=[])
     parser.add_argument("--consumers", nargs="*", default=[])
+    parser.add_argument(
+        "--routes", nargs="*", default=[], help="http: onboarding_upload onboarding_zip draft_quality_review"
+    )
     args = parser.parse_args(argv)
     if args.mode == "functions":
         rows = functions(args)

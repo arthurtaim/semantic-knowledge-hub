@@ -22,14 +22,16 @@ subject; «A (see below) writes into B»). A WikiLink is only syntax: `[[B]]` an
 
 Cost (audit remediation AUD-01): linear in the text. Every pattern is unambiguous (no two quantifiers can share the
 same characters, PRE-02) and a run of whitespace is taken possessively (`\s*+`, Python ≥ 3.11), so a failed match does
-not give it back character by character; a relation word reads its gap only up to `MAX_GOVERN_WORDS` words; every
-coordinated chain is walked once; de-duplication uses sets.
+not give it back character by character. The stretch before a name that a relation word may govern it across (`_Reach`)
+is read ONCE per name, however many relation words precede the name — even inside one long token («вместо/вместо/…»);
+each relation word is then checked in O(log n). Every coordinated chain is walked once; de-duplication uses sets.
 """
 
 from __future__ import annotations
 
 import re
 from bisect import bisect_left
+from collections import deque
 from collections.abc import Sequence
 from itertools import pairwise
 
@@ -52,9 +54,10 @@ RELATION_WORD_RE = re.compile(
     rf"(?i)(?<![\w-])(?=\w)(?:(?P<object>{_OBJECT_WORDS})|(?P<source>{_SOURCE_WORDS}))(?![\w-])"
 )
 MAX_GOVERN_WORDS = 3
-# the gap from a relation word to the name it governs: at most MAX_GOVERN_WORDS words, no comma, semicolon or
-# unbalanced bracket; read with `match` up to the name, so it stops after MAX_GOVERN_WORDS words however far the name is
-_GAP_RE = re.compile(rf"\s*(?:(?:[^\s,;()]|\([^\s,;()]*\))+\s*){{0,{MAX_GOVERN_WORDS}}}")
+# a word of the gap between a relation word and the name it governs: no whitespace, comma or semicolon; a bracket only
+# as a balanced pair with none of them inside («(SYN)»). The two alternatives start with different characters.
+_TOKEN_RE = re.compile(r"(?:[^\s,;()]|\([^\s,;()]*\))+")
+_BRACKET_RE = re.compile(r"[()]")
 _JOIN_RE = re.compile(r"(?i)\s*+(?:,\s*+)?(?:и|или|and|or)\s++")
 _WORD_RE = re.compile(r"\w+")
 # a document noun whose name a source word governs: «согласно регламенту X», «описано в документе X», «the runbook X»
@@ -81,10 +84,45 @@ def _chain(text: str, names: Sequence[tuple[int, int]], i: int, ends: dict[int, 
     return j
 
 
-def _direct_or_document(gap: str) -> bool:
-    """The source word's complement is the name itself (no word between) or a document noun right before it."""
-    words = _WORD_RE.findall(gap)
-    return not words or _DOCUMENT_NOUN_RE.fullmatch(words[-1]) is not None
+class _Reach:
+    """The stretch before one name across which a relation word governs it: at most MAX_GOVERN_WORDS words and the
+    whitespace around them, no comma, semicolon or unbalanced bracket. Read once per name (O(the stretch from the name
+    before)); a relation word ending at `p` then governs the name iff `reaches(p)` — in O(log n)."""
+
+    def __init__(self, text: str, start: int, head: int) -> None:
+        last = deque(_TOKEN_RE.finditer(text, start, head), maxlen=MAX_GOVERN_WORDS + 1)
+        pos, k = head, len(last)
+        while True:
+            prev = last[k - 1].end() if k else start
+            between = text[prev:pos]
+            if between.strip():  # a comma, a semicolon or an unbalanced bracket: the gap must start after it
+                self.low = prev + len(between.rstrip())
+                break
+            if not k or len(last) - k == MAX_GOVERN_WORDS:
+                self.low = (
+                    prev  # the gap may start inside or after the word before (at most MAX words follow)
+                )
+                break
+            k -= 1
+            pos = last[k].start()
+        # inside the stretch every bracket belongs to a balanced pair of its word: a gap starting between such a pair
+        # starts with «…)», which no word can
+        self.brackets = [(m.start(), m.group()) for m in _BRACKET_RE.finditer(text, self.low, head)]
+        self.at = [b for b, _ in self.brackets]
+        tail = deque(_WORD_RE.finditer(text, self.low, head), maxlen=1)
+        self.last_word: re.Match[str] | None = tail[0] if tail else None
+
+    def reaches(self, p: int) -> bool:
+        """The gap from `p` (the end of a relation word) to the name is at most MAX_GOVERN_WORDS words, nothing else."""
+        if p < self.low:
+            return False
+        i = bisect_left(self.at, p)
+        return not i or self.brackets[i - 1][1] != "("
+
+    def direct_or_document(self, p: int) -> bool:
+        """The source word's complement is the name itself (no word between) or a document noun right before it."""
+        word = self.last_word
+        return word is None or word.start() < p or _DOCUMENT_NOUN_RE.fullmatch(word.group(0)) is not None
 
 
 def _set_off(text: str, end: int) -> bool:
@@ -100,21 +138,24 @@ def governance(text: str, names: Sequence[tuple[int, int]]) -> tuple[set[int], s
     pending: set[int] = set()
     starts = [a for a, _ in names]
     ends: dict[int, int] = {}
+    heads: dict[int, list[re.Match[str]]] = {}  # the index of the next name → the relation words before it
     for word in RELATION_WORD_RE.finditer(text):
         i = bisect_left(starts, word.end())
         if i >= len(names):
             break
-        head = names[i][0]
-        if head in definite:
+        heads.setdefault(i, []).append(word)
+    for i, words in heads.items():  # in text order
+        if names[i][0] in definite:
             continue  # governed already, with its chain
-        gap = _GAP_RE.match(text, word.end(), head)
-        if gap is None or gap.end() != head:
-            continue  # a comma, a bracket or more than MAX_GOVERN_WORDS words before the next name
+        reach = _Reach(text, names[i - 1][1] if i else 0, names[i][0])
+        words = [w for w in words if reach.reaches(w.end())]
+        if not words:
+            continue  # a comma, a bracket or more than MAX_GOVERN_WORDS words before the name
         j = _chain(text, names, i, ends)
         chain = {names[k][0] for k in range(i, j + 1)}
         if (
-            word.group("object") is not None
-            or _direct_or_document(gap.group(0))
+            any(w.group("object") is not None for w in words)
+            or any(reach.direct_or_document(w.end()) for w in words)
             or _set_off(text, names[j][1])
         ):
             definite |= chain
