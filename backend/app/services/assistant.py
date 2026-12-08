@@ -50,6 +50,7 @@ from app.domain.provenance import apply_provenance
 from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 from app.domain.skills import DEFAULT_SKILL
 from app.domain.text import QueryTerm, reportable_terms, term_matches_text, tokenize
+from app.services.actuality import annotate_passages
 from app.services.assistant_tools import ToolContext
 from app.services.attachments import Unit, format_locator
 from app.services.discovery import DiscoveryStore, SourceLink, acl_scope_key
@@ -180,6 +181,26 @@ def prepare_passage_text(text: str) -> tuple[str, bool]:
     documents), then citation markers are neutralised and instruction-like sentences redacted."""
     masked, _kinds = mask_sensitive(text)
     return redact_prompt_injection(neutralize_citation_markers(masked))
+
+
+def actuality_warnings(citations: list[Citation]) -> list[str]:
+    """One note per cited team document an analyst marked «Требует уточнения» or «Неактуален» (docs/DOCUMENT_ACTUALITY.md
+    §5): the reader sees the limitation of the source whatever the model wrote. The source stays cited — an outdated
+    document can still be the right historical source."""
+    notes: list[str] = []
+    seen: set[str] = set()
+    for citation in citations:
+        actuality = citation.actuality
+        if actuality is None or not actuality.limiting or citation.document_id in seen:
+            continue
+        seen.add(citation.document_id)
+        earlier = " (оценка более ранней ревизии)" if actuality.previous_revision else ""
+        comment = f" Комментарий аналитика: «{truncate(actuality.comment, 300)}»" if actuality.comment else ""
+        notes.append(
+            f"Источник [{citation.ref}] «{citation.title}» аналитик отметил как «{actuality.label}»{earlier}."
+            f"{comment}"
+        )
+    return notes
 
 
 def mask_label(value: str) -> str:
@@ -628,7 +649,7 @@ class AssistantService:
             yield _Prepared(
                 terms=[],
                 unmatched=[],
-                passages=list(extras.context),
+                passages=annotate_passages(extras.context, self._knowledge.actuality_store),
                 warnings=[],
                 excluded=[],
                 scopes=[],
@@ -938,7 +959,7 @@ class AssistantService:
         yield _Prepared(
             terms=terms,
             unmatched=unmatched,
-            passages=passages,
+            passages=annotate_passages(passages, self._knowledge.actuality_store),
             warnings=warnings,
             excluded=excluded,
             scopes=scopes,
@@ -1219,6 +1240,7 @@ class AssistantService:
                     fragment_id=passage.fragment_id or passage.section_anchor,
                     content_hash=passage.content_hash,
                     excerpt_parts=excerpt_display(sources.get(cid), text),
+                    actuality=passage.actuality,
                 )
             )
 
@@ -1236,6 +1258,7 @@ class AssistantService:
             warnings.append(
                 "Ссылки без дословной цитаты из источника отброшены: " + ", ".join(sorted(unverified)) + "."
             )
+        warnings.extend(actuality_warnings(citations))
 
         answer = _MARKER_RE.sub(
             lambda m: f"[{cid_to_ref[m.group(1)]}]" if m.group(1) in cid_to_ref else "", result.answer
