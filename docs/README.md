@@ -29,6 +29,7 @@
 | [DEMO_RELEASE_STATUS.md](DEMO_RELEASE_STATUS.md) | Подтверждённые возможности, ограничения, проверенные SHA и статус веток |
 | [WORK_USER_GUIDE.md](WORK_USER_GUIDE.md) | «Работа»: проекты, задачи, Гант, навыки «Работы» в чате, «Создать задачу» |
 | [DOCUMENT_CREATION_WORKFLOW.md](DOCUMENT_CREATION_WORKFLOW.md) | Новый документ: черновик → ревью → база знаний → публикация |
+| [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) | «Редактировать»: существующий документ в той же форме, что и новый; меняются только изменённые поля, связи и служебный YAML сохраняются |
 | [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10) |
 | [ENTITY_GRAPH.md](ENTITY_GRAPH.md) | «Предметные сущности»: системы, интеграции, датасеты и связи с доказательствами (M9) |
 | [RELATIONSHIP_DISCOVERY.md](RELATIONSHIP_DISCOVERY.md) | «Связи на проверке»: поиск связей, ревью, отправка через черновики, оценка (M10) |

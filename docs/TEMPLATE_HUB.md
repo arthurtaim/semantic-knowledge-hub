@@ -65,7 +65,7 @@ ACTIVE template (draft / deprecated / archived / hidden ones are refused), sees 
 | Target | On confirm | Guard |
 |---|---|---|
 | a draft (blank, imported or of another template) | the draft is updated: `template` + `template_version` pinned to the **current active** version | `expected_version` (the draft's `edit_version`) |
-| an indexed document (approved or not) | a **change proposal** via the usual «Предложить изменение» path; the original is never modified | `base_revision` (the document's revision) |
+| an indexed document (approved or not) | a **change proposal** via the usual «Редактировать» path (`docs/UNIFIED_DOCUMENT_EDITOR.md`); the original is never modified | `base_revision` (the document's revision) |
 
 Both also refuse a confirm whose template version is no longer the active one (`template_version_changed`): a
 pinned version is never switched silently. The algorithm (`app/domain/template_apply.py`):

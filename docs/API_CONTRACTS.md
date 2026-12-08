@@ -1342,3 +1342,26 @@ fills the composer field, and the person sends it as an ordinary question. Indep
 
 Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/speechInput.test.ts`,
 `frontend/src/__tests__/voiceDictation.test.tsx`, `frontend/e2e/dictation.spec.ts`.
+
+## Implemented contract (v0.23, unified document editor — `docs/UNIFIED_DOCUMENT_EDITOR.md`)
+
+Additive (v0.22 is «Актуальность», `docs/DOCUMENT_ACTUALITY.md`). An existing document is edited in the form of
+«Новый документ»; the client never sends the YAML of an existing document — the server applies only the changed form
+fields to the file, each on its own lines (`set_frontmatter_value`), and replaces the Markdown after the front matter.
+Everything else (`id`, `type`, `status`, `template`, `relations`, `entities`, provenance, unknown keys, YAML comments,
+CRLF, BOM) stays byte for byte. Old clients that send `proposed_content` are unchanged.
+
+`DocumentEditFields` = `{title (1–300), owner, tags[], related_ids[], source_refs[], summary | null, importance | null}`;
+unknown keys → `422`. An empty owner of a document that had one is written as `unassigned`; a cleared `summary` /
+`importance` removes the key; an empty list for a key the file does not have adds nothing.
+
+| Route | Action | Request | Response | Errors |
+|---|---|---|---|---|
+| `GET /api/documents/{id}/edit-view` | `read_knowledge` | — | `DocumentEditStart {document_id, revision, path, metadata, body}` of the reader's current revision | `404 document_not_found` (also a hidden document), `422 frontmatter_*` (`details.field = "frontmatter"`) |
+| `POST /api/drafts` | `create_proposal` | `{document_id, base_revision, reason, origin?, client_request_id?}` plus **exactly one of** `proposed_content` **or** `fields` + `body` | `201 ProposalDetail` (`operation=update`) | as before; `422` when both or neither mode is sent; `422 frontmatter_layout_unsupported` (a changed key cannot be rewritten on its own lines — nothing stored) |
+| `PUT /api/drafts/{id}` (update draft) | `create_proposal` | `{expected_version, reason?, origin?}` plus `proposed_content` **or** `fields` + `body` — the form applies to the draft's STORED `proposed_content` | `200 ProposalDetail` | as before; `422` as above |
+| `POST /api/drafts/check-edit` | `create_proposal` | `DocumentEditCheckRequest {document_id, base_revision, proposal_id (32 hex) | null, fields, body, origin}` | `AuthoringCheckResponse` (the file the form would propose, validation against the base, `preview_html`); nothing stored | `404 proposal_not_found` (unreadable draft, a draft of another document or a `create` draft), `409 revision_conflict` (no `proposal_id` and a stale `base_revision`), `422 frontmatter_*` |
+
+`ProposalDetail.document_fields: {metadata, body} | null` — the form of an `update` proposal (null for `create`, or
+when the proposed file cannot be read). Tests: `backend/tests/test_document_edit.py`,
+`frontend/src/__tests__/documentEdit.test.tsx`, `frontend/e2e/unifiedEditor.spec.ts`.
