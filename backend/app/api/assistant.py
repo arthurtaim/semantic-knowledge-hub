@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -328,19 +329,49 @@ async def transcribe(
     raw_duration = form.field("duration_ms")
     duration_ms: int | None = None
     if raw_duration is not None:
-        if not raw_duration.isdigit() or len(raw_duration) > 9:
+        # ASCII only: "²" and "١٢٣" pass str.isdigit() too
+        ascii_digits = raw_duration.isascii() and raw_duration.isdigit()
+        if not ascii_digits or len(raw_duration) > 9:
             raise _invalid("duration_ms")
         duration_ms = int(raw_duration)
     try:
-        text = await speech.transcribe(
-            part.data,
-            declared_type=part.content_type,
-            duration_ms=duration_ms,
-            is_cancelled=request.is_disconnected,
-        )
+        async with _hang_up_watch(request) as hung_up:
+            text = await speech.transcribe(
+                part.data,
+                declared_type=part.content_type,
+                duration_ms=duration_ms,
+                is_cancelled=hung_up,
+            )
     except SpeechError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from exc
     return TranscriptionResponse(text=text)
+
+
+@contextlib.asynccontextmanager
+async def _hang_up_watch(request: Request) -> AsyncIterator[Callable[[], Awaitable[bool]]]:
+    """Tells whether the client hung up (cancel, another dialog, page closed) after the body was read.
+
+    `Request.is_disconnected()` cannot be used: it polls `receive` inside an already cancelled scope, and through the
+    app's BaseHTTPMiddleware layers the `http.disconnect` message is dropped there, so it never reports a hang-up. The
+    body is read, so the only message still to come is `http.disconnect`: a background reader waits for it."""
+    gone = asyncio.Event()
+
+    async def watch() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            await asyncio.sleep(0.05)  # a stray empty body chunk: never spin
+        gone.set()
+
+    async def hung_up() -> bool:
+        return gone.is_set()
+
+    watcher = asyncio.ensure_future(watch())
+    try:
+        yield hung_up
+    finally:
+        watcher.cancel()
+        await asyncio.wait([watcher])  # never swallows a cancellation of this request itself
+        if not watcher.cancelled():
+            watcher.exception()  # retrieved: a failed reader only means that no hang-up was seen
 
 
 # --- chat history (v0.7): this user's conversations in THIS browser --------------------------------------------

@@ -269,6 +269,19 @@ describe("voice dictation: failures and cancellation", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps the keyboard focus during the recognition: it lands on «Отменить распознавание», and Esc cancels", async () => {
+    const state = { aborted: false };
+    const { field } = setup({ routes: [{ method: "POST", path: TRANSCRIBE, respond: pendingUntilAborted(state) }] });
+    const finish = await record();
+    expect(finish).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const cancel = await screen.findByRole("button", { name: "Отменить распознавание" });
+    expect(cancel).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(state.aborted).toBe(true);
+    expect(field).toHaveValue("");
+  });
+
   it("a new dialog during the recognition aborts it; the old text never lands in the new dialog", async () => {
     let answer: (response: Response) => void = () => undefined;
     const state = { aborted: false };

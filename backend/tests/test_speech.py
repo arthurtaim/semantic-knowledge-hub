@@ -183,8 +183,9 @@ def test_refuses_a_declared_duration_over_the_limit(mock_client: TestClient) -> 
     assert _post(mock_client, WEBM, duration_ms=str(91_000)).status_code == 200  # a stop at 90 s has slack
 
 
-def test_refuses_a_malformed_duration(mock_client: TestClient) -> None:
-    response = _post(mock_client, WEBM, duration_ms="soon")
+@pytest.mark.parametrize("duration", ["soon", "²", "١٢٣", "-5", "1e3"])
+def test_refuses_a_malformed_duration(mock_client: TestClient, duration: str) -> None:
+    response = _post(mock_client, WEBM, duration_ms=duration)  # "²" and "١٢٣" are str.isdigit() but not int()
     assert response.status_code == 422
     assert response.json()["details"]["fields"][0]["loc"] == ["body", "duration_ms"]
 
@@ -256,6 +257,77 @@ async def test_client_disconnect_cancels_the_provider_call_and_frees_the_slot() 
     assert caught.value.code == "transcription_cancelled"
     assert provider.cancelled
     provider.release.set()
+    assert await service.transcribe(WEBM, declared_type="audio/webm") == "готово"  # the slot was released
+
+
+@pytest.mark.anyio
+async def test_a_client_that_hangs_up_cancels_the_provider_call_through_the_real_middleware_stack(
+    settings_factory: Callable[..., Settings],
+) -> None:
+    """The route must see the disconnect through the app's BaseHTTPMiddleware layers (request context, host and CSRF
+    guards). Starlette's `Request.is_disconnected()` never reports it there, and a dictation the person cancelled would
+    still be sent to the provider and hold a slot until the timeout."""
+    from app.main import create_app
+
+    app = create_app(settings_factory(stt_provider="mock"))
+    provider = _SlowProvider()
+    service = _service(provider, max_concurrent=1)
+    app.state.container.speech = service
+    boundary = "skh-test-boundary"
+    body = (
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="dictation.webm"\r\n'
+            "Content-Type: audio/webm\r\n\r\n"
+        ).encode()
+        + WEBM
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/assistant/transcribe",
+        "raw_path": b"/api/assistant/transcribe",
+        "query_string": b"",
+        "root_path": "",
+        "server": ("localhost", 80),
+        "client": ("127.0.0.1", 50000),
+        "headers": [
+            (b"host", b"localhost"),
+            (b"content-type", f"multipart/form-data; boundary={boundary}".encode()),
+            (b"content-length", str(len(body)).encode()),
+            (b"x-skh-client", b"test"),
+        ],
+    }
+    hung_up = asyncio.Event()
+    body_sent = False
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal body_sent
+        if not body_sent:
+            body_sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await hung_up.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    call = asyncio.ensure_future(app(scope, receive, send))
+    await asyncio.wait_for(provider.started.wait(), 5)
+    hung_up.set()
+    try:
+        await asyncio.wait_for(asyncio.shield(call), 3)
+    except TimeoutError:
+        pass
+    finally:
+        provider.release.set()
+        await call
+    assert provider.cancelled, "the provider call outlived the client"
+    assert next(m for m in sent if m["type"] == "http.response.start")["status"] == 499
     assert await service.transcribe(WEBM, declared_type="audio/webm") == "готово"  # the slot was released
 
 

@@ -893,16 +893,18 @@ function DictationControls({
   const { state } = dictation;
   const micButton = useRef<HTMLButtonElement>(null);
   const finishButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const previous = useRef(state);
 
   useEffect(() => {
     const was = previous.current;
     previous.current = state;
     if (state === was) return;
+    // The pressed button (microphone, «Завершить») is gone: keep the keyboard inside the dictation, Esc included.
+    const focusLost = document.activeElement === document.body || document.activeElement === null;
     if (state === "recording") finishButton.current?.focus();
-    else if ((state === "idle" || state === "error") && (document.activeElement === document.body || document.activeElement === null)) {
-      micButton.current?.focus();
-    }
+    else if ((state === "requesting" || state === "transcribing") && focusLost) cancelButton.current?.focus();
+    else if ((state === "idle" || state === "error") && focusLost) micButton.current?.focus();
   }, [state]);
 
   if (state === "requesting" || state === "recording" || state === "transcribing") {
@@ -936,6 +938,7 @@ function DictationControls({
           )}
         </span>
         <button
+          ref={cancelButton}
           type="button"
           className="composer__tool composer__dictation-cancel"
           aria-label={state === "transcribing" ? "Отменить распознавание" : "Отменить запись"}
