@@ -1331,19 +1331,14 @@ Tests: `backend/tests/test_structured_table*.py`, `frontend/src/__tests__/struct
 
 ## Implemented contract (v0.21, voice dictation — `docs/SPEECH_TO_TEXT.md`)
 
-Additive. The assistant request (`AskRequest`) is unchanged: the recognised text only fills the composer field, and
-the person sends it as an ordinary question. `STT_PROVIDER=disabled` by default — then the route answers `503` without
-reading the body and the UI shows no microphone. Independent of `AI_PROVIDER`.
-
-| Route | Action | Request | Response | Errors |
-|---|---|---|---|---|
-| `POST /api/assistant/transcribe` | `ask_assistant` | `multipart/form-data`: `file` (one recording; WebM, MP4/M4A, Ogg, WAV, MP3 or FLAC, checked by its bytes), optional `duration_ms` (integer) | `200 {"text": "..."}` — one line, nothing else | `503 speech_unavailable` (reason in `message`), `422 invalid_multipart` / `invalid_request` (`details.fields[].loc` = `body.file` / `body.duration_ms`), `413 audio_too_large`, `415 unsupported_audio_format`, `422 invalid_audio` / `audio_too_long` / `empty_transcript` / `audio_rejected`, `429 speech_busy` / `speech_rate_limited`, `502 speech_provider_error` / `speech_unreachable` / `speech_auth_failed`, `504 speech_timeout` |
+Additive. Speech is recognised in the browser (Web Speech API); the backend has **no** audio or transcription route
+and never receives audio or a transcript. The assistant request (`AskRequest`) is unchanged: the recognised text only
+fills the composer field, and the person sends it as an ordinary question. Independent of `AI_PROVIDER`.
 
 `GET /api/session` → `features.speech_to_text` (additive):
-`{state: "disabled" | "ready" | "unavailable", provider, reason: string | null, max_seconds, max_bytes}`.
-`GET /api/integrations/status` gets the row `speech_to_text` only when the provider is not `disabled`.
+`{adapter: "disabled" | "web_speech" | "sber_browser", allow_cloud: boolean}` from `STT_ADAPTER` (default `disabled`
+— the UI shows no microphone) and `STT_ALLOW_CLOUD` (default `false` — on-device recognition only). An unknown
+`STT_ADAPTER` value fails the start.
 
-Nothing is stored: no audio and no transcript in the knowledge base, the dialog history, `app_state` or the logs; no
-temporary file. Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/voiceDictation.test.tsx`,
-`frontend/e2e/dictation.spec.ts`.
-
+Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/speechInput.test.ts`,
+`frontend/src/__tests__/voiceDictation.test.tsx`, `frontend/e2e/dictation.spec.ts`.

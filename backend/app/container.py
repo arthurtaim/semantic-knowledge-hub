@@ -26,9 +26,6 @@ from app.adapters.knowledge.local import LocalKnowledgeRepository, seed_from_fix
 from app.adapters.publishers.base import ConfluencePublisher, ProposalPublisher
 from app.adapters.publishers.disabled import DisabledConfluencePublisher, DisabledProposalPublisher
 from app.adapters.search.sqlite_fts import SqliteFtsSearchProvider
-from app.adapters.speech.base import SpeechProvider
-from app.adapters.speech.mock import DisabledSpeechProvider, MockSpeechProvider
-from app.adapters.speech.openai_transcribe import OpenAITranscriptionProvider
 from app.adapters.tasks.base import DisabledTaskSystem, TaskSystemAdapter
 from app.adapters.tasks.native import NativeTaskSystem
 from app.authz import Action, AuthorizationPolicy, DenyAllPolicy, IdentityProvider, LocalDemoPolicy
@@ -68,7 +65,6 @@ from app.services.relationship_discovery.service import DiscoveryLimits, Relatio
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 from app.services.search import SearchService
 from app.services.skills import AssistantSkillService
-from app.services.speech import SpeechLimits, SpeechTranscriptionService
 from app.services.template_hub import TemplateHubService
 from app.services.template_studio import TemplateStudioService
 from app.services.work_skills import WorkChatSkills
@@ -125,8 +121,6 @@ class Container:
     relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
     quality_review: QualityReviewService
-    # Voice dictation (docs/SPEECH_TO_TEXT.md): independent of `ai`; `disabled` by default.
-    speech: SpeechTranscriptionService
     # Optional modules (docs/OPTIONAL_MODULES.md): the allowlisted ones that are installed, and the enabled runtimes.
     extensions: ExtensionHost
     discovery: DiscoveryStore | None = None
@@ -286,63 +280,6 @@ def build_ai(settings: Settings, instructions: RuntimeInstructions | None = None
     )
 
 
-def build_speech(settings: Settings) -> SpeechTranscriptionService:
-    """STT adapter from configuration (docs/SPEECH_TO_TEXT.md). Never tied to AI_PROVIDER; an `openai` setup that
-    misses a step is UNAVAILABLE with the reason (the app still starts and sends no audio anywhere)."""
-    limits = SpeechLimits(
-        max_audio_bytes=settings.stt_max_audio_bytes,
-        max_seconds=settings.stt_max_seconds,
-        max_concurrent=settings.stt_max_concurrent,
-        timeout_seconds=settings.stt_timeout_seconds,
-    )
-    provider: SpeechProvider
-    if settings.stt_provider == "mock":
-        provider = MockSpeechProvider()
-    elif settings.stt_provider == "openai":
-        provider = _build_openai_speech(settings)
-    else:
-        provider = DisabledSpeechProvider()
-    return SpeechTranscriptionService(provider, limits)
-
-
-def _build_openai_speech(settings: Settings) -> OpenAITranscriptionProvider:
-    blocked: str | None = None
-    verify: ssl.SSLContext | bool = True
-    if not settings.stt_external_audio_ack:
-        blocked = (
-            "Отправка аудио во внешний сервис распознавания не разрешена: после согласования задайте "
-            "STT_EXTERNAL_AUDIO_ACK=true."
-        )
-    elif settings.integration_profile == "offline":
-        blocked = (
-            "INTEGRATION_PROFILE=offline не обращается к внешним сервисам: распознавание речи через OpenAI "
-            "недоступно."
-        )
-    elif (
-        settings.integration_profile == "integration_mock"
-        and settings.target_kind(settings.stt_base_url) != "mock"
-    ):
-        blocked = (
-            "INTEGRATION_PROFILE=integration_mock адресует только объявленные тестовые дубли (STT_BASE_URL)."
-        )
-    else:
-        try:
-            verify = tls_verify(settings, settings.stt_ca_bundle)
-        except (ValueError, ssl.SSLError):
-            blocked = "Файл CA-сертификатов STT_CA_BUNDLE не найден или не читается."
-    return OpenAITranscriptionProvider(
-        base_url=settings.stt_base_url,
-        model=settings.stt_model,
-        api_key=settings.stt_api_key,
-        allowed_hosts=settings.stt_allowed_host_list,
-        timeout_seconds=settings.stt_timeout_seconds,
-        languages=settings.stt_language_list,
-        prompt=settings.stt_prompt,
-        verify=verify,
-        blocked_reason=blocked,
-    )
-
-
 def _verify(settings: Settings, bundle: str) -> ssl.SSLContext | bool:
     try:
         return tls_verify(settings, bundle)
@@ -448,7 +385,6 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         else DEFAULT_INSTRUCTIONS_DIR
     )
     ai = build_ai(settings, instructions)
-    speech = build_speech(settings)
     corporate = build_corporate(settings)
     proposal_publisher = build_proposal_publisher(settings, repository)
     confluence_publisher = build_confluence_publisher(settings)
@@ -756,7 +692,6 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
             confluence_publisher=confluence_publisher,
             tasks=tasks,
             extension_rows=host.status_rows,
-            speech=speech,
         ),
         policy=policy,
         graph=graph_service,
@@ -776,7 +711,6 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         relationship_discovery=relationship_discovery,
         quality_review=quality_review,
         conversations=conversations,
-        speech=speech,
         discovery=discovery,
         external=external,
         instructions=instructions,

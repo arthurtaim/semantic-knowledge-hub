@@ -21,9 +21,9 @@ import { defineConfig, devices } from "@playwright/test";
  *   backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus (e2e/m13-stack.sh, mock AI) on :8014 and a
  *   Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
  * - "dictation" / "dictation-mobile" (voice dictation, only when E2E_DICTATION=1): e2e/dictation.spec.ts against a stack
- *   started here — an offline backend with STT_PROVIDER=mock (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite dev
- *   server on :5179; Chromium records from its FAKE microphone (--use-fake-device-for-media-stream). The mock STT
- *   returns a fixed phrase: passing here is NOT evidence about a real STT service or a real microphone.
+ *   started here — an offline backend with STT_ADAPTER=web_speech (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite
+ *   dev server on :5179, Russian browser locale. The browser's SpeechRecognition is a scripted fake that returns a fixed
+ *   phrase: passing here is NOT evidence about real speech recognition or a real microphone.
  * - "tracker" (M11-A, only when E2E_TRACKER=1): e2e/tracker.spec.ts against a stack started here — an offline backend
  *   with TRACKER_SYNC=fake (e2e/tracker-stack.sh, synthetic «Тестовый трекер A/B», FAKE_ONLY) on :8013 and a Vite
  *   dev server on :5177. Passing here is NOT evidence about any real tracker.
@@ -35,10 +35,7 @@ const withM13Stack = Boolean(process.env.E2E_M13);
 const M13_SPEC = /m13\.spec\.ts$/;
 const withDictationStack = Boolean(process.env.E2E_DICTATION);
 const DICTATION_SPEC = /dictation\.spec\.ts$/;
-const FAKE_MICROPHONE = {
-  permissions: ["microphone"],
-  launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] },
-};
+const RUSSIAN_BROWSER = { locale: "ru-RU" };
 const scriptedUrl = process.env.E2E_SCRIPTED_URL;
 const SCRIPTED_SPECS =
   /(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\.spec\.ts$/;
@@ -170,13 +167,13 @@ export default defineConfig({
       ? [
           {
             name: "dictation",
-            use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 }, baseURL: "http://127.0.0.1:5179", ...FAKE_MICROPHONE },
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 }, baseURL: "http://127.0.0.1:5179", ...RUSSIAN_BROWSER },
             testMatch: DICTATION_SPEC,
             grepInvert: /@mobile/,
           },
           {
             name: "dictation-mobile",
-            use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5179", ...FAKE_MICROPHONE },
+            use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5179", ...RUSSIAN_BROWSER },
             testMatch: DICTATION_SPEC,
             grep: /@mobile/,
           },

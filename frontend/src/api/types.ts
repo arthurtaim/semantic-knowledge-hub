@@ -1200,18 +1200,13 @@ export interface SessionResponse {
   };
 }
 
-/** `features.speech_to_text`: `ready` — the microphone works; `unavailable` — shown disabled with `reason`. */
+/**
+ * `features.speech_to_text` (docs/SPEECH_TO_TEXT.md): the browser adapter the composer's microphone uses (STT_ADAPTER;
+ * `disabled` = no microphone) and whether the browser may use its cloud recognition (STT_ALLOW_CLOUD).
+ */
 export interface SpeechToTextFeature {
-  state: "disabled" | "ready" | "unavailable";
-  provider: string;
-  reason: string | null;
-  max_seconds: number;
-  max_bytes: number;
-}
-
-/** `POST /api/assistant/transcribe`: the recognised text for the composer field (never sent automatically). */
-export interface TranscriptionResponse {
-  text: string;
+  adapter: "disabled" | "web_speech" | "sber_browser";
+  allow_cloud: boolean;
 }
 
 export interface DiffLine {

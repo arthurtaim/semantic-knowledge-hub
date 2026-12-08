@@ -84,7 +84,6 @@ def test_write_routes_require_write_actions(client: TestClient) -> None:
         ("GET", "/api/assistant/skills"): Action.ask_assistant,
         ("POST", "/api/assistant/attachments"): Action.ask_assistant,
         ("DELETE", "/api/assistant/attachments/{attachment_id}"): Action.ask_assistant,
-        ("POST", "/api/assistant/transcribe"): Action.ask_assistant,  # voice dictation
         # Template Studio: four separate rights
         ("GET", "/api/templates"): Action.view_templates,
         ("GET", "/api/templates/{template_id}"): Action.view_templates,

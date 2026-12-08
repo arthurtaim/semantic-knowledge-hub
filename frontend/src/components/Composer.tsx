@@ -13,7 +13,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, isCancelled } from "../api/client";
-import type { AssistantSkill, SearchResult, SpeechToTextFeature, WorkProject } from "../api/types";
+import type { AssistantSkill, SearchResult, WorkProject } from "../api/types";
 import { AI_CHIP_LABEL, canAsk } from "../lib/aiMode";
 import {
   ATTACHMENT_ACCEPT,
@@ -30,7 +30,7 @@ import { pluralRu } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { EMPTY_WORK, MAX_CONTEXT_DOCUMENTS, type ComposerController, type ComposerFile, type ComposerMessage } from "../lib/useComposer";
 import { useSkills, type SkillsState } from "../lib/useSkills";
-import { useVoiceDictation, type VoiceDictation } from "../lib/useVoiceDictation";
+import { MAX_DICTATION_SECONDS, SPEECH_ADAPTERS, useVoiceDictation, type VoiceDictation } from "../lib/useVoiceDictation";
 import { Chip } from "./ui/Chip";
 import { Icon, type IconName } from "./ui/Icon";
 import { Popover } from "./ui/Popover";
@@ -46,9 +46,9 @@ import { StatusMark } from "./ui/StatusMark";
  * and ↑/↓ pick an instant match. The skill and document lists are listboxes driven from the text field
  * (`aria-activedescendant`): ↑/↓ move, Enter chooses, Esc closes.
  *
- * Voice dictation (docs/SPEECH_TO_TEXT.md, only when the session reports `speech_to_text` other than `disabled`): the
- * microphone next to «Отправить» records one question; the recognised text is APPENDED to the field and never sent
- * by itself. Spoken «@» / «/» stay plain text (no list opens until the person types), the skill, documents and files
+ * Voice dictation (docs/SPEECH_TO_TEXT.md, only when the session names a `speech_to_text` adapter): the microphone
+ * next to «Отправить» takes one spoken question through the browser's speech recognition; the recognised text is
+ * APPENDED to the field and never sent by itself. Spoken «@» / «/» stay plain text (no list opens until the person types), the skill, documents and files
  * stay as they are, and a result over the 2000-character limit is refused with a message, never cut.
  */
 
@@ -185,7 +185,9 @@ export function Composer({
   const dictated = useRef(false);
 
   const speech = searchMode ? undefined : session?.features.speech_to_text;
-  const dictationShown = speech !== undefined && speech.state !== "disabled";
+  // An adapter id this page does not know (a newer server) shows no microphone rather than a broken one.
+  const speechAdapter = speech && speech.adapter !== "disabled" ? (SPEECH_ADAPTERS[speech.adapter] ?? null) : null;
+  const dictationShown = speechAdapter !== null;
 
   /** Appends the recognised text to what is already in the field (never replaces it, never sends it). */
   function insertTranscript(transcript: string) {
@@ -207,8 +209,8 @@ export function Composer({
   }
 
   const dictation = useVoiceDictation({
-    maxSeconds: speech?.max_seconds ?? 90,
-    maxBytes: speech?.max_bytes || 10 * 1024 * 1024,
+    adapter: speechAdapter,
+    allowCloud: speech?.allow_cloud === true,
     onText: insertTranscript,
     resetKey: composer.conversationId,
   });
@@ -717,12 +719,12 @@ export function Composer({
           {compact || searchMode || !mode ? null : (
             <span className="composer__mode">{skill ? SKILL_ACCESS_LABEL[skill.access] : AI_CHIP_LABEL[mode]}</span>
           )}
-          {dictationShown ? (
+          {speechAdapter ? (
             <DictationControls
               dictation={dictation}
-              feature={speech}
+              unsupported={speechAdapter.unsupportedReason()}
               compact={compact}
-              onUnavailable={() => setLocalError(`Голосовой ввод недоступен: ${speech.reason ?? "распознавание речи не настроено."}`)}
+              onUnavailable={(reason) => setLocalError(`Голосовой ввод недоступен: ${reason}`)}
             />
           ) : null}
           {/* Distinct keys: the stop button must never become the send button (a reused node would already be
@@ -881,14 +883,15 @@ export function formatClock(ms: number): string {
  */
 function DictationControls({
   dictation,
-  feature,
+  unsupported,
   compact,
   onUnavailable,
 }: {
   dictation: VoiceDictation;
-  feature: SpeechToTextFeature;
+  /** Why this browser cannot dictate (feature detection), or null. */
+  unsupported: string | null;
   compact: boolean;
-  onUnavailable: () => void;
+  onUnavailable: (reason: string) => void;
 }) {
   const { state } = dictation;
   const micButton = useRef<HTMLButtonElement>(null);
@@ -908,7 +911,7 @@ function DictationControls({
   }, [state]);
 
   if (state === "requesting" || state === "recording" || state === "transcribing") {
-    const limit = formatClock(feature.max_seconds * 1000);
+    const limit = formatClock(MAX_DICTATION_SECONDS * 1000);
     return (
       <div
         className={`composer__dictation composer__dictation--${state}`}
@@ -958,21 +961,20 @@ function DictationControls({
     );
   }
 
-  const ready = feature.state === "ready";
   return (
     <button
       ref={micButton}
       type="button"
       className="composer__tool composer__mic"
       aria-label="Диктовать вопрос голосом"
-      aria-disabled={ready ? undefined : true}
+      aria-disabled={unsupported === null ? undefined : true}
       title={
-        ready
-          ? `Диктовать вопрос голосом (до ${feature.max_seconds} секунд). Текст появится в поле — отправите его сами.`
-          : `Голосовой ввод недоступен: ${feature.reason ?? "распознавание речи не настроено."}`
+        unsupported === null
+          ? `Диктовать вопрос голосом (до ${MAX_DICTATION_SECONDS} секунд). Текст появится в поле — отправите его сами.`
+          : `Голосовой ввод недоступен: ${unsupported}`
       }
       onMouseDown={(event) => event.preventDefault()}
-      onClick={ready ? dictation.start : onUnavailable}
+      onClick={unsupported === null ? dictation.start : () => onUnavailable(unsupported)}
     >
       <Icon name="mic" />
     </button>

@@ -237,12 +237,6 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "decision_history": True,
         "structured_tables": False,  # M12-G4, additive; STRUCTURED_TABLES_ENABLED is off by default
         "orchestration": False,  # M13, additive; M13_ORCHESTRATION_ENABLED is off by default
-        # voice dictation, additive; STT_PROVIDER=disabled by default (no microphone in the UI)
-        "speech_to_text": {
-            "state": "disabled",
-            "provider": "disabled",
-            "reason": "Распознавание речи выключено конфигурацией (STT_PROVIDER=disabled).",
-            "max_seconds": 90,
-            "max_bytes": 10 * 1024 * 1024,
-        },
+        # voice dictation, additive; STT_ADAPTER=disabled by default (no microphone in the UI)
+        "speech_to_text": {"adapter": "disabled", "allow_cloud": False},
     }

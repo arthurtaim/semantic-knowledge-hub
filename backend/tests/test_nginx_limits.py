@@ -41,23 +41,10 @@ def test_the_backend_is_resolved_per_request_so_the_ui_survives_backend_restarts
     assert passes and set(passes) == {"$skh_backend"}, passes
 
 
-def test_a_dictated_question_fits_through_nginx_without_a_temporary_file() -> None:
-    """Voice dictation (docs/SPEECH_TO_TEXT.md): the transcription route takes up to STT_MAX_AUDIO_BYTES (10 MB) plus
-    the multipart overhead; nginx streams it to the backend (`proxy_request_buffering off`), so no client-body temp
-    file is written on the way."""
-    text = NGINX.read_text(encoding="utf-8")
-    block = re.search(r"location = /api/assistant/transcribe \{(.*?)\n    \}", text, re.S)
-    assert block, "an exact location for the transcription route"
-    body = block.group(1)
-    limit = re.search(r"client_max_body_size (\w+);", body)
-    assert limit and _mb(limit.group(1)) * 1024 * 1024 > Settings().stt_max_audio_bytes + 64 * 1024
-    assert "proxy_request_buffering off;" in body
-    assert "proxy_pass $skh_backend;" in body and "proxy_set_header Host $host;" in body
-
-
 def test_the_page_may_ask_for_its_own_microphone_and_nothing_else() -> None:
-    """The browser blocks getUserMedia when Permissions-Policy says `microphone=()`. Dictation needs `microphone=(self)`
-    — the page's own origin only (the browser still asks the person); camera and geolocation stay off."""
+    """The browser blocks the microphone (getUserMedia and the Web Speech API alike) when Permissions-Policy says
+    `microphone=()`. Dictation needs `microphone=(self)` — the page's own origin only (the browser still asks the
+    person); camera and geolocation stay off."""
     policy = re.search(r'add_header Permissions-Policy "([^"]+)" always;', NGINX.read_text(encoding="utf-8"))
     assert policy
     features = dict(item.strip().split("=", 1) for item in policy.group(1).split(","))

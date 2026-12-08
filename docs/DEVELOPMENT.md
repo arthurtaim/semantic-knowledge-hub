@@ -228,7 +228,7 @@ cd frontend && npx playwright test                             # нужен за
 | `AUTH_MODE` | `local_demo` | Только localhost; `sso` пока отклоняется при старте |
 | `KNOWLEDGE_BACKEND` | `local` | `local` — workspace; `gitlab` — GitLab REST |
 | `AI_PROVIDER` | `mock` | `mock` — дословные выдержки; `internal_api` — внутренний OpenAI-совместимый endpoint; `claude_cli` — личный тест; `disabled` — приложение без ИИ |
-| `STT_PROVIDER` | `disabled` | Голосовая диктовка вопросов ([SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md)), не зависит от `AI_PROVIDER`: `disabled` — микрофона нет; `mock` — фиксированная синтетическая фраза без сети; `openai` — `gpt-transcribe`, только при `STT_EXTERNAL_AUDIO_ACK=true`, ключе, хосте в `STT_ALLOWED_HOSTS` и не-`offline` профиле, иначе «недоступно» с причиной. Лимиты `STT_MAX_SECONDS` (90), `STT_MAX_AUDIO_BYTES` (10 МБ) |
+| `STT_ADAPTER` / `STT_ALLOW_CLOUD` | `disabled` / `false` | Голосовая диктовка вопросов ([SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md)), не зависит от `AI_PROVIDER`; распознаёт браузер, сервер звук не получает. `disabled` — микрофона нет; `web_speech` — Web Speech API (Chrome); `sber_browser` — тот же API для СберБраузера (NOT VERIFIED). Облачное распознавание браузера — только при `STT_ALLOW_CLOUD=true` |
 | `AI_TOOLS_ENABLED` | `true` | Инструменты системы для ассистента (каталог, поиск, граф, шаблоны) у провайдеров с моделью; лимиты — `AI_TOOLS_*` |
 | `ATTACHMENTS_TTL_HOURS` | `24` | Сколько хранятся вложения диалога (только текст, не индексируются) |
 | `RELATIONSHIP_DISCOVERY_*` | 200 / 40 | M10: документов и вызовов модели за прогон поиска связей |

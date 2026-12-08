@@ -1,35 +1,58 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, isCancelled } from "../api/client";
+import { dictationLanguage, SpeechInputError, type SpeechAdapter, type SpeechAdapterId, type SpeechErrorCode, type SpeechSession } from "./speechInput";
+import { webSpeechAdapter } from "./webSpeech";
 
 /*
- * Voice dictation for the assistant field (docs/SPEECH_TO_TEXT.md): getUserMedia → MediaRecorder → one recording →
- * POST /api/assistant/transcribe → the text goes to `onText` (the composer inserts it into the field; the person edits
- * and sends it — nothing is sent automatically). The browser's SpeechRecognition is not used: audio would go to the
- * browser vendor's service, outside the application's configuration.
+ * Voice dictation for the assistant field (docs/SPEECH_TO_TEXT.md): the configured STT adapter (speechInput.ts)
+ * listens in the browser → the final text goes to `onText` (the composer inserts it into the field; the person edits
+ * and sends it — nothing is sent automatically). The application's server never receives audio or text.
  *
- * States: idle → requesting (permission) → recording → transcribing → idle | error. One attempt at a time; a newer
- * attempt, `cancel`, a changed `resetKey` (another dialog), unmount or leaving the page orphan everything pending of
- * the old one: the microphone is released at once, the upload is aborted, and a late answer is never inserted.
+ * States: idle → requesting (permission) → recording → transcribing (the browser finishes its last phrase) → idle |
+ * error. One attempt at a time; a newer attempt, `cancel`, a changed `resetKey` (another dialog), unmount or leaving
+ * the page orphan everything pending of the old one: the browser session is aborted (the microphone is released at
+ * once) and a late result is never inserted.
  */
+
+/**
+ * STT_ADAPTER → implementation. The ONE place to switch: the corporate Chromium browser (`sber_browser`) uses the
+ * browser's Web Speech API like Chrome until a recogniser of its own replaces this entry — Composer does not change.
+ */
+export const SPEECH_ADAPTERS: Record<SpeechAdapterId, SpeechAdapter> = {
+  web_speech: webSpeechAdapter,
+  sber_browser: webSpeechAdapter,
+};
 
 export type DictationState = "idle" | "requesting" | "recording" | "transcribing" | "error";
 
-/** MediaRecorder types by preference: Opus in WebM (Chrome, Edge, Firefox), AAC in MP4 (Safari), Opus in Ogg. */
-export const DICTATION_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"] as const;
-export const MIN_RECORDING_MS = 600;
+export const MAX_DICTATION_SECONDS = 90;
+/** After «Завершить» the browser delivers its last phrase; a session that never ends is given up after this. */
+export const FINISH_TIMEOUT_MS = 15_000;
 const TICK_MS = 250;
-const CHUNK_MS = 1000;
-const BITS_PER_SECOND = 64_000;
+
+const MESSAGES: Record<SpeechErrorCode, string> = {
+  unsupported: "Браузер не умеет распознавать речь. Откройте приложение в актуальном Google Chrome.",
+  local_unavailable:
+    "Браузер не может распознать речь на этом устройстве, а облачное распознавание не разрешено настройками приложения.",
+  local_preparing: "Браузер загружает языковой пакет для распознавания речи на устройстве. Попробуйте ещё раз через минуту.",
+  not_allowed: "Доступ к микрофону запрещён. Разрешите его для этого сайта в настройках браузера и попробуйте снова.",
+  no_microphone: "Микрофон не найден или занят другим приложением.",
+  network: "Нет связи со службой распознавания речи браузера. Попробуйте ещё раз.",
+  service_blocked: "Браузер запретил распознавание речи: служба распознавания отключена в его настройках.",
+  language: "Браузер не распознаёт речь на этом языке.",
+  aborted: "Распознавание прервано.",
+  failed: "Не удалось распознать речь. Попробуйте ещё раз.",
+};
 
 export interface VoiceDictationOptions {
-  maxSeconds: number;
-  maxBytes: number;
-  /** The recognised text (trimmed, never empty); called once per successful recording. */
+  /** null = no dictation configured. */
+  adapter: SpeechAdapter | null;
+  /** STT_ALLOW_CLOUD: the browser's cloud recognition is allowed when it cannot recognise on the device. */
+  allowCloud: boolean;
+  /** The recognised text (trimmed, never empty); called once per successful dictation. */
   onText: (text: string) => void;
-  /** Changing it (another dialog) cancels a recording or a transcription in progress. */
+  /** Changing it (another dialog) cancels a dictation in progress. */
   resetKey?: unknown;
-  /** Replaces the server call (tests). */
-  transcribe?: (audio: Blob, durationMs: number, signal: AbortSignal) => Promise<string>;
+  maxSeconds?: number;
 }
 
 export interface VoiceDictation {
@@ -40,64 +63,29 @@ export interface VoiceDictation {
   /** A short sentence for a polite live region («Идёт запись…», «Распознаю речь…», «Запись отменена.»). */
   notice: string;
   start: () => void;
-  /** Stop recording and send the audio for recognition. */
+  /** Stop listening; the browser returns the text. */
   finish: () => void;
-  /** Discard the recording (or abort the recognition); the field stays as it is. */
+  /** Drop the dictation; the field stays as it is. */
   cancel: () => void;
   dismissError: () => void;
 }
 
-/** Why dictation cannot work in this browser, or null. */
-export function dictationSupport(): string | null {
-  if (typeof window !== "undefined" && window.isSecureContext === false) {
-    return "Микрофон доступен только по защищённому соединению (HTTPS) или на localhost.";
+/** Zero-width characters and bidi marks, embeddings and isolates: invisible, yet they can reorder what the person reads. */
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+/** The recognised text as one plain line: control characters (line breaks included) and invisible marks become spaces. */
+export function plainLine(text: string): string {
+  let line = "";
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    line += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? " " : char;
   }
-  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-    return "Браузер не даёт доступа к микрофону. Откройте приложение в актуальном Chrome, Edge, Firefox или Safari.";
-  }
-  if (typeof MediaRecorder === "undefined") {
-    return "Браузер не умеет записывать звук (нет MediaRecorder). Откройте приложение в актуальном Chrome, Edge, Firefox или Safari.";
-  }
-  return null;
+  return line.replace(INVISIBLE, " ").replace(/\s+/g, " ").trim();
 }
 
-/** The first recorder type this browser supports; undefined = let the browser choose. */
-export function pickRecorderType(): string | undefined {
-  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") return undefined;
-  return DICTATION_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+function messageOf(error: unknown): string {
+  return MESSAGES[error instanceof SpeechInputError ? error.code : "failed"];
 }
-
-export function microphoneError(error: unknown): string {
-  const name = error instanceof Error || error instanceof DOMException ? error.name : "";
-  switch (name) {
-    case "NotAllowedError":
-    case "PermissionDeniedError":
-    case "SecurityError":
-      return "Доступ к микрофону запрещён. Разрешите его для этого сайта в настройках браузера и попробуйте снова.";
-    case "NotFoundError":
-    case "DevicesNotFoundError":
-    case "OverconstrainedError":
-      return "Микрофон не найден. Подключите микрофон и попробуйте снова.";
-    case "NotReadableError":
-    case "TrackStartError":
-    case "AbortError":
-      return "Микрофон занят другим приложением или недоступен.";
-    default:
-      return "Не удалось включить микрофон.";
-  }
-}
-
-function transcribeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === "timeout") return "Распознавание не уложилось во время ожидания. Попробуйте ещё раз.";
-    if (error.code === "network_error") return "Нет связи с сервером — запись не распознана. Попробуйте ещё раз.";
-    if (error.message) return error.message;
-  }
-  return "Не удалось распознать речь. Попробуйте ещё раз.";
-}
-
-const serverTranscribe = (audio: Blob, durationMs: number, signal: AbortSignal) =>
-  api.transcribe(audio, durationMs, { signal }).then((response) => response.text);
 
 export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictation {
   const [state, setStateValue] = useState<DictationState>("idle");
@@ -108,53 +96,39 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
   latest.current = options;
   const stateRef = useRef<DictationState>("idle");
   const attemptRef = useRef(0); // bumping it orphans every callback of the previous attempt
-  const streamRef = useRef<MediaStream | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const uploadRef = useRef<AbortController | null>(null);
+  const sessionRef = useRef<SpeechSession | null>(null);
+  const clockRef = useRef<number | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
 
   const setState = useCallback((next: DictationState) => {
     stateRef.current = next;
     setStateValue(next);
   }, []);
 
-  /** Stops the clock and every microphone track (the browser's recording indicator goes off). */
-  const release = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
+  /** Ends the attempt: no callback of it acts any more; the clock and the finish timer stop. */
+  const close = useCallback(() => {
+    attemptRef.current += 1;
+    sessionRef.current = null;
+    if (clockRef.current !== null) window.clearInterval(clockRef.current);
+    if (finishTimerRef.current !== null) window.clearTimeout(finishTimerRef.current);
+    clockRef.current = finishTimerRef.current = null;
   }, []);
 
   const fail = useCallback(
     (message: string) => {
-      release();
+      close();
       setState("error");
       setError(message);
       setElapsed(0);
     },
-    [release, setState],
+    [close, setState],
   );
 
   const abandon = useCallback(
     (announce: boolean) => {
-      attemptRef.current += 1;
-      const recorder = recorderRef.current;
-      recorderRef.current = null;
-      if (recorder && recorder.state !== "inactive") {
-        recorder.ondataavailable = null;
-        recorder.onstop = null;
-        try {
-          recorder.stop();
-        } catch {
-          // already stopped by the browser
-        }
-      }
-      release();
-      uploadRef.current?.abort();
-      uploadRef.current = null;
+      const session = sessionRef.current;
+      close();
+      session?.cancel(); // aborts the browser session: the microphone is released at once
       const was = stateRef.current;
       if (was !== "idle") {
         setState("idle");
@@ -162,130 +136,91 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
         if (announce && was !== "error") setNotice("Запись отменена.");
       }
     },
-    [release, setState],
+    [close, setState],
   );
 
   const cancel = useCallback(() => abandon(true), [abandon]);
 
-  const finish = useCallback(() => {
-    const recorder = recorderRef.current;
-    if (stateRef.current !== "recording" || !recorder) return;
-    if (recorder.state !== "inactive") recorder.stop(); // → onstop: release the microphone and send
-  }, []);
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
-
-  const send = useCallback(
-    (attempt: number, audio: Blob, durationMs: number, atLimit: boolean) => {
+  const stop = useCallback(
+    (atLimit: boolean) => {
+      const session = sessionRef.current;
+      if (stateRef.current !== "recording" || !session) return;
+      if (clockRef.current !== null) window.clearInterval(clockRef.current);
+      clockRef.current = null;
       setState("transcribing");
       setNotice(
-        atLimit ? `Запись остановлена: достигнут предел ${latest.current.maxSeconds} секунд. Распознаю речь…` : "Распознаю речь…",
+        atLimit ? `Запись остановлена: достигнут предел ${latest.current.maxSeconds ?? MAX_DICTATION_SECONDS} секунд. Распознаю речь…` : "Распознаю речь…",
       );
-      const controller = new AbortController();
-      uploadRef.current = controller;
-      const transcribe = latest.current.transcribe ?? serverTranscribe;
-      transcribe(audio, durationMs, controller.signal)
-        .then((text) => {
-          if (attempt !== attemptRef.current) return;
-          uploadRef.current = null;
-          const clean = text.trim();
-          if (!clean) {
-            fail("Речь не распознана. Попробуйте ещё раз ближе к микрофону.");
-            return;
-          }
-          setState("idle");
-          setElapsed(0);
-          setNotice("");
-          latest.current.onText(clean);
-        })
-        .catch((err: unknown) => {
-          if (attempt !== attemptRef.current || isCancelled(err)) return;
-          uploadRef.current = null;
-          fail(transcribeError(err));
-        });
+      const attempt = attemptRef.current;
+      finishTimerRef.current = window.setTimeout(() => {
+        if (attempt !== attemptRef.current) return;
+        session.cancel();
+        fail("Браузер не вернул распознанный текст. Попробуйте ещё раз.");
+      }, FINISH_TIMEOUT_MS);
+      session.finish();
     },
     [fail, setState],
   );
+
+  const finish = useCallback(() => stop(false), [stop]);
 
   const start = useCallback(() => {
     const current = stateRef.current;
     if (current === "requesting" || current === "recording" || current === "transcribing") return; // no double start
     setError(null);
-    const unsupported = dictationSupport();
-    if (unsupported) {
+    const adapter = latest.current.adapter;
+    const unsupported = adapter ? adapter.unsupportedReason() : MESSAGES.unsupported;
+    if (!adapter || unsupported) {
       setState("error");
       setError(unsupported);
       return;
     }
-    const attempt = ++attemptRef.current;
+    close();
+    const attempt = attemptRef.current;
+    const session = adapter.start({ lang: dictationLanguage(), allowCloud: latest.current.allowCloud });
+    sessionRef.current = session;
     setState("requesting");
     setNotice("Включаю микрофон…");
-    navigator.mediaDevices
-      .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      .then((media) => {
-        if (attempt !== attemptRef.current) {
-          media.getTracks().forEach((track) => track.stop()); // cancelled while the permission prompt was open
-          return;
-        }
-        streamRef.current = media;
-        const type = pickRecorderType();
-        let recorder: MediaRecorder;
-        try {
-          recorder = new MediaRecorder(media, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: BITS_PER_SECOND });
-        } catch {
-          fail("Браузер не смог начать запись звука.");
-          return;
-        }
-        const chunks: Blob[] = [];
-        let bytes = 0;
-        let atLimit = false;
+
+    session.listening.then(
+      () => {
+        if (attempt !== attemptRef.current || stateRef.current !== "requesting") return;
         const startedAt = Date.now();
-        recorder.ondataavailable = (event: BlobEvent) => {
-          if (attempt !== attemptRef.current || event.data.size === 0) return;
-          chunks.push(event.data);
-          bytes += event.data.size;
-          if (bytes > latest.current.maxBytes) {
-            abandon(false);
-            fail(`Запись больше ${Math.floor(latest.current.maxBytes / (1024 * 1024))} МБ. Сократите вопрос.`);
-          }
-        };
-        recorder.onstop = () => {
-          if (attempt !== attemptRef.current) return;
-          recorderRef.current = null;
-          release();
-          const durationMs = Date.now() - startedAt;
-          const audio = new Blob(chunks, { type: recorder.mimeType || type || "audio/webm" });
-          if (durationMs < MIN_RECORDING_MS || audio.size === 0) {
-            fail("Запись слишком короткая. Нажмите на микрофон и скажите вопрос.");
-            return;
-          }
-          send(attempt, audio, durationMs, atLimit);
-        };
-        recorder.onerror = () => {
-          if (attempt !== attemptRef.current) return;
-          abandon(false);
-          fail("Запись прервалась: микрофон отключён или недоступен.");
-        };
-        recorderRef.current = recorder;
-        recorder.start(CHUNK_MS);
+        const limit = latest.current.maxSeconds ?? MAX_DICTATION_SECONDS;
         setState("recording");
         setElapsed(0);
-        const limit = latest.current.maxSeconds;
         setNotice(`Идёт запись. Нажмите «Завершить», когда закончите (не дольше ${limit} секунд).`);
-        timerRef.current = window.setInterval(() => {
+        clockRef.current = window.setInterval(() => {
           const elapsed = Date.now() - startedAt;
           setElapsed(Math.floor(elapsed / 1000) * 1000);
-          if (elapsed >= latest.current.maxSeconds * 1000) {
-            atLimit = true;
-            finishRef.current();
-          }
+          if (elapsed >= limit * 1000) stop(true);
         }, TICK_MS);
-      })
-      .catch((err: unknown) => {
+      },
+      (err: unknown) => {
+        if (attempt === attemptRef.current) fail(messageOf(err));
+      },
+    );
+
+    // The text arrives after «Завершить» — or earlier, when the browser ends the session by itself (a long pause).
+    session.text.then(
+      (text) => {
         if (attempt !== attemptRef.current) return;
-        fail(microphoneError(err));
-      });
-  }, [abandon, fail, release, send, setState]);
+        const clean = plainLine(text);
+        if (!clean) {
+          fail("Речь не распознана. Попробуйте ещё раз ближе к микрофону.");
+          return;
+        }
+        close();
+        setState("idle");
+        setElapsed(0);
+        setNotice("");
+        latest.current.onText(clean);
+      },
+      (err: unknown) => {
+        if (attempt === attemptRef.current) fail(messageOf(err));
+      },
+    );
+  }, [close, fail, setState, stop]);
 
   // Another dialog, or the composer leaves the page: nothing of the old attempt survives.
   useEffect(() => () => abandon(false), [options.resetKey, abandon]);

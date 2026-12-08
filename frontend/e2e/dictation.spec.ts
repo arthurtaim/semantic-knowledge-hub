@@ -2,12 +2,66 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
  * Voice dictation (docs/SPEECH_TO_TEXT.md) on its own offline stack (E2E_DICTATION=1, e2e/dictation-stack.sh):
- * STT_PROVIDER=mock returns one fixed synthetic phrase, AI_PROVIDER=mock answers, and Chromium records REAL
- * MediaRecorder audio from its fake microphone — so the server sees a genuine browser WebM, but no real speech and no
- * real STT service is involved. The text always lands in the field; only «Отправить» sends it.
+ * STT_ADAPTER=web_speech, on-device only. The browser's SpeechRecognition is a scripted fake installed before the app
+ * loads (it "hears" one fixed phrase), AI_PROVIDER=mock answers. No real speech recognition and no microphone is
+ * involved. The text always lands in the field; only «Отправить» sends it, and no audio route exists on the server.
  */
 
 const PHRASE = "Какие ограничения у интеграции ARIS и кто владелец Semantic Layer?";
+
+interface SpeechProbe {
+  availability: string;
+  checks: { langs: string[]; processLocally: boolean }[];
+  created: { lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; aborted: boolean }[];
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((phrase: string) => {
+    const probe = { availability: "available", checks: [] as unknown[], created: [] as unknown[] };
+    (window as unknown as { __speech: typeof probe }).__speech = probe;
+    type Handler = ((event?: unknown) => void) | null;
+    class FakeRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = true;
+      maxAlternatives = 0;
+      processLocally = false;
+      aborted = false;
+      onstart: Handler = null;
+      onaudiostart: Handler = null;
+      onresult: Handler = null;
+      onerror: Handler = null;
+      onend: Handler = null;
+      constructor() {
+        probe.created.push(this);
+      }
+      static available(options: unknown) {
+        probe.checks.push(options);
+        return Promise.resolve(probe.availability);
+      }
+      static install() {
+        return Promise.resolve(true);
+      }
+      start() {
+        setTimeout(() => {
+          this.onstart?.();
+          this.onaudiostart?.();
+        }, 50);
+      }
+      stop() {
+        setTimeout(() => {
+          this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: phrase, confidence: 0.9 }], { isFinal: true })] });
+          this.onend?.();
+        }, 150);
+      }
+      abort() {
+        this.aborted = true;
+        setTimeout(() => this.onend?.(), 0);
+      }
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, writable: true, value: FakeRecognition });
+  }, PHRASE);
+});
 
 function watch(page: Page): string[] {
   const problems: string[] = [];
@@ -18,25 +72,27 @@ function watch(page: Page): string[] {
   return problems;
 }
 
-/** Counts this page's transcription and ask requests. */
-function count(page: Page): { transcribe: number; ask: number } {
-  const seen = { transcribe: 0, ask: 0 };
+/** Counts this page's POST requests: ask requests, and anything else (dictation must send none). */
+function count(page: Page): { ask: number; other: string[] } {
+  const seen = { ask: 0, other: [] as string[] };
   page.on("request", (request) => {
     if (request.method() !== "POST") return;
-    if (request.url().endsWith("/api/assistant/transcribe")) seen.transcribe += 1;
     if (/\/api\/assistant\/ask(\/stream)?$/.test(request.url())) seen.ask += 1;
+    else seen.other.push(request.url());
   });
   return seen;
 }
 
-/** Records about a second and a half from the fake microphone, then «Завершить». */
+const probe = (page: Page) => page.evaluate(() => (window as unknown as { __speech: SpeechProbe }).__speech);
+
+/** Microphone → «Идёт запись» (focus on «Завершить») → «Завершить». */
 async function dictate(page: Page, scope: Locator | Page = page, shot?: string) {
   await scope.getByRole("button", { name: "Диктовать вопрос голосом" }).click();
   const recording = scope.getByRole("group", { name: "Голосовой ввод" });
   await expect(recording).toContainText("Идёт запись");
   const finish = recording.getByRole("button", { name: "Завершить" });
   await expect(finish).toBeFocused();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1200);
   if (shot) await page.screenshot({ path: `test-results/${shot}.png` });
   await finish.click();
 }
@@ -46,7 +102,7 @@ async function noOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-test("V-01 home: the dictated text lands in the field, is not sent by itself, and «Отправить» asks the assistant", async ({ page }) => {
+test("V-01 home: on-device recognition, the text lands in the field, nothing is sent until «Отправить»", async ({ page }) => {
   const problems = watch(page);
   const seen = count(page);
   await page.goto("/");
@@ -55,9 +111,12 @@ test("V-01 home: the dictated text lands in the field, is not sent by itself, an
   await dictate(page, page, "dictation-home-recording");
   await expect(field).toHaveValue(`Уточнение: ${PHRASE}`);
   await expect(field).toBeFocused();
-  expect(seen.transcribe).toBe(1);
+  const speech = await probe(page);
+  expect(speech.checks).toEqual([{ langs: ["ru-RU"], processLocally: true }]);
+  expect(speech.created).toHaveLength(1);
+  expect(speech.created[0]).toMatchObject({ lang: "ru-RU", continuous: true, interimResults: false, processLocally: true });
   await page.waitForTimeout(500);
-  expect(seen.ask).toBe(0);
+  expect(seen).toEqual({ ask: 0, other: [] });
   await expect(page).toHaveURL(/\/$/);
 
   await page.getByRole("button", { name: "Отправить" }).click();
@@ -81,15 +140,18 @@ test("V-02 dialog page: dictation appends to the follow-up field; «Отмени
 
   const field = page.getByRole("textbox", { name: "Вопрос" });
   await field.fill("И ещё");
+  const requestsBefore = seen.other.length;
   await page.getByRole("button", { name: "Диктовать вопрос голосом" }).click();
+  await expect(page.getByRole("button", { name: "Завершить" })).toBeVisible();
   await page.getByRole("button", { name: "Отменить запись" }).click();
   await expect(page.getByRole("button", { name: "Диктовать вопрос голосом" })).toBeVisible();
   await expect(field).toHaveValue("И ещё");
-  expect(seen.transcribe).toBe(0);
+  expect((await probe(page)).created[0]?.aborted).toBe(true);
 
   await dictate(page);
   await expect(field).toHaveValue(`И ещё ${PHRASE}`);
   expect(seen.ask).toBe(1); // only the first question
+  expect(seen.other.slice(requestsBefore)).toEqual([]); // the dictation itself sent nothing
   expect(problems).toEqual([]);
 });
 
@@ -107,16 +169,19 @@ test("V-03 compact: the document's assistant panel takes the dictated question",
   expect(problems).toEqual([]);
 });
 
-test("V-04 the session reports the mock STT, and the server refuses a non-audio file", async ({ page, request }) => {
+test("V-04 without on-device recognition and without the cloud permission nothing starts", async ({ page, request }) => {
+  const seen = count(page);
   await page.goto("/");
   const session = await (await request.get("/api/session")).json();
-  expect(session.features.speech_to_text).toMatchObject({ state: "ready", provider: "mock", max_seconds: 90 });
-  const refused = await request.post("/api/assistant/transcribe", {
-    headers: { "X-SKH-Client": "web" },
-    multipart: { file: { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("not audio") } },
+  expect(session.features.speech_to_text).toEqual({ adapter: "web_speech", allow_cloud: false });
+  await page.evaluate(() => {
+    (window as unknown as { __speech: SpeechProbe }).__speech.availability = "unavailable";
   });
-  expect(refused.status()).toBe(415);
-  expect((await refused.json()).code).toBe("unsupported_audio_format");
+  await page.getByRole("button", { name: "Диктовать вопрос голосом" }).click();
+  await expect(page.getByRole("alert")).toContainText("облачное распознавание не разрешено");
+  expect((await probe(page)).created).toHaveLength(0);
+  await expect(page.getByRole("textbox", { name: "Вопрос" })).toHaveValue("");
+  expect(seen.other).toEqual([]);
 });
 
 test("@mobile V-05 on a phone (390 px) the microphone, the recording row and the text fit", async ({ page }) => {
@@ -132,7 +197,7 @@ test("@mobile V-05 on a phone (390 px) the microphone, the recording row and the
   await expect(recording.getByRole("button", { name: "Отменить запись" })).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: "test-results/dictation-mobile-recording.png" });
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1200);
   await recording.getByRole("button", { name: "Завершить" }).click();
   await expect(field).toHaveValue(PHRASE);
   await noOverflow(page);
