@@ -1,0 +1,6 @@
+{"c": "m10", "s": "Вместо этого интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": []}
+{"c": "m10", "s": "Смотрите также: интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"c": "m10", "s": "См.: INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"c": "m10", "s": "Unlike others INT-RELM-DEMO writes into dataset DATASET-RELM-DEMO.", "out": []}
+{"c": "m12", "s": "Вместо этого DEMO-INT-001 обновляется ежечасно.", "out": []}
+{"c": "m12", "s": "См.: DEMO-INT-001 обновляется ежечасно.", "out": []}

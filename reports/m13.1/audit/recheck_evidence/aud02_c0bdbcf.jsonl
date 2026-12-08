@@ -1,0 +1,97 @@
+{"set": "single", "c": "m13", "s": "SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "По данным мониторинга SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "По данным мониторинга DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "По данным отчёта за квартал SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "По данным отчёта за квартал DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "По данным SYN-A обновляется ежечасно.", "out": [["", "hourly"]]}
+{"set": "single", "c": "m12", "s": "По данным DEMO-INT-001 обновляется ежечасно.", "out": []}
+{"set": "single", "c": "m13", "s": "Согласно новому плану SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Согласно новому плану DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "Согласно плану, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Согласно плану, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "После замены источника SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "После замены источника DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Заменённый набор SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Заменённый набор DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Замена завершена: SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Замена завершена: DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "После замены SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "После замены DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "The replacement feed SYN-A is refreshed hourly.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "The replacement feed DEMO-INT-001 is refreshed hourly.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "According to monitoring, SYN-A is refreshed hourly.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "According to monitoring, DEMO-INT-001 is refreshed hourly.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "Operators see SYN-A refreshed hourly.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Operators see DEMO-INT-001 refreshed hourly.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "As described in the plan, SYN-A is refreshed daily.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "As described in the plan, DEMO-INT-001 is refreshed daily.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Как и раньше, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Как и раньше, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "Как описано выше, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Как описано выше, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "В отличие от прошлого года, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "В отличие от прошлого года, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "SYN-A обновляется ежечасно по данным мониторинга.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно по данным мониторинга.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "SYN-A, согласно мониторингу, обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "DEMO-INT-001, согласно мониторингу, обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "Набор SYN-A заменяет ручную выгрузку и обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Набор DEMO-INT-001 заменяет ручную выгрузку и обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "SYN-A обновляется ежечасно, см. журнал.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно, см. журнал.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "single", "c": "m13", "s": "Смотрите также: SYN-A обновляется ежечасно.", "out": [["", "hourly"]]}
+{"set": "single", "c": "m12", "s": "Смотрите также: DEMO-INT-001 обновляется ежечасно.", "out": []}
+{"set": "single", "c": "m13", "s": "Указано в журнале: SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Указано в журнале: DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Описанный в регламенте набор SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Описанный в регламенте набор DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Набор, описанный в регламенте, SYN-A обновляется ежедневно.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Набор, описанный в регламенте, DEMO-INT-001 обновляется ежедневно.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Заменённая витрина SYN-A обновляется еженедельно.", "out": [["SYN-A", "weekly"]]}
+{"set": "single", "c": "m12", "s": "Заменённая витрина DEMO-INT-001 обновляется еженедельно.", "out": [["DEMO-INT-001", "weekly"]]}
+{"set": "single", "c": "m13", "s": "Replacing nothing, SYN-A is refreshed daily.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Replacing nothing, DEMO-INT-001 is refreshed daily.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "The replaced feed SYN-A is refreshed daily.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "The replaced feed DEMO-INT-001 is refreshed daily.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "Per the replacement plan SYN-A is refreshed daily.", "out": [["SYN-A", "daily"]]}
+{"set": "single", "c": "m12", "s": "Per the replacement plan DEMO-INT-001 is refreshed daily.", "out": [["DEMO-INT-001", "daily"]]}
+{"set": "single", "c": "m13", "s": "По данным мониторинга набор SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "single", "c": "m12", "s": "По данным мониторинга набор DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A обновляется ежечасно вместо SYN-B.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно вместо DEMO-INT-002.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A обновляется ежечасно, в отличие от SYN-B.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно, в отличие от DEMO-INT-002.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "В отличие от SYN-B, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "В отличие от DEMO-INT-002, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "Согласно регламенту SYN-B, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "Согласно регламенту DEMO-INT-002, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "По данным мониторинга SYN-B набор SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "По данным мониторинга DEMO-INT-002 набор DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A обновляется ежечасно и тем самым противоречит описанию SYN-B.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно и тем самым противоречит описанию DEMO-INT-002.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A replaces SYN-B and is refreshed hourly.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 replaces DEMO-INT-002 and is refreshed hourly.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "Unlike SYN-B, SYN-A is refreshed hourly.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "Unlike DEMO-INT-002, DEMO-INT-001 is refreshed hourly.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A обновляется ежечасно (см. SYN-B).", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 обновляется ежечасно (см. DEMO-INT-002).", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A заменяет SYN-B и обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 заменяет DEMO-INT-002 и обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "SYN-A и SYN-B обновляются ежечасно.", "out": [["SYN-A", "hourly"], ["SYN-B", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "DEMO-INT-001 и DEMO-INT-002 обновляются ежечасно.", "out": [["DEMO-INT-001", "hourly"], ["DEMO-INT-002", "hourly"]]}
+{"set": "governed", "c": "m13", "s": "По данным SYN-B, SYN-A обновляется ежечасно.", "out": [["SYN-A", "hourly"]]}
+{"set": "governed", "c": "m12", "s": "По данным DEMO-INT-002, DEMO-INT-001 обновляется ежечасно.", "out": [["DEMO-INT-001", "hourly"]]}
+{"set": "m10", "c": "m10", "s": "Интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "По данным мониторинга интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "По данным отчёта интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "После замены интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Интеграция INT-RELM-DEMO пишет в заменённый датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Интеграция INT-RELM-DEMO пишет в датасет замены DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Integration INT-RELM-DEMO writes into the replacement dataset DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Integration INT-RELM-DEMO writes into dataset DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Operators see that integration INT-RELM-DEMO writes into dataset DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Согласно плану интеграция INT-RELM-DEMO пишет в датасет DATASET-RELM-DEMO.", "out": [["INT-RELM-DEMO", "writes_to", "DATASET-RELM-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Интеграция INT-RELA-DEMO пишет в датасет DATASET-RELA-DEMO вместо DATASET-RELB-DEMO.", "out": [["INT-RELA-DEMO", "writes_to", "DATASET-RELA-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "Integration INT-RELA-DEMO writes into dataset DATASET-RELA-DEMO instead of DATASET-RELB-DEMO.", "out": [["INT-RELA-DEMO", "writes_to", "DATASET-RELA-DEMO"]]}
+{"set": "m10", "c": "m10", "s": "В отличие от DATASET-RELB-DEMO, интеграция INT-RELA-DEMO пишет в датасет DATASET-RELA-DEMO.", "out": [["INT-RELA-DEMO", "writes_to", "DATASET-RELA-DEMO"]]}

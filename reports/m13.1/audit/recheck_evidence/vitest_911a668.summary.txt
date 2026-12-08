@@ -1,0 +1,9 @@
+ FAIL  src/__tests__/workBoardWindow.test.tsx > Board window (B2) > the card menu moves a card that is beyond the first window once it is shown
+ FAIL  src/__tests__/workChat.test.tsx > more of the review and the compact panel > UI-07 «Отклонить» closes the change-set without applying anything
+ Test Files  2 failed | 93 passed (95)
+      Tests  2 failed | 1112 passed (1114)
+--- run 4
+ FAIL  src/__tests__/workBoardWindow.test.tsx > Board window (B2) > the card menu moves a card that is beyond the first window once it is shown
+ Test Files  1 failed | 94 passed (95)
+      Tests  1 failed | 1113 passed (1114)
+--- isolated reruns of the two files: 2 x (Test Files 2 passed, Tests 20 passed)

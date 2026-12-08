@@ -1,0 +1,83 @@
+cd backend && ../.venv/bin/python -m ruff check app claude_worker tests extensions && ../.venv/bin/python -m ruff format --check app claude_worker tests extensions && ../.venv/bin/python -m mypy app claude_worker extensions/tracker_sync/skh_tracker_sync
+All checks passed!
+497 files already formatted
+Success: no issues found in 254 source files
+cd frontend && npx tsc --noEmit -p tsconfig.json && npx eslint .
+cd backend && ../.venv/bin/python -m pytest
+......ssssss............................................................ [  1%]
+........................................................................ [  3%]
+...
+=================================== FAILURES ===================================
+_ test_r5_01_relation_grammar_is_linear_at_the_limit[\u043c\u0438\u0444 + \u043f\u0440\u043e\u0431\u0435\u043b\u044b] _
+
+shape = 'миф + пробелы'
+
+    @pytest.mark.parametrize("shape", sorted(GRAMMAR_SHAPES))
+    def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
+        """M13.1 R5 §5.2: the complexity (a 4x longer text takes ~4x, not ~16x) and the absolute bound (unchanged), both
+        in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over the bound."""
+        name, large = GRAMMAR_SHAPES[shape]
+        _name, small = _grammar_shapes(AT_THE_LIMIT // GROWTH_FACTOR)[shape]
+        low, seconds = _growth(
+            "from app.services.relationship_discovery import extract",
+            small,
+            large,
+            f"list(extract.{name}.finditer(text))",
+        )
+        assert seconds / max(low, 1e-4) < LINEAR_RATIO, f"{name} on «{shape}»: {low:.3f}s → {seconds:.3f}s for 4x"
+>       assert seconds < LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
+E       AssertionError: NEGATION_RE on «миф + пробелы»: 0.52s
+E       assert 0.5203690000000001 < 0.5
+
+tests/test_pre02_round5_grammar_secrets.py:217: AssertionError
+_ test_r5_01_relation_grammar_is_linear_at_the_limit[\u043e\u0448\u0438\u0431\u043e\u0447\u043d\u043e + \u043f\u0440\u043e\u0431\u0435\u043b\u044b] _
+
+shape = 'ошибочно + пробелы'
+
+    @pytest.mark.parametrize("shape", sorted(GRAMMAR_SHAPES))
+    def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
+        """M13.1 R5 §5.2: the complexity (a 4x longer text takes ~4x, not ~16x) and the absolute bound (unchanged), both
+        in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over the bound."""
+        name, large = GRAMMAR_SHAPES[shape]
+        _name, small = _grammar_shapes(AT_THE_LIMIT // GROWTH_FACTOR)[shape]
+        low, seconds = _growth(
+            "from app.services.relationship_discovery import extract",
+            small,
+            large,
+            f"list(extract.{name}.finditer(text))",
+        )
+        assert seconds / max(low, 1e-4) < LINEAR_RATIO, f"{name} on «{shape}»: {low:.3f}s → {seconds:.3f}s for 4x"
+>       assert seconds < LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
+E       AssertionError: NEGATION_RE on «ошибочно + пробелы»: 0.54s
+E       assert 0.5354460000000003 < 0.5
+
+tests/test_pre02_round5_grammar_secrets.py:217: AssertionError
+_ test_r5_01_relation_grammar_is_linear_at_the_limit[\u043e\u0448\u0438\u0431\u043e\u0447\u043d\u043e + \u043f\u0440\u043e\u0431\u0435\u043b\u044b, \u0437\u0430\u043f\u044f\u0442\u0430\u044f, \u043f\u0440\u043e\u0431\u0435\u043b\u044b] _
+
+shape = 'ошибочно + пробелы, запятая, пробелы'
+
+    @pytest.mark.parametrize("shape", sorted(GRAMMAR_SHAPES))
+    def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
+        """M13.1 R5 §5.2: the complexity (a 4x longer text takes ~4x, not ~16x) and the absolute bound (unchanged), both
+        in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over the bound."""
+        name, large = GRAMMAR_SHAPES[shape]
+        _name, small = _grammar_shapes(AT_THE_LIMIT // GROWTH_FACTOR)[shape]
+        low, seconds = _growth(
+            "from app.services.relationship_discovery import extract",
+            small,
+            large,
+            f"list(extract.{name}.finditer(text))",
+        )
+        assert seconds / max(low, 1e-4) < LINEAR_RATIO, f"{name} on «{shape}»: {low:.3f}s → {seconds:.3f}s for 4x"
+>       assert seconds < LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
+E       AssertionError: NEGATION_RE on «ошибочно + пробелы, запятая, пробелы»: 0.54s
+E       assert 0.5419400000000001 < 0.5
+
+tests/test_pre02_round5_grammar_secrets.py:217: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_pre02_round5_grammar_secrets.py::test_r5_01_relation_grammar_is_linear_at_the_limit[\u043c\u0438\u0444 + \u043f\u0440\u043e\u0431\u0435\u043b\u044b]
+FAILED tests/test_pre02_round5_grammar_secrets.py::test_r5_01_relation_grammar_is_linear_at_the_limit[\u043e\u0448\u0438\u0431\u043e\u0447\u043d\u043e + \u043f\u0440\u043e\u0431\u0435\u043b\u044b]
+FAILED tests/test_pre02_round5_grammar_secrets.py::test_r5_01_relation_grammar_is_linear_at_the_limit[\u043e\u0448\u0438\u0431\u043e\u0447\u043d\u043e + \u043f\u0440\u043e\u0431\u0435\u043b\u044b, \u0437\u0430\u043f\u044f\u0442\u0430\u044f, \u043f\u0440\u043e\u0431\u0435\u043b\u044b]
+3 failed, 3811 passed, 6 skipped in 606.20s (0:10:06)
+make: *** [test-backend] Error 1
+EXIT=2
