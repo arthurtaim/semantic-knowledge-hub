@@ -51,7 +51,8 @@ export function isActualityStatus(value: string): value is ActualityStatus {
 
 /** Why the comment cannot go with this status (null: it can) — the same rule as the server's. */
 export function commentProblem(status: ActualityStatus, comment: string): string | null {
-  if (COMMENT_REQUIRED.has(status) && comment.trim().length < MIN_COMMENT_CHARS) {
+  // counted in characters (code points), as the server counts them — not in UTF-16 units
+  if (COMMENT_REQUIRED.has(status) && [...comment.trim()].length < MIN_COMMENT_CHARS) {
     return `Для статуса «${ACTUALITY_LABEL[status]}» нужен комментарий: что именно неактуально или требует уточнения (не короче ${MIN_COMMENT_CHARS} символов).`;
   }
   return null;

@@ -49,7 +49,7 @@ from app.config import is_loopback_host
 from app.domain.actuality import PROMPT_COMMENT_CHARS, SourceActuality
 from app.domain.instructions import RuntimeInstructions, compose
 from app.domain.models import Confidence, IntegrationStatus
-from app.domain.safety import neutralize_citation_markers, redact_prompt_injection
+from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 
 logger = logging.getLogger("skh.ai.internal_api")
 
@@ -216,12 +216,12 @@ def format_passages(passages: list[ContextPassage], max_chars: int) -> list[str]
 def actuality_meta(actuality: SourceActuality) -> dict[str, Any]:
     """The analyst's assessment of a source as passage METADATA (docs/DOCUMENT_ACTUALITY.md §5): the status, whether it
     was given for this revision or an earlier one, and the comment — source data like the passage text, so it is
-    shortened and instruction-like sentences in it are redacted the same way."""
+    shortened and prepared the same way: likely secrets masked, citation markers neutralised, instruction-like
+    sentences redacted."""
     comment = None
     if actuality.comment:
-        comment = redact_prompt_injection(
-            neutralize_citation_markers(actuality.comment[:PROMPT_COMMENT_CHARS])
-        )[0]
+        masked, _kinds = mask_sensitive(actuality.comment[:PROMPT_COMMENT_CHARS])
+        comment = redact_prompt_injection(neutralize_citation_markers(masked))[0]
     return {
         "status": actuality.status,
         "label": actuality.label,

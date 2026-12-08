@@ -1258,7 +1258,6 @@ class AssistantService:
             warnings.append(
                 "Ссылки без дословной цитаты из источника отброшены: " + ", ".join(sorted(unverified)) + "."
             )
-        warnings.extend(actuality_warnings(citations))
 
         answer = _MARKER_RE.sub(
             lambda m: f"[{cid_to_ref[m.group(1)]}]" if m.group(1) in cid_to_ref else "", result.answer
@@ -1306,6 +1305,8 @@ class AssistantService:
             warnings.append("Среди цитируемых источников есть неутверждённые документы (draft / in_review).")
         if any(c.status == DocStatus.deprecated for c in citations):
             warnings.append("Среди цитируемых источников есть устаревшие документы (deprecated).")
+        # after the confidence decision: a note names only a source the answer still cites
+        warnings.extend(actuality_warnings(citations))
         unconfirmed = sorted(
             {
                 c.title

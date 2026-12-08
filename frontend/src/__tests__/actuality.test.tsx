@@ -116,9 +116,12 @@ describe("«Актуальность» in the document window", () => {
   });
 
   it("a conflict with a newer assessment is explained and offers to show it; nothing is overwritten", async () => {
+    const newer = actuality({ status: "current", author: "other", author_name: "Другой аналитик", updated_at: "2026-12-08T12:00:00Z", assessed_revision: doc.revision, version: 1 });
+    let reads = 0;
     const calls = mockApi(
       routes(doc, [
-        { path: `/api/documents/${doc.id}/actuality`, body: view() },
+        // the first read is the state the analyst started from; after the conflict the server has a newer one
+        { path: `/api/documents/${doc.id}/actuality`, body: () => (reads++ === 0 ? view() : view({ actuality: newer })) },
         {
           method: "PUT",
           path: `/api/documents/${doc.id}/actuality`,
@@ -129,11 +132,38 @@ describe("«Актуальность» in the document window", () => {
     );
     renderRoutes(`/documents/${doc.id}`, DOC_ROUTES);
     const dialog = await openDialog();
-    await userEvent.click(within(dialog).getByRole("radio", { name: /Актуален/ }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Неактуален/ }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Комментарий аналитика" }), COMMENT);
     await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить оценку" }));
     expect(await within(dialog).findByText("Оценку уже изменил другой пользователь")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Показать новую оценку" })).toBeInTheDocument();
     expect(puts(calls)).toHaveLength(1);
+    // «Показать новую оценку»: the newer assessment is shown, the analyst's choice and comment are kept in the form
+    await userEvent.click(within(dialog).getByRole("button", { name: "Показать новую оценку" }));
+    expect(await within(dialog).findByText(/Другой аналитик/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Комментарий аналитика" })).toHaveValue(COMMENT);
+    expect(within(dialog).getByRole("radio", { name: /^Неактуален/ })).toBeChecked();
+    expect(puts(calls)).toHaveLength(1);
+  });
+
+  it("assesses the revision the reader has open, not a newer one the server synced meanwhile", async () => {
+    const calls = mockApi(
+      routes(doc, [
+        { path: `/api/documents/${doc.id}/actuality`, body: view({ revision: "sha256:newer" }) },
+        { method: "PUT", path: `/api/documents/${doc.id}/actuality`, status: 409, body: { code: "revision_conflict", message: "Документ изменился.", request_id: "t" } },
+      ]),
+    );
+    renderRoutes(`/documents/${doc.id}`, DOC_ROUTES);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Актуален/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить оценку" }));
+    expect(await within(dialog).findByText("Документ обновился")).toBeInTheDocument();
+    expect(puts(calls).map((c) => (c.body as { revision: string }).revision)).toEqual([doc.revision]);
+    expect(within(dialog).getByRole("button", { name: "Обновить документ" })).toBeInTheDocument();
+  });
+
+  it("counts the comment in characters, as the server does (an emoji is one character)", () => {
+    expect(commentProblem("outdated", "🙂".repeat(MIN_COMMENT_CHARS - 1))).toMatch(/нужен комментарий/);
+    expect(commentProblem("outdated", "🙂".repeat(MIN_COMMENT_CHARS))).toBeNull();
   });
 
   it("shows the assessment of an earlier revision, its author, comment and history", async () => {
@@ -187,6 +217,35 @@ describe("«Актуальность» in the document window", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "История" }));
     const section = await screen.findByRole("region", { name: "История актуальности" });
     expect(await within(section).findByText(/Аналитик Анна/)).toBeInTheDocument();
+  });
+
+  it("a save in the dialog refreshes «История актуальности» on the open tab", async () => {
+    const event = { status: "current" as const, previous_status: "unreviewed" as const, comment: null, author: "local-demo-user", author_name: "Демо", at: "2026-12-08T12:00:00Z", assessed_revision: doc.revision };
+    const saved = actuality({ status: "current", author: "local-demo-user", author_name: "Демо", updated_at: event.at, assessed_revision: doc.revision, version: 1 });
+    let stored = false;
+    mockApi(
+      routes(doc, [
+        { path: `/api/documents/${doc.id}/actuality`, body: () => (stored ? view({ actuality: saved, history: [event] }) : view()) },
+        {
+          method: "PUT",
+          path: `/api/documents/${doc.id}/actuality`,
+          body: () => {
+            stored = true;
+            return saved;
+          },
+        },
+      ]),
+    );
+    renderRoutes(`/documents/${doc.id}`, DOC_ROUTES);
+    await userEvent.click(await screen.findByRole("tab", { name: "История" }));
+    const section = await screen.findByRole("region", { name: "История актуальности" });
+    expect(within(section).queryByRole("listitem")).toBeNull();
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Актуален/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить оценку" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Актуальность документа" })).toBeNull());
+    const refreshed = await screen.findByRole("region", { name: "История актуальности" });
+    expect(await within(refreshed).findAllByRole("listitem")).toHaveLength(1);
   });
 });
 

@@ -107,7 +107,7 @@ function rememberedPanel(aiOn: boolean): DocumentPanel | null {
   return null;
 }
 
-/** ⌘J / Ctrl+J on any keyboard layout (the key code: «о» on a Russian layout is KeyJ). */
+/** «Не оценён»: the page's assessment until the document (or a save in the dialog) says otherwise. */
 const UNREVIEWED: DocumentActuality = {
   status: "unreviewed",
   comment: null,
@@ -119,6 +119,7 @@ const UNREVIEWED: DocumentActuality = {
   version: 0,
 };
 
+/** ⌘J / Ctrl+J on any keyboard layout (the key code: «о» on a Russian layout is KeyJ). */
 export function isAssistantShortcut(event: KeyboardEvent): boolean {
   return (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.code === "KeyJ" || event.key.toLowerCase() === "j");
 }
@@ -272,11 +273,14 @@ function DocumentHistory({
   proposals,
   publication,
   decisions,
+  actualityVersion,
 }: {
   doc: DocumentDetail;
   proposals: ProposalSummary[];
   publication: { data: DocumentPublicationStatus | null; failed: boolean };
   decisions: boolean;
+  /** The assessment's version on the page: a save in the dialog reloads «История актуальности». */
+  actualityVersion: number;
 }) {
   const publisherOff = publication.data?.publisher.mode === "disabled";
   return (
@@ -322,7 +326,7 @@ function DocumentHistory({
         <h2 id="history-actuality-block" className="visually-hidden">
           Актуальность
         </h2>
-        <ActualityHistorySection documentId={doc.id} revision={doc.revision} />
+        <ActualityHistorySection documentId={doc.id} revision={doc.revision} version={actualityVersion} />
       </section>
 
       {decisions ? <DecisionHistorySection documentId={doc.id} revision={doc.revision} /> : null}
@@ -782,6 +786,7 @@ function DocumentBody({
                 proposals={proposals.items}
                 publication={publication}
                 decisions={Boolean(session?.features.decision_history)}
+                actualityVersion={actuality.version}
               />
             ) : view === "quality" ? (
               <QualityReviewSection target={{ kind: "document", id: doc.id, revision: doc.revision }} />

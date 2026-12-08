@@ -325,6 +325,18 @@ def test_the_model_gets_the_assessment_as_redacted_passage_metadata() -> None:
     plain = format_passages([ContextPassage(**{**passage.__dict__, "actuality": None})], 10_000)[-1]
     assert "actuality" not in json.loads(plain.splitlines()[1])
 
+    # a secret pasted into the comment is masked like one in passage text before it reaches a model
+    secret = SourceActuality(
+        status="needs_clarification",
+        label="Требует уточнения",
+        comment="Раздел 3 устарел.\npassword: S3cretValue123",
+        assessed_revision="abc",
+        previous_revision=False,
+    )
+    masked = format_passages([ContextPassage(**{**passage.__dict__, "actuality": secret})], 10_000)[-1]
+    assert "S3cretValue123" not in masked
+    assert json.loads(masked.splitlines()[1])["actuality"]["analyst_comment"].startswith("Раздел 3 устарел.")
+
 
 def test_an_outdated_source_is_still_cited_and_its_limitation_is_reported(client: TestClient) -> None:
     container = client.app.state.container  # type: ignore[attr-defined]
@@ -368,6 +380,29 @@ def test_an_outdated_source_is_still_cited_and_its_limitation_is_reported(client
     assert _view(client)["actuality"]["version"] == 2
 
 
+def test_no_limitation_note_for_a_source_the_answer_does_not_cite(client: TestClient) -> None:
+    """The model quoted the outdated document but answered «insufficient evidence»: the answer shows no sources, so it
+    cannot carry a note about «Источник [1]» either."""
+    import dataclasses
+
+    container = client.app.state.container  # type: ignore[attr-defined]
+    provider = container.assistant._provider
+    original = provider.answer
+
+    async def insufficient(question: str, passages: list[Any], options: Any) -> Any:
+        result = await original(question, passages, options)
+        assert result.evidence  # the quote itself is verified
+        return dataclasses.replace(result, confidence="insufficient_evidence")
+
+    provider.answer = insufficient
+    assert _set(client, "outdated", COMMENT).status_code == 200
+    answer = client.post(
+        "/api/assistant/ask", json={"question": "What layers does the demonstration architecture have?"}
+    ).json()
+    assert answer["confidence"] == "insufficient_evidence" and answer["citations"] == []
+    assert not any("аналитик отметил" in w for w in answer["warnings"])
+
+
 def test_the_tool_loop_passage_carries_the_assessment(client: TestClient) -> None:
     import asyncio
 
@@ -386,3 +421,32 @@ def test_the_tool_loop_passage_carries_the_assessment(client: TestClient) -> Non
     assert passage.actuality is not None and passage.actuality.status == "needs_clarification"
     assert passage.actuality.comment == COMMENT and passage.actuality.limiting
     assert executor._passage_row(passage)["actuality"] == "Требует уточнения"
+
+
+def test_an_orchestrated_answer_marks_the_limitation_under_the_right_source(
+    client_factory: Any, tmp_path: Path
+) -> None:
+    """M13 composes its own citations from verified quotes (app/orchestration/compose.py): they carry the assessment too,
+    and the note names the number the composed answer shows for that document."""
+    import shutil
+
+    kb = tmp_path / "m13-kb"
+    shutil.copytree(Path(__file__).resolve().parents[2] / "fixtures" / "m13" / "knowledge", kb)
+    m13 = client_factory(local_knowledge_dir=kb, m13_orchestration_enabled=True)
+    ask = {
+        "question": "Какая частота обновления SYN-DATASET указана в разных документах?",
+        "skill_id": "research_compare",
+    }
+    first = m13.post("/api/assistant/ask", json=ask, headers={"X-SKH-Client": "test"}).json()
+    assert first["citations"], first
+    target = first["citations"][-1]["document_id"]
+    assert _set(m13, "outdated", COMMENT, doc_id=target).status_code == 200
+
+    body = m13.post("/api/assistant/ask", json=ask, headers={"X-SKH-Client": "test"}).json()
+    cited = [c for c in body["citations"] if c["document_id"] == target]
+    assert cited and all(c["actuality"] and c["actuality"]["status"] == "outdated" for c in cited)
+    notes = [w for w in body["warnings"] if "аналитик отметил" in w]
+    assert notes == [
+        f"Источник [{cited[0]['ref']}] «{cited[0]['title']}» аналитик отметил как «Неактуален». "
+        f"Комментарий аналитика: «{COMMENT}»"
+    ]

@@ -3,13 +3,23 @@ sections (verified facts, conflicts, gaps, unknowns, excluded sources, scope). E
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
-from app.domain.models import AskResponse, Citation, Confidence, ExcludedSource, SkillRef, SystemFact
+from app.domain.actuality import SourceActuality
+from app.domain.models import (
+    AskResponse,
+    Citation,
+    Confidence,
+    DocumentRecord,
+    ExcludedSource,
+    SkillRef,
+    SystemFact,
+)
 from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
-from app.services.assistant import excerpt_display
+from app.services.assistant import actuality_warnings, excerpt_display
 
 STATE_NOTES = {
     "completed_partial": "Процесс выполнен частично: часть шагов не завершена (подробности в шагах).",
@@ -37,7 +47,13 @@ GAP_LABEL = {
 }
 
 
-def citation_for(item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int) -> Citation | None:
+# The analyst's assessment of a source document (KnowledgeService.source_actuality; docs/DOCUMENT_ACTUALITY.md §5).
+ActualityLookup = Callable[[DocumentRecord], SourceActuality | None]
+
+
+def citation_for(
+    item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int, actuality: ActualityLookup | None = None
+) -> Citation | None:
     doc = snapshot.get(item.document_id or "")
     if doc is None or item.quote is None:
         return None
@@ -60,6 +76,7 @@ def citation_for(item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int) -> C
         source_id=f"{doc.source}:{doc.id}",
         fragment_id=anchor,
         excerpt_parts=excerpt_display((doc.body, anchor), item.quote),
+        actuality=actuality(doc) if actuality is not None else None,
     )
 
 
@@ -76,6 +93,7 @@ def compose(
     mode: str,
     instructions_version: str | None,
     generation: str | None,
+    actuality: ActualityLookup | None = None,
 ) -> AskResponse:
     citations: list[Citation] = []
     narrative = ""
@@ -97,7 +115,7 @@ def compose(
         if same is not None:
             ref_of[item.id] = same.ref
             continue
-        citation = citation_for(item, snapshot, len(citations) + 1)
+        citation = citation_for(item, snapshot, len(citations) + 1, actuality)
         if citation is not None:
             citations.append(citation)
             ref_of[item.id] = citation.ref
@@ -236,9 +254,19 @@ def compose(
         *([DRAFT_WARNING] if any(e.status in ("draft", "in_review") for e in unapproved) else []),
         *([DEPRECATED_WARNING] if any(e.status == "deprecated" for e in unapproved) else []),
     ]
+    # The analyst's notes are recomputed over THIS answer's citations: a synthesis note may name a source the composed
+    # answer does not show, or under another number.
+    synthesis_notes = set(actuality_warnings(list(synthesis.citations))) if synthesis else set()
+    synthesis_warnings = [w for w in (synthesis.warnings if synthesis else []) if w not in synthesis_notes]
     warnings = list(
         dict.fromkeys(
-            [*(synthesis.warnings if synthesis else []), *status_warnings, *([note] if note else []), *notes]
+            [
+                *synthesis_warnings,
+                *status_warnings,
+                *actuality_warnings(citations),
+                *([note] if note else []),
+                *notes,
+            ]
         )
     )
     confidence: Confidence

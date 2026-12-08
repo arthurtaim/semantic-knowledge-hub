@@ -85,7 +85,12 @@ test("@gitlab actuality: assess in the document window without an MR → comment
   await expect(dialog.getByText("Оценку уже изменил другой пользователь")).toBeVisible();
   expect((await documentOf(page, id)).actuality).toMatchObject({ status: "current", version: 1 });
   await dialog.getByRole("button", { name: "Показать новую оценку" }).click();
-  await expect(dialog.getByRole("radio", { name: /^Актуален/ })).toBeChecked();
+  // the newer assessment is shown; the analyst's own choice and comment stay in the form
+  await expect(dialog.locator(".actuality-form__current")).toContainText("Актуален");
+  await expect(dialog.getByRole("radio", { name: /^Требует уточнения/ })).toBeChecked();
+  await expect(dialog.getByRole("textbox", { name: "Комментарий аналитика" })).toHaveValue(
+    "Раздел 2 описывает старую схему, уточнить у владельца.",
+  );
 
   // «Неактуален» with a comment: saved at once, shown under the title
   const comment = "Витрина переехала в новый слой, документ описывает прежнюю схему.";

@@ -100,8 +100,17 @@ export function ActualityHistoryList({ events }: { events: ActualityEvent[] }) {
 }
 
 /** «История актуальности» of the document's «История» tab (its own request; the dialog shows the same list). */
-export function ActualityHistorySection({ documentId, revision }: { documentId: string; revision: string }) {
-  const view = useAsync(() => api.documentActuality(documentId), `${documentId}@${revision}`);
+export function ActualityHistorySection({
+  documentId,
+  revision,
+  version,
+}: {
+  documentId: string;
+  revision: string;
+  /** The assessment's version the page shows: a save in the dialog reloads the list. */
+  version: number;
+}) {
+  const view = useAsync(() => api.documentActuality(documentId), `${documentId}@${revision}#${version}`);
   return (
     <section className="doc-history__group" aria-labelledby="actuality-history-title">
       <h3 id="actuality-history-title">История актуальности</h3>
@@ -137,8 +146,15 @@ interface ActualityDialogProps {
  * their meaning, the comment (required for «Требует уточнения» and «Неактуален»), and the history. Saving writes the
  * assessment only — the document, its revision and its approval stay as they are.
  */
+/** What the analyst chose before a conflict: kept in the form when the newer assessment is shown. */
+interface KeptChoice {
+  status: ActualityStatus;
+  comment: string;
+}
+
 export function ActualityDialog({ doc, onClose, onSaved, onReload }: ActualityDialogProps) {
   const view = useAsync(() => api.documentActuality(doc.id), `${doc.id}@${doc.revision}`);
+  const [kept, setKept] = useState<KeptChoice | null>(null);
   return (
     <Dialog title="Актуальность документа" onClose={onClose} className="actuality-dialog" size="wide">
       {view.loading && !view.data ? <Loading label="Загружаем оценку…" /> : null}
@@ -148,13 +164,18 @@ export function ActualityDialog({ doc, onClose, onSaved, onReload }: ActualityDi
           key={`${view.data.revision}:${view.data.actuality.version}`}
           view={view.data}
           title={doc.title}
+          revision={doc.revision}
+          kept={kept}
           onClose={onClose}
           onSaved={(saved) => {
             onSaved(saved);
             onClose();
           }}
           onReload={onReload}
-          onRefresh={view.reload}
+          onRefresh={(choice) => {
+            setKept(choice);
+            view.reload();
+          }}
         />
       ) : null}
     </Dialog>
@@ -164,6 +185,8 @@ export function ActualityDialog({ doc, onClose, onSaved, onReload }: ActualityDi
 function ActualityForm({
   view,
   title,
+  revision,
+  kept,
   onClose,
   onSaved,
   onReload,
@@ -171,14 +194,17 @@ function ActualityForm({
 }: {
   view: ActualityView;
   title: string;
+  /** The revision the reader has open: the one being assessed (a newer one on the server is a revision conflict). */
+  revision: string;
+  kept: KeptChoice | null;
   onClose: () => void;
   onSaved: (actuality: DocumentActuality) => void;
   onReload: () => void;
-  onRefresh: () => void;
+  onRefresh: (kept: KeptChoice) => void;
 }) {
   const current = view.actuality;
-  const [status, setStatus] = useState<ActualityStatus>(current.status);
-  const [comment, setComment] = useState(current.comment ?? "");
+  const [status, setStatus] = useState<ActualityStatus>(kept?.status ?? current.status);
+  const [comment, setComment] = useState(kept?.comment ?? current.comment ?? "");
   const [attempted, setAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -200,7 +226,7 @@ function ActualityForm({
       const saved = await api.setDocumentActuality(view.document_id, {
         status,
         comment: comment.trim() || null,
-        revision: view.revision,
+        revision,
         expected_version: current.version,
       });
       onSaved(saved);
@@ -249,6 +275,11 @@ function ActualityForm({
         ) : null}
       </dl>
 
+      {kept && !readOnly ? (
+        <p className="muted" role="status">
+          Ваш выбор и комментарий остались в форме: сравните их с новой оценкой и сохраните ещё раз.
+        </p>
+      ) : null}
       {readOnly ? (
         <Notice tone="info">Изменять актуальность может пользователь с правом оценки документов.</Notice>
       ) : (
@@ -300,7 +331,13 @@ function ActualityForm({
           <ErrorState
             error={error}
             title={ERROR_TITLE[error.code]}
-            onRetry={error.code === "revision_conflict" ? onReload : error.code === "actuality_conflict" ? onRefresh : undefined}
+            onRetry={
+              error.code === "revision_conflict"
+                ? onReload
+                : error.code === "actuality_conflict"
+                  ? () => onRefresh({ status, comment })
+                  : undefined
+            }
             retryLabel={error.code === "revision_conflict" ? "Обновить документ" : "Показать новую оценку"}
           />
         </div>
