@@ -78,7 +78,9 @@ a developer trace of one case through every stage: `python -m app.evaluation.ret
 Eval case fields for the assistant (`app/evaluation/knowledge_eval.py`): `history` (earlier questions of a
 follow-up), `expect_provenance` (`AskResponse.provenance.overall`), `max_warnings`, `unmatched_only_current`,
 `context_any` (one of the documents must be in the context given to the model) — besides `expected_doc_ids`,
-`cited_any`, `facts_required`, `facts_forbidden`, `not_cited`, `warning_contains`, `expected_excluded`.
+`cited_any`, `facts_required`, `facts_forbidden`, `not_cited`, `warning_contains`, `expected_excluded`,
+`cited_status` (`{document_id: status}` — the machine status of a cited document, M13.1 audit remediation for
+KQ-PROV-07: a warning is checked by its meaning, the status by its value).
 
 Changing the dictionary or the weights requires a before/after `make knowledge-eval` on the same cases;
 holdout cases are never used for tuning (skill `search-retrieval-evaluation`).
