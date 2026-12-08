@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type { AiMode, AiProposal, AskProposalRef } from "../api/types";
+import { documentEditHref } from "../lib/authoring";
 import { AI_PROPOSAL_ERROR_TITLE, AI_PROPOSAL_KIND_LABEL, AI_PROPOSAL_STATUS_LABEL } from "../lib/labels";
 import { AiProposalCard } from "./AiProposal";
 import { ErrorState, Loading, Notice } from "./Feedback";
@@ -31,6 +32,12 @@ function draftHref(proposal: AiProposal): string | null {
   if (!proposal.result_draft_id) return null;
   const id = encodeURIComponent(proposal.result_draft_id);
   return proposal.kind === "draft_from_prompt" ? `/documents/new?draft=${id}` : `/proposals/${id}`;
+}
+
+/** A change of an existing document continues in the unified editor (it redirects a draft of another kind itself). */
+function editorHref(proposal: AiProposal): string | null {
+  if (!proposal.result_draft_id || proposal.kind === "draft_from_prompt" || !proposal.base.document_id) return null;
+  return documentEditHref(proposal.base.document_id, proposal.result_draft_id);
 }
 
 interface AskProposalProps {
@@ -105,6 +112,7 @@ export function AskProposal({ reference, mode, primary, compact = false, anchorI
   }
 
   const href = proposal ? draftHref(proposal) : null;
+  const editHref = proposal ? editorHref(proposal) : null;
   const Heading = compact ? "h4" : "h3";
   return (
     <section id={anchorId} tabIndex={anchorId ? -1 : undefined} className="ask-proposal" aria-labelledby={titleId} data-status={status}>
@@ -155,9 +163,16 @@ export function AskProposal({ reference, mode, primary, compact = false, anchorI
                     <strong>Создан черновик.</strong> Принятые пункты применены к черновику, а не к базе знаний: она
                     изменится только после ревью и merge.
                   </p>
-                  <Link to={href} className="text-link">
-                    Открыть черновик
-                  </Link>
+                  <p className="button-row">
+                    <Link to={href} className="text-link">
+                      Открыть черновик
+                    </Link>
+                    {editHref ? (
+                      <Link to={editHref} className="text-link">
+                        Открыть в редакторе
+                      </Link>
+                    ) : null}
+                  </p>
                 </Notice>
               ) : null
             }

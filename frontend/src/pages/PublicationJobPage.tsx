@@ -5,6 +5,7 @@ import type { PublicationJobDetail, PublicationPlan, ValidationIssue } from "../
 import { DiffView } from "../components/DiffView";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
 import { PublicationJobStateLabel } from "../components/PublicationState";
+import { documentEditHref } from "../lib/authoring";
 import { parseUnifiedDiff } from "../lib/diff";
 import {
   formatDateTime,
@@ -456,7 +457,7 @@ export function PublicationJobPage() {
             <li>
               <strong>Перенести правку в GitLab.</strong> Предложите изменение документа с этой правкой — после ревью и
               merge подготовьте публикацию заново.{" "}
-              <Link to={`/proposals/new?document=${encodeURIComponent(job.document_id)}`} className="text-link">
+              <Link to={documentEditHref(job.document_id)} className="text-link">
                 Предложить изменение документа
               </Link>
             </li>

@@ -278,12 +278,12 @@ const docRoutes = (doc: DocumentDetail = approved, extra: MockRoute[] = []): Moc
   { path: `/api/drafts?document_id=${doc.id}`, body: { items: [], total: 0 } },
 ];
 const DOC_ROUTES = { "/documents/:id": <DocumentPage />, "/proposals/:id": <p>Страница предложения</p> };
-const CONFIRM = "Предложить подтверждение актуальности";
+const CONFIRM = "Предложить подтверждение проверки";
 
 async function openConfirm() {
   await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
   await userEvent.click(screen.getByRole("menuitem", { name: new RegExp(CONFIRM) }));
-  return screen.getByRole("dialog", { name: "Подтвердить актуальность" });
+  return screen.getByRole("dialog", { name: "Подтвердить проверку" });
 }
 
 describe("«Актуальность» in «Сведения о документе»", () => {
@@ -292,7 +292,7 @@ describe("«Актуальность» in «Сведения о документ
     renderRoutes(`/documents/${approved.id}`, DOC_ROUTES);
     await userEvent.click(await screen.findByRole("button", { name: "Все сведения" }));
     const details = screen.getByRole("complementary", { name: "Сведения о документе" });
-    const block = within(details).getByRole("region", { name: "Актуальность" });
+    const block = within(details).getByRole("region", { name: "Плановая проверка" });
     const row = (name: string) => within(block).getByText(name, { selector: "dt" }).nextElementSibling as HTMLElement;
     expect(row("Состояние")).toHaveTextContent("Срок проверки истёк");
     expect(row("Последняя проверка человеком")).toHaveTextContent("1 марта 2026");
@@ -307,7 +307,7 @@ describe("«Актуальность» in «Сведения о документ
     // the status is still what the document states
     expect(screen.getAllByText("Утверждён", { selector: ".status-mark" }).length).toBeGreaterThan(0);
     await userEvent.click(within(block).getByRole("button", { name: CONFIRM }));
-    expect(screen.getByRole("dialog", { name: "Подтвердить актуальность" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Подтвердить проверку" })).toBeInTheDocument();
   });
 
   it("an unclassified document says why there is no deadline instead of inventing one", async () => {
@@ -321,7 +321,7 @@ describe("«Актуальность» in «Сведения о документ
     mockApi(docRoutes(unclassified));
     renderRoutes(`/documents/${unclassified.id}`, DOC_ROUTES);
     await userEvent.click(await screen.findByRole("button", { name: "Все сведения" }));
-    const block = screen.getByRole("region", { name: "Актуальность" });
+    const block = screen.getByRole("region", { name: "Плановая проверка" });
     expect(within(block).getByText("Следующая проверка", { selector: "dt" }).nextElementSibling).toHaveTextContent(
       "Не рассчитана: у документа нет уровня важности",
     );
@@ -333,7 +333,7 @@ describe("«Актуальность» in «Сведения о документ
     mockApi(docRoutes({ ...approved, freshness: null }));
     renderRoutes(`/documents/${approved.id}`, DOC_ROUTES, off);
     await userEvent.click(await screen.findByRole("button", { name: "Все сведения" }));
-    expect(screen.queryByRole("region", { name: "Актуальность" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Плановая проверка" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
     expect(screen.queryByRole("menuitem", { name: new RegExp(CONFIRM) })).toBeNull();
   });
@@ -346,7 +346,7 @@ describe("«Актуальность» in «Сведения о документ
   });
 });
 
-describe("«Подтвердить актуальность»", () => {
+describe("«Подтвердить проверку»", () => {
   it("previews the one-line change and creates a change proposal on the revision that was read", async () => {
     const created = proposal({ id: "f".repeat(32), document_id: approved.id });
     const url = `/api/documents/${approved.id}/freshness/confirm`;
@@ -412,7 +412,7 @@ describe("«Подтвердить актуальность»", () => {
     expect(location()).toBe(`/documents/${approved.id}`);
     await userEvent.click(within(dialog).getByRole("button", { name: "Обновить документ" }));
     await waitFor(() => expect(reads).toBe(2));
-    const again = screen.getByRole("dialog", { name: "Подтвердить актуальность" });
+    const again = screen.getByRole("dialog", { name: "Подтвердить проверку" });
     await waitFor(() => expect(within(again).queryByText("Конфликт версий: документ изменился")).toBeNull());
     await userEvent.click(within(again).getByRole("button", { name: "Создать предложение изменения" }));
     await waitFor(() => expect(posts(calls, url)).toHaveLength(2));

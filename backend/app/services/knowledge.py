@@ -14,6 +14,7 @@ from app.adapters.knowledge.base import (
     RepositoryUnavailableError,
 )
 from app.adapters.search.base import DocumentHit, SearchFilters, SearchProvider
+from app.domain.actuality import DocumentActuality, SourceActuality
 from app.domain.dictionary import SearchDictionary, load_dictionary
 from app.domain.doc_tree import (
     AttentionReason,
@@ -53,6 +54,7 @@ from app.domain.models import (
     UserContext,
 )
 from app.domain.schema import UNASSIGNED_OWNERS, is_valid_document_id
+from app.services.actuality import ActualityStore, StoredActuality, project, source_actuality
 from app.services.retrieval import RankedHit, RetrievalService
 
 MAX_LIST_MATCHES = 1000
@@ -76,6 +78,8 @@ class DocumentQuery:
     # reasons (docs/DOCUMENT_FRESHNESS.md). Evaluated on the reader's own snapshot, like every other filter.
     needs_review: bool | None = None
     freshness_reasons: frozenset[str] | None = None
+    # «Актуальность»: the analyst's assessments to keep (`unreviewed` = no assessment); None: no filter.
+    actualities: frozenset[str] | None = None
 
 
 def sort_documents(
@@ -167,6 +171,8 @@ class KnowledgeService:
         # «Today» for `review_state` (stale after `review_stale_days`); replaceable so tests can pin the date.
         self.today: Callable[[], date] = lambda: datetime.now(UTC).date()
         self.template_registry_label: Callable[[], str] = lambda: "-"
+        # «Актуальность» (app/services/actuality.py): set by the container; None = every document «Не оценён».
+        self.actuality_store: ActualityStore | None = None
 
     @property
     def repository(self) -> KnowledgeRepository:
@@ -271,6 +277,24 @@ class KnowledgeService:
         days: dict[str, int] = {str(level): n for level, n in self.freshness_policy.days.items()}
         return attention_rule_text(self._stale_days, days)
 
+    def actualities(self) -> dict[str, StoredActuality]:
+        """Every stored assessment by lower-case document ID — read once per list or tree response."""
+        return self.actuality_store.all() if self.actuality_store is not None else {}
+
+    def actuality(
+        self, doc: DocumentRecord, stored: dict[str, StoredActuality] | None = None
+    ) -> DocumentActuality:
+        """The analyst's assessment of `doc` as the reader of this revision sees it («Не оценён» without one)."""
+        if stored is not None:
+            return project(stored.get(doc.id.lower()), doc.revision)
+        store = self.actuality_store
+        return project(store.get(doc.id) if store is not None else None, doc.revision)
+
+    def source_actuality(self, doc: DocumentRecord) -> SourceActuality | None:
+        """The assessment of `doc` as a source of the assistant (None without one)."""
+        store = self.actuality_store
+        return source_actuality(store.get(doc.id) if store is not None else None, doc.revision)
+
     def summarize(
         self,
         doc: DocumentRecord,
@@ -282,8 +306,10 @@ class KnowledgeService:
         systems: list[str] | None = None,
         with_summary: bool = False,
         today: date | None = None,
+        actualities: dict[str, StoredActuality] | None = None,
     ) -> DocumentSummary:
-        """`today`: the evaluation day of the whole response (read once per request, DEF-M12-012)."""
+        """`today`: the evaluation day of the whole response (read once per request, DEF-M12-012). `actualities`: the
+        assessments read once for a whole list (None: this document's own row is read)."""
         today = today or self.today()
         excerpt = hit.excerpt if hit and hit.excerpt else (doc.summary or "")
         return DocumentSummary(
@@ -306,6 +332,7 @@ class KnowledgeService:
             web_url=doc.web_url,
             index_state="stale" if stale else "current",
             freshness=self.freshness(doc, stale=stale, today=today),
+            actuality=self.actuality(doc, actualities),
             highlights=hit.segments if hit and hit.segments else None,
             match_reasons=ranked.reasons if ranked else None,
             related_via=ranked.via if ranked else None,
@@ -337,21 +364,24 @@ class KnowledgeService:
         today = self.today()
         stale = self.stale_ids(snapshot)
         fresh_ok = self._freshness_filter(q, stale, today)
+        assessed = self.actualities()
+
+        def kept(doc: DocumentRecord) -> bool:
+            if not (matches_importance(doc, q.importances) and fresh_ok(doc)):
+                return False
+            return q.actualities is None or self.actuality(doc, assessed).status in q.actualities
+
         if q.query.strip():
             analysis = self.retrieval.analyze(q.query)
             notes = analysis.notes
             ordered: list[DocumentRecord] = []
             for hit in self.retrieval.rank_documents(snapshot, analysis, q.filters, MAX_LIST_MATCHES):
                 doc = snapshot.get(hit.document_id)
-                if doc is not None and matches_importance(doc, q.importances) and fresh_ok(doc):
+                if doc is not None and kept(doc):
                     ranked[doc.id] = hit
                     ordered.append(doc)
         else:
-            ordered = [
-                d
-                for d in snapshot.ordered()
-                if self._matches(d, q.filters) and matches_importance(d, q.importances) and fresh_ok(d)
-            ]
+            ordered = [d for d in snapshot.ordered() if self._matches(d, q.filters) and kept(d)]
 
         def next_review(doc: DocumentRecord) -> date | None:
             fresh = self.freshness(doc, stale=doc.id.lower() in stale, today=today)
@@ -374,6 +404,7 @@ class KnowledgeService:
                 systems=document_systems(d, systems),
                 with_summary=True,
                 today=today,
+                actualities=assessed,
             )
             for d in page
         ]
@@ -439,6 +470,7 @@ class KnowledgeService:
         layout = build_layout(docs, lambda doc: flagged[doc.id])
         links = self.link_counts(snapshot)
         stale = self.stale_ids(snapshot)
+        assessed = self.actualities()
         documents = {
             doc.id: DocumentTreeEntry(
                 title=doc.title,
@@ -458,6 +490,7 @@ class KnowledgeService:
                 attention=flagged[doc.id],
                 importance=doc.importance,
                 freshness=self.freshness(doc, stale=doc.id.lower() in stale, today=today),
+                actuality=self.actuality(doc, assessed),
             )
             for doc in docs
         }
