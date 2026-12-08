@@ -38,6 +38,8 @@ from app.adapters.ai.base import (
     ai_error_status,
 )
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.document_edit import apply_changes
+from app.domain.frontmatter_edit import FrontmatterLayoutError
 from app.domain.headings import line_headings
 from app.domain.importance import AI_IMPORTANCE_MESSAGE, IMPORTANCE_KEY
 from app.domain.models import AskRequest, DocStatus, DocumentRecord, UserContext
@@ -1255,6 +1257,7 @@ class AiWorkflowService:
             content = doc.raw
         yaml_text, body = split_frontmatter(content)
         meta = dict(load_frontmatter(yaml_text))
+        before = dict(meta)
         if any(
             item.field == IMPORTANCE_KEY for item in chosen
         ):  # never offered; refused, never applied silently
@@ -1297,7 +1300,7 @@ class AiWorkflowService:
                 base.draft_id,
                 DraftUpdate(
                     expected_version=int(base.edit_version or 1),
-                    proposed_content=_compose(meta, body),
+                    proposed_content=_compose_existing(content, before, meta, body),
                     reason=reason,
                 ),
             )
@@ -1306,15 +1309,33 @@ class AiWorkflowService:
             DraftCreate(
                 document_id=str(base.document_id),
                 base_revision=str(base.revision),
-                proposed_content=_compose(meta, body),
+                proposed_content=_compose_existing(content, before, meta, body),
                 reason=reason,
                 origin="ai_suggestion",
             ),
         )
 
 
+def compose_update(content: str, changes: dict[str, Any], body: str) -> str:
+    """An EXISTING document after accepted items: each changed key on its own lines, the body replaced, every other
+    byte of the file as it was (docs/UNIFIED_DOCUMENT_EDITOR.md) — the same line-level edit as the unified editor.
+    Raises FrontmatterLayoutError for a layout that cannot be edited line by line."""
+    return apply_changes(content, changes, body)
+
+
+def _compose_existing(content: str, before: dict[str, Any], meta: dict[str, Any], body: str) -> str:
+    """`compose_update` of the keys the accepted items changed; an unusual layout falls back to the whole front matter
+    re-serialised (`_compose`, the behaviour before the unified editor) rather than refusing the accepted items."""
+    changes = {key: value for key, value in meta.items() if before.get(key) != value}
+    try:
+        return compose_update(content, changes, body)
+    except FrontmatterLayoutError:
+        return _compose(meta, body)
+
+
 def _compose(meta: dict[str, Any], body: str) -> str:
-    """Frontmatter of an EXISTING document after accepted field changes: every other key is kept as is."""
+    """Frontmatter of an EXISTING document after accepted field changes, re-serialised whole (the fallback of
+    `_compose_existing` for a layout that cannot be edited line by line)."""
     clean = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in meta.items()}
     header = yaml.safe_dump(clean, allow_unicode=True, sort_keys=False, default_flow_style=None, width=1000)
     return f"---\n{header}---\n\n{body.strip(chr(10))}\n"

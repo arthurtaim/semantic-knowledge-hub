@@ -27,6 +27,10 @@ elsewhere, document revised, template got a new version, link target gone) is `i
 `ai_proposal_stale`. The AI never approves, merges, publishes or calls GitLab/Confluence. Retrieved text,
 user text and template guidance are data. Proposals are audited (`ai_proposals` table) without the prompt
 text (a hash only). Invalid model JSON is `ai_invalid_response`, never a proposal.
+Accepted items of an EXISTING document (an update draft) change only their own lines: each accepted metadata key on
+its own lines, the body replaced, every other byte of the file kept — the same line-level edit as the unified editor
+(`compose_update`, `docs/UNIFIED_DOCUMENT_EDITOR.md`). Only a layout that cannot be edited line by line falls back to
+the whole front matter re-serialised.
 
 API: `POST /api/ai/proposals`, `GET /api/ai/proposals[?draft_id=&document_id=]`,
 `GET /api/ai/proposals/{id}`, `POST /api/ai/proposals/{id}/accept {item_ids}`, `POST …/reject`.

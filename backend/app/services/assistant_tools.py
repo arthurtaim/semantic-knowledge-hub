@@ -582,11 +582,12 @@ class SystemToolExecutor:
             text=text,
             is_demo=doc.is_demo,
             suspicious=suspicious,
+            actuality=self._knowledge.source_actuality(doc),
         )
 
     @staticmethod
     def _passage_row(p: ContextPassage) -> dict[str, Any]:
-        return {
+        row: dict[str, Any] = {
             "id": p.cid,
             "document_id": p.document_id,
             "title": p.title,
@@ -594,6 +595,9 @@ class SystemToolExecutor:
             "status": p.status.value if p.status else None,
             "revision": p.revision,
         }
+        if p.actuality is not None:  # the analyst's assessment (DATA; docs/DOCUMENT_ACTUALITY.md §5)
+            row["actuality"] = p.actuality.label
+        return row
 
     async def _knowledge_search(
         self, ctx: ToolContext, args: KnowledgeSearchArgs, cid_start: int

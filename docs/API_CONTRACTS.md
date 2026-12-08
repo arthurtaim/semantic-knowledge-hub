@@ -1328,3 +1328,81 @@ Drafts store the text exactly as sent; nothing is repaired or rewritten.
 
 Tests: `backend/tests/test_structured_table*.py`, `frontend/src/__tests__/structuredTable*.test.ts(x)`,
 `frontend/e2e/structuredTables.spec.ts`.
+
+## Implemented contract (v0.21, voice dictation — `docs/SPEECH_TO_TEXT.md`)
+
+Additive. Speech is recognised in the browser (Web Speech API); the backend has **no** audio or transcription route
+and never receives audio or a transcript. The assistant request (`AskRequest`) is unchanged: the recognised text only
+fills the composer field, and the person sends it as an ordinary question. Independent of `AI_PROVIDER`.
+
+`GET /api/session` → `features.speech_to_text` (additive):
+`{adapter: "disabled" | "web_speech" | "sber_browser", allow_cloud: boolean}` from `STT_ADAPTER` (default `disabled`
+— the UI shows no microphone) and `STT_ALLOW_CLOUD` (default `false` — on-device recognition only). An unknown
+`STT_ADAPTER` value fails the start.
+
+Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/speechInput.test.ts`,
+`frontend/src/__tests__/voiceDictation.test.tsx`, `frontend/e2e/dictation.spec.ts`.
+
+## Implemented contract (v0.22, document actuality — `docs/DOCUMENT_ACTUALITY.md`)
+
+Additive. The analyst's assessment of a document, kept in the application state (no proposal, no MR, no revision).
+
+**Read models.**
+- `actuality: DocumentActuality` on `DocumentSummary` / `DocumentDetail` and `DocumentTreeEntry`, always present:
+  `{status: "unreviewed" | "current" | "needs_clarification" | "outdated", comment, author, author_name, updated_at,
+  assessed_revision, previous_revision, version}`.
+- `«Не оценён»` is `{status: "unreviewed", …nulls, previous_revision: false, version: 0}`.
+- `previous_revision` is true when the assessment was given for an earlier revision than the one returned.
+
+**Routes.**
+- `GET /api/documents/{id}/actuality` (`read_knowledge`) → `ActualityView {document_id, revision, actuality, history:
+  ActualityEvent[] (newest first, ≤ 100), can_assess}`.
+- `ActualityEvent = {status, previous_status, comment, author, author_name, at, assessed_revision}`.
+- `PUT /api/documents/{id}/actuality` (new action `assess_actuality`) with
+  `{status, comment (≤ 2000), revision, expected_version}` → `DocumentActuality`. Errors:
+  - `404 document_not_found` — missing or hidden, checked first;
+  - `422 actuality_comment_required` — `needs_clarification` / `outdated` with a comment shorter than 10 characters
+    after trimming;
+  - `409 revision_conflict` (`details.current_revision`);
+  - `409 actuality_conflict` (`details.current_status`, `current_version`, `author`).
+- Repeating the request that produced the current version returns it (`200`), with no second history event.
+- `GET /api/documents?actuality=a,b` filters the catalog (values combine with «или»); an unknown value is
+  `400 invalid_filter`.
+
+**Assistant.**
+- `Citation.actuality: SourceActuality | null` — `{status, label, comment, assessed_revision, previous_revision}`
+  for a cited team document with an assessment.
+- `AskResponse.warnings` gains one note per cited `needs_clarification` / `outdated` source.
+- Passage metadata for the model gains `actuality: {status, label, assessed_revision: "this" | "earlier",
+  analyst_comment}`.
+- Retrieval and the eligibility of sources do not change.
+
+Tests: `backend/tests/test_document_actuality.py`, `frontend/src/__tests__/actuality.test.tsx`,
+`frontend/e2e/actuality.spec.ts`.
+
+## Implemented contract (v0.23, unified document editor — `docs/UNIFIED_DOCUMENT_EDITOR.md`)
+
+Additive (v0.22 is «Актуальность», `docs/DOCUMENT_ACTUALITY.md`). An existing document is edited in the form of
+«Новый документ»; the client never sends the YAML of an existing document — the server applies only the changed form
+fields to the file, each on its own lines (`set_frontmatter_value`), and replaces the Markdown after the front matter.
+Everything else (`id`, `type`, `status`, `template`, `relations`, `entities`, provenance, unknown keys, YAML comments,
+CRLF, BOM) stays byte for byte. Old clients that send `proposed_content` are unchanged.
+
+`DocumentEditFields` = the fields the person CHANGED, any subset of `{title (1–300), owner, tags[], related_ids[],
+source_refs[], summary | null, importance | null}`: a key that is not sent is not touched (the form shows some YAML values
+only approximately, so the client sends only fields that differ from the form of the file the change applies to — the
+document, then the saved draft). `title`, `owner` and the lists cannot be null; unknown keys → `422`. An empty owner of
+a document that had one is written as `unassigned`; `summary` / `importance` null removes the key; an empty list for a
+key the file does not have adds nothing. Accepted AI items of an update draft use the same line-level edit
+(`compose_update`); only a layout that cannot be edited line by line falls back to re-serialising the front matter.
+
+| Route | Action | Request | Response | Errors |
+|---|---|---|---|---|
+| `GET /api/documents/{id}/edit-view` | `read_knowledge` | — | `DocumentEditStart {document_id, revision, path, metadata, body}` of the reader's current revision | `404 document_not_found` (also a hidden document), `422 frontmatter_*` (`details.field = "frontmatter"`) |
+| `POST /api/drafts` | `create_proposal` | `{document_id, base_revision, reason, origin?, client_request_id?}` plus **exactly one of** `proposed_content` **or** `fields` + `body` | `201 ProposalDetail` (`operation=update`) | as before; `422` when both or neither mode is sent; `422 frontmatter_layout_unsupported` (a changed key cannot be rewritten on its own lines — nothing stored) |
+| `PUT /api/drafts/{id}` (update draft) | `create_proposal` | `{expected_version, reason?, origin?}` plus `proposed_content` **or** `fields` + `body` — the form applies to the draft's STORED `proposed_content` | `200 ProposalDetail` | as before; `422` as above |
+| `POST /api/drafts/check-edit` | `create_proposal` | `DocumentEditCheckRequest {document_id, base_revision, proposal_id (32 hex) | null, fields, body, origin}` | `AuthoringCheckResponse` (the file the form would propose, validation against the base, `preview_html`); nothing stored | `404 proposal_not_found` (unreadable draft, a draft of another document or a `create` draft), `409 revision_conflict` (no `proposal_id` and a stale `base_revision`), `422 frontmatter_*` |
+
+`ProposalDetail.document_fields: {metadata, body} | null` — the form of an `update` proposal (null for `create`, or
+when the proposed file cannot be read). Tests: `backend/tests/test_document_edit.py`,
+`frontend/src/__tests__/documentEdit.test.tsx`, `frontend/e2e/unifiedEditor.spec.ts`.

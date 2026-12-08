@@ -9,6 +9,7 @@ import { citationTitle, externalVersion } from "./AnswerParts";
 import { SourceExcerpt } from "./CitationExcerpt";
 import { OriginMark } from "./Provenance";
 import { buttonClass } from "./ui/Button";
+import { ActualityMark } from "./Actuality";
 import { StatusMark } from "./ui/StatusMark";
 
 /*
@@ -150,7 +151,11 @@ function SourceRow({ citation, label, turnNo, actionsTrace, compact, origin }: S
           ) : (
             <StatusMark status={citation.status} />
           )}
+          {citation.actuality ? <ActualityMark actuality={citation.actuality} /> : null}
         </div>
+        {citation.actuality?.comment && citation.actuality.status !== "current" ? (
+          <p className="source__actuality">Комментарий аналитика: {citation.actuality.comment}</p>
+        ) : null}
         <SourceExcerpt citation={citation} />
         {meta.length > 0 || origin ? (
           <p className="source__meta">

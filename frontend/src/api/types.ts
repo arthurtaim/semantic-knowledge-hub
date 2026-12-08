@@ -55,6 +55,63 @@ export type FreshnessReason =
   | "review_older_than_general_limit"
   | "owner_missing";
 
+/** «Актуальность» — the analyst's assessment of a document (docs/DOCUMENT_ACTUALITY.md). Not a status, not the review cycle. */
+export type ActualityStatus = "unreviewed" | "current" | "needs_clarification" | "outdated";
+
+export interface DocumentActuality {
+  status: ActualityStatus;
+  comment: string | null;
+  /** User id and display name of the last change; null while «Не оценён». */
+  author: string | null;
+  author_name: string | null;
+  updated_at: string | null;
+  /** The revision the analyst assessed. */
+  assessed_revision: string | null;
+  /** The assessment was given for an earlier revision than the one shown now (kept, never dropped). */
+  previous_revision: boolean;
+  /** Counts the changes; a change names the version it started from (409 `actuality_conflict` otherwise). */
+  version: number;
+}
+
+export interface ActualityEvent {
+  status: ActualityStatus;
+  previous_status: ActualityStatus;
+  comment: string | null;
+  author: string;
+  author_name: string | null;
+  at: string;
+  assessed_revision: string;
+}
+
+/** GET /api/documents/{id}/actuality */
+export interface ActualityView {
+  document_id: string;
+  revision: string;
+  actuality: DocumentActuality;
+  /** Newest first. */
+  history: ActualityEvent[];
+  /** This reader may change the assessment (the server checks it again on PUT). */
+  can_assess: boolean;
+}
+
+/** PUT /api/documents/{id}/actuality */
+export interface ActualityChangeRequest {
+  status: ActualityStatus;
+  comment: string | null;
+  /** The revision the analyst read (409 `revision_conflict` once the document moved). */
+  revision: string;
+  expected_version: number;
+}
+
+/** The assessment of a cited team document (null without one). */
+export interface SourceActuality {
+  status: ActualityStatus;
+  label: string;
+  comment: string | null;
+  assessed_revision: string;
+  previous_revision: boolean;
+}
+
 export interface DocumentFreshness {
   state: FreshnessState;
   reasons: FreshnessReason[];
@@ -174,8 +231,10 @@ export interface DocumentSummary {
   systems?: string[] | null;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
-  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  /** M12-G1 «Плановая проверка»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
   freshness?: DocumentFreshness | null;
+  /** «Актуальность»: the analyst's assessment («Не оценён» without one). */
+  actuality?: DocumentActuality;
 }
 
 /** One document of GET /api/documents/tree (docs/ui-v2/documents/specs/DOCUMENTS_V2.md §4). */
@@ -199,8 +258,10 @@ export interface DocumentTreeEntry {
   attention: boolean;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
-  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  /** M12-G1 «Плановая проверка»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
   freshness?: DocumentFreshness | null;
+  /** «Актуальность»: the analyst's assessment («Не оценён» without one). */
+  actuality?: DocumentActuality;
 }
 
 export interface DocumentTreeGroup {
@@ -388,6 +449,8 @@ export interface Citation {
    * never read `is_demo: false` as «real»). Show it as a quiet per-source badge, not as a warning.
    */
   provenance?: ProvenanceOrigin | null;
+  /** «Актуальность» of a cited team document (null without an assessment). */
+  actuality?: SourceActuality | null;
 }
 
 export type ProvenanceOrigin = "synthetic" | "not_synthetic" | "unknown";
@@ -1197,7 +1260,18 @@ export interface SessionResponse {
     structured_tables?: boolean;
     /** M13 AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); absent or false = off. */
     orchestration?: boolean;
+    /** Voice dictation (docs/SPEECH_TO_TEXT.md); absent or `disabled` = no microphone in the composer. */
+    speech_to_text?: SpeechToTextFeature;
   };
+}
+
+/**
+ * `features.speech_to_text` (docs/SPEECH_TO_TEXT.md): the browser adapter the composer's microphone uses (STT_ADAPTER;
+ * `disabled` = no microphone) and whether the browser may use its cloud recognition (STT_ALLOW_CLOUD).
+ */
+export interface SpeechToTextFeature {
+  adapter: "disabled" | "web_speech" | "sber_browser";
+  allow_cloud: boolean;
 }
 
 export interface DiffLine {
@@ -1299,6 +1373,9 @@ export interface ProposalDetail extends ProposalSummary {
   can_delete: boolean;
   /** Form view of a `create` proposal (frontmatter fields + Markdown body); null for updates. */
   new_document: NewDocumentView | null;
+  /** The unified editor's form of an `update` proposal (docs/UNIFIED_DOCUMENT_EDITOR.md); null when unreadable or
+   * from an older server. */
+  document_fields?: NewDocumentView | null;
   /** Revision of the document in the knowledge base after the confirmed merge and sync — only with GitLab's proof
    * that it belongs to this MR (DEF-M12-001); null until then. */
   merged_revision: string | null;
@@ -1319,12 +1396,50 @@ export interface ProposalList {
   total: number;
 }
 
-export interface DraftCreate {
+/** `POST /api/drafts`: either the whole file (the raw editor) or the unified editor's form (`fields` + `body`). */
+export type DraftCreate = {
   document_id: string;
   base_revision: string;
-  proposed_content: string;
   reason: string;
   origin?: ProposalOrigin;
+  /** Idempotency: a repeated request with the same key returns the draft already created. */
+  client_request_id?: string;
+} & ({ proposed_content: string } | { fields: DocumentEditFields; body: string });
+
+/**
+ * The unified editor's fields of an EXISTING document (docs/UNIFIED_DOCUMENT_EDITOR.md). The server rewrites only the
+ * keys that changed; the ID, type, status, path, template, relations, entities and unknown keys stay as they are.
+ */
+/**
+ * The unified editor's fields the person CHANGED: a key that is not sent is not touched (the form shows some YAML values
+ * only approximately); `summary` / `importance` null remove the key.
+ */
+export interface DocumentEditFields {
+  title?: string;
+  owner?: string;
+  tags?: string[];
+  related_ids?: string[];
+  source_refs?: string[];
+  summary?: string | null;
+  importance?: DocumentImportance | null;
+}
+
+/** GET /api/documents/{id}/edit-view: the form of the reader's current revision. */
+export interface DocumentEditStart extends NewDocumentView {
+  document_id: string;
+  revision: string;
+  path: string;
+}
+
+/** POST /api/drafts/check-edit: the live check of the form (nothing stored). */
+export interface DocumentEditCheckRequest {
+  document_id: string;
+  base_revision: string;
+  /** A saved draft: the form applies to its stored text. */
+  proposal_id: string | null;
+  fields: DocumentEditFields;
+  body: string;
+  origin: ProposalOrigin;
 }
 
 export interface SuggestResponse {
@@ -1487,12 +1602,11 @@ export interface NewDocumentDraftUpdate {
 }
 
 /** PUT /api/drafts/{id} for an `update` draft. */
-export interface ChangeDraftUpdate {
+export type ChangeDraftUpdate = {
   expected_version: number;
   reason?: string;
   origin?: ProposalOrigin;
-  proposed_content: string;
-}
+} & ({ proposed_content: string } | { fields: DocumentEditFields; body: string });
 
 // --- «Пустой документ» and «Применить шаблон» (api/authoring.py, api/template_apply.py) ---
 

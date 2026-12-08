@@ -252,7 +252,7 @@ describe("Answer: what to do next", () => {
     const next = screen.getByRole("group", { name: "Что дальше" });
     const propose = within(next).getByRole("link", { name: "Предложить правку" });
     expect(propose).toHaveClass("button--primary");
-    expect(propose).toHaveAttribute("href", "/proposals/new?document=SEM-ARCH-001");
+    expect(propose).toHaveAttribute("href", "/documents/SEM-ARCH-001/edit");
     expect(propose).toHaveAccessibleDescription(/черновик, diff и ревью/);
     expect(within(next).getByRole("link", { name: "Открыть документ" })).toHaveClass("button--secondary");
     expect(next.querySelectorAll(".button--primary")).toHaveLength(1);

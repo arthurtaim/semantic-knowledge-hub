@@ -131,6 +131,7 @@ export function defaultCrumbs(pathname: string, askAvailable: boolean): Crumb[] 
   if (pathname === "/documents/new") return [DOCS, { label: "Новый документ" }];
   if (pathname === "/documents/import") return [DOCS, { label: "Новый документ", to: "/documents/new" }, { label: "Импорт Markdown" }];
   if (pathname === "/documents/onboarding") return [DOCS, { label: "Массовый импорт" }];
+  if (/^\/documents\/[^/]+\/edit$/.test(pathname)) return [DOCS, { label: "Редактирование документа" }];
   if (pathname.startsWith("/documents/")) return [DOCS, { label: "Документ" }];
   if (pathname === "/graph") return [{ label: "Карта знаний" }];
   if (pathname === "/graph/entities") return [{ label: "Карта знаний", to: "/graph" }, { label: "Предметные сущности" }];

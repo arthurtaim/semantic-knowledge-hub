@@ -81,7 +81,7 @@ describe("Proposal editor", () => {
       { path: "/api/documents/SEM-INT-ARIS-001", body: arisDetail },
       { method: "POST", path: "/api/drafts", status: 201, body: proposal() },
     ]);
-    renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />);
+    renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />);
     const editor = await screen.findByLabelText(/Текст документа/);
     expect(screen.getByText(/Без языковой модели правки не генерируются/)).toBeInTheDocument();
     const create = screen.getByRole("button", { name: "Создать предложение" });
@@ -110,7 +110,7 @@ describe("Proposal editor", () => {
         body: { code: "revision_conflict", message: "Документ изменился после начала редактирования.", request_id: "r" },
       },
     ]);
-    renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />);
+    renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />);
     await userEvent.type(await screen.findByLabelText(/Текст документа/), "x");
     await userEvent.type(screen.getByLabelText("Причина изменения"), "Правка");
     await userEvent.click(screen.getByRole("button", { name: "Создать предложение" }));
@@ -127,7 +127,7 @@ describe("Proposal editor without YAML in the way", () => {
       { path: "/api/documents/SEM-INT-ARIS-001", body: { ...arisDetail, raw } },
       { method: "POST", path: "/api/drafts", status: 201, body: proposal() },
     ]);
-    renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />);
+    renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />);
     const editor = await screen.findByRole("textbox", { name: "Текст документа" });
     expect(editor).toHaveValue("# ARIS\n\nТекст.\n");
     expect(screen.queryByText(/YAML-заголовком\)/)).toBeNull();
@@ -146,7 +146,7 @@ describe("Proposal editor without YAML in the way", () => {
 
   it("offers the whole source with YAML behind a toggle for advanced edits", async () => {
     mockApi([{ path: "/api/documents/SEM-INT-ARIS-001", body: { ...arisDetail, raw } }]);
-    renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />);
+    renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />);
     const toggle = await screen.findByRole("button", { name: "Показать исходный текст с YAML" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(toggle);
