@@ -1141,7 +1141,8 @@ class ProposalService:
                 )
             start, base = doc.raw, doc
         content = compose_edit(start, request.fields, request.body)
-        issues = validate_proposal(
+        issues = await off_loop(  # M13.1 R5 / PRE-03: the live check never holds the event loop
+            validate_proposal,
             base,
             content,
             request.origin,

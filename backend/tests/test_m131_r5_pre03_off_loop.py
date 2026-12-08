@@ -9,7 +9,9 @@ and its links instead of three times. The document semantics do not change: the 
 
 Routes: `POST /api/documents/import/preview`, `POST /api/authoring/check`, draft create (`POST /api/drafts`, a change;
 `POST /api/authoring/drafts`, a new document), draft update (`PUT /api/drafts/{id}`), `POST /api/drafts/{id}/apply-
-template/preview`, `POST /api/ai/proposals` find_related. Synthetic core fixtures only.
+template/preview`, `POST /api/ai/proposals` find_related; the unified document editor of main (8c34267) — the live
+check `POST /api/drafts/check-edit` and a change draft created / updated from the form (`fields` + `body`). Synthetic
+core fixtures only.
 """
 
 from __future__ import annotations
@@ -85,10 +87,27 @@ def _draft(client: TestClient, body: str) -> tuple[str, int]:
     return str(created.json()["id"]), int(created.json()["edit_version"])
 
 
+def _form_draft(client: TestClient, body: str) -> tuple[str, int]:
+    revision, _raw_text = _raw(client)
+    created = client.post(
+        "/api/drafts",
+        json={
+            "document_id": DOC,
+            "base_revision": revision,
+            "fields": {"summary": "Форма R5"},
+            "body": "# Раздел\n\n" + body,
+            "reason": "Синтетика R5, форма",
+        },
+    )
+    assert created.status_code == 201, created.text
+    return str(created.json()["id"]), int(created.json()["edit_version"])
+
+
 def _requests(client: TestClient, body: str) -> dict[str, Request]:
     """One request per PRE-03 route, built around `body` (drafts are created up front, outside the measurement)."""
     revision, raw = _raw(client)
     draft, version = _draft(client, body)
+    form_draft, form_version = _form_draft(client, body)
     front = "---\nid: SEM-R5-001\ntitle: Импорт R5\ntype: process\nstatus: draft\nowner: r5\nsynthetic: true\n---\n\n"
     return {
         "import_preview": lambda ac: ac.post(
@@ -127,6 +146,35 @@ def _requests(client: TestClient, body: str) -> dict[str, Request]:
         ),
         "find_related": lambda ac: ac.post(
             "/api/ai/proposals", json={"kind": "find_related", "draft_id": draft}
+        ),
+        "edit_check": lambda ac: ac.post(
+            "/api/drafts/check-edit",
+            json={
+                "document_id": DOC,
+                "base_revision": revision,
+                "proposal_id": None,
+                "fields": {"title": "Проверка формы R5"},
+                "body": "# Раздел\n\n" + body,
+                "origin": "manual",
+            },
+        ),
+        "edit_draft_create": lambda ac: ac.post(
+            "/api/drafts",
+            json={
+                "document_id": DOC,
+                "base_revision": revision,
+                "fields": {"title": "Форма R5"},
+                "body": "# Раздел\n\n" + body + "\nЕщё.",
+                "reason": "Синтетика R5, форма",
+            },
+        ),
+        "edit_draft_update": lambda ac: ac.put(
+            f"/api/drafts/{form_draft}",
+            json={
+                "expected_version": form_version,
+                "fields": {"summary": "Форма R5, правка"},
+                "body": body + "\nПравка.",
+            },
         ),
     }
 
@@ -170,6 +218,9 @@ ROUTES = [
     "draft_update",
     "apply_template_preview",
     "find_related",
+    "edit_check",
+    "edit_draft_create",
+    "edit_draft_update",
 ]
 
 
