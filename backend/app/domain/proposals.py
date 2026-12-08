@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.domain.document_edit import DocumentEditFields
 from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocType, SourceType, ValidationIssue
 
@@ -16,6 +17,16 @@ MAX_REASON_CHARS = 2000  # a reason a person types
 # A bulk-import draft's reason lists EVERY contested relation of its file with the person's reason (≤ 25 relations ×
 # ≤ ~2.4 KB, DEF-16 post-audit); it reaches the MR description in full.
 MAX_IMPORT_REASON_CHARS = 64_000
+
+
+def _check_edit_mode(proposed_content: str | None, fields: object | None, body: str | None) -> None:
+    """Exactly one way of saying the new file: the raw text, or the unified editor's form with its body."""
+    if (proposed_content is None) == (fields is None):
+        raise ValueError(
+            "Укажите либо proposed_content (исходный текст), либо fields и body (форма редактора)."
+        )
+    if fields is not None and body is None:
+        raise ValueError("Для формы редактора нужен текст документа (body).")
 
 
 def _check_reason(reason: str | None, origin: str | None) -> None:
@@ -102,11 +113,17 @@ class ProposalEvent(BaseModel):
 
 
 class DraftCreate(BaseModel):
+    """`POST /api/drafts`: a change of an existing document — either the whole file (`proposed_content`, the raw
+    editor) or the form of the unified editor (`fields` + `body`, docs/UNIFIED_DOCUMENT_EDITOR.md): the server applies
+    the form to the current file, changing nothing the person did not edit."""
+
     model_config = ConfigDict(extra="forbid")
 
     document_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
-    proposed_content: str = Field(min_length=1, max_length=MAX_PROPOSED_CHARS)
+    proposed_content: str | None = Field(default=None, min_length=1, max_length=MAX_PROPOSED_CHARS)
+    fields: DocumentEditFields | None = None
+    body: str | None = Field(default=None, max_length=MAX_PROPOSED_CHARS)
     reason: str = Field(min_length=3, max_length=MAX_IMPORT_REASON_CHARS)
     origin: ProposalOrigin = "manual"
     # Idempotency (M8, additive): a repeated request with the same key (same author) returns the draft created.
@@ -115,6 +132,7 @@ class DraftCreate(BaseModel):
     @model_validator(mode="after")
     def _reason_bound(self) -> DraftCreate:
         _check_reason(self.reason, self.origin)
+        _check_edit_mode(self.proposed_content, self.fields, self.body)
         return self
 
 
@@ -179,6 +197,7 @@ class DraftUpdate(BaseModel):
     # the draft is typed
     reason: str | None = Field(default=None, min_length=3, max_length=MAX_IMPORT_REASON_CHARS)
     proposed_content: str | None = Field(default=None, min_length=1, max_length=MAX_PROPOSED_CHARS)  # update
+    fields: DocumentEditFields | None = None  # update, the unified editor's form (with `body`)
     metadata: NewDocumentMetadata | None = None  # create
     body: str | None = Field(default=None, min_length=1, max_length=MAX_PROPOSED_CHARS)  # create
     path: str | None = Field(default=None, max_length=400)  # create
@@ -187,7 +206,23 @@ class DraftUpdate(BaseModel):
     @model_validator(mode="after")
     def _reason_bound(self) -> DraftUpdate:
         _check_reason(self.reason, self.origin)
+        if self.fields is not None:
+            _check_edit_mode(self.proposed_content, self.fields, self.body)
         return self
+
+
+class DocumentEditCheckRequest(BaseModel):
+    """`POST /api/drafts/check-edit`: validation + preview of the unified editor's form (nothing is stored). Without
+    `proposal_id` the form applies to the current revision (`base_revision` must be it); with it, to that draft."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
+    proposal_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    fields: DocumentEditFields
+    body: str = Field(max_length=MAX_PROPOSED_CHARS)
+    origin: ProposalOrigin = "manual"
 
 
 class AuthoringCheckRequest(BaseModel):
@@ -461,6 +496,8 @@ class ProposalDetail(ProposalSummary):
     can_edit: bool = False
     can_delete: bool = False
     new_document: NewDocumentView | None = None
+    # The unified editor's form of an `update` proposal (docs/UNIFIED_DOCUMENT_EDITOR.md); null when unreadable.
+    document_fields: NewDocumentView | None = None
     # Revision of the document in the knowledge base after the confirmed merge and sync.
     merged_revision: str | None = None
     synced_at: datetime | None = None

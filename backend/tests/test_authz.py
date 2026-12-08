@@ -75,6 +75,7 @@ def test_write_routes_require_write_actions(client: TestClient) -> None:
         ("POST", "/api/documents/{document_id}/apply-template/preview"): Action.create_proposal,
         ("POST", "/api/documents/{document_id}/apply-template"): Action.create_proposal,
         ("POST", "/api/documents/{document_id}/importance"): Action.create_proposal,
+        ("POST", "/api/drafts/check-edit"): Action.create_proposal,
         ("POST", "/api/documents/{document_id}/publication/prepare"): Action.prepare_publication,
         ("POST", "/api/publications/jobs/{job_id}/dry-run"): Action.prepare_publication,
         ("POST", "/api/publications/jobs/{job_id}/reconcile"): Action.prepare_publication,
