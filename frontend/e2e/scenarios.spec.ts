@@ -70,7 +70,7 @@ test("E2E-03 document with metadata and provenance", async ({ page }) => {
   }
   await expect(details).toContainText("внешней ссылки нет"); // local workspace: no fake link
   await expect(details.getByRole("link", { name: /ARIS integration/ })).toBeVisible(); // related document
-  await expect(page.getByRole("link", { name: "Предложить изменение" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Редактировать" })).toBeVisible();
 });
 
 test("E2E-04 assistant answer with a verified citation (demo mode)", async ({ page }) => {
@@ -103,7 +103,7 @@ test("E2E-06/07 create a proposal and review the diff; the source stays unchange
   const problems = watch(page);
   await page.goto("/documents/SEM-STD-001");
   const revision = await page.locator(".doc-props__revision").getAttribute("title");
-  await page.goto("/proposals/new?document=SEM-STD-001");
+  await page.goto("/proposals/new?document=SEM-STD-001&raw=1"); // the raw editor (YAML + Markdown)
   const editor = page.getByLabel(/Текст документа/);
   await editor.fill((await editor.inputValue()) + "\nДобавлено правило E2E-06.\n");
   await page.getByLabel("Причина изменения", { exact: true }).fill("E2E-06: новое правило оформления");

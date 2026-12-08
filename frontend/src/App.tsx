@@ -9,6 +9,7 @@ import { SessionContext } from "./lib/session";
 import { AskPage } from "./pages/AskPage";
 import { CorporatePage } from "./pages/CorporatePage";
 import { DocumentCreatePage } from "./pages/DocumentCreatePage";
+import { DocumentEditPage } from "./pages/DocumentEditPage";
 import { DocumentPage } from "./pages/DocumentPage";
 import { ExplorerPage } from "./pages/ExplorerPage";
 import { RelationshipDiscoveryPage } from "./pages/RelationshipDiscoveryPage";
@@ -56,6 +57,7 @@ export function App() {
           <Route path="/documents/new" element={<DocumentCreatePage />} />
           <Route path="/documents/import" element={<ImportPage />} />
           <Route path="/documents/onboarding" element={<KnowledgeOnboardingPage />} />
+          <Route path="/documents/:id/edit" element={<DocumentEditPage />} />
           <Route path="/documents/:id" element={<DocumentPage />} />
           <Route path="/graph" element={<GraphPage />} />
           <Route path="/graph/entities" element={<EntityGraphPage />} />

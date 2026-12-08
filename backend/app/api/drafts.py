@@ -16,6 +16,8 @@ from app.authz import Action, require
 from app.container import Container
 from app.domain.models import UserContext
 from app.domain.proposals import (
+    AuthoringCheckResponse,
+    DocumentEditCheckRequest,
     DraftCreate,
     DraftUpdate,
     ProposalDetail,
@@ -68,6 +70,17 @@ async def suggest_draft(
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> SuggestResponse:
     return await container.proposals.suggest(user, payload)
+
+
+@router.post("/check-edit", response_model=AuthoringCheckResponse)
+async def check_edit(
+    payload: DocumentEditCheckRequest,
+    container: Annotated[Container, Depends(get_container)],
+    user: Annotated[UserContext, Depends(require(Action.create_proposal))],
+) -> AuthoringCheckResponse:
+    """The unified editor's live check of a change (docs/UNIFIED_DOCUMENT_EDITOR.md): the file the form would propose,
+    its validation and the preview. Nothing is stored."""
+    return await container.proposals.check_edit(user, payload)
 
 
 @router.get("/{draft_id}", response_model=ProposalDetail)

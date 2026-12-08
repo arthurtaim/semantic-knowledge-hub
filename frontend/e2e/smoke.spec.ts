@@ -83,7 +83,7 @@ test("AC-08..AC-10: propose, inspect diff, reject and mark ready without touchin
   const revision = await page.locator(".doc-props__revision").getAttribute("title");
 
   for (const decision of ["reject", "ready"] as const) {
-    await page.goto("/proposals/new?document=SEM-PROC-001");
+    await page.goto("/proposals/new?document=SEM-PROC-001&raw=1"); // the raw editor (YAML + Markdown)
     const editor = page.getByLabel(/Текст документа/);
     const raw = await editor.inputValue();
     await editor.fill(raw.replace("4. Authorized team members decide whether to merge.", "4. Authorized reviewers decide whether to merge."));

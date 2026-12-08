@@ -129,7 +129,7 @@ describe("Four AI modes: no dead controls", () => {
     mockApi(routes);
     const { unmount } = renderAt("/documents/SEM-INT-ARIS-001", "/documents/:id", <DocumentPage />, withMode("disabled"));
     await screen.findByRole("heading", { level: 1, name: "ARIS integration — questions for discovery" });
-    expect(screen.getByRole("link", { name: "Предложить изменение" })).toBeInTheDocument(); // the manual path
+    expect(screen.getByRole("link", { name: "Редактировать" })).toBeInTheDocument(); // the manual path
     await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
     expect(screen.getByRole("menuitem", { name: "Показать на карте знаний" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Спросить ассистента" })).toBeNull();
@@ -154,12 +154,12 @@ describe("Four AI modes: no dead controls", () => {
 
   it("propose change: mock shows the AI action disabled with a one-line reason; disabled hides the section", async () => {
     mockApi([{ path: "/api/documents/SEM-INT-ARIS-001", body: arisDetail }]);
-    const { unmount } = renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />);
+    const { unmount } = renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />);
     const button = await screen.findByRole("button", { name: "Подготовить черновик" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(/Без языковой модели правки не генерируются/);
     unmount();
-    renderAt("/proposals/new?document=SEM-INT-ARIS-001", "/proposals/new", <ProposalEditorPage />, withMode("disabled"));
+    renderAt("/proposals/new?document=SEM-INT-ARIS-001&raw=1", "/proposals/new", <ProposalEditorPage />, withMode("disabled"));
     expect(await screen.findByRole("textbox", { name: "Текст документа" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Черновик от ИИ" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Подготовить черновик" })).toBeNull();
