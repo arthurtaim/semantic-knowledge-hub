@@ -33,6 +33,7 @@ import { Icon } from "../components/ui/Icon";
 import { Menu, type MenuItem } from "../components/ui/Popover";
 import { StatusMark } from "../components/ui/StatusMark";
 import { canAsk } from "../lib/aiMode";
+import { documentEditHref } from "../lib/authoring";
 import {
   formatDate,
   formatDateTime,
@@ -570,12 +571,9 @@ function DocumentBody({
         crumbs={treeCrumbs(doc, tree.index)}
         actions={
           <>
-            <Link
-              to={`/proposals/new?document=${encodeURIComponent(doc.id)}`}
-              className={buttonClass("secondary", "md", "button--collapsible")}
-            >
+            <Link to={documentEditHref(doc.id)} className={buttonClass("secondary", "md", "button--collapsible")}>
               <Icon name="edit" />
-              <span className="button__label">Предложить изменение</span>
+              <span className="button__label">Редактировать</span>
             </Link>
             {aiOn ? (
               <button

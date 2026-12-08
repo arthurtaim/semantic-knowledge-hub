@@ -64,7 +64,7 @@ test("D-02 a selected sentence → «Объяснить» answers in the panel w
   await expect(bar).toBeVisible();
   await expect(bar.getByRole("button")).toHaveText(["Объяснить", "Найти связанные"]);
   // The AI cannot rewrite in the demo: «Предложить правку» is the manual change editor.
-  await expect(bar.getByRole("link", { name: "Предложить правку" })).toHaveAttribute("href", "/proposals/new?document=SEM-ARCH-001");
+  await expect(bar.getByRole("link", { name: "Предложить правку" })).toHaveAttribute("href", "/documents/SEM-ARCH-001/edit");
 
   const request = page.waitForRequest((req) => req.url().endsWith("/api/assistant/ask/stream") && req.method() === "POST");
   await bar.getByRole("button", { name: "Объяснить" }).click();
@@ -149,6 +149,6 @@ for (const [name, tag] of [["D-05", ""], ["D-06", "@mobile "]] as const) {
     await page.locator("#doc-panel .prose").getByText(SENTENCE).click({ clickCount: 3 });
     await expect(page.locator('[role="toolbar"][aria-label="Действия с выделением"]')).toHaveCount(0);
     // The page stays complete: the manual change path is there.
-    await expect(page.getByRole("link", { name: "Предложить изменение" })).toHaveAttribute("href", "/proposals/new?document=SEM-ARCH-001");
+    await expect(page.getByRole("link", { name: "Редактировать" })).toHaveAttribute("href", "/documents/SEM-ARCH-001/edit");
   });
 }

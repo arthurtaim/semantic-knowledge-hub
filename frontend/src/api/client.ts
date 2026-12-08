@@ -53,6 +53,8 @@ import type {
   ChangeDraftUpdate,
   CorporatePage,
   DocumentDetail,
+  DocumentEditCheckRequest,
+  DocumentEditStart,
   DocumentFacets,
   DocumentPage,
   DocumentPublicationStatus,
@@ -619,6 +621,11 @@ export const api = {
   /** Templates for new documents; `includeHidden` also returns unlisted ones (to reopen their drafts). */
   templates: (includeHidden = false) =>
     request<DocumentTemplateInfo[]>(`/authoring/templates${includeHidden ? "?include_hidden=true" : ""}`),
+  /** The unified editor: the form of an existing document's current revision (docs/UNIFIED_DOCUMENT_EDITOR.md). */
+  documentEditView: (id: string) => request<DocumentEditStart>(`/documents/${encodeURIComponent(id)}/edit-view`),
+  /** The unified editor's live check of a change: the proposed file, validation and preview; stores nothing. */
+  checkDocumentEdit: (payload: DocumentEditCheckRequest) =>
+    request<AuthoringCheckResponse>("/drafts/check-edit", { method: "POST", body: json(payload) }),
   /** Stateless validation + safe preview of a new document; stores nothing. */
   checkNewDocument: (payload: AuthoringCheckRequest) =>
     request<AuthoringCheckResponse>("/authoring/check", { method: "POST", body: json(payload) }),

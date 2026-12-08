@@ -1,8 +1,10 @@
 import type {
   AiDraftResponse,
   DocType,
+  DocumentEditFields,
   DocumentImportance,
   DocumentTemplateInfo,
+  NewDocumentView,
   NewDocumentMetadata,
   NewDocumentStatus,
   ProposalDetail,
@@ -222,3 +224,86 @@ export function toMetadata(fields: EditorFields): NewDocumentMetadata {
     ...(fields.importance ? { importance: fields.importance } : {}),
   };
 }
+
+// --- the unified editor for an EXISTING document (docs/UNIFIED_DOCUMENT_EDITOR.md) ----------------------------------
+
+/** The raw editor (YAML + Markdown) of a document or of a stored change draft: the escape hatch for what the form
+ * does not show. */
+export function rawEditorHref(documentId: string, draftId?: string | null): string {
+  return draftId
+    ? `/proposals/new?edit=${encodeURIComponent(draftId)}&raw=1`
+    : `/proposals/new?document=${encodeURIComponent(documentId)}&raw=1`;
+}
+
+/** Where an existing document is edited (the unified editor); `draftId` resumes a stored change draft. */
+export function documentEditHref(documentId: string, draftId?: string | null): string {
+  const base = `/documents/${encodeURIComponent(documentId)}/edit`;
+  return draftId ? `${base}?draft=${encodeURIComponent(draftId)}` : base;
+}
+
+/** What the editor shows about an existing document but does not edit (a rename or a status change is its own step). */
+export interface ChangeTarget {
+  documentId: string;
+  /** The revision the change is based on (the draft's base revision once it is saved). */
+  baseRevision: string;
+  path: string;
+  /** The document's status, type and template as written in the file (shown, never changed by the form). */
+  status: string;
+  type: string;
+  template: string | null;
+  templateVersion: string | null;
+}
+
+/** The target of an existing document's form (the start view or a stored change draft's form). */
+export function changeTargetOf(view: NewDocumentView, documentId: string, baseRevision: string, path: string): ChangeTarget {
+  const meta = view.metadata;
+  return {
+    documentId,
+    baseRevision,
+    path,
+    status: text(meta.status),
+    type: text(meta.type),
+    template: text(meta.template) || null,
+    templateVersion: text(meta.template_version) || null,
+  };
+}
+
+/** Form state of an existing document (or of a stored change draft) from its parsed file. */
+export function fieldsFromView(view: NewDocumentView, documentId: string, path: string, reason = "", origin: ProposalOrigin = "manual"): EditorFields {
+  const meta = view.metadata;
+  const owner = text(meta.owner);
+  const type = text(meta.type);
+  return {
+    id: documentId,
+    manualId: false,
+    title: text(meta.title),
+    // shown from the ChangeTarget; the form never sends a status for an existing document
+    status: "draft",
+    owner: owner === UNASSIGNED_OWNER ? "" : owner,
+    tags: joinList(list(meta.tags)),
+    relatedIds: joinList(list(meta.related_ids)),
+    sourceRefs: joinList(list(meta.source_refs)),
+    summary: text(meta.summary),
+    path,
+    pathEdited: false,
+    reason,
+    body: view.body,
+    origin,
+    type: (TYPE_ORDER as string[]).includes(type) ? (type as DocType) : null,
+    importance: isImportance(meta.importance) ? meta.importance : null,
+  };
+}
+
+/** The unified editor's fields sent for an existing document (the server rewrites only what changed). */
+export function toEditFields(fields: EditorFields): DocumentEditFields {
+  return {
+    title: fields.title.trim(),
+    owner: fields.owner.trim(),
+    tags: splitList(fields.tags),
+    related_ids: splitList(fields.relatedIds),
+    source_refs: splitList(fields.sourceRefs),
+    summary: fields.summary.trim() || null,
+    importance: fields.importance,
+  };
+}
+

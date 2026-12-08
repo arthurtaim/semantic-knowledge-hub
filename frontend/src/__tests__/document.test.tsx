@@ -87,9 +87,9 @@ describe("Document detail", () => {
     expect(within(value("Ревизия")).getByText("sha256:df6c505c")).toHaveAttribute("title", "sha256:df6c505c42a7e51e");
     // A real number from the links API: distinct documents across outgoing links and backlinks.
     expect(await within(value("Связи")).findByRole("button", { name: "2 документа" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Предложить изменение" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Редактировать" })).toHaveAttribute(
       "href",
-      "/proposals/new?document=SEM-INT-ARIS-001",
+      "/documents/SEM-INT-ARIS-001/edit",
     );
   });
 

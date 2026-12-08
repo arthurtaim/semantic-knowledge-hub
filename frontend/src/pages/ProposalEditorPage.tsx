@@ -8,18 +8,38 @@ import { StatusStamp } from "../components/StatusStamp";
 import { useBeforeUnloadGuard } from "../components/UnsavedChangesGuard";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { ExpandableTextarea } from "../components/ui/ExpandableTextarea";
+import { documentEditHref } from "../lib/authoring";
 import { AUTHORING_ERROR_TITLE, PROPOSAL_STATUS_LABEL } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
 
 /**
- * `/proposals/new?document=<id>` creates a change proposal; `?edit=<proposal id>` continues editing a stored
- * change draft (saved with PUT and optimistic locking). New documents are edited in `/documents/new?draft=<id>`.
+ * The RAW editor of a change (the whole file: YAML + Markdown). A change of an existing document is made in the unified
+ * editor (`/documents/<id>/edit`, docs/UNIFIED_DOCUMENT_EDITOR.md); this page stays for what the form does not show
+ * (`&raw=1`) and for a new proposal from an earlier one's text after a conflict (`?document=<id>&from=<proposal id>`).
+ * Without `raw=1` the old links redirect: `?document=<id>` to the unified editor, `?edit=<proposal id>` to the same
+ * draft in it. New documents are edited in `/documents/new?draft=<id>`.
  */
 export function ProposalEditorPage() {
   const [params] = useSearchParams();
   const editId = params.get("edit") ?? "";
-  return editId ? <EditChangeDraft key={editId} id={editId} /> : <NewProposal />;
+  const documentId = params.get("document") ?? "";
+  const raw = params.get("raw") === "1";
+  if (editId) return <EditChangeDraft key={editId} id={editId} raw={raw} />;
+  if (documentId && !raw && !params.get("from")) return <Navigate to={documentEditHref(documentId)} replace />;
+  return <NewProposal />;
+}
+
+/** The way back from the raw editor to the form (the form re-reads the file, so nothing typed here is carried over). */
+function FormLink({ href }: { href: string }) {
+  return (
+    <p className="muted">
+      Это редактор исходного текста (YAML и Markdown).{" "}
+      <Link to={href} className="text-link">
+        Открыть в редакторе с формой
+      </Link>
+    </p>
+  );
 }
 
 function NewProposal() {
@@ -37,7 +57,7 @@ function NewProposal() {
   if (!documentId) {
     return (
       <EmptyState title="Не выбран документ" page>
-        <p>Откройте документ в базе знаний и нажмите «Предложить изменение».</p>
+        <p>Откройте документ в базе знаний и нажмите «Редактировать».</p>
         <Link to="/documents" className="button button--secondary">
           Перейти к документам
         </Link>
@@ -146,6 +166,7 @@ function ProposalEditor({ doc, basis, basisProblem, previousDraft, onReload }: E
         <p className="lead">
           Правка не применяется к документу. Создаётся предложение с diff, которое проходит проверку и ревью.
         </p>
+        <FormLink href={documentEditHref(doc.id)} />
       </div>
       <dl className="inline-meta">
         <div>
@@ -286,7 +307,7 @@ function toApiError(err: unknown): ApiError {
   return err instanceof ApiError ? err : new ApiError(0, "client_error", String(err), null);
 }
 
-function EditChangeDraft({ id }: { id: string }) {
+function EditChangeDraft({ id, raw }: { id: string; raw: boolean }) {
   const { data, error, loading, reload } = useAsync(() => api.draft(id), `edit-${id}`);
   // After a lost-update conflict the stored version is reloaded; the author's text stays visible.
   const [previousText, setPreviousText] = useState<string | null>(null);
@@ -297,6 +318,8 @@ function EditChangeDraft({ id }: { id: string }) {
   }
   if (!data) return null;
   if (data.operation === "create") return <Navigate to={`/documents/new?draft=${encodeURIComponent(id)}`} replace />;
+  // A change draft opens in the unified editor unless the raw text was asked for (or the form cannot read it).
+  if (!raw && data.can_edit && data.document_fields) return <Navigate to={documentEditHref(data.document_id, id)} replace />;
   if (!data.can_edit) {
     return (
       <Notice tone="warning">
@@ -375,6 +398,7 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
           Изменение документа «{p.document_title}». Сохранение обновит черновик предложения — сам документ не меняется до
           merge в GitLab.
         </p>
+        {p.document_fields ? <FormLink href={documentEditHref(p.document_id, p.id)} /> : null}
       </div>
       <dl className="inline-meta">
         <div>
