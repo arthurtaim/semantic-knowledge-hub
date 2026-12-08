@@ -66,6 +66,7 @@
 | [AI_NATIVE_TOOLS.md](AI_NATIVE_TOOLS.md) | Инструменты системы, которыми пользуется ассистент |
 | [EXTERNAL_RAG.md](EXTERNAL_RAG.md) | Внешние источники из Confluence без импорта |
 | [ADAPTIVE_RAG.md](ADAPTIVE_RAG.md) | Решение «искать ли в Confluence» для слабой модели |
+| [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md) | Голосовая диктовка вопросов: адаптер распознавания в браузере, настройка, приватность, браузеры |
 
 **«Работа» (проекты и задачи)**
 

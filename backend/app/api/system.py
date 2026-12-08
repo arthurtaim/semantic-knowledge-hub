@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import __version__
 from app.adapters.knowledge.base import RepositoryUnavailableError
@@ -23,6 +23,14 @@ class HealthResponse(BaseModel):
     status: str
     mode: str
     version: str
+
+
+class SpeechToTextFeature(BaseModel):
+    """Which browser adapter the composer's microphone uses (STT_ADAPTER) and whether the browser may fall back to
+    its cloud recognition (STT_ALLOW_CLOUD). The server itself never sees audio or a transcript."""
+
+    adapter: Literal["disabled", "web_speech", "sber_browser"] = "disabled"
+    allow_cloud: bool = False
 
 
 class SessionFeatures(BaseModel):
@@ -47,6 +55,8 @@ class SessionFeatures(BaseModel):
     structured_tables: bool = False
     # M13: AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); off by default
     orchestration: bool = False
+    # Voice dictation (docs/SPEECH_TO_TEXT.md): recognised in the browser; `disabled` = no microphone in the composer
+    speech_to_text: SpeechToTextFeature = Field(default_factory=lambda: SpeechToTextFeature())
 
 
 class SessionResponse(BaseModel):
@@ -94,6 +104,9 @@ async def session(
             decision_history=container.settings.decision_history_enabled,
             structured_tables=container.settings.structured_tables_enabled,
             orchestration=container.settings.m13_orchestration_enabled,
+            speech_to_text=SpeechToTextFeature(
+                adapter=container.settings.stt_adapter, allow_cloud=container.settings.stt_allow_cloud
+            ),
         ),
     )
 

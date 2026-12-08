@@ -1328,3 +1328,17 @@ Drafts store the text exactly as sent; nothing is repaired or rewritten.
 
 Tests: `backend/tests/test_structured_table*.py`, `frontend/src/__tests__/structuredTable*.test.ts(x)`,
 `frontend/e2e/structuredTables.spec.ts`.
+
+## Implemented contract (v0.21, voice dictation — `docs/SPEECH_TO_TEXT.md`)
+
+Additive. Speech is recognised in the browser (Web Speech API); the backend has **no** audio or transcription route
+and never receives audio or a transcript. The assistant request (`AskRequest`) is unchanged: the recognised text only
+fills the composer field, and the person sends it as an ordinary question. Independent of `AI_PROVIDER`.
+
+`GET /api/session` → `features.speech_to_text` (additive):
+`{adapter: "disabled" | "web_speech" | "sber_browser", allow_cloud: boolean}` from `STT_ADAPTER` (default `disabled`
+— the UI shows no microphone) and `STT_ALLOW_CLOUD` (default `false` — on-device recognition only). An unknown
+`STT_ADAPTER` value fails the start.
+
+Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/speechInput.test.ts`,
+`frontend/src/__tests__/voiceDictation.test.tsx`, `frontend/e2e/dictation.spec.ts`.

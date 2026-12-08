@@ -1195,7 +1195,18 @@ export interface SessionResponse {
     structured_tables?: boolean;
     /** M13 AI Assistant 2.0 workflow skills (M13_ORCHESTRATION_ENABLED); absent or false = off. */
     orchestration?: boolean;
+    /** Voice dictation (docs/SPEECH_TO_TEXT.md); absent or `disabled` = no microphone in the composer. */
+    speech_to_text?: SpeechToTextFeature;
   };
+}
+
+/**
+ * `features.speech_to_text` (docs/SPEECH_TO_TEXT.md): the browser adapter the composer's microphone uses (STT_ADAPTER;
+ * `disabled` = no microphone) and whether the browser may use its cloud recognition (STT_ALLOW_CLOUD).
+ */
+export interface SpeechToTextFeature {
+  adapter: "disabled" | "web_speech" | "sber_browser";
+  allow_cloud: boolean;
 }
 
 export interface DiffLine {
