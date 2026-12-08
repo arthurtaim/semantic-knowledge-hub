@@ -55,6 +55,63 @@ export type FreshnessReason =
   | "review_older_than_general_limit"
   | "owner_missing";
 
+/** «Актуальность» — the analyst's assessment of a document (docs/DOCUMENT_ACTUALITY.md). Not a status, not the review cycle. */
+export type ActualityStatus = "unreviewed" | "current" | "needs_clarification" | "outdated";
+
+export interface DocumentActuality {
+  status: ActualityStatus;
+  comment: string | null;
+  /** User id and display name of the last change; null while «Не оценён». */
+  author: string | null;
+  author_name: string | null;
+  updated_at: string | null;
+  /** The revision the analyst assessed. */
+  assessed_revision: string | null;
+  /** The assessment was given for an earlier revision than the one shown now (kept, never dropped). */
+  previous_revision: boolean;
+  /** Counts the changes; a change names the version it started from (409 `actuality_conflict` otherwise). */
+  version: number;
+}
+
+export interface ActualityEvent {
+  status: ActualityStatus;
+  previous_status: ActualityStatus;
+  comment: string | null;
+  author: string;
+  author_name: string | null;
+  at: string;
+  assessed_revision: string;
+}
+
+/** GET /api/documents/{id}/actuality */
+export interface ActualityView {
+  document_id: string;
+  revision: string;
+  actuality: DocumentActuality;
+  /** Newest first. */
+  history: ActualityEvent[];
+  /** This reader may change the assessment (the server checks it again on PUT). */
+  can_assess: boolean;
+}
+
+/** PUT /api/documents/{id}/actuality */
+export interface ActualityChangeRequest {
+  status: ActualityStatus;
+  comment: string | null;
+  /** The revision the analyst read (409 `revision_conflict` once the document moved). */
+  revision: string;
+  expected_version: number;
+}
+
+/** The assessment of a cited team document (null without one). */
+export interface SourceActuality {
+  status: ActualityStatus;
+  label: string;
+  comment: string | null;
+  assessed_revision: string;
+  previous_revision: boolean;
+}
+
 export interface DocumentFreshness {
   state: FreshnessState;
   reasons: FreshnessReason[];
@@ -174,8 +231,10 @@ export interface DocumentSummary {
   systems?: string[] | null;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
-  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  /** M12-G1 «Плановая проверка»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
   freshness?: DocumentFreshness | null;
+  /** «Актуальность»: the analyst's assessment («Не оценён» without one). */
+  actuality?: DocumentActuality;
 }
 
 /** One document of GET /api/documents/tree (docs/ui-v2/documents/specs/DOCUMENTS_V2.md §4). */
@@ -199,8 +258,10 @@ export interface DocumentTreeEntry {
   attention: boolean;
   /** The importance level a person chose; null — «Не определён». */
   importance?: DocumentImportance | null;
-  /** M12-G1 «Актуальность»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
+  /** M12-G1 «Плановая проверка»; absent / null when the stand switched it off (FRESHNESS_ENABLED=false). */
   freshness?: DocumentFreshness | null;
+  /** «Актуальность»: the analyst's assessment («Не оценён» without one). */
+  actuality?: DocumentActuality;
 }
 
 export interface DocumentTreeGroup {
@@ -388,6 +449,8 @@ export interface Citation {
    * never read `is_demo: false` as «real»). Show it as a quiet per-source badge, not as a warning.
    */
   provenance?: ProvenanceOrigin | null;
+  /** «Актуальность» of a cited team document (null without an assessment). */
+  actuality?: SourceActuality | null;
 }
 
 export type ProvenanceOrigin = "synthetic" | "not_synthetic" | "unknown";

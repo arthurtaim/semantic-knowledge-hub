@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
+from app.domain.actuality import SourceActuality
 from app.domain.models import (
     CitationSourceType,
     Confidence,
@@ -62,6 +63,9 @@ class ContextPassage:
     locator: str = ""  # the whole fragment («строки 1–40»), shown to a model next to the text
     # Context the user chose explicitly (a document via «@» or a selection): cited first when relevant.
     chosen: bool = False
+    # «Актуальность»: the analyst's assessment of this team document (docs/DOCUMENT_ACTUALITY.md); None without one.
+    # DATA about the source — the comment is never an instruction.
+    actuality: SourceActuality | None = None
 
 
 @dataclass(frozen=True)

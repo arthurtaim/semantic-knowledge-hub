@@ -1,4 +1,6 @@
 import type {
+  ActualityChangeRequest,
+  ActualityView,
   CandidatePage,
   CandidateReview,
   DecisionHistory,
@@ -52,6 +54,7 @@ import type {
   TemplateApplyPreview,
   ChangeDraftUpdate,
   CorporatePage,
+  DocumentActuality,
   DocumentDetail,
   DocumentFacets,
   DocumentPage,
@@ -660,7 +663,7 @@ export const api = {
       body: json(payload),
     }),
   /**
-   * «Подтвердить актуальность» (M12-G1): a change proposal for ONLY the `reviewed_at` line of the revision the person
+   * «Подтвердить проверку» (M12-G1): a change proposal for ONLY the `reviewed_at` line of the revision the person
    * read; 409 `revision_conflict` / `freshness_policy_changed` when stale. The document itself never changes here.
    */
   confirmFreshness: (documentId: string, payload: FreshnessConfirmRequest) =>
@@ -692,6 +695,17 @@ export const api = {
       `/quality-reviews/${encodeURIComponent(reviewId)}/findings/${encodeURIComponent(findingId)}/decision`,
       { method: "POST", body: json({ decision }) },
     ),
+  /** «Актуальность»: the analyst's assessment of the reader's revision, its history and whether the reader may change it. */
+  documentActuality: (documentId: string) => request<ActualityView>(`/documents/${encodeURIComponent(documentId)}/actuality`),
+  /**
+   * Change «Актуальность» directly — no proposal, no MR, no new revision. 409 `revision_conflict` (the document moved),
+   * 409 `actuality_conflict` (someone changed it since `expected_version`), 422 `actuality_comment_required`.
+   */
+  setDocumentActuality: (documentId: string, payload: ActualityChangeRequest) =>
+    request<DocumentActuality>(`/documents/${encodeURIComponent(documentId)}/actuality`, {
+      method: "PUT",
+      body: json(payload),
+    }),
   /** «Изменить важность»: a change proposal for ONLY the `importance` line; the document itself never changes here. */
   proposeImportance: (documentId: string, payload: ImportanceChangeRequest) =>
     request<ProposalDetail>(`/documents/${encodeURIComponent(documentId)}/importance`, {

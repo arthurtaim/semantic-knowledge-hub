@@ -1342,3 +1342,41 @@ fills the composer field, and the person sends it as an ordinary question. Indep
 
 Tests: `backend/tests/test_speech.py`, `frontend/src/__tests__/speechInput.test.ts`,
 `frontend/src/__tests__/voiceDictation.test.tsx`, `frontend/e2e/dictation.spec.ts`.
+
+## Implemented contract (v0.22, document actuality — `docs/DOCUMENT_ACTUALITY.md`)
+
+Additive. The analyst's assessment of a document, kept in the application state (no proposal, no MR, no revision).
+
+**Read models.**
+- `actuality: DocumentActuality` on `DocumentSummary` / `DocumentDetail` and `DocumentTreeEntry`, always present:
+  `{status: "unreviewed" | "current" | "needs_clarification" | "outdated", comment, author, author_name, updated_at,
+  assessed_revision, previous_revision, version}`.
+- `«Не оценён»` is `{status: "unreviewed", …nulls, previous_revision: false, version: 0}`.
+- `previous_revision` is true when the assessment was given for an earlier revision than the one returned.
+
+**Routes.**
+- `GET /api/documents/{id}/actuality` (`read_knowledge`) → `ActualityView {document_id, revision, actuality, history:
+  ActualityEvent[] (newest first, ≤ 100), can_assess}`.
+- `ActualityEvent = {status, previous_status, comment, author, author_name, at, assessed_revision}`.
+- `PUT /api/documents/{id}/actuality` (new action `assess_actuality`) with
+  `{status, comment (≤ 2000), revision, expected_version}` → `DocumentActuality`. Errors:
+  - `404 document_not_found` — missing or hidden, checked first;
+  - `422 actuality_comment_required` — `needs_clarification` / `outdated` with a comment shorter than 10 characters
+    after trimming;
+  - `409 revision_conflict` (`details.current_revision`);
+  - `409 actuality_conflict` (`details.current_status`, `current_version`, `author`).
+- Repeating the request that produced the current version returns it (`200`), with no second history event.
+- `GET /api/documents?actuality=a,b` filters the catalog (values combine with «или»); an unknown value is
+  `400 invalid_filter`.
+
+**Assistant.**
+- `Citation.actuality: SourceActuality | null` — `{status, label, comment, assessed_revision, previous_revision}`
+  for a cited team document with an assessment.
+- `AskResponse.warnings` gains one note per cited `needs_clarification` / `outdated` source.
+- Passage metadata for the model gains `actuality: {status, label, assessed_revision: "this" | "earlier",
+  analyst_comment}`.
+- Retrieval and the eligibility of sources do not change.
+
+Tests: `backend/tests/test_document_actuality.py`, `frontend/src/__tests__/actuality.test.tsx`,
+`frontend/e2e/actuality.spec.ts`.
+

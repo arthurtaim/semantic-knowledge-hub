@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app.adapters.knowledge.base import RepositoryUnavailableError
 from app.api import (
+    actuality,
     ai,
     assistant,
     authoring,
@@ -145,6 +146,7 @@ def create_app(
         templates.router,
         template_apply.router,
         importance.router,
+        actuality.router,
         ai.router,
         work.router,
         extensions_api.router,
