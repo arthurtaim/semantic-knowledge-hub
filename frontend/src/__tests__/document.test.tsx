@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe("Document detail", () => {
-  it("shows the status line, the title and the seven properties instead of a boxed passport", async () => {
+  it("shows the status line, the title and the eight properties instead of a boxed passport", async () => {
     mockApi(documentRoutes([{ path: "/api/documents/SEM-INT-ARIS-001/links", body: links }]));
     renderAt("/documents/SEM-INT-ARIS-001", "/documents/:id", <DocumentPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "ARIS integration — questions for discovery" })).toBeInTheDocument();
@@ -72,12 +72,15 @@ describe("Document detail", () => {
       "Владелец",
       "Раздел",
       "Важность",
+      "Актуальность",
       "Проверен",
       "Источник",
       "Ревизия",
       "Связи",
     ]);
     expect(value("Владелец")).toHaveTextContent("demo-team");
+    // the analyst's assessment: «Не оценён» without one (an older backend without the field reads the same)
+    expect(value("Актуальность")).toHaveTextContent("Не оценён");
     // a document without a level: said plainly, never a default level
     expect(value("Важность")).toHaveTextContent("Важность не определена");
     expect(within(value("Раздел")).getByRole("link", { name: "Интеграции" })).toHaveAttribute("href", "/documents?type=integration");

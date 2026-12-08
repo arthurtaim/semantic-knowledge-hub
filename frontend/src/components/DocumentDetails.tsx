@@ -41,7 +41,7 @@ interface DocumentDetailsProps {
   publication: { status: DocumentPublicationStatus | null; failed: boolean };
   /** «Изменить важность»: opens the dialog that creates a change proposal (absent: the row is read-only). */
   onChangeImportance?: () => void;
-  /** «Предложить подтверждение актуальности» (M12-G1): opens the dialog that creates a change proposal. */
+  /** «Предложить подтверждение проверки» (M12-G1): opens the dialog that creates a change proposal. */
   onConfirmFreshness?: () => void;
 }
 
