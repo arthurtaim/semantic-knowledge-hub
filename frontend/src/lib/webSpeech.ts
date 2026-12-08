@@ -7,8 +7,9 @@ import { SpeechInputError, type SpeechAdapter, type SpeechErrorCode, type Speech
  * On the device whenever the browser can: `SpeechRecognition.available({langs, processLocally: true})` (Chrome 139+)
  * says whether the language pack is installed, and `processLocally = true` keeps audio and text on the device. When it
  * cannot, the browser's CLOUD service (audio goes to the browser vendor) is used only with `allowCloud`
- * (STT_ALLOW_CLOUD=true); otherwise nothing starts. A missing pack is requested with `install()` (a model download,
- * no audio) so that the next dictation can stay on the device. Capabilities are detected, never the User-Agent.
+ * (STT_ALLOW_CLOUD=true); otherwise nothing starts. A missing pack is requested with
+ * `install({langs, processLocally: true})` (a model download, no audio — without `processLocally` Chrome declines) so
+ * that the next dictation can stay on the device. Capabilities are detected, never the User-Agent.
  */
 
 type Availability = "available" | "downloadable" | "downloading" | "unavailable";
@@ -37,8 +38,9 @@ interface Recognition {
 
 interface RecognitionClass {
   new (): Recognition;
+  readonly prototype: object;
   available?: (options: { langs: string[]; processLocally: boolean }) => Promise<Availability>;
-  install?: (options: { langs: string[] }) => Promise<boolean>;
+  install?: (options: { langs: string[]; processLocally: boolean }) => Promise<boolean>;
 }
 
 /** Browser error codes (SpeechRecognitionErrorEvent.error); `no-speech` is not an error here — it is an empty text. */
@@ -56,10 +58,27 @@ function recognitionClass(): RecognitionClass | null {
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
 }
 
+/** Both halves of the on-device extension: the availability check and the attribute that keeps a session local. */
+function canRecogniseLocally(Recognition: RecognitionClass): Recognition is RecognitionClass & Required<Pick<RecognitionClass, "available">> {
+  return typeof Recognition.available === "function" && "processLocally" in Recognition.prototype;
+}
+
+/** Languages whose pack the browser declined to install (per recogniser class): «not on the device», not «loading». */
+const declinedPacks = new WeakMap<RecognitionClass, Set<string>>();
+
+function requestPack(Recognition: RecognitionClass, lang: string) {
+  if (typeof Recognition.install !== "function") return;
+  const declined = declinedPacks.get(Recognition) ?? new Set<string>();
+  declinedPacks.set(Recognition, declined);
+  const remember = (installed: boolean) => (installed ? declined.delete(lang) : declined.add(lang));
+  // Still inside the click: the browser may download its language pack (no audio involved) for the next dictation.
+  Recognition.install({ langs: [lang], processLocally: true }).then(remember, () => remember(false));
+}
+
 /** true = on the device; false = the browser's cloud (only when allowed). Throws SpeechInputError when neither may run. */
 async function onDevice(Recognition: RecognitionClass, lang: string, allowCloud: boolean): Promise<boolean> {
   let status: Availability = "unavailable";
-  if (typeof Recognition.available === "function") {
+  if (canRecogniseLocally(Recognition)) {
     try {
       status = await Recognition.available({ langs: [lang], processLocally: true });
     } catch {
@@ -68,12 +87,10 @@ async function onDevice(Recognition: RecognitionClass, lang: string, allowCloud:
   }
   if (status === "available") return true;
   const preparing = status === "downloadable" || status === "downloading";
-  if (preparing && typeof Recognition.install === "function") {
-    // Still inside the click: the browser may download its language pack (no audio involved) for the next dictation.
-    Recognition.install({ langs: [lang] }).catch(() => false);
-  }
+  const declined = declinedPacks.get(Recognition)?.has(lang) === true; // read before asking again
+  if (preparing) requestPack(Recognition, lang);
   if (allowCloud) return false;
-  throw new SpeechInputError(preparing ? "local_preparing" : "local_unavailable");
+  throw new SpeechInputError(preparing && !declined ? "local_preparing" : "local_unavailable");
 }
 
 function startSession({ lang, allowCloud }: SpeechStartOptions): SpeechSession {
@@ -128,7 +145,8 @@ function startSession({ lang, allowCloud }: SpeechStartOptions): SpeechSession {
     };
     target.onerror = (event) => {
       if (event.error === "no-speech") return; // silence: an empty text
-      failure ??= event.error === "service-not-allowed" && local ? "local_unavailable" : (BROWSER_ERRORS[event.error] ?? "failed");
+      // On the device without the cloud permission, a refused service means the pack is gone: «not on the device».
+      failure ??= event.error === "service-not-allowed" && local && !allowCloud ? "local_unavailable" : (BROWSER_ERRORS[event.error] ?? "failed");
     };
     target.onend = () => {
       detach(target);
@@ -180,12 +198,16 @@ function startSession({ lang, allowCloud }: SpeechStartOptions): SpeechSession {
 }
 
 export const webSpeechAdapter: SpeechAdapter = {
-  unsupportedReason() {
+  unsupportedReason({ allowCloud }) {
     if (typeof window !== "undefined" && window.isSecureContext === false) {
       return "Голосовой ввод работает только по защищённому соединению (HTTPS) или на localhost.";
     }
-    if (!recognitionClass()) {
+    const Recognition = recognitionClass();
+    if (!Recognition) {
       return "Браузер не умеет распознавать речь. Откройте приложение в актуальном Google Chrome.";
+    }
+    if (!allowCloud && !canRecogniseLocally(Recognition)) {
+      return "Этот браузер не умеет распознавать речь на этом устройстве, а облачное распознавание не разрешено настройками приложения. Откройте приложение в актуальном Google Chrome.";
     }
     return null;
   },

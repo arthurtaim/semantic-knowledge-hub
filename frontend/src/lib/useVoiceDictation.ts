@@ -52,7 +52,6 @@ export interface VoiceDictationOptions {
   onText: (text: string) => void;
   /** Changing it (another dialog) cancels a dictation in progress. */
   resetKey?: unknown;
-  maxSeconds?: number;
 }
 
 export interface VoiceDictation {
@@ -130,6 +129,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       close();
       session?.cancel(); // aborts the browser session: the microphone is released at once
       const was = stateRef.current;
+      setError(null); // the old attempt's error does not follow into another dialog
       if (was !== "idle") {
         setState("idle");
         setElapsed(0);
@@ -149,7 +149,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       clockRef.current = null;
       setState("transcribing");
       setNotice(
-        atLimit ? `Запись остановлена: достигнут предел ${latest.current.maxSeconds ?? MAX_DICTATION_SECONDS} секунд. Распознаю речь…` : "Распознаю речь…",
+        atLimit ? `Запись остановлена: достигнут предел ${MAX_DICTATION_SECONDS} секунд. Распознаю речь…` : "Распознаю речь…",
       );
       const attempt = attemptRef.current;
       finishTimerRef.current = window.setTimeout(() => {
@@ -169,7 +169,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
     if (current === "requesting" || current === "recording" || current === "transcribing") return; // no double start
     setError(null);
     const adapter = latest.current.adapter;
-    const unsupported = adapter ? adapter.unsupportedReason() : MESSAGES.unsupported;
+    const unsupported = adapter ? adapter.unsupportedReason({ allowCloud: latest.current.allowCloud }) : MESSAGES.unsupported;
     if (!adapter || unsupported) {
       setState("error");
       setError(unsupported);
@@ -186,7 +186,7 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       () => {
         if (attempt !== attemptRef.current || stateRef.current !== "requesting") return;
         const startedAt = Date.now();
-        const limit = latest.current.maxSeconds ?? MAX_DICTATION_SECONDS;
+        const limit = MAX_DICTATION_SECONDS;
         setState("recording");
         setElapsed(0);
         setNotice(`Идёт запись. Нажмите «Завершить», когда закончите (не дольше ${limit} секунд).`);

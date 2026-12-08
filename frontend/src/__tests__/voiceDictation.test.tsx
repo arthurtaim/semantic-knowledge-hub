@@ -155,8 +155,8 @@ describe("voice dictation: start, stop and the text", () => {
     expect(field).toHaveValue("Начало вопроса");
   });
 
-  it("dictates in English when the browser prefers English", async () => {
-    setLanguages(["en-GB", "ru"]);
+  it("dictates in English when the browser speaks only English", async () => {
+    setLanguages(["en-GB"]);
     setup();
     await listening();
     expect(speech.last().lang).toBe("en-US");
@@ -189,7 +189,17 @@ describe("voice dictation: on the device unless the cloud is allowed", () => {
     setup();
     await userEvent.click(mic());
     expect(await screen.findByRole("alert")).toHaveTextContent("загружает языковой пакет");
-    expect(speech.install).toHaveBeenCalledWith({ langs: ["ru-RU"] });
+    expect(speech.install).toHaveBeenCalledWith({ langs: ["ru-RU"], processLocally: true });
+    expect(speech.instances).toHaveLength(0);
+  });
+
+  it("a browser that cannot recognise on the device shows a disabled microphone when the cloud is not allowed", async () => {
+    speech = installFakeSpeech({ availability: null });
+    setup();
+    const button = mic();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("title", expect.stringContaining("облачное распознавание не разрешено"));
+    await userEvent.click(button);
     expect(speech.instances).toHaveLength(0);
   });
 
@@ -311,6 +321,16 @@ describe("voice dictation: failures and cancellation", () => {
     await act(async () => late?.({ resultIndex: 0, results: [Object.assign([{ transcript: "Старый текст", confidence: 1 }], { isFinal: true })] }));
     expect(field).toHaveValue("");
     expect(mic()).toBeInTheDocument();
+  });
+
+  it("a new dialog clears the error of the old one", async () => {
+    setup();
+    await userEvent.click(mic());
+    await waitFor(() => expect(speech.instances).toHaveLength(1));
+    await act(async () => speech.last().fail("not-allowed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Доступ к микрофону запрещён");
+    await userEvent.click(screen.getByRole("button", { name: "Новый диалог" }));
+    expect(screen.queryByText(/Доступ к микрофону запрещён/)).toBeNull();
   });
 
   it("releases the microphone when the field goes away mid-recording", async () => {

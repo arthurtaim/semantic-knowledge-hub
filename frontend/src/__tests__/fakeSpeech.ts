@@ -19,7 +19,10 @@ export class FakeRecognition {
   continuous = false;
   interimResults = true;
   maxAlternatives = 0;
-  processLocally = false;
+  /** An accessor on the prototype, defined per installation like the real interface (`declare`: no own field shadows it). */
+  declare processLocally: boolean | undefined;
+  /** `processLocally` as it was when start() ran (the browser reads it then). */
+  processLocallyAtStart: boolean | undefined;
   onstart: ((event: Event) => void) | null = null;
   onaudiostart: ((event: Event) => void) | null = null;
   onresult: ((event: { resultIndex: number; results: FakeResult[] }) => void) | null = null;
@@ -31,6 +34,7 @@ export class FakeRecognition {
   aborted = false;
   start = vi.fn(() => {
     this.started = true;
+    this.processLocallyAtStart = this.processLocally;
   });
   stop = vi.fn(() => {
     this.stopped = true;
@@ -88,7 +92,14 @@ export interface FakeSpeech {
  * a browser without the on-device extension (no `available` / `install`); "reject" = `available()` throws.
  */
 export function installFakeSpeech(
-  options: { availability?: Availability | null | "reject"; installs?: boolean; prefixed?: boolean; startThrows?: boolean } = {},
+  options: {
+    availability?: Availability | null | "reject";
+    installs?: boolean;
+    prefixed?: boolean;
+    startThrows?: boolean;
+    /** false = a browser with `available()` but without the `processLocally` attribute (an older or forked Chromium). */
+    localAttribute?: boolean;
+  } = {},
 ): FakeSpeech {
   const instances: FakeRecognition[] = [];
   class Recognition extends FakeRecognition {
@@ -107,8 +118,20 @@ export function installFakeSpeech(
     if (availability === "reject") throw new DOMException("blocked", "NotAllowedError");
     return availability;
   });
-  const install = vi.fn<(request: { langs: string[] }) => Promise<boolean>>(async () => options.installs ?? true);
+  const install = vi.fn<(request: { langs: string[]; processLocally?: boolean }) => Promise<boolean>>(async () => options.installs ?? true);
   if (availability !== null) Object.assign(Recognition, { available, install });
+  if (options.localAttribute !== false) {
+    const values = new WeakMap<object, boolean>();
+    Object.defineProperty(Recognition.prototype, "processLocally", {
+      configurable: true,
+      get(this: object) {
+        return values.get(this) ?? false;
+      },
+      set(this: object, value: boolean) {
+        values.set(this, value);
+      },
+    });
+  }
   vi.stubGlobal(options.prefixed ? "webkitSpeechRecognition" : "SpeechRecognition", Recognition);
   return {
     instances,

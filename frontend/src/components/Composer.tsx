@@ -722,7 +722,7 @@ export function Composer({
           {speechAdapter ? (
             <DictationControls
               dictation={dictation}
-              unsupported={speechAdapter.unsupportedReason()}
+              unsupported={speechAdapter.unsupportedReason({ allowCloud: speech?.allow_cloud === true })}
               compact={compact}
               onUnavailable={(reason) => setLocalError(`Голосовой ввод недоступен: ${reason}`)}
             />

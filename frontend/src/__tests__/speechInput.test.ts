@@ -32,9 +32,10 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("dictationLanguage", () => {
-  it("follows the browser's first Russian or English preference and defaults to Russian", () => {
+  it("is Russian whenever the browser lists Russian at all, English only for an English-only browser", () => {
     expect(dictationLanguage(["ru-RU", "en-US"])).toBe("ru-RU");
-    expect(dictationLanguage(["en-GB", "ru"])).toBe("en-US");
+    expect(dictationLanguage(["en-US", "ru"])).toBe("ru-RU"); // an English Chrome of a Russian-speaking engineer
+    expect(dictationLanguage(["en-GB"])).toBe("en-US");
     expect(dictationLanguage(["de-DE", "EN"])).toBe("en-US");
     expect(dictationLanguage(["de-DE", "fr-FR"])).toBe("ru-RU");
     expect(dictationLanguage([])).toBe("ru-RU");
@@ -50,24 +51,34 @@ describe("the adapter registry", () => {
 
 describe("webSpeechAdapter: feature detection", () => {
   it("is supported where the browser has SpeechRecognition, prefixed or not, on a secure page", () => {
-    expect(webSpeechAdapter.unsupportedReason()).toMatch(/не умеет распознавать речь/);
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: true })).toMatch(/не умеет распознавать речь/);
     installFakeSpeech({ prefixed: true });
-    expect(webSpeechAdapter.unsupportedReason()).toBeNull();
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: false })).toBeNull();
     vi.unstubAllGlobals();
     installFakeSpeech();
-    expect(webSpeechAdapter.unsupportedReason()).toBeNull();
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: false })).toBeNull();
+  });
+
+  it("without on-device recognition in the browser and without the cloud permission it is unsupported up front", () => {
+    installFakeSpeech({ availability: null });
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: false })).toMatch(/на этом устройстве.*облачное распознавание не разрешено/);
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: true })).toBeNull();
+    vi.unstubAllGlobals();
+    installFakeSpeech({ localAttribute: false });
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: false })).toMatch(/на этом устройстве/);
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: true })).toBeNull();
   });
 
   it("refuses a page opened without HTTPS (the browser would deny the microphone)", () => {
     installFakeSpeech();
     Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
-    expect(webSpeechAdapter.unsupportedReason()).toMatch(/защищённому соединению \(HTTPS\)/);
+    expect(webSpeechAdapter.unsupportedReason({ allowCloud: true })).toMatch(/защищённому соединению \(HTTPS\)/);
   });
 
   it("never looks at the User-Agent", () => {
     installFakeSpeech();
     const agent = vi.spyOn(navigator, "userAgent", "get");
-    webSpeechAdapter.unsupportedReason();
+    webSpeechAdapter.unsupportedReason({ allowCloud: false });
     webSpeechAdapter.start({ lang: "ru-RU", allowCloud: false }).cancel();
     expect(agent).not.toHaveBeenCalled();
   });
@@ -82,6 +93,7 @@ describe("webSpeechAdapter: on the device first", () => {
     const recognition = speech.last();
     expect(recognition).toMatchObject({ lang: "ru-RU", continuous: true, interimResults: false, processLocally: true });
     expect(recognition.start).toHaveBeenCalledTimes(1);
+    expect(recognition.processLocallyAtStart).toBe(true); // set before start(): the browser reads it then
     recognition.listen();
     await session.listening;
     recognition.hear("Какие ограничения");
@@ -99,8 +111,23 @@ describe("webSpeechAdapter: on the device first", () => {
     const session = webSpeechAdapter.start({ lang: "en-US", allowCloud: false });
     expect(await codeOf(session.listening)).toBe("local_preparing");
     expect(await codeOf(session.text)).toBe("local_preparing");
-    expect(speech.install).toHaveBeenCalledWith({ langs: ["en-US"] });
+    expect(speech.install).toHaveBeenCalledWith({ langs: ["en-US"], processLocally: true });
     expect(speech.instances).toHaveLength(0); // no audio goes anywhere
+  });
+
+  it("a language pack the browser refused to install is «not on the device» next time, not «loading» forever", async () => {
+    const speech = installFakeSpeech({ availability: "downloadable", installs: false });
+    expect(await codeOf(webSpeechAdapter.start({ lang: "ru-RU", allowCloud: false }).listening)).toBe("local_preparing");
+    await settle(); // install() answered false
+    expect(await codeOf(webSpeechAdapter.start({ lang: "ru-RU", allowCloud: false }).listening)).toBe("local_unavailable");
+    expect(speech.install).toHaveBeenCalledTimes(2); // asked again: the browser may agree later
+    expect(speech.instances).toHaveLength(0);
+  });
+
+  it("a browser with the availability check but without the processLocally attribute cannot keep audio on the device", async () => {
+    const speech = installFakeSpeech({ availability: "available", localAttribute: false });
+    expect(await codeOf(webSpeechAdapter.start({ lang: "ru-RU", allowCloud: false }).listening)).toBe("local_unavailable");
+    expect(speech.instances).toHaveLength(0);
   });
 
   it("a language the device cannot recognise and no cloud permission: refused, nothing starts", async () => {
@@ -129,7 +156,7 @@ describe("webSpeechAdapter: the browser's cloud only when allowed", () => {
     const speech = installFakeSpeech({ availability: "downloadable" });
     const session = webSpeechAdapter.start({ lang: "ru-RU", allowCloud: true });
     await settle();
-    expect(speech.install).toHaveBeenCalledWith({ langs: ["ru-RU"] });
+    expect(speech.install).toHaveBeenCalledWith({ langs: ["ru-RU"], processLocally: true });
     const recognition = speech.last();
     expect(recognition.processLocally).toBe(false);
     recognition.listen();
@@ -182,6 +209,12 @@ describe("webSpeechAdapter: errors, silence and cancel", () => {
     const { session, recognition } = await started();
     recognition.fail("service-not-allowed");
     expect(await codeOf(session.text)).toBe("local_unavailable");
+  });
+
+  it("an on-device session the browser refuses, with the cloud allowed, is a blocked service — not «cloud not allowed»", async () => {
+    const { session, recognition } = await started(true);
+    recognition.fail("service-not-allowed");
+    expect(await codeOf(session.text)).toBe("service_blocked");
   });
 
   it("a cloud session the browser refuses is a blocked service", async () => {

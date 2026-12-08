@@ -49,17 +49,17 @@ export interface SpeechSession {
 }
 
 export interface SpeechAdapter {
-  /** Why dictation cannot work in this browser — by feature detection only (no prompt, no network) — or null. */
-  unsupportedReason(): string | null;
+  /** Why dictation cannot work in this browser with this permission — by feature detection only (no prompt, no network) — or null. */
+  unsupportedReason(options: Pick<SpeechStartOptions, "allowCloud">): string | null;
   start(options: SpeechStartOptions): SpeechSession;
 }
 
-/** The dictation language: the browser's first Russian or English preference; Russian (the UI language) otherwise. */
+/**
+ * The dictation language: Russian (the UI and team language) whenever the browser lists Russian at all — an English
+ * Chrome with Russian second still dictates Russian; English only for a browser that lists English and no Russian.
+ */
 export function dictationLanguage(preferred: readonly string[] = typeof navigator === "undefined" ? [] : navigator.languages ?? []): "ru-RU" | "en-US" {
-  for (const tag of preferred) {
-    const language = tag.toLowerCase().split("-")[0];
-    if (language === "ru") return "ru-RU";
-    if (language === "en") return "en-US";
-  }
-  return "ru-RU";
+  const languages = preferred.map((tag) => tag.toLowerCase().split("-")[0]);
+  if (languages.includes("ru")) return "ru-RU";
+  return languages.includes("en") ? "en-US" : "ru-RU";
 }
