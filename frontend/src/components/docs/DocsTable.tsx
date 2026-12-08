@@ -12,6 +12,7 @@ import {
   GROUP_PARAM,
   groupIds,
   importanceOptions,
+  actualityOptions,
   reasonOptions,
   LIST_FILTERS,
   matchesFilters,
@@ -52,6 +53,7 @@ import { useAsync } from "../../lib/useAsync";
 import type { DocumentTreeState } from "../../lib/useDocumentTree";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { EmptyState, ErrorState, Loading, Notice } from "../Feedback";
+import { ActualityMark } from "../Actuality";
 import { ImportanceMark } from "../ImportanceMark";
 import { StaleMark } from "../StaleMark";
 import { SidePanel, useSidePanelMode } from "../shell/SidePanel";
@@ -386,6 +388,8 @@ export function DocsTable({ tree, notice }: { tree: DocumentTreeState; notice?: 
         { key: "flag", label: "Проверка и владелец", options: flagOptions(index) },
         // M12-G1: why a review is needed (only when the server evaluates freshness)
         ...(reasons.length > 0 ? [{ key: "reason" as const, label: "Почему нужна проверка", options: reasons }] : []),
+        // The analyst's «Актуальность» (docs/DOCUMENT_ACTUALITY.md) — not the review cycle above
+        { key: "actuality", label: "Актуальность", options: actualityOptions(index) },
       ],
     },
     { title: "Владелец", idle: "Владелец", groups: [{ key: "owner", options: ownerOptions(index) }] },
@@ -834,6 +838,7 @@ function Row({ id, entry, index, columns, mixedSources, tabStop, linkRef, onOpen
         return (
           <td key={key}>
             <StatusMark status={entry.status} className="docs-table__status" />
+            <ActualityMark actuality={entry.actuality} hideUnreviewed />
           </td>
         );
       case "owner":

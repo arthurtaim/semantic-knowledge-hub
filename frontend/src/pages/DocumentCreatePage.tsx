@@ -9,6 +9,7 @@ import { SECTION_HINT, SectionSelect } from "../components/SectionSelect";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { SegmentedControl } from "../components/ui/SegmentedControl";
 import {
+  documentEditHref,
   fieldsFromAi,
   fieldsFromBlank,
   fieldsFromProposal,
@@ -529,7 +530,7 @@ function ResumeDraft({ id, notice, onTemplateApplied }: ResumeDraftProps) {
         </p>
         {p.can_edit ? (
           <p>
-            <Link to={`/proposals/new?edit=${encodeURIComponent(p.id)}`} className="text-link">
+            <Link to={documentEditHref(p.document_id, p.id)} className="text-link">
               Продолжить редактирование изменения
             </Link>
           </p>

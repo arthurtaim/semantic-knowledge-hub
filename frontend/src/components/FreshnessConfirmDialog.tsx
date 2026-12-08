@@ -40,7 +40,7 @@ interface FreshnessConfirmDialogProps {
 }
 
 /**
- * «Подтвердить актуальность» (M12-G1): the person states the day they re-read THIS revision and what they checked →
+ * «Подтвердить проверку» (M12-G1): the person states the day they re-read THIS revision and what they checked →
  * a preview of the one changed line → a CHANGE PROPOSAL of ONLY `reviewed_at`. Nothing is written to the document
  * here: the proposal goes through the normal check, review, GitLab MR, merge and sync; until then the catalog keeps the
  * old date. The revision and the policy the person saw are sent and checked by the server (409).
@@ -106,7 +106,7 @@ export function FreshnessConfirmDialog({ doc, onClose, onCreated, onReload }: Fr
 
   return (
     <Dialog
-      title="Подтвердить актуальность"
+      title="Подтвердить проверку"
       onClose={onClose}
       initialFocus={dateRef}
       describedBy={noteId}

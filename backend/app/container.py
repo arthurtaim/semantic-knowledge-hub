@@ -31,13 +31,14 @@ from app.adapters.tasks.native import NativeTaskSystem
 from app.authz import Action, AuthorizationPolicy, DenyAllPolicy, IdentityProvider, LocalDemoPolicy
 from app.config import Settings, tls_verify
 from app.domain.instructions import DEFAULT_INSTRUCTIONS_DIR, RuntimeInstructions, load_instructions
-from app.domain.models import UserContext
+from app.domain.models import DocumentRecord, UserContext
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import DEFAULT_TEMPLATES_DIR
 from app.extensions.registry import ExtensionHost, discover
 from app.orchestration.engine import WorkflowOrchestrator
 from app.orchestration.keys import ProposalKeyStore, lease_for
 from app.orchestration.limits import WorkflowLimits
+from app.services.actuality import ActualityService, ActualityStore
 from app.services.ai_workflows import AiProposalStore, AiWorkflowService
 from app.services.assistant import AssistantService
 from app.services.assistant_loop import ToolLoop, ToolLoopLimits
@@ -122,6 +123,7 @@ class Container:
     relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
     quality_review: QualityReviewService
+    actuality: ActualityService  # «Актуальность»: the analyst's assessment (docs/DOCUMENT_ACTUALITY.md)
     # Optional modules (docs/OPTIONAL_MODULES.md): the allowlisted ones that are installed, and the enabled runtimes.
     extensions: ExtensionHost
     discovery: DiscoveryStore | None = None
@@ -142,6 +144,15 @@ class Container:
         self.attachments.close()
         self.conversations.close()
         self.quality_review.store.close()
+        if self.knowledge.actuality_store is not None:
+            self.knowledge.actuality_store.close()
+
+
+async def _reader_document(
+    knowledge: KnowledgeService, user: UserContext, document_id: str
+) -> DocumentRecord | None:
+    """A document of the READER's snapshot (None: missing or hidden — answered alike)."""
+    return (await knowledge.snapshot(user)).get(document_id)
 
 
 def demo_operator() -> UserContext:
@@ -440,6 +451,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         freshness_policy=settings.freshness_policy() if settings.freshness_enabled else None,
         structured_tables=settings.structured_tables_enabled,
     )
+    knowledge.actuality_store = ActualityStore(settings.app_state_file)
     knowledge_prefix = settings.gitlab_knowledge_path if settings.knowledge_backend == "gitlab" else ""
     templates_dir = (
         settings.resolve_path(Path(settings.document_templates_dir))
@@ -714,6 +726,11 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         entity_graph=entity_graph,
         relationship_discovery=relationship_discovery,
         quality_review=quality_review,
+        actuality=ActualityService(
+            knowledge.actuality_store,
+            document=lambda user, document_id: _reader_document(knowledge, user, document_id),
+            audit=store.audit,
+        ),
         conversations=conversations,
         discovery=discovery,
         external=external,

@@ -376,7 +376,7 @@ describe("Список: the preview", () => {
     expect(preview.querySelectorAll(".button--primary")).toHaveLength(0);
     expect(Array.from(document.querySelectorAll(".button--primary")).map((b) => b.textContent)).toEqual(["Создать документ"]);
     expect(within(preview).getByRole("button", { name: "Спросить ассистента" })).toBeInTheDocument();
-    expect(within(preview).getByRole("link", { name: "Предложить изменение" })).toHaveAttribute("href", "/proposals/new?document=DEMO-INT-001");
+    expect(within(preview).getByRole("link", { name: "Редактировать" })).toHaveAttribute("href", "/documents/DEMO-INT-001/edit");
     const value = (term: string) => within(preview).getByText(term, { selector: "dt" }).nextElementSibling as HTMLElement;
     expect(value("Расположение")).toHaveTextContent("Интеграции / ARIS");
     expect(value("Системы")).toHaveTextContent("ARIS, Data Catalog");

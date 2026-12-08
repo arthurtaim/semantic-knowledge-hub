@@ -12,6 +12,7 @@ from app.adapters.search.base import SearchFilters
 from app.api.deps import csv_values, get_container
 from app.authz import Action, ensure_allowed, require
 from app.container import Container
+from app.domain.actuality import ACTUALITY_STATUSES
 from app.domain.freshness import REASON_ORDER
 from app.domain.importance import IMPORTANCE_FILTER_VALUES
 from app.domain.models import (
@@ -67,10 +68,13 @@ async def list_documents(
     # M12-G1 «Требует проверки» (docs/DOCUMENT_FRESHNESS.md): documents with a review reason, and/or these reasons.
     needs_review: bool | None = None,
     freshness_reason: Annotated[str | None, Query(max_length=300)] = None,
+    # «Актуальность» (docs/DOCUMENT_ACTUALITY.md): the analyst's assessments, comma-separated («или»).
+    actuality: Annotated[str | None, Query(max_length=100)] = None,
 ) -> DocumentPage:
     filters = _filters(type, status, owner, source, tag)
     importances = csv_values(importance, IMPORTANCE_FILTER_VALUES, name="importance")
     reasons = csv_values(freshness_reason, REASON_ORDER, name="freshness_reason")
+    actualities = csv_values(actuality, ACTUALITY_STATUSES, name="actuality")
     if (needs_review is not None or reasons is not None or sort == "next_review") and not (
         container.settings.freshness_enabled
     ):
@@ -91,6 +95,7 @@ async def list_documents(
             importances=importances,
             needs_review=needs_review,
             freshness_reasons=reasons,
+            actualities=actualities,
         ),
     )
 

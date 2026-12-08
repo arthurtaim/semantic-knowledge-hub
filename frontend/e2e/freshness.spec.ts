@@ -91,7 +91,7 @@ test("@gitlab freshness: T1 overdue → «Требует проверки» → 
   // the document: «Актуальность» in «Сведения» — the human review, the deadline by the level, the status unchanged
   await page.goto(`/documents/${id}`);
   await page.getByRole("button", { name: "Все сведения" }).click();
-  const block = page.getByRole("region", { name: "Актуальность" });
+  const block = page.getByRole("region", { name: "Плановая проверка" });
   await expect(block).toContainText("Срок проверки истёк");
   await expect(block).toContainText("T1: каждые 90 дней");
   await expect(block).toContainText("Статус утверждения не меняется автоматически.");
@@ -101,8 +101,8 @@ test("@gitlab freshness: T1 overdue → «Требует проверки» → 
 
   // the race: the dialog is open on revision A, another person's change is merged (revision B) — 409, nothing written
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: /Предложить подтверждение актуальности/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Подтвердить актуальность" });
+  await page.getByRole("menuitem", { name: /Предложить подтверждение проверки/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Подтвердить проверку" });
   await expect(dialog.getByLabel(/Дата проверки/)).toHaveValue(today);
   await dialog.getByRole("textbox", { name: /Что вы проверили/ }).fill("Перечитал документ целиком, расхождений нет");
   const preview = dialog.getByRole("region", { name: "Изменение метаданных" });
@@ -153,8 +153,8 @@ test("@gitlab freshness: T1 overdue → «Требует проверки» → 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/documents/${id}`);
   await page.getByRole("button", { name: "Все сведения" }).click();
-  const narrowBlock = page.getByRole("region", { name: "Актуальность" });
-  await expect(narrowBlock).toContainText("Актуален");
+  const narrowBlock = page.getByRole("region", { name: "Плановая проверка" });
+  await expect(narrowBlock).toContainText("Проверка в срок");
   await narrowBlock.evaluate((element) => element.scrollIntoView({ block: "start" }));
   await page.screenshot({ path: `${SHOTS}/06-mobile-document-freshness.png`, animations: "disabled" });
   await page.goto("/documents?view=table&reason=overdue,never");

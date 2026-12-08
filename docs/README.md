@@ -29,6 +29,7 @@
 | [DEMO_RELEASE_STATUS.md](DEMO_RELEASE_STATUS.md) | Подтверждённые возможности, ограничения, проверенные SHA и статус веток |
 | [WORK_USER_GUIDE.md](WORK_USER_GUIDE.md) | «Работа»: проекты, задачи, Гант, навыки «Работы» в чате, «Создать задачу» |
 | [DOCUMENT_CREATION_WORKFLOW.md](DOCUMENT_CREATION_WORKFLOW.md) | Новый документ: черновик → ревью → база знаний → публикация |
+| [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) | «Редактировать»: существующий документ в той же форме, что и новый; меняются только изменённые поля, связи и служебный YAML сохраняются |
 | [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10) |
 | [ENTITY_GRAPH.md](ENTITY_GRAPH.md) | «Предметные сущности»: системы, интеграции, датасеты и связи с доказательствами (M9) |
 | [RELATIONSHIP_DISCOVERY.md](RELATIONSHIP_DISCOVERY.md) | «Связи на проверке»: поиск связей, ревью, отправка через черновики, оценка (M10) |
@@ -43,7 +44,8 @@
 | [M12_DOCUMENT_GOVERNANCE.md](M12_DOCUMENT_GOVERNANCE.md) | ADR-M12: актуальность, влияние изменений, проверка качества, таблицы, история решений — решения, флаги, порядок merge |
 | [DOCUMENT_SCHEMA.md](DOCUMENT_SCHEMA.md) | Схема документа: поля, статусы, жизненный цикл |
 | [METADATA_AND_LINKS.md](METADATA_AND_LINKS.md) | Метаданные без YAML, WikiLinks, обратные ссылки |
-| [DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md) | M12-G1 «Актуальность»: сроки проверки по уровню важности, «Требует проверки», «Подтвердить актуальность» через MR |
+| [DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md) | «Актуальность»: оценка аналитика (Не оценён / Актуален / Требует уточнения / Неактуален) с комментарием и историей — без MR и новой ревизии; фильтр каталога, контекст ассистента |
+| [DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md) | M12-G1 «Плановая проверка»: сроки проверки по уровню важности, «Требует проверки», подтверждение проверки через MR |
 | [DOCUMENT_QUALITY_REVIEW.md](DOCUMENT_QUALITY_REVIEW.md) | M12-G3 «Проверка качества»: замечания правил и (на синтетике) модели с проверенными цитатами; решение по каждому — за человеком |
 | [DOCUMENT_IMPACT.md](DOCUMENT_IMPACT.md) | M12-G2 «Влияние изменений»: какие видимые документы, сущности и задачи может затронуть правка — с доказательствами, только чтение |
 | [DECISION_HISTORY.md](DECISION_HISTORY.md) | M12-G5 «История решений»: MR текущей ревизии только при точном совпадении, ADR и явные замены `supersedes`, «неизвестно» вместо догадок |
@@ -66,6 +68,7 @@
 | [AI_NATIVE_TOOLS.md](AI_NATIVE_TOOLS.md) | Инструменты системы, которыми пользуется ассистент |
 | [EXTERNAL_RAG.md](EXTERNAL_RAG.md) | Внешние источники из Confluence без импорта |
 | [ADAPTIVE_RAG.md](ADAPTIVE_RAG.md) | Решение «искать ли в Confluence» для слабой модели |
+| [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md) | Голосовая диктовка вопросов: адаптер распознавания в браузере, настройка, приватность, браузеры |
 
 **«Работа» (проекты и задачи)**
 

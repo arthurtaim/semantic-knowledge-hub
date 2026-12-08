@@ -4,6 +4,7 @@ import { api, ApiError } from "../api/client";
 import type { AiMode, AiProposal, AskRequest, AssistantSkill, DocumentDetail, SkillAccess } from "../api/types";
 import { AI_CHIP_LABEL } from "../lib/aiMode";
 import { newConversationId } from "../lib/assistant";
+import { documentEditHref } from "../lib/authoring";
 import { ensureLoaded, markNew, peekConversation, useConversation, type LoadOptions } from "../lib/conversationStore";
 import { selectionLabel, type CapturedSelection } from "../lib/selection";
 import { displayOf, useAssistantTurns, type AssistantTurns } from "../lib/useAssistantTurns";
@@ -59,9 +60,9 @@ export const DOCUMENT_ACTIONS: QuickAction[] = [
   { skill: "suggest_metadata", label: "Предложить метаданные", icon: "templates" },
 ];
 
-/** Where a change is proposed by hand: the existing «Предложить изменение» flow. */
+/** Where a change is made by hand: the unified editor («Редактировать», docs/UNIFIED_DOCUMENT_EDITOR.md). */
 export function manualProposalHref(documentId: string): string {
-  return `/proposals/new?document=${encodeURIComponent(documentId)}`;
+  return documentEditHref(documentId);
 }
 
 export interface DocumentAssistant {

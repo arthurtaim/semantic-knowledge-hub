@@ -288,7 +288,7 @@ describe("Publication job page", () => {
     expect(within(panel).getByText(/Автоматическая перезапись\s+запрещена/)).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Предложить изменение документа" })).toHaveAttribute(
       "href",
-      "/proposals/new?document=SEM-INT-ARIS-001",
+      "/documents/SEM-INT-ARIS-001/edit",
     );
     expect(screen.getByRole("table", { name: "Ручная правка построчно" })).toHaveTextContent("Правка в Confluence.");
     expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
