@@ -34,6 +34,9 @@ services:
       # M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md): the four workflow skills; off by default. The 45 s wall budget
       # of a workflow is the code default and is deliberately not passed through compose.
       M13_ORCHESTRATION_ENABLED: ${M13_ORCHESTRATION_ENABLED:-false}
+      # Voice dictation (docs/SPEECH_TO_TEXT.md): recognised in the browser, off by default; cloud recognition only if allowed
+      STT_ADAPTER: ${STT_ADAPTER:-disabled}
+      STT_ALLOW_CLOUD: ${STT_ALLOW_CLOUD:-false}
       APP_PUBLISHED_HOST: ${BIND_ADDRESS:-127.0.0.1}
       APP_PUBLIC_URL: http://${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}
     volumes:

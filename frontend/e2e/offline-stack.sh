@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="$ROOT/workspace/e2e-offline"
 rm -rf "$STATE" && mkdir -p "$STATE"
 cd "$ROOT/backend"
-export APP_ENV=test APP_HOST=127.0.0.1 APP_PORT=8015 AUTH_MODE=local_demo AI_PROVIDER=mock
+export APP_ENV=test APP_HOST=127.0.0.1 APP_PORT=8016 AUTH_MODE=local_demo AI_PROVIDER=mock
 export KNOWLEDGE_BACKEND=local LOCAL_KNOWLEDGE_DIR="$STATE/knowledge" FIXTURES_DIR="$ROOT/fixtures/knowledge" SEED_FIXTURES=true
 export SEARCH_INDEX_PATH="$STATE/search.sqlite3" APP_STATE_PATH="$STATE/app_state.sqlite3"
 export PUBLICATION_STATE_PATH="$STATE/publications.sqlite3" WORK_STATE_PATH="$STATE/work.sqlite3"

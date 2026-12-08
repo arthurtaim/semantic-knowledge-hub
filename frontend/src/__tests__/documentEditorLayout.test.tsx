@@ -304,7 +304,7 @@ describe("Proposal editor: «Причина изменения»", () => {
       { path: "/api/documents/SEM-INT-ARIS-001", body: arisDetail },
       { method: "POST", path: "/api/drafts", status: 201, body: proposal() },
     ]);
-    renderRoutes("/proposals/new?document=SEM-INT-ARIS-001", { "/proposals/new": <ProposalEditorPage /> });
+    renderRoutes("/proposals/new?document=SEM-INT-ARIS-001&raw=1", { "/proposals/new": <ProposalEditorPage /> });
     await userEvent.type(await screen.findByRole("textbox", { name: "Текст документа" }), "x");
     const reason = screen.getByLabelText("Причина изменения") as HTMLTextAreaElement;
     expect(reason.tagName).toBe("TEXTAREA");
@@ -323,7 +323,7 @@ describe("Proposal editor: «Причина изменения»", () => {
       { path: `/api/drafts/${ID}`, body: proposal({ edit_version: 4 }) },
       { method: "PUT", path: `/api/drafts/${ID}`, body: proposal({ edit_version: 5 }) },
     ]);
-    renderRoutes(`/proposals/new?edit=${ID}`, { "/proposals/new": <ProposalEditorPage /> });
+    renderRoutes(`/proposals/new?edit=${ID}&raw=1`, { "/proposals/new": <ProposalEditorPage /> });
     await screen.findByRole("textbox", { name: /Текст документа/ });
     const reason = screen.getByLabelText("Причина изменения") as HTMLTextAreaElement;
     expect(reason.tagName).toBe("TEXTAREA");
@@ -343,7 +343,7 @@ describe("Proposal editor: «Причина изменения»", () => {
 
   it("expands the change editor over the window and back with Esc", async () => {
     mockApi([{ path: "/api/documents/SEM-INT-ARIS-001", body: arisDetail }]);
-    renderRoutes("/proposals/new?document=SEM-INT-ARIS-001", { "/proposals/new": <ProposalEditorPage /> });
+    renderRoutes("/proposals/new?document=SEM-INT-ARIS-001&raw=1", { "/proposals/new": <ProposalEditorPage /> });
     const editor = await screen.findByRole("textbox", { name: "Текст документа" });
     await userEvent.click(screen.getByRole("button", { name: "Развернуть редактор" }));
     const box = screen.getByRole("dialog", { name: "Текст документа" });

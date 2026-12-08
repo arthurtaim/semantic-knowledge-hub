@@ -47,6 +47,7 @@ from app.adapters.publishers.base import (
     PublicationError,
 )
 from app.authz import may_read_draft
+from app.domain.document_edit import DocumentEditFields, DocumentEditStart, apply_document_edit, edit_view
 from app.domain.importance import (
     AI_IMPORTANCE_MESSAGE,
     IMPORTANCE_KEY,
@@ -64,8 +65,10 @@ from app.domain.proposals import (
     MAX_REASON_CHARS,
     OPEN_STATUSES,
     TERMINAL_STATUSES,
+    AuthoringCheckResponse,
     DiffLine,
     DiffResult,
+    DocumentEditCheckRequest,
     DraftCreate,
     DraftUpdate,
     MergeRequestInfo,
@@ -202,6 +205,15 @@ def _tolerate_unchanged_tables(
             )
         result.append(issue)
     return result
+
+
+def compose_edit(content: str, fields: DocumentEditFields, body: str) -> str:
+    """The unified editor's form applied to `content` (app/domain/document_edit.py); a file whose front matter cannot
+    be edited line by line is a 422 that tells the person to use the raw editor — never a re-serialised YAML."""
+    try:
+        return apply_document_edit(content, fields, body)
+    except FrontmatterError as exc:
+        raise ApiError(422, exc.code, exc.message, {"field": "frontmatter"}) from exc
 
 
 def validate_proposal(
@@ -938,6 +950,13 @@ class ProposalService:
                 new_document = NewDocumentView(metadata=meta, body=body)
             except FrontmatterError:
                 new_document = None
+        document_fields = None
+        if not creating:
+            try:
+                view = edit_view(row["proposed_content"])
+                document_fields = NewDocumentView(metadata=view.metadata, body=view.body)
+            except FrontmatterError:
+                document_fields = None
         uncertain = bool(row["uncertain"])
         submittable = status in (S.ready_for_review, S.submission_failed) or self._submitting_is_stale(row)
         importance = frontmatter_importance(row["proposed_content"])
@@ -984,6 +1003,7 @@ class ProposalService:
             can_delete=status == S.draft
             or (status == S.conflict and not (row["submit_attempts"] or 0) and not row["mr_iid"]),
             new_document=new_document,
+            document_fields=document_fields,
             merged_revision=None if legacy else row["merged_revision"],
             synced_at=_dt(row["synced_at"]),
             importance=importance,
@@ -1055,7 +1075,10 @@ class ProposalService:
                 {"current_revision": doc.revision, "base_revision": payload.base_revision},
             )
         # Committed in the line endings and with the BOM of the file it changes: the MR diff is the diff shown here.
-        proposed = match_line_format(doc.raw, payload.proposed_content)
+        if payload.fields is not None:
+            proposed = compose_edit(doc.raw, payload.fields, payload.body or "")
+        else:
+            proposed = match_line_format(doc.raw, payload.proposed_content or "")
         issues = (
             await off_loop(  # M13.1 R5 / PRE-03: the parse never holds the event loop; the insert stays below
                 validate_proposal,
@@ -1082,6 +1105,61 @@ class ProposalService:
             sum(1 for i in issues if i.severity == "error"),
         )
         return await self._detail(self._row(proposal_id), user)
+
+    async def edit_start(self, user: UserContext, document_id: str) -> DocumentEditStart:
+        """The unified editor's form of the reader's current revision (a hidden document is the 404 of a missing one)."""
+        doc = await self._document(document_id, user)
+        try:
+            view = edit_view(doc.raw)
+        except FrontmatterError as exc:
+            raise ApiError(422, exc.code, exc.message, {"field": "frontmatter"}) from exc
+        return DocumentEditStart(
+            document_id=doc.id, revision=doc.revision, path=doc.path, metadata=view.metadata, body=view.body
+        )
+
+    async def check_edit(
+        self, user: UserContext, request: DocumentEditCheckRequest
+    ) -> AuthoringCheckResponse:
+        """The unified editor's live check (docs/UNIFIED_DOCUMENT_EDITOR.md): the file the form would propose, its
+        validation against the base revision and the preview. Nothing is stored."""
+        doc = await self._document(request.document_id, user)
+        if request.proposal_id:
+            row = await self.readable_row(user, request.proposal_id)
+            if row["document_id"] != doc.id or (row["operation"] or "update") == "create":
+                raise ApiError(404, "proposal_not_found", "Предложение не найдено.")
+            start, base = (
+                row["proposed_content"],
+                doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
+            )
+        else:
+            if request.base_revision != doc.revision:
+                raise ApiError(
+                    409,
+                    "revision_conflict",
+                    "Документ изменился после начала редактирования. Обновите страницу и повторите правку.",
+                    {"current_revision": doc.revision, "base_revision": request.base_revision},
+                )
+            start, base = doc.raw, doc
+        content = compose_edit(start, request.fields, request.body)
+        issues = await off_loop(  # M13.1 R5 / PRE-03: the live check never holds the event loop
+            validate_proposal,
+            base,
+            content,
+            request.origin,
+            max_bytes=self._max_bytes,
+            knowledge_prefix=self._prefix,
+            structured_tables=self.structured_tables,
+        )
+        return AuthoringCheckResponse(
+            content=content,
+            path=base.path,
+            validation=issues,
+            preview_html=await self.authoring.preview_html(user, request.body),
+            id_available=True,
+            path_available=True,
+            error_count=sum(1 for i in issues if i.severity == "error"),
+            warning_count=sum(1 for i in issues if i.severity == "warning"),
+        )
 
     def _insert_update(
         self,
@@ -1344,12 +1422,19 @@ class ProposalService:
                 branch_name=self._publisher.branch_for(proposal_id, document_id),
             )
         else:
-            if payload.proposed_content is None:
+            if payload.fields is not None:
+                # The form applies to the STORED text of this version (expected_version): a change made in the raw
+                # editor to a key the form does not show stays.
+                proposed = compose_edit(row["proposed_content"], payload.fields, payload.body or "")
+            elif payload.proposed_content is not None:
+                proposed = match_line_format(row["base_content"], payload.proposed_content)
+            else:
                 raise ApiError(
-                    422, "validation_failed", "Для изменения документа нужно поле proposed_content."
+                    422,
+                    "validation_failed",
+                    "Для изменения документа нужно поле proposed_content или форма редактора (fields и body).",
                 )
             doc = await self._document(row["document_id"], user)
-            proposed = match_line_format(row["base_content"], payload.proposed_content)
             issues = (
                 await off_loop(  # M13.1 R5: off the event loop; the guarded save stays below, on the loop
                     validate_proposal,

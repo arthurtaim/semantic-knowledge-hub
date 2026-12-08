@@ -1,5 +1,6 @@
 import type { DocStatus, DocumentTreeEntry } from "../api/types";
 import { compactDate, reviewMark, sectionRank, type ReviewMark, type TreeIndex } from "./docTree";
+import { ACTUALITY_LABEL, ACTUALITY_PARAM, ACTUALITY_STATUSES, actualityOf } from "./actuality";
 import { hasReviewReason, REVIEW_REASON_FILTERS } from "./freshness";
 import { IMPORTANCE_VALUES, importanceLabel, importanceRank, UNDEFINED_IMPORTANCE, UNDEFINED_NAME } from "./importance";
 import { STATUS_ORDER } from "./labels";
@@ -20,6 +21,8 @@ import { readPreference, writePreference } from "./storage";
  *   system     Система — systems the document is about
  *   source     Источник — local, gitlab…
  *   importance Важность — `t1`…`t4` and `none` («Не определён»), a person's level (lib/importance.ts)
+ *   actuality  Состояние — the analyst's «Актуальность» (lib/actuality.ts): `unreviewed`, `current`,
+ *              `needs_clarification`, `outdated`
  *   tag        Тег — answered by the server (GET /api/documents?tag=), the tree has no tags
  *   q          the toolbar search — answered by the server, the table keeps the matching rows
  *   attention  `1`: only the documents that need attention (the tree's `attention`)
@@ -39,13 +42,25 @@ export const SYSTEM_PARAM = "system";
 export const SOURCE_PARAM = "source";
 export const IMPORTANCE_PARAM = "importance";
 export const REASON_PARAM = "reason";
+export { ACTUALITY_PARAM };
 export const TAG_PARAM = "tag";
 export const ATTENTION_PARAM = "attention";
 export const SORT_PARAM = "sort";
 export const GROUP_PARAM = "group";
 
 /** The filters with several values (comma-separated in the URL). */
-export const LIST_FILTERS = [TYPE_PARAM, STATUS_PARAM, FLAG_PARAM, REASON_PARAM, OWNER_PARAM, SYSTEM_PARAM, SOURCE_PARAM, TAG_PARAM, IMPORTANCE_PARAM] as const;
+export const LIST_FILTERS = [
+  TYPE_PARAM,
+  STATUS_PARAM,
+  FLAG_PARAM,
+  REASON_PARAM,
+  ACTUALITY_PARAM,
+  OWNER_PARAM,
+  SYSTEM_PARAM,
+  SOURCE_PARAM,
+  TAG_PARAM,
+  IMPORTANCE_PARAM,
+] as const;
 export type ListFilter = (typeof LIST_FILTERS)[number];
 
 /** Every key of the table: a link with one of them (and no view) opens «Таблица». */
@@ -123,6 +138,7 @@ export function matchesFilters(entry: DocumentTreeEntry, filters: TableFilters):
     return false;
   }
   if (filters.reason.length && !filters.reason.some((value) => hasReviewReason(entry.freshness, value))) return false;
+  if (filters.actuality.length && !filters.actuality.includes(actualityOf(entry))) return false;
   if (filters.owner.length && !filters.owner.some((owner) => (owner === UNASSIGNED_OWNER ? entry.owner_missing : entry.owner === owner))) {
     return false;
   }
@@ -466,6 +482,12 @@ export function reasonOptions(index: TreeIndex): FilterOption[] {
     label: filter.label,
     count: entries.filter((entry) => hasReviewReason(entry.freshness, filter.value)).length,
   }));
+}
+
+/** «Актуальность»: the analyst's four assessments with their number of documents in the reader's tree. */
+export function actualityOptions(index: TreeIndex): FilterOption[] {
+  const counts = counted(Object.values(index.tree.documents), (entry) => [actualityOf(entry)]);
+  return ACTUALITY_STATUSES.map((value) => ({ value, label: ACTUALITY_LABEL[value], count: counts.get(value) ?? 0 }));
 }
 
 export function importanceOptions(index: TreeIndex): FilterOption[] {

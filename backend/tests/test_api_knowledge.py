@@ -237,4 +237,6 @@ def test_session_reports_demo_mode(client: TestClient) -> None:
         "decision_history": True,
         "structured_tables": False,  # M12-G4, additive; STRUCTURED_TABLES_ENABLED is off by default
         "orchestration": False,  # M13, additive; M13_ORCHESTRATION_ENABLED is off by default
+        # voice dictation, additive; STT_ADAPTER=disabled by default (no microphone in the UI)
+        "speech_to_text": {"adapter": "disabled", "allow_cloud": False},
     }

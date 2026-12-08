@@ -126,7 +126,7 @@ test("@gitlab quality: «Проверить» → contradiction with two quotes,
   await broken.getByRole("button", { name: "Требует уточнения" }).click();
   await expect(broken.getByText("Требует уточнения", { exact: true }).first()).toBeVisible();
   await contradiction.screenshot({ path: `${SHOTS}/02-finding-decided.png`, animations: "disabled" });
-  await expect(section.getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/proposals/new?edit=${draftId}`);
+  await expect(section.getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/documents/${integration}/edit?draft=${draftId}`);
 
   // read-only: no draft, no MR, the document unchanged; a reload shows the reader's latest review with decisions
   expect(await mergeRequestCount(request)).toBe(mrsBefore);
@@ -143,7 +143,7 @@ test("@gitlab quality: «Проверить» → contradiction with two quotes,
   await tab.getByRole("button", { name: "Проверить" }).click();
   await expect(tab.getByText("Проверка по правилам", { exact: true })).toBeVisible();
   await expect(tab.locator(".quality-finding").filter({ hasText: "Возможное противоречие" })).toHaveCount(0);
-  await expect(tab.getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/proposals/new?document=${integration}`);
+  await expect(tab.getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/documents/${integration}/edit`);
   await tab.screenshot({ path: `${SHOTS}/03-document-quality.png`, animations: "disabled" });
 
   // another person's change of the integration is merged: the review is stale and takes no decisions

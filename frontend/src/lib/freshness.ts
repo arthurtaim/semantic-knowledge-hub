@@ -1,12 +1,12 @@
 import type { DocStatus, DocumentFreshness, FreshnessReason, FreshnessState } from "../api/types";
 
 /*
- * M12-G1 «Актуальность» (docs/DOCUMENT_FRESHNESS.md): Russian words for the server's evaluation. The client never
+ * M12-G1 «Плановая проверка» (docs/DOCUMENT_FRESHNESS.md; the analyst's «Актуальность» is lib/actuality.ts): Russian words for the server's evaluation. The client never
  * re-computes a deadline — it shows the server's `freshness` (one rule, one place: app/domain/freshness.py).
  */
 
 export const FRESHNESS_STATE_LABEL: Record<FreshnessState, string> = {
-  current: "Актуален",
+  current: "Проверка в срок",
   overdue_for_review: "Срок проверки истёк",
   never_reviewed: "Не проверялся",
   needs_classification: "Нет уровня важности",
@@ -81,7 +81,7 @@ export function utcToday(now: Date = new Date()): string {
 }
 
 /**
- * «Предложить подтверждение актуальности» exists for an approved document or one in review, and only when the server
+ * «Предложить подтверждение проверки» exists for an approved document or one in review, and only when the server
  * evaluates freshness (a draft is edited directly; a deprecated document is out of use).
  */
 export function canConfirmFreshness(doc: { status: DocStatus; freshness?: DocumentFreshness | null }): boolean {

@@ -546,6 +546,15 @@ class AuthoringService:
             warning_count=sum(1 for i in result.issues if i.severity == "warning"),
         )
 
+    async def preview_html(self, user: UserContext, body: str) -> str:
+        """The rendered preview of a Markdown body, WikiLinks resolved in the reader's snapshot (the editor's view)."""
+        return await off_loop(  # M13.1 R5 / PRE-03: the render never holds the event loop
+            render_html,
+            body,
+            self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user)),
+            structured_tables=self._knowledge.structured_tables,
+        )
+
     # --- AI-assisted authoring --------------------------------------------------------------------
     async def ai_draft(self, user: UserContext, req: AiDraftRequest) -> AiDraftResponse:
         template = self.template(req.template_id)

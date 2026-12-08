@@ -471,6 +471,7 @@ class WorkflowOrchestrator:
             mode=self.provider.mode,
             instructions_version=self._assistant.instructions_version,
             generation=generation,
+            actuality=self._knowledge.source_actuality,
         )
         response.proposal = self._proposal_ref(user, outputs)
         logger.info(

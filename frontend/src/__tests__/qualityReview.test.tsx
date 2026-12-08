@@ -156,7 +156,7 @@ describe("«Проверка качества» on a document", () => {
     expect(within(section).getByText(/Замечания ничего не меняют в документе/)).toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute(
       "href",
-      `/proposals/new?document=${DOC}`,
+      `/documents/${DOC}/edit`,
     );
   });
 
@@ -353,7 +353,7 @@ describe("«Проверка качества» on a change proposal", () => {
     expect(within(contradiction).getAllByRole("link", { name: "Открыть цитату" })).toHaveLength(1);
     expect(within(contradiction).getByText("цитата из текста предложения")).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByRole("link", { name: "Открыть «Влияние изменений»" })).toHaveAttribute("href", "#impact-title");
-    expect(within(section).getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/proposals/new?edit=${DRAFT}`);
+    expect(within(section).getByRole("link", { name: "Исправить в черновике" })).toHaveAttribute("href", `/documents/SEM-INT-ARIS-001/edit?draft=${DRAFT}`);
   });
 
   it("a proposal of a NEW document is fixed in the new-document editor", async () => {

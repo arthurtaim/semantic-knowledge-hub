@@ -39,3 +39,13 @@ def test_the_backend_is_resolved_per_request_so_the_ui_survives_backend_restarts
     assert re.search(r"\n    set \$skh_backend http://backend:8000;", text)
     passes = re.findall(r"proxy_pass ([^;]+);", text)
     assert passes and set(passes) == {"$skh_backend"}, passes
+
+
+def test_the_page_may_ask_for_its_own_microphone_and_nothing_else() -> None:
+    """The browser blocks the microphone (getUserMedia and the Web Speech API alike) when Permissions-Policy says
+    `microphone=()`. Dictation needs `microphone=(self)` — the page's own origin only (the browser still asks the
+    person); camera and geolocation stay off."""
+    policy = re.search(r'add_header Permissions-Policy "([^"]+)" always;', NGINX.read_text(encoding="utf-8"))
+    assert policy
+    features = dict(item.strip().split("=", 1) for item in policy.group(1).split(","))
+    assert features == {"camera": "()", "microphone": "(self)", "geolocation": "()"}

@@ -295,6 +295,16 @@ class Settings(BaseSettings):
     # Where the synthetic trackers keep their own state (one file per connection; never inside work.sqlite3).
     tracker_fake_state_dir: Path = Path("./workspace/tracker-fakes")
 
+    # --- voice dictation in the assistant composer (docs/SPEECH_TO_TEXT.md) ---------------------------------------
+    # Speech is recognised IN THE BROWSER; the backend never receives audio or a transcript. This only picks the
+    # browser adapter the composer uses: disabled (default, no microphone), web_speech (the Web Speech API, Chrome
+    # first), sber_browser (the corporate Chromium browser — for now the same Web Speech API, NOT VERIFIED there).
+    # Independent of AI_PROVIDER.
+    stt_adapter: Literal["disabled", "web_speech", "sber_browser"] = "disabled"
+    # The browser recognises on the device when it can. Its CLOUD service (audio leaves for the browser vendor) is
+    # used only when this is explicitly true.
+    stt_allow_cloud: bool = False
+
     @model_validator(mode="after")
     def _load_secret_files(self) -> Settings:
         """Read `*_FILE` secrets. A value and a file for the same secret are rejected as ambiguous."""
