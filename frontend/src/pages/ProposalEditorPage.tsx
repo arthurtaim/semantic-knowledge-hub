@@ -5,7 +5,7 @@ import type { DocumentDetail, ProposalDetail } from "../api/types";
 import { ChangeContentEditor } from "../components/ChangeContentEditor";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { StatusStamp } from "../components/StatusStamp";
-import { useBeforeUnloadGuard } from "../components/UnsavedChangesGuard";
+import { UnsavedChangesGuard, useBeforeUnloadGuard } from "../components/UnsavedChangesGuard";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { ExpandableTextarea } from "../components/ui/ExpandableTextarea";
 import { documentEditHref } from "../lib/authoring";
@@ -31,11 +31,11 @@ export function ProposalEditorPage() {
 }
 
 /** The way back from the raw editor to the form (the form re-reads the file, so nothing typed here is carried over). */
-function FormLink({ href }: { href: string }) {
+function FormLink({ href, onClick }: { href: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   return (
     <p className="muted">
       Это редактор исходного текста (YAML и Markdown).{" "}
-      <Link to={href} className="text-link">
+      <Link to={href} className="text-link" onClick={onClick}>
         Открыть в редакторе с формой
       </Link>
     </p>
@@ -168,6 +168,7 @@ function ProposalEditor({ doc, basis, basisProblem, previousDraft, onReload }: E
         </p>
         <FormLink href={documentEditHref(doc.id)} />
       </div>
+      <UnsavedChangesGuard when={changed && !pending} />
       <dl className="inline-meta">
         <div>
           <dt>Документ</dt>
@@ -357,7 +358,8 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
   const [reason, setReason] = useState(p.reason);
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
+  // Where «Уйти без сохранения» goes (the cancel link or the form), null while no leave is asked.
+  const [confirmLeave, setConfirmLeave] = useState<string | null>(null);
   const dirty = content !== p.proposed_content || reason.trim() !== p.reason;
   const back = `/proposals/${encodeURIComponent(p.id)}`;
 
@@ -377,11 +379,13 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
     }
   }
 
-  function onCancel(event: MouseEvent<HTMLAnchorElement>) {
+  const formHref = documentEditHref(p.document_id, p.id);
+  const askBeforeLeaving = (to: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!dirty) return;
     event.preventDefault();
-    setConfirmLeave(true);
-  }
+    setConfirmLeave(to);
+  };
+  const onCancel = askBeforeLeaving(back);
 
   return (
     <div className="editor">
@@ -398,7 +402,7 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
           Изменение документа «{p.document_title}». Сохранение обновит черновик предложения — сам документ не меняется до
           merge в GitLab.
         </p>
-        {p.document_fields ? <FormLink href={documentEditHref(p.document_id, p.id)} /> : null}
+        {p.document_fields ? <FormLink href={formHref} onClick={askBeforeLeaving(formHref)} /> : null}
       </div>
       <dl className="inline-meta">
         <div>
@@ -486,10 +490,10 @@ function ChangeDraftForm({ proposal: p, previousText, onReload }: ChangeDraftFor
               <strong>Есть несохранённые изменения.</strong> Если уйти сейчас, они будут потеряны.
             </p>
             <div className="button-row">
-              <button type="button" className="button button--danger" onClick={() => navigate(back)}>
+              <button type="button" className="button button--danger" onClick={() => navigate(confirmLeave)}>
                 Уйти без сохранения
               </button>
-              <button type="button" className="button button--ghost" onClick={() => setConfirmLeave(false)}>
+              <button type="button" className="button button--ghost" onClick={() => setConfirmLeave(null)}>
                 Остаться
               </button>
             </div>

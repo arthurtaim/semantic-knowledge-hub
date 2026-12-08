@@ -129,8 +129,15 @@ function errorTitle(error: ApiError): string | undefined {
   return AUTHORING_ERROR_TITLE[error.code] ?? PROPOSAL_ERROR_TITLE[error.code];
 }
 
+interface ChangeErrorHintProps {
+  error: ApiError;
+  rawHref: string | null;
+  /** A change not saved yet whose document moved on: reopen the current revision (the typed text stays visible). */
+  onOpenCurrent?: () => void;
+}
+
 /** What to do after an error of the unified editor for an existing document (nothing for other errors). */
-function ChangeErrorHint({ error, rawHref }: { error: ApiError; rawHref: string | null }) {
+function ChangeErrorHint({ error, rawHref, onOpenCurrent }: ChangeErrorHintProps) {
   if (rawHref && error.code.startsWith("frontmatter_")) {
     return (
       <p>
@@ -144,10 +151,17 @@ function ChangeErrorHint({ error, rawHref }: { error: ApiError; rawHref: string 
   }
   if (error.code === "revision_conflict") {
     return (
-      <p>
-        Пока вы редактировали, документ изменился. Ваш текст не потерян: откройте актуальную версию — прежний текст
-        останется на странице, перенесите нужные правки.
-      </p>
+      <>
+        <p>
+          Пока вы редактировали, документ изменился. Ваш текст не потерян: откройте актуальную версию — прежний текст
+          останется на странице, перенесите нужные правки.
+        </p>
+        {onOpenCurrent ? (
+          <button type="button" className="button button--secondary" onClick={onOpenCurrent}>
+            Открыть актуальную версию
+          </button>
+        ) : null}
+      </>
     );
   }
   return null;
@@ -272,9 +286,9 @@ export interface DocumentEditorProps {
   change?: ChangeTarget | null;
   /**
    * A change not saved yet whose document moved on (409 `revision_conflict`): the page reopens the current revision;
-   * the text the person typed is handed over so it stays visible for copying.
+   * what the person typed (the fields and the text) is handed over so it stays visible for copying.
    */
-  onStale?: (body: string) => void;
+  onStale?: (previous: EditorFields) => void;
 }
 
 /** The live check: of a new document, or of a change of an existing one. */
@@ -300,6 +314,9 @@ export function DocumentEditor({
   const navigate = useNavigate();
   const session = useSession();
   const [fields, setFields] = useState<EditorFields>(initial);
+  // An existing document: the form as read from the file a change applies to (the document, then the saved draft) —
+  // only the fields that differ from it are sent, so an untouched field is never rewritten.
+  const [formBase, setFormBase] = useState<EditorFields>(initial);
   // One idempotency key per form: a double click or a retried POST returns the draft already created.
   const [requestId] = useState(newRequestId);
   const [saved, setSaved] = useState<SavedDraft | null>(draft ? savedFrom(draft) : null);
@@ -363,7 +380,7 @@ export function DocumentEditor({
         document_id: change.documentId,
         base_revision: change.baseRevision,
         proposal_id: saved?.id ?? null,
-        fields: toEditFields(fields),
+        fields: toEditFields(fields, formBase),
         body: fields.body,
         origin: fields.origin,
       },
@@ -516,7 +533,7 @@ export function DocumentEditor({
     try {
       let detail: ProposalDetail;
       if (change) {
-        const form = { fields: toEditFields(fields), body: fields.body, reason: payload.reason, origin: payload.origin };
+        const form = { fields: toEditFields(fields, formBase), body: fields.body, reason: payload.reason, origin: payload.origin };
         detail = saved
           ? await api.saveDraft(saved.id, { expected_version: saved.version, ...form })
           : await api.createDraft({
@@ -534,6 +551,7 @@ export function DocumentEditor({
       setSaved(next);
       if (change) {
         setBaseline(sentSnapshot);
+        setFormBase(sentFields);
         setActionError(null);
         if (!saved) {
           onCreated?.(detail.id);
@@ -666,6 +684,7 @@ export function DocumentEditor({
           return;
         }
         setFields(next);
+        setFormBase(next);
         setSaved(savedFrom(latest));
         setBaseline(saveSnapshot(next));
         setActionError(null);
@@ -684,6 +703,7 @@ export function DocumentEditor({
       const next = formOf(latest);
       if (!next) return;
       setFields(next);
+      setFormBase(next);
       setSaved(savedFrom(latest));
       setBaseline(saveSnapshot(next));
     } catch (err) {
@@ -1249,7 +1269,8 @@ export function DocumentEditor({
           locked={locked !== null}
           body={fields.body}
           bodyRef={bodyRef}
-          hasTemplate={change ? change.template !== null : template !== null}
+          hasTemplate={change ? false : template !== null}
+          existing={change !== null}
           onApplied={reloadSaved}
         />
       )}
@@ -1271,7 +1292,13 @@ export function DocumentEditor({
         {checkError ? (
           <ErrorState error={checkError} title="Не удалось проверить документ" onRetry={onCheck} retryLabel="Проверить ещё раз" />
         ) : null}
-        {checkError ? <ChangeErrorHint error={checkError} rawHref={rawHref} /> : null}
+        {checkError ? (
+          <ChangeErrorHint
+            error={checkError}
+            rawHref={rawHref}
+            onOpenCurrent={change && !saved && onStale ? () => onStale(fields) : undefined}
+          />
+        ) : null}
         <div role="status" aria-live="polite" className="authoring__summary">
           {showSummary ? (
             missingAny ? (
@@ -1342,7 +1369,7 @@ export function DocumentEditor({
                 actionError.code === "draft_modified"
                   ? onReload
                   : actionError.code === "revision_conflict" && change && !saved && onStale
-                    ? () => onStale(fields.body)
+                    ? () => onStale(fields)
                     : undefined
               }
               retryLabel={actionError.code === "draft_modified" ? "Загрузить сохранённую версию" : "Открыть актуальную версию"}
@@ -1422,6 +1449,8 @@ interface DraftAiPanelProps {
   bodyRef: { current: HTMLTextAreaElement | null };
   /** False for a blank document: the completeness check needs a template, so it is offered once one is applied. */
   hasTemplate: boolean;
+  /** A change of an existing document: the completeness check (of a template applied to a NEW document) is not offered. */
+  existing?: boolean;
   onApplied: () => Promise<void>;
 }
 
@@ -1430,7 +1459,7 @@ interface DraftAiPanelProps {
  * explain the selection. Proposals refer to the saved version; an accepted proposal saves the draft on the
  * server (new version), after which the editor reloads it.
  */
-function DraftAiPanel({ draftId, dirty, locked, body, bodyRef, hasTemplate, onApplied }: DraftAiPanelProps) {
+function DraftAiPanel({ draftId, dirty, locked, body, bodyRef, hasTemplate, existing = false, onApplied }: DraftAiPanelProps) {
   const state = useAiProposal((p) => {
     if (p.result_draft_id && p.result_draft_id === draftId) void onApplied();
   });
@@ -1484,7 +1513,7 @@ function DraftAiPanel({ draftId, dirty, locked, body, bodyRef, hasTemplate, onAp
         <p className="muted">
           Предложения с основаниями из утверждённых документов. Принимайте пункты по отдельности: принятые сохраняются в
           черновик (не в базу знаний), отклонённые ничего не меняют.
-          {hasTemplate ? null : " Проверка полноты появится, когда к черновику применён шаблон."}
+          {hasTemplate || existing ? null : " Проверка полноты появится, когда к черновику применён шаблон."}
         </p>
       }
       controls={

@@ -5,7 +5,7 @@ import type { DocumentEditStart, NewDocumentView } from "../api/types";
 import { CHECK_DELAY_MS } from "../components/DocumentEditor";
 import { DocumentEditPage } from "../pages/DocumentEditPage";
 import { ProposalEditorPage } from "../pages/ProposalEditorPage";
-import { checkResponse, proposal } from "./fixtures";
+import { arisDetail, checkResponse, proposal } from "./fixtures";
 import { mockApi, renderRoutes, type MockRoute, type RecordedCall } from "./helpers";
 
 /*
@@ -88,9 +88,12 @@ describe("Unified editor: an existing document", () => {
     );
   });
 
-  it("the first save sends the form (fields + body, no YAML) and the URL then resumes the same draft", async () => {
+  it("the first save sends only what was changed (no YAML) and the URL then resumes the same draft", async () => {
     const recorded = mockApi(
-      editRoutes([{ method: "POST", path: "/api/drafts", body: changeDraft(undefined, { reason: "Уточнить название" }) }]),
+      editRoutes([
+        { method: "POST", path: "/api/drafts", body: changeDraft(undefined, { reason: "Уточнить название" }) },
+        { method: "PUT", path: `/api/drafts/${DRAFT}`, body: changeDraft(undefined, { edit_version: 2 }) },
+      ]),
     );
     renderRoutes(`/documents/${DOC}/edit`, ROUTES);
     const title = await screen.findByRole("textbox", { name: /^Название/ });
@@ -107,22 +110,51 @@ describe("Unified editor: an existing document", () => {
       reason: "Уточнить название",
       origin: "manual",
       body: BODY,
-      fields: {
-        title: "ARIS: вопросы",
-        owner: "team-semantic",
-        tags: ["aris", "integration"],
-        related_ids: ["SEM-ARCH-001"],
-        source_refs: [],
-        summary: "Вопросы к ARIS.",
-        importance: "t2",
-      },
     });
+    // only the edited field: an untouched one is never rewritten, however the form shows it
+    expect((create?.body as { fields: unknown }).fields).toEqual({ title: "ARIS: вопросы" });
     expect(create?.body).not.toHaveProperty("proposed_content");
     // the editor stays mounted: what the person typed is still there
     expect(screen.getByRole("textbox", { name: /^Название/ })).toHaveValue("ARIS: вопросы");
     // the live check is of the change (based on the revision), never of a new document
     await waitFor(() => expect(calls(recorded, "POST", "/api/drafts/check-edit").length).toBeGreaterThan(0), AFTER_CHECK);
     expect(calls(recorded, "POST", "/api/authoring/check")).toHaveLength(0);
+
+    // the saved draft is the new starting point: putting the old title back sends it, nothing else
+    await userEvent.clear(screen.getByRole("textbox", { name: /^Название/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: /^Название/ }), "ARIS integration — questions for discovery");
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(calls(recorded, "PUT", `/api/drafts/${DRAFT}`)).toHaveLength(1));
+    const [save] = calls(recorded, "PUT", `/api/drafts/${DRAFT}`);
+    expect((save?.body as { fields: unknown }).fields).toEqual({ title: "ARIS integration — questions for discovery" });
+  });
+
+  it("a value the form shows only approximately is never sent when it was not touched", async () => {
+    const odd = { ...META, source_refs: ["Confluence DEMO, раздел 3"], tags: ["a", "b", "a"], importance: "T2" };
+    const recorded = mockApi([
+      { path: `/api/documents/${DOC}/edit-view`, body: startView({ metadata: odd }) },
+      { method: "POST", path: "/api/drafts/check-edit", body: checkResponse() },
+      { method: "POST", path: "/api/drafts", body: changeDraft() },
+    ]);
+    renderRoutes(`/documents/${DOC}/edit`, ROUTES);
+    await userEvent.type(await screen.findByRole("textbox", { name: /Markdown/ }), "Дополнение.");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Причина изменения/ }), "Только текст");
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(calls(recorded, "POST", "/api/drafts")).toHaveLength(1));
+    const [create] = calls(recorded, "POST", "/api/drafts");
+    expect((create?.body as { fields: unknown }).fields).toEqual({});
+    expect((create?.body as { body: string }).body).toContain("Дополнение.");
+  });
+
+  it("a hand-typed ID in another case opens the document's own address before anything is typed", async () => {
+    mockApi([
+      { path: "/api/documents/sem-int-aris-001/edit-view", body: startView() },
+      { path: `/api/documents/${DOC}/edit-view`, body: startView() },
+      { method: "POST", path: "/api/drafts/check-edit", body: checkResponse() },
+    ]);
+    renderRoutes("/documents/sem-int-aris-001/edit", ROUTES);
+    await waitFor(() => expect(location()).toBe(`/documents/${DOC}/edit`));
+    expect(await screen.findByRole("textbox", { name: /^Название/ })).toHaveValue("ARIS integration — questions for discovery");
   });
 
   it("resumes a stored change draft and saves it with the form and the version it was read at", async () => {
@@ -142,11 +174,8 @@ describe("Unified editor: an existing document", () => {
 
     await waitFor(() => expect(calls(recorded, "PUT", `/api/drafts/${DRAFT}`)).toHaveLength(1));
     const [save] = calls(recorded, "PUT", `/api/drafts/${DRAFT}`);
-    expect(save?.body).toMatchObject({
-      expected_version: 3,
-      fields: { title: "ARIS: черновик", summary: "Вопросы к ARIS. Дополнено." },
-      body: BODY,
-    });
+    expect(save?.body).toMatchObject({ expected_version: 3, body: BODY });
+    expect((save?.body as { fields: unknown }).fields).toEqual({ summary: "Вопросы к ARIS. Дополнено." });
     expect(save?.body).not.toHaveProperty("proposed_content");
     expect(calls(recorded, "GET", `/api/documents/${DOC}/edit-view`)).toHaveLength(0);
     expect(screen.getByRole("link", { name: "Открыть исходный текст (YAML и Markdown)" })).toHaveAttribute(
@@ -161,6 +190,7 @@ describe("Unified editor: an existing document", () => {
     renderRoutes(`/documents/${DOC}/edit`, ROUTES);
     const body = await screen.findByRole("textbox", { name: /Markdown/ });
     await userEvent.type(body, "Моя правка.");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Теги/ }), ", clients");
     await userEvent.type(screen.getByRole("textbox", { name: /^Причина изменения/ }), "Дополнить");
     await userEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
 
@@ -171,7 +201,23 @@ describe("Unified editor: an existing document", () => {
     const box = notice.closest(".notice") as HTMLElement;
     await userEvent.click(within(box).getByText("Показать прежний текст"));
     expect(within(box).getByText(/Моя правка\./)).toBeInTheDocument();
+    // the fields typed before are shown too, not only the text
+    expect(within(box).getByText("aris, integration, clients")).toBeInTheDocument();
+    expect(within(box).getByText("Дополнить")).toBeInTheDocument();
     expect(location()).toBe(`/documents/${DOC}/edit`);
+  });
+
+  it("a revision conflict found by the live check offers the current version", async () => {
+    const conflict = { code: "revision_conflict", message: "Документ изменился после начала редактирования.", request_id: "t" };
+    const recorded = mockApi([
+      { path: `/api/documents/${DOC}/edit-view`, body: startView() },
+      { method: "POST", path: "/api/drafts/check-edit", status: 409, body: conflict },
+    ]);
+    renderRoutes(`/documents/${DOC}/edit`, ROUTES);
+    await userEvent.type(await screen.findByRole("textbox", { name: /Markdown/ }), "Правка.");
+    const check = screen.getByRole("region", { name: "Проверка" });
+    await userEvent.click(await within(check).findByRole("button", { name: "Открыть актуальную версию" }, AFTER_CHECK));
+    await waitFor(() => expect(calls(recorded, "GET", `/api/documents/${DOC}/edit-view`)).toHaveLength(2));
   });
 
   it("a file whose metadata the form cannot read offers the raw editor", async () => {
@@ -226,5 +272,24 @@ describe("Unified editor: stored drafts and the old links", () => {
       `/documents/${DOC}/edit?draft=${DRAFT}`,
     );
     expect(location()).toBe(`/proposals/new?edit=${DRAFT}&raw=1`);
+  });
+
+  it("the way back to the form asks before raw edits are lost", async () => {
+    mockApi([{ path: `/api/drafts/${DRAFT}`, body: changeDraft() }]);
+    renderRoutes(`/proposals/new?edit=${DRAFT}&raw=1`, ROUTES);
+    await userEvent.type(await screen.findByRole("textbox", { name: /Текст документа/ }), "x");
+    await userEvent.click(screen.getByRole("link", { name: "Открыть в редакторе с формой" }));
+    expect(location()).toBe(`/proposals/new?edit=${DRAFT}&raw=1`);
+    await userEvent.click(screen.getByRole("button", { name: "Уйти без сохранения" }));
+    await waitFor(() => expect(location()).toBe(`/documents/${DOC}/edit?draft=${DRAFT}`));
+  });
+
+  it("a new raw change asks before its text is lost", async () => {
+    mockApi([{ path: `/api/documents/${DOC}`, body: arisDetail }]);
+    renderRoutes(`/proposals/new?document=${DOC}&raw=1`, ROUTES);
+    await userEvent.type(await screen.findByRole("textbox", { name: /Текст документа/ }), "x");
+    await userEvent.click(screen.getByRole("link", { name: "Открыть в редакторе с формой" }));
+    expect(await screen.findByRole("alertdialog", { name: "Есть несохранённые изменения" })).toBeInTheDocument();
+    expect(location()).toBe(`/proposals/new?document=${DOC}&raw=1`);
   });
 });

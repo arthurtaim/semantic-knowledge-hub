@@ -1345,14 +1345,18 @@ export type DraftCreate = {
  * The unified editor's fields of an EXISTING document (docs/UNIFIED_DOCUMENT_EDITOR.md). The server rewrites only the
  * keys that changed; the ID, type, status, path, template, relations, entities and unknown keys stay as they are.
  */
+/**
+ * The unified editor's fields the person CHANGED: a key that is not sent is not touched (the form shows some YAML values
+ * only approximately); `summary` / `importance` null remove the key.
+ */
 export interface DocumentEditFields {
-  title: string;
-  owner: string;
-  tags: string[];
-  related_ids: string[];
-  source_refs: string[];
-  summary: string | null;
-  importance: DocumentImportance | null;
+  title?: string;
+  owner?: string;
+  tags?: string[];
+  related_ids?: string[];
+  source_refs?: string[];
+  summary?: string | null;
+  importance?: DocumentImportance | null;
 }
 
 /** GET /api/documents/{id}/edit-view: the form of the reader's current revision. */

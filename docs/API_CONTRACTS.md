@@ -1351,9 +1351,13 @@ fields to the file, each on its own lines (`set_frontmatter_value`), and replace
 Everything else (`id`, `type`, `status`, `template`, `relations`, `entities`, provenance, unknown keys, YAML comments,
 CRLF, BOM) stays byte for byte. Old clients that send `proposed_content` are unchanged.
 
-`DocumentEditFields` = `{title (1–300), owner, tags[], related_ids[], source_refs[], summary | null, importance | null}`;
-unknown keys → `422`. An empty owner of a document that had one is written as `unassigned`; a cleared `summary` /
-`importance` removes the key; an empty list for a key the file does not have adds nothing.
+`DocumentEditFields` = the fields the person CHANGED, any subset of `{title (1–300), owner, tags[], related_ids[],
+source_refs[], summary | null, importance | null}`: a key that is not sent is not touched (the form shows some YAML values
+only approximately, so the client sends only fields that differ from the form of the file the change applies to — the
+document, then the saved draft). `title`, `owner` and the lists cannot be null; unknown keys → `422`. An empty owner of
+a document that had one is written as `unassigned`; `summary` / `importance` null removes the key; an empty list for a
+key the file does not have adds nothing. Accepted AI items of an update draft use the same line-level edit
+(`compose_update`); only a layout that cannot be edited line by line falls back to re-serialising the front matter.
 
 | Route | Action | Request | Response | Errors |
 |---|---|---|---|---|

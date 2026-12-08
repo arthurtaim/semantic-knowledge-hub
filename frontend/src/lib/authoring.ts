@@ -294,8 +294,7 @@ export function fieldsFromView(view: NewDocumentView, documentId: string, path: 
   };
 }
 
-/** The unified editor's fields sent for an existing document (the server rewrites only what changed). */
-export function toEditFields(fields: EditorFields): DocumentEditFields {
+function editValues(fields: EditorFields): Required<DocumentEditFields> {
   return {
     title: fields.title.trim(),
     owner: fields.owner.trim(),
@@ -305,5 +304,21 @@ export function toEditFields(fields: EditorFields): DocumentEditFields {
     summary: fields.summary.trim() || null,
     importance: fields.importance,
   };
+}
+
+/**
+ * The unified editor's fields to send for an existing document: ONLY those that differ from `base` — the form as it
+ * was read from the file the server applies the change to (the document, or the saved draft). The form shows some YAML
+ * values only approximately (a comma inside a source, duplicate tags, an invalid level), so an untouched field is never
+ * sent and never rewritten (docs/UNIFIED_DOCUMENT_EDITOR.md).
+ */
+export function toEditFields(fields: EditorFields, base: EditorFields): DocumentEditFields {
+  const now = editValues(fields);
+  const was = editValues(base);
+  const changed: DocumentEditFields = {};
+  for (const key of Object.keys(now) as (keyof DocumentEditFields)[]) {
+    if (JSON.stringify(now[key]) !== JSON.stringify(was[key])) Object.assign(changed, { [key]: now[key] });
+  }
+  return changed;
 }
 

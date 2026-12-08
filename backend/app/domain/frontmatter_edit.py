@@ -36,7 +36,7 @@ class FrontmatterLayoutError(FrontmatterError):
 
 def _key_lines(yaml_text: str, lines: list[str]) -> dict[str, tuple[int, int]]:
     """`key -> (first line, end line)` (end exclusive) of every top-level key that starts a line, as the YAML parser
-    reads it: the range ends with the value's last line; blank lines and column-0 comments after it are not part of it.
+    reads it: the range ends with the value's last line; blank lines and comment lines after it are not part of it.
     Empty for a front matter that is not a block mapping (a flow mapping `{…}`, for one)."""
     root = yaml.compose(yaml_text, Loader=yaml.SafeLoader)
     if not isinstance(root, MappingNode) or root.flow_style:
@@ -48,7 +48,14 @@ def _key_lines(yaml_text: str, lines: list[str]) -> dict[str, tuple[int, int]]:
         start = key_node.start_mark.line
         end_mark = value_node.end_mark
         end = max(start + 1, end_mark.line + (1 if end_mark.column > 0 else 0))
-        while end - 1 > start and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+        # A comment line after the value is not part of it, indented too — except inside a block scalar (`|`, `>`),
+        # where a line starting with `#` is text.
+        block_scalar = isinstance(value_node, ScalarNode) and value_node.style in ("|", ">")
+        while end - 1 > start and (
+            not lines[end - 1].strip()
+            or lines[end - 1].startswith("#")
+            or (not block_scalar and lines[end - 1].lstrip().startswith("#"))
+        ):
             end -= 1
         spans.setdefault(str(key_node.value), (start, end))
     return spans

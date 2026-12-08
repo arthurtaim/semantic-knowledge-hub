@@ -4,7 +4,8 @@ import { api } from "../api/client";
 import { DocumentEditor } from "../components/DocumentEditor";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
 import { PageToolbar } from "../components/shell/PageToolbar";
-import { changeTargetOf, documentEditHref, fieldsFromView, rawEditorHref } from "../lib/authoring";
+import { changeTargetOf, documentEditHref, fieldsFromView, rawEditorHref, type EditorFields } from "../lib/authoring";
+import { importanceLabel } from "../lib/importance";
 import { AUTHORING_ERROR_TITLE, PROPOSAL_STATUS_LABEL } from "../lib/labels";
 import { useAsync } from "../lib/useAsync";
 
@@ -22,13 +23,14 @@ export function DocumentEditPage() {
   const [adopted, setAdopted] = useState<string | null>(null);
   const [flowKey, setFlowKey] = useState(0);
   const [previousDraftId, setPreviousDraftId] = useState(draftId);
-  // After a revision conflict the editor reopens on the current revision; the text typed before stays visible.
-  const [staleBody, setStaleBody] = useState<string | null>(null);
+  // After a revision conflict the editor reopens on the current revision; what was typed before stays visible.
+  const [stale, setStale] = useState<EditorFields | null>(null);
   if (draftId !== previousDraftId) {
     setPreviousDraftId(draftId);
     if (!draftId) {
       setFlowKey((key) => key + 1);
       setAdopted(null);
+      setStale(null);
     }
   }
 
@@ -40,10 +42,10 @@ export function DocumentEditPage() {
         <StartChange
           key={`${id}-${flowKey}`}
           documentId={id}
-          staleBody={staleBody}
+          stale={stale}
           onCreated={setAdopted}
-          onStale={(body) => {
-            setStaleBody(body);
+          onStale={(previous) => {
+            setStale(previous);
             setFlowKey((key) => key + 1);
           }}
         />
@@ -75,13 +77,61 @@ function EditHead({ documentId, title }: { documentId: string; title: string }) 
 
 interface StartChangeProps {
   documentId: string;
-  staleBody: string | null;
+  stale: EditorFields | null;
   onCreated: (id: string) => void;
-  onStale: (body: string) => void;
+  onStale: (previous: EditorFields) => void;
+}
+
+const STALE_FIELDS: { key: keyof EditorFields; label: string }[] = [
+  { key: "title", label: "Название" },
+  { key: "owner", label: "Владелец" },
+  { key: "tags", label: "Теги" },
+  { key: "relatedIds", label: "Связанные документы" },
+  { key: "sourceRefs", label: "Источники" },
+  { key: "summary", label: "Описание" },
+  { key: "importance", label: "Уровень важности" },
+  { key: "reason", label: "Причина изменения" },
+];
+
+function staleValue(fields: EditorFields, key: keyof EditorFields): string {
+  if (key === "importance") return importanceLabel(fields.importance);
+  return String(fields[key] ?? "");
+}
+
+/** What the person typed before a revision conflict: the fields that differ from the current revision, and the text. */
+function StaleNotice({ previous, current }: { previous: EditorFields; current: EditorFields }) {
+  const fields = STALE_FIELDS.filter(({ key }) => staleValue(previous, key) !== staleValue(current, key));
+  if (fields.length === 0 && previous.body === current.body) return null;
+  return (
+    <Notice tone="warning">
+      <p>
+        Документ изменился, пока вы его редактировали. Редактор открыт с актуальной версией — перенесите нужные правки из
+        прежнего варианта.
+      </p>
+      {fields.length > 0 ? (
+        <dl className="inline-meta">
+          {fields.map(({ key, label }) => (
+            <div key={key}>
+              <dt>{label}</dt>
+              <dd>{staleValue(previous, key)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {previous.body !== current.body ? (
+        <details>
+          <summary>Показать прежний текст</summary>
+          <pre className="raw-source">
+            <code>{previous.body}</code>
+          </pre>
+        </details>
+      ) : null}
+    </Notice>
+  );
 }
 
 /** A new change of the reader's current revision of the document. */
-function StartChange({ documentId, staleBody, onCreated, onStale }: StartChangeProps) {
+function StartChange({ documentId, stale, onCreated, onStale }: StartChangeProps) {
   const { data, error, loading, reload } = useAsync(() => api.documentEditView(documentId), `edit-view-${documentId}`);
 
   if (loading && !data) return <Loading label="Загрузка документа…" />;
@@ -107,25 +157,11 @@ function StartChange({ documentId, staleBody, onCreated, onStale }: StartChangeP
     );
   }
   if (!data) return null;
+  // A hand-typed ID in another case: the document's own address first, so the first save does not remount the editor.
+  if (data.document_id !== documentId) return <Navigate to={documentEditHref(data.document_id)} replace />;
   const change = changeTargetOf(data, data.document_id, data.revision, data.path);
   const initial = fieldsFromView(data, data.document_id, data.path);
-  let notice: ReactNode = null;
-  if (staleBody !== null && staleBody !== data.body) {
-    notice = (
-      <Notice tone="warning">
-        <p>
-          Документ изменился, пока вы его редактировали. Редактор открыт с актуальной версией — перенесите нужные правки из
-          прежнего текста.
-        </p>
-        <details>
-          <summary>Показать прежний текст</summary>
-          <pre className="raw-source">
-            <code>{staleBody}</code>
-          </pre>
-        </details>
-      </Notice>
-    );
-  }
+  const notice: ReactNode = stale ? <StaleNotice previous={stale} current={initial} /> : null;
   return (
     <>
       <EditHead documentId={data.document_id} title={initial.title} />

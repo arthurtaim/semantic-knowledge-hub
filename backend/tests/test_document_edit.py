@@ -133,6 +133,65 @@ def test_a_layout_that_cannot_be_edited_line_by_line_is_refused() -> None:
         apply_document_edit(flow, DocumentEditFields(title="Другое", owner="x"), "Текст.\n")
 
 
+# Values the form can show only lossily (a comma inside a source, duplicates, a YAML 1.1 boolean, an invalid level, a
+# list owner, a null list, a block-style summary, untrimmed text): untouched, they must reach the diff never (review B-1).
+ODD = """---
+id: SEM-EDIT-002
+title: Витрина рисков
+type: architecture
+status: approved
+owner: [team-a, team-b]
+synthetic: true
+tags: [yes, retail, retail]
+related_ids:
+source_refs: ["Confluence DEMO, раздел 3"]
+summary: >
+  Сводка в несколько
+  строк.
+importance: T2
+x_note: ' как есть '
+---
+
+# Витрина рисков
+
+Текст.
+"""
+
+
+def test_only_the_fields_the_person_sent_are_written() -> None:
+    body = edit_view(ODD).body
+    # nothing sent: the same bytes, whatever the form would have shown
+    assert apply_document_edit(ODD, DocumentEditFields(), body) == ODD
+    # only the title sent: only the title line changes
+    after = apply_document_edit(ODD, DocumentEditFields(title="Витрина рисков v2"), body)
+    assert _changed_lines(ODD, after) == (["title: Витрина рисков"], ["title: Витрина рисков v2"])
+    # a body-only edit leaves the whole front matter as written
+    edited = apply_document_edit(ODD, DocumentEditFields(), body.replace("Текст.", "Новый текст."))
+    assert edited.split("\n---\n", 1)[0] == ODD.split("\n---\n", 1)[0]
+
+
+def test_a_sent_null_for_a_required_field_is_refused() -> None:
+    from pydantic import ValidationError
+
+    for key in ("title", "owner", "tags", "related_ids", "source_refs"):
+        with pytest.raises(ValidationError):
+            DocumentEditFields.model_validate({key: None})
+    # null summary / importance: «remove the key»
+    assert DocumentEditFields.model_validate({"summary": None, "importance": None}).model_fields_set == {
+        "summary",
+        "importance",
+    }
+
+
+def test_an_indented_comment_after_a_changed_key_is_kept() -> None:
+    raw = RAW.replace("tags: [semantic-layer, demo]\n", "tags:\n  - semantic-layer\n  # the team's note\n")
+    after = apply_document_edit(
+        raw, DocumentEditFields(tags=["semantic-layer", "clients"]), edit_view(raw).body
+    )
+    assert "  # the team's note" in after
+    assert "- clients" in after
+
+
 # --- the API -------------------------------------------------------------------------------------------------------
 
 
@@ -204,6 +263,26 @@ def test_a_change_draft_from_the_form_changes_only_what_was_edited(client: TestC
     ]
     assert draft["document_fields"]["metadata"]["title"] == "Витрина клиентов v2"
     assert draft["document_fields"]["body"] == view["body"]
+
+
+def test_a_body_only_edit_through_the_api_leaves_the_front_matter(client: TestClient) -> None:
+    view = _view(client)
+    created = client.post(
+        "/api/drafts",
+        json={
+            "document_id": DOC_ID,
+            "base_revision": view["revision"],
+            "reason": "Только текст",
+            "fields": {},
+            "body": view["body"].replace("Текст раздела", "Новый текст раздела"),
+        },
+    )
+    assert created.status_code == 201, created.text
+    changed = [line["text"] for line in created.json()["diff"]["lines"] if line["kind"] in ("add", "remove")]
+    assert changed == [
+        "Текст раздела со ссылкой [[SEM-ARCH-001]].",
+        "Новый текст раздела со ссылкой [[SEM-ARCH-001]].",
+    ]
 
 
 def test_saving_the_form_keeps_a_change_made_in_the_raw_editor(client: TestClient) -> None:

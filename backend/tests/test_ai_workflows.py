@@ -151,6 +151,30 @@ def test_related_documents_become_wikilinks_in_an_update_draft(kb_client: TestCl
     )
     assert links[0]["proposed"] in draft["proposed_content"]
     assert kb_client.get("/api/documents/DEMO-INT-014").json()["raw"] == before  # the source is untouched
+    # a body-only item leaves the front matter as written — never a re-serialised YAML (unified editor review B-2)
+    assert draft["proposed_content"].split("\n---\n", 1)[0] == before.split("\n---\n", 1)[0]
+
+
+def test_accepted_items_change_an_existing_document_line_by_line() -> None:
+    from app.domain.schema import split_frontmatter
+    from app.services.ai_workflows import compose_update
+
+    raw = (
+        "---\nid: SEM-EDIT-001\ntitle: Витрина\ntype: architecture\nstatus: approved\n# a person's comment\n"
+        'tags: [demo]\nentities:\n  - key: DATASET-CLIENTS\n    kind: dataset\n    name: "Клиенты"\n'
+        'reviewed_at: 2026-11-20\nx_team_custom: {keep: "as is"}\n---\n\n# Витрина\n\n## Раздел\nТекст.\n'
+    )
+    after = compose_update(raw, {"tags": ["demo", "clients"]}, "# Витрина\n\n## Раздел\nНовый текст.\n")
+    for kept in (
+        "# a person's comment",
+        "  - key: DATASET-CLIENTS",
+        "reviewed_at: 2026-11-20",
+        'x_team_custom: {keep: "as is"}',
+    ):
+        assert kept in after
+    assert "Новый текст." in after and "- clients" in after
+    # nothing changed: the same bytes
+    assert compose_update(raw, {}, split_frontmatter(raw)[1]) == raw
 
 
 def test_relation_explanation_separates_business_edges_from_mentions(kb_client: TestClient) -> None:
