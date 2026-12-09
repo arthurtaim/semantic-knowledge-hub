@@ -25,7 +25,7 @@ deployment or agent rules; preparing a PR or a release; a question «where is X 
 
 ## Constraints
 Never rewrite `reports/**` or audit material, never move or rename files without need (links break), never invent
-requirements (M14 / v2.0 are not in the repository), never put hosts, credentials or personal data in docs. Importance
+requirements (M14 ones are `docs/M14_REQUIREMENTS.md` + the unmodified package `docs/m14/`), never put hosts, credentials or personal data in docs. Importance
 T1–T4, approvals, plan-check confirmations and «Актуальность» are people's decisions — documents describe them, agents
 do not make them.
 

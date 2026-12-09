@@ -49,8 +49,10 @@ reviewed_commit: eb04832
 ([DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md), [M12_DOCUMENT_GOVERNANCE.md §6](M12_DOCUMENT_GOVERNANCE.md#6-риски-и-ограничения));
 до промышленного использования — [PRODUCTION_BLOCKERS.md](PRODUCTION_BLOCKERS.md).
 
-**Не начато:** M14 (Semantic Memory, семантические паспорта). Требований M14 / v2.0 в репозитории нет — до их
-появления агент их не додумывает. Исследование тегов как задел для M14 —
+**Следующий этап — M14** (Graph Intelligence, Evidence-grounded Assistant & Semantic Memory): требования
+редакции 2.0 — [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)); идёт
+M14.0 — исследование и baseline, реализации нет. Решения владельца по тегам —
+[M14_REQUIREMENTS.md §3.1](M14_REQUIREMENTS.md#31-теги-и-алиасы-2026-12-09-по-итогам-tag_studymd), исследование —
 [reports/docs-governance/TAG_STUDY.md](../reports/docs-governance/TAG_STUDY.md).
 
 Прежняя сводка выпуска M8–M10 (30.11) — [DEMO_RELEASE_STATUS.md](DEMO_RELEASE_STATUS.md), историческая.
@@ -99,6 +101,7 @@ reviewed_commit: eb04832
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Формат файла шаблона и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
 | [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Граф документов: типизированные связи и их источники (не путать с графом сущностей M9) |
+| [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) | Требования M14 (редакция 2.0, не реализовано): осмысленное использование графа агентом, ответы с проверяемыми доказательствами, эксперимент Semantic Memory; полный пакет — [m14/](m14/00_START_HERE.md) |
 | [MOCK_KNOWLEDGE_BASE.md](MOCK_KNOWLEDGE_BASE.md) | Синтетическая база знаний для демо и тестов |
 
 **Ассистент**

@@ -80,6 +80,13 @@ Create understandable UI and documentation for engineers and analysts, not just 
 - **Two rule sets, kept apart.** These files and `.claude/` govern SKH development. Rules for analysts' subject
   documents are the document schema and templates (`docs/DOCUMENT_SCHEMA.md`, `docs/TEMPLATE_HUB.md`) and the
   GigaCode doc skills, which live in a separate repository and change through a separate MR.
-- **Not started: M14** (Semantic Memory, semantic passports) — its requirements are not in the repository; do not
-  invent or implement them. Tags stay free text: no mass tag changes, mandatory AI classification or search-relevance
-  changes without an owner decision (`reports/docs-governance/TAG_STUDY.md`).
+- **M14 requirements** (edition 2.0: graph-aware retrieval, evidence-grounded answers, Semantic Memory experiment)
+  are `docs/M14_REQUIREMENTS.md` plus the owner's unmodified package `docs/m14/` (read `00` and `01` whole, then the
+  annexes you need; never edit them). M14 extends M9/M10 and M13.1 — no new graph store, no second RAG, no automatic
+  acceptance of M10 hypotheses or writes; the graph stays a derived projection of the reader's snapshot. Stage order
+  and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`; M14.E (Semantic Memory) only after the core M14 baseline is
+  frozen and stays off by default. Merge and deploy of M14 code only with the owner's separate permission.
+- **Tags** stay free text: no mass tag changes, mandatory AI classification or search-relevance changes without an
+  owner decision. Tags are evidence neither of domain membership nor of graph relations; the subject vocabulary
+  belongs to the knowledge-base team; concept identity does not depend on language; aliases are researched only in
+  M14.E (`docs/M14_REQUIREMENTS.md` §3.1, `reports/docs-governance/TAG_STUDY.md`).
