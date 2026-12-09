@@ -59,6 +59,9 @@ test.beforeEach(async ({ page }) => {
         setTimeout(() => this.onend?.(), 0);
       }
     }
+    // Chrome 139+ exposes `processLocally` as an IDL attribute on the PROTOTYPE, and the adapter looks for it there
+    // (src/lib/webSpeech.ts canRecogniseLocally, 74fab7f); a class field alone lives on the instance only.
+    Object.defineProperty(FakeRecognition.prototype, "processLocally", { configurable: true, writable: true, value: false });
     Object.defineProperty(window, "SpeechRecognition", { configurable: true, writable: true, value: FakeRecognition });
   }, PHRASE);
 });
