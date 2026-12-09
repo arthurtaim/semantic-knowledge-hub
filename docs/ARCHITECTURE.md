@@ -2,7 +2,7 @@
 id: SKH-ARCHITECTURE
 type: architecture
 status: current
-milestones: [M0, M4, M5, M8, M9, M10, M11, M12, M13, M13.1]
+milestones: [M0, M4, M5, M8, M9, M10, M11, M12, M13, M13.1, M14]
 components: [knowledge, search, assistant, graph, governance, authoring, integrations, ai-providers, tracker-sync, speech, security]
 tags: [topology, adapters]
 reviewed_at: 2026-12-09

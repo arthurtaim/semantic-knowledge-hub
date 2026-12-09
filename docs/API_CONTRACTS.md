@@ -2,7 +2,7 @@
 id: SKH-API
 type: contract
 status: current
-milestones: [M0, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M13.1]
+milestones: [M0, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M13.1, M14]
 components: [knowledge, search, assistant, graph, authoring, governance, work, tracker-sync, onboarding, integrations, speech]
 tags: [http-api, versioned-contract]
 ---
@@ -13,9 +13,9 @@ These are the implemented HTTP contracts; the sections are cumulative (§1–§6
 «Implemented contract» section adds to or refines what came before). A coding agent may refine field details but must
 document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.23** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
+**Current implemented contract: v0.24** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
 history, M6–M10, M11 optional modules and tracker sync), importance v0.15, M12-G1…G5 v0.16–v0.20, voice dictation
-v0.21, document actuality v0.22, unified editor v0.23; M13 workflow skills are additive notes in v0.4 («M13 workflow
+v0.21, document actuality v0.22, unified editor v0.23, M14 graph intelligence and evidence v0.24; M13 workflow skills are additive notes in v0.4 («M13 workflow
 skills»). Earlier sections remain valid unless a later section says otherwise. The served schema is
 `GET /api/openapi.json`; its `info.version` is the backend package version (`backend/app/__init__.py`), not the
 contract number — the contract number is kept only in this document.

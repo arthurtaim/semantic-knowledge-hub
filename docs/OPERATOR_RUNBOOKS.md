@@ -1,7 +1,7 @@
 ---
 type: runbook
 status: current
-milestones: [M5.6.2, M11]
+milestones: [M5.6.2, M11, M14]
 components: [knowledge, deploy, tracker-sync]
 tags: [operator, index-rollback]
 ---

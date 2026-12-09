@@ -1,7 +1,7 @@
 ---
 type: guide
 status: current
-milestones: [M6, M7, M8, M9, M10, M12, M13, M13.1]
+milestones: [M6, M7, M8, M9, M10, M12, M13, M13.1, M14]
 components: [ui, knowledge, assistant, governance, work, onboarding, graph, speech]
 tags: [user-guide, demo-script]
 reviewed_at: 2026-12-09
