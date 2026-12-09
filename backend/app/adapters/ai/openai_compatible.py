@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import SecretStr
 
+from app.adapters.ai import metering
 from app.adapters.ai.base import (
     AIMode,
     AIProviderError,
@@ -481,6 +482,7 @@ class OpenAICompatibleAIProvider:
             )
 
     async def _post_chat(self, messages: list[dict[str, str]]) -> str:
+        metering.record_attempt()
         self._ensure_configured()
         payload: dict[str, Any] = {"model": self._model, "temperature": 0, "messages": messages}
         try:
@@ -488,6 +490,7 @@ class OpenAICompatibleAIProvider:
                 self._client() as client,
                 client.stream("POST", "/chat/completions", json=payload) as resp,
             ):
+                metering.record_physical()
                 if resp.status_code in (401, 403):
                     raise AIProviderError("ai_auth_failed", "AI-сервис отклонил авторизацию.")
                 if resp.status_code == 429:

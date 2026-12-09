@@ -1079,13 +1079,7 @@ def test_gap_d9_a_readers_backlinks_never_depend_on_which_reader_filled_the_cach
         tools.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M14 baseline gap AUD-03 (T42, E21; 01 G5): the eval counter counts answer() and the nested "
-    "stream_answer() of one worker run twice",
-)
-def test_gap_aud03_the_eval_counts_one_worker_run_once() -> None:
+def test_gap_aud03_the_eval_counts_one_worker_run_once() -> None:  # closed in M14 (metering.py)
     """T42, E21; 03 AUD-03 (open, P3; «123 по счётчику против 82 запусков worker»); 01 G5 («Исправить счётчик … прежде
     чем использовать его как evidence»); R3 §1.4. `assistant_eval._ModelCalls` wraps every public coroutine of the
     provider; `ClaudeCodeCLIProvider.answer()` iterates `self.stream_answer()` — the wrapped one.

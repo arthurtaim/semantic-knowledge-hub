@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.adapters.ai import metering
 from app.adapters.ai.base import (
     AIMode,
     AIProviderError,
@@ -259,15 +260,18 @@ class ClaudeCodeCLIProvider:
         self, system_prompt: str, prompt: str, timeout: float
     ) -> AsyncGenerator[dict[str, Any], None]:
         if self._config_problem:
+            metering.record_attempt()
             raise AIProviderError(
                 "ai_misconfigured", f"Claude Code CLI настроен некорректно: {self._config_problem}"
             )
         payload = {"system_prompt": system_prompt, "prompt": prompt, "timeout_seconds": timeout}
+        metering.record_attempt()
         try:
             async with (
                 self._client(timeout) as client,
                 client.stream("POST", "/v1/run", json=payload) as resp,
             ):
+                metering.record_physical()
                 if resp.status_code >= 300:
                     raise AIProviderError(
                         "ai_cli_unavailable", f"Воркер Claude Code вернул HTTP {resp.status_code}."
