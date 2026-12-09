@@ -17,8 +17,14 @@ preemption in the middle of the call). The bound then fails on a busy machine al
 
 from __future__ import annotations
 
+import json
+import math
+import os
+import subprocess
+import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 GROWTH_FACTOR = 4  # the input grows 4x between the two measurements
 # linear code grows ~4x (fixed costs make it less), a quadratic regression ~16x: the bound sits between, with margin
@@ -43,4 +49,38 @@ def growth_ratio(
     """(ratio, seconds at size // GROWTH_FACTOR, seconds at size) — CPU minima as in `cpu_seconds`."""
     small = cpu_seconds(lambda: call_at(size // GROWTH_FACTOR), repeats=repeats)
     large = cpu_seconds(lambda: call_at(size), repeats=repeats, warmup=0)
+    return large / max(small, 1e-4), small, large
+
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+def growth_ratio_in_child(
+    setup: str, call_at: str, size: int, *, repeats: int = 3, deadline: float = 60.0
+) -> tuple[float, float, float]:
+    """`growth_ratio` of `call_at` (a Python expression of `n`) measured in a fresh interpreter, at its module level.
+
+    PRE-06: for a call that recurses deeply (markdown-it over nested «[[»), the CPU time of the same call on the same
+    text depends on how many Python frames lie UNDER it — in this process that is pytest's own stack, which assertion
+    rewriting and plugins change (1.15-1.86 s for one call, 8.1 s 120 frames deeper). A child runs the call at the same
+    shallow depth every time. Past `deadline` seconds the child is stopped and every value is `inf`: code that does not
+    finish is not linear."""
+    code = (
+        f"import json\n{setup}\nfrom tests.timing import growth_ratio\n"
+        f"ratio, small, large = growth_ratio(lambda n: ({call_at}), {size}, repeats={repeats})\n"
+        "print(json.dumps([small, large]))\n"
+    )
+    try:
+        done = subprocess.run(  # noqa: S603 — this interpreter, test code only
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=deadline,
+            cwd=BACKEND,
+            env={**os.environ, "PYTHONPATH": str(BACKEND)},
+        )
+    except subprocess.TimeoutExpired:
+        return math.inf, math.inf, math.inf
+    assert done.returncode == 0, done.stderr[-2000:]
+    small, large = (float(v) for v in json.loads(done.stdout.strip().splitlines()[-1]))
     return large / max(small, 1e-4), small, large

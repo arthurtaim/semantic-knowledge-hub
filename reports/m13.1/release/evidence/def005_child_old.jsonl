@@ -1,0 +1,4 @@
+{"label": "before-DEF-M12-005", "run": 0, "burners": 0, "cpu_small": 0.7144524159999999, "cpu_large": 6.746102792, "ratio": 9.44234023277486, "wall": 28.26, "load1": 6.2}
+{"label": "before-DEF-M12-005", "run": 1, "burners": 0, "cpu_small": 0.6803426249999999, "cpu_large": 7.1010440830000015, "ratio": 10.437452868692452, "wall": 25.95, "load1": 5.2}
+{"label": "before-DEF-M12-005", "run": 0, "burners": 0, "cpu_small": 0.6108200420000003, "cpu_large": 6.861204042000001, "ratio": 11.232774909504357, "wall": 27.95, "load1": 121.3}
+{"label": "before-DEF-M12-005", "run": 1, "burners": 0, "cpu_small": 0.678804542, "cpu_large": 7.804116917000002, "ratio": 11.49685429918647, "wall": 30.42, "load1": 75.6}

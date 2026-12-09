@@ -21,9 +21,16 @@ import app.domain.schema as schema_mod
 import app.services.impact as impact_mod
 from app.domain.wikilinks import extract_wikilinks
 from tests.conftest import CLIENT_HEADERS, write_doc
-from tests.timing import GROWTH_FACTOR, LINEAR_RATIO, growth_ratio
+from tests.timing import GROWTH_FACTOR, LINEAR_RATIO, growth_ratio, growth_ratio_in_child
 
 TARGET = "DEF5-TGT-001"
+# PRE-06 (owner decision 2026-12-09): measured in a child interpreter, the growth ratio first. The bound comes from the
+# same measurement on the release machine (reports/m13.1/release/RELEASE_READINESS.md §5.3, evidence/def005_child_*):
+# CPU of the large input 1.15-1.29 s in quiet (20 runs), 1.63-1.91 s next to 10/20/40 busy processes (30 runs, load
+# average up to 200); the parser before DEF-M12-005 (`]]` searched to the end of the text) 6.75-7.80 s with a growth of
+# x9.4-11.5 — at this size the growth alone is borderline, the bound catches it. 3.0 s is 1.6x the worst loaded reading
+# and 2.2x below the superlinear parser.
+UNCLOSED_LIMIT = 3.0
 
 
 def _doc(doc_id: str, body: str, extra: str = "") -> str:
@@ -217,14 +224,17 @@ def test_def005_many_wikilinks_on_one_line_are_parsed_in_linear_time() -> None:
 
 
 def test_def005_unclosed_wikilink_brackets_are_parsed_in_linear_time() -> None:
-    """As above: 1.61-1.92 s of wall time on a busy machine against 1.5 s (BASELINE.md) was the machine, not the
-    parser; the growth ratio and the CPU minimum say which."""
+    """The growth ratio is the main criterion, the CPU bound UNCLOSED_LIMIT the supplementary one — both measured in a
+    fresh interpreter (PRE-06, tests/timing.py `growth_ratio_in_child`): markdown-it parses nested «[[» by deep
+    recursion, and in this process the same call cost more the deeper pytest's own stack lay under it."""
     assert extract_wikilinks("Текст " + "[[" * 60000 + " конец.\n") == []
-    ratio, small, large = growth_ratio(
-        lambda n: extract_wikilinks("Текст " + "[[" * n + " конец.\n"), 60000, repeats=2
+    ratio, small, large = growth_ratio_in_child(
+        "from app.domain.wikilinks import extract_wikilinks",
+        "extract_wikilinks('Текст ' + '[[' * n + ' конец.\\n')",
+        60000,
     )
     assert ratio < LINEAR_RATIO, f"{small:.2f}s → {large:.2f}s for 4x the unclosed «[[»: not linear"
-    assert large < 1.5, f"{large:.2f}s CPU for 60 000 unclosed «[[»"
+    assert large < UNCLOSED_LIMIT, f"{large:.2f}s CPU for 60 000 unclosed «[[»"
 
 
 _OLD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
