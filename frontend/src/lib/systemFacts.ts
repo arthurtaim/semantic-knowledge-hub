@@ -23,6 +23,7 @@ export const FACT_SOURCE_TITLE: Record<SystemFactSource, string> = {
   skh_template_registry: "По данным реестра шаблонов SKH",
   skh_ai_proposals: "Предложение ИИ в SKH",
   skh_work: "По данным модуля «Работа» SKH",
+  skh_entity_graph: "По данным графа сущностей SKH",
 };
 
 /** The source in a few words (copy text, tooltips). */
@@ -32,6 +33,7 @@ export const FACT_SOURCE_SHORT: Record<SystemFactSource, string> = {
   skh_template_registry: "реестр шаблонов SKH",
   skh_ai_proposals: "предложения ИИ SKH",
   skh_work: "задачи SKH",
+  skh_entity_graph: "граф сущностей SKH",
 };
 
 export function factSourceTitle(fact: SystemFact): string {

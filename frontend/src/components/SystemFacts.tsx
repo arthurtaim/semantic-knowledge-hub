@@ -33,6 +33,7 @@ const SCOPE_TEXT: Record<string, string> = {
   skh_template_registry: "реестр шаблонов",
   skh_ai_proposals: "ваше предложение",
   skh_work: "доступные вам проекты",
+  skh_entity_graph: "сущности из доступных вам документов",
 };
 const ITEMS_SHOWN = 8;
 

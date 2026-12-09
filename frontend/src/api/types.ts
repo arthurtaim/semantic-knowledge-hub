@@ -505,13 +505,15 @@ export type SystemFactSource =
   | "skh_template_registry"
   | "skh_ai_proposals"
   /** M6: read-only work facts (`work_inspect`): projects, tasks, dependencies, plan summaries. */
-  | "skh_work";
+  | "skh_work"
+  /** M14: the entity graph of the reader's snapshot (`graph_inspect` with graph=entity). */
+  | "skh_entity_graph";
 
 /** One visible object of a structured observation. `app_path` is an in-app link when the app can open it. */
 export interface SystemFactItem {
   id: string;
   title: string;
-  kind: "document" | "template" | "relation" | "proposal" | "task" | "project";
+  kind: "document" | "template" | "relation" | "proposal" | "task" | "project" | "entity";
   status: string | null;
   /** e.g. «guide · владелец не назначен · обновлён 2026-11-21», «references · body:12», «v2 · действующая». */
   detail: string | null;
@@ -957,9 +959,44 @@ export interface WorkflowLink {
   /** true only for a typed relation people declared; a WikiLink / related_ids is a reference, never a dependency. */
   declared: boolean;
   via: string[];
-  direction: "in" | "out" | "path";
+  /** flow (M14): an edge of a derived data flow. */
+  direction: "in" | "out" | "path" | "flow";
   status?: string | null;
   evidence_id?: string | null;
+  /* M14 (absent / default in answers without M14): the stored edge, its declaration and how far it is confirmed. */
+  graph?: "document" | "entity";
+  /** Present only for an M14 link; an M13 link has none and reads as before. */
+  edge_id?: string | null;
+  /** The predicate in Russian, e.g. «читает из». */
+  label?: string | null;
+  source_label?: string | null;
+  target_label?: string | null;
+  eligibility?: GraphEligibility | null;
+  /** Documents that declare the link — only those the reader still sees. */
+  declared_in?: string[];
+  revisions?: string[];
+  /** Which way the data goes, when the predicate carries data. */
+  flow_from?: string | null;
+  flow_to?: string | null;
+  /** Number (1…3) of the path a `path` link belongs to. */
+  path?: number | null;
+}
+
+/** verified — declared in an approved document; declared_unapproved — only in a draft / in review; historical — in a
+ *  deprecated document. */
+export type GraphEligibility = "verified" | "declared_unapproved" | "historical";
+
+/** M14: a data flow S → I → T the server derives from two declared links of one integration — not a link itself. */
+export interface DerivedFlow {
+  source: string;
+  via: string;
+  target: string;
+  source_label?: string | null;
+  via_label?: string | null;
+  target_label?: string | null;
+  edge_ids: string[];
+  eligibility: GraphEligibility;
+  derived: true;
 }
 
 export interface WorkflowTraceStep {
@@ -999,6 +1036,10 @@ export interface WorkflowResult {
   conflicts: ConflictItem[];
   gaps: GapItem[];
   links: WorkflowLink[];
+  /** M14: derived data flows (absent in answers without M14). */
+  derived_flows?: DerivedFlow[];
+  /** M14: links / flows dropped because the reader lost a source during the answer. */
+  dropped_links?: number;
   outline?: OutlineInfo | null;
   next_actions: WorkflowNextAction[];
   scope?: WorkflowScope | null;

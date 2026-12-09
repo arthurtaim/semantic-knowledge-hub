@@ -5,6 +5,7 @@ import type {
   EvidenceItem,
   GapCategory,
   GapItem,
+  GraphEligibility,
   WorkflowLink,
   WorkflowResult,
   WorkflowState,
@@ -255,6 +256,102 @@ function linkKind(link: WorkflowLink): string {
   return `ссылка, не зависимость${link.via.includes("inline") ? " (WikiLink)" : ""}`;
 }
 
+/** M14: how far a declared link is confirmed — never «confirmed» for a draft's declaration. */
+const ELIGIBILITY_TEXT: Record<GraphEligibility, string> = {
+  verified: "подтверждена: объявлена в утверждённом документе",
+  declared_unapproved: "объявлена в неутверждённом документе — не подтверждённое знание",
+  historical: "историческая: объявлена в устаревшем документе",
+};
+
+function graphName(link: WorkflowLink, id: string): string {
+  if (id === link.source) return `«${link.source_label ?? link.source}»`;
+  if (id === link.target) return `«${link.target_label ?? link.target}»`;
+  return `«${id}»`;
+}
+
+/** An M14 link (it has an edge id): the declared arrow, how far it is confirmed, who declared it, where the data goes. */
+function GraphLinkItem({ link }: { link: WorkflowLink }) {
+  const predicate =
+    link.graph === "document" && !link.declared ? `${link.relation} (ссылка, не зависимость)` : (link.label ?? link.relation);
+  return (
+    <li>
+      {graphName(link, link.source)} — {predicate} → {graphName(link, link.target)}
+      {link.eligibility ? (
+        <span className={`workflow__eligibility workflow__eligibility--${link.eligibility}`}>
+          {" "}
+          · {ELIGIBILITY_TEXT[link.eligibility]}
+        </span>
+      ) : null}
+      {link.declared_in && link.declared_in.length > 0 ? (
+        <span>
+          {" "}
+          · объявлено в{" "}
+          {link.declared_in.map((id, index) => (
+            <span key={id}>
+              {index > 0 ? ", " : ""}
+              <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
+            </span>
+          ))}
+        </span>
+      ) : null}
+      {link.flow_from && link.flow_to ? ` · данные: ${graphName(link, link.flow_from)} → ${graphName(link, link.flow_to)}` : ""}
+    </li>
+  );
+}
+
+function GraphLinks({ result }: { result: WorkflowResult }) {
+  const rows: ReactNode[] = [];
+  let pathNumber: number | null = null;
+  result.links.forEach((link, index) => {
+    const key = `${link.edge_id ?? link.source}-${link.target}-${index}`;
+    if (!link.edge_id) {
+      rows.push(
+        <li key={key}>
+          {link.source} → {link.target} — {linkKind(link)}
+          {link.status ? `, ${docStatusLabel(link.status).toLocaleLowerCase("ru")}` : ""}
+        </li>,
+      );
+      return;
+    }
+    if (link.direction === "path" && link.path != null && link.path !== pathNumber) {
+      pathNumber = link.path;
+      rows.push(
+        <li key={`path-${link.path}`} className="workflow__path-heading">
+          Путь {link.path} — цепочка объявленных связей, не причинность
+        </li>,
+      );
+    }
+    rows.push(<GraphLinkItem key={key} link={link} />);
+  });
+  const flows = result.derived_flows ?? [];
+  const dropped = result.dropped_links ?? 0;
+  return (
+    <section className="workflow__section" role="region" aria-label="Связи">
+      <h4 className="workflow__title">Связи</h4>
+      {rows.length > 0 ? <ul className="workflow__list">{rows}</ul> : null}
+      {flows.length > 0 ? (
+        <>
+          <p className="workflow__hint">Потоки данных — вывод сервера из двух объявленных связей, а не связь графа</p>
+          <ul className="workflow__list">
+            {flows.map((flow) => (
+              <li key={flow.edge_ids.join("+")}>
+                «{flow.source_label ?? flow.source}» → «{flow.via_label ?? flow.via}» → «{flow.target_label ?? flow.target}»
+                {flow.eligibility !== "verified" ? ` · ${ELIGIBILITY_TEXT[flow.eligibility]}` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {dropped > 0 ? (
+        <p className="workflow__explain">
+          Не показано {dropped} {pluralRu(dropped, "связь", "связи", "связей")}: доступ к их источникам изменился во время
+          ответа.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export interface WorkflowPanelProps {
   result: WorkflowResult;
   question: string;
@@ -321,18 +418,8 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
         </section>
       ) : null}
 
-      {result.links.length > 0 ? (
-        <section className="workflow__section" role="region" aria-label="Связи">
-          <h4 className="workflow__title">Связи</h4>
-          <ul className="workflow__list">
-            {result.links.map((link, index) => (
-              <li key={`${link.source}-${link.target}-${index}`}>
-                {link.source} → {link.target} — {linkKind(link)}
-                {link.status ? `, ${docStatusLabel(link.status).toLocaleLowerCase("ru")}` : ""}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {result.links.length > 0 || (result.derived_flows ?? []).length > 0 || (result.dropped_links ?? 0) > 0 ? (
+        <GraphLinks result={result} />
       ) : null}
 
       {otherActions.length > 0 || (runSkill && !draftButton) ? (
