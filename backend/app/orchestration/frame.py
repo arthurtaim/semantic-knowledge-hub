@@ -42,6 +42,21 @@ _HISTORY_QUESTION_RE = re.compile(
 )
 
 
+# «только по X», «using only X», «исключительно из X»: an exclusivity word at most EXCLUSIVE_WINDOW characters BEFORE a
+# document of the frame makes the scope exclusive (links declared elsewhere leave too). «только» alone is not a cue — in
+# a question it asks many other things («поток только читает?»).
+_EXCLUSIVE_RE = re.compile(r"(?i)(?<![\w-])(только|исключительно|лишь|only|solely|exclusively)(?![\w-])")
+EXCLUSIVE_WINDOW = 40
+
+
+def exclusive_scope(question: str, documents: Iterable[str]) -> bool:
+    for doc in documents:
+        for match in re.finditer(rf"(?<![\w-]){re.escape(doc)}(?![\w-])", question):
+            if _EXCLUSIVE_RE.search(question[max(0, match.start() - EXCLUSIVE_WINDOW) : match.start()]):
+                return True
+    return False
+
+
 class FrameDraft(BaseModel):
     """What a model may propose inside its plan (`"frame": {...}`). Bounded; nothing else."""
 
@@ -72,6 +87,15 @@ class QuestionFrame(BaseModel):
     direction: Literal["any", "from", "to", "between"] = "any"
     conditions: bool = False
     time: Literal["current", "historical", "any"] = "current"
+    exclusive: bool = (
+        False  # the reader bounded the answer to `documents` («только по X»): read from the question
+    )
+
+    def with_question(self, question: str) -> QuestionFrame:
+        """The exclusivity cue is read from the question by the server, whoever proposed the frame."""
+        return self.model_copy(
+            update={"exclusive": self.exclusive or exclusive_scope(question, self.documents)}
+        )
 
     def describe(self) -> dict[str, object]:
         """For the redacted trace: codes and counts, no question text."""
@@ -83,6 +107,7 @@ class QuestionFrame(BaseModel):
             "direction": self.direction,
             "conditions": self.conditions,
             "time": self.time,
+            "exclusive": self.exclusive,
         }
 
 
@@ -133,4 +158,5 @@ def rule_frame(question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[str]
         relation="frequency" if stems & FREQUENCY_CUES else None,
         conditions=_CONDITION_QUESTION_RE.search(question) is not None,
         time="historical" if _HISTORY_QUESTION_RE.search(question) else "current",
+        exclusive=exclusive_scope(question, documents),
     )

@@ -311,8 +311,10 @@ class WorkflowOrchestrator:
         steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(skill, plan, budget)
         chosen_ids = [d.id for d in plan.documents]
         frame = (
-            checked_frame(frame_raw, snapshot, chosen_ids)
-            or rule_frame(plan.request.question, snapshot, chosen_ids)
+            (
+                checked_frame(frame_raw, snapshot, chosen_ids)
+                or rule_frame(plan.request.question, snapshot, chosen_ids)
+            ).with_question(plan.request.question)
             if self.m14_evidence
             else None
         )

@@ -289,3 +289,66 @@ def test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges() -> 
         "ent:integration:I",
     )
     assert all(c.document_id == "SYN-INT-001" for c in graph.values())
+
+
+# --- an exclusive scope («только по X», «using only X»): links declared elsewhere and their quotes leave too -----------
+def test_rule_frame_reads_an_exclusive_scope_only_next_to_a_document_of_the_frame() -> None:
+    snap = _snapshot("SYN-INT-001", "SYN-INT-002")
+    assert rule_frame("Using only SYN-INT-001: where does the flow write?", snap).exclusive is True
+    assert rule_frame("Только по документу SYN-INT-001: куда пишет поток?", snap).exclusive is True
+    assert rule_frame("Куда пишет поток SYN-INT-001?", snap).exclusive is False  # a named document is a focus
+    assert (
+        rule_frame("Поток SYN-INT-001 только читает источник?", snap).exclusive is False
+    )  # «только» elsewhere
+    assert rule_frame("Using only SYN-HIDDEN-009: what is it?", snap).exclusive is False  # no visible scope
+    assert rule_frame("Using only SYN-INT-001.", snap).describe()["exclusive"] is True
+
+
+def test_an_exclusive_scope_leaves_out_links_declared_elsewhere_with_their_quotes() -> None:
+    own = _quote("E1", "SYN-INT-001", "Поток пишет в каталог и ничего не возвращает в источник.")
+    incoming = _quote("E2", "SYN-INT-005", "SYN-INT-001 — поток, от которого зависит маппинг.")
+    side = _quote("E3", "SYN-INT-009", "Поток пишет в архив, а не в каталог.")
+
+    def doc_link(source: str, target: str, relation: str, evidence: str | None) -> LinkInfo:
+        return LinkInfo(source=source, target=target, relation=relation, declared=True, evidence_id=evidence)
+
+    entity = LinkInfo(
+        source="ent:integration:I",
+        target="ent:system:T",
+        relation="writes_to",
+        declared=True,
+        graph="entity",
+        edge_id="e-w",
+        declared_in=["SYN-INT-001"],
+        direction="flow",
+    )
+    conflict = ConflictItem(
+        classification="real",
+        subject="SYN-FLOW",
+        predicate="writes_to",
+        evidence_ids=["E1", "E3"],
+        explanation="x",
+    )
+
+    def build() -> WorkflowResult:
+        return _result(
+            [own, incoming, side],
+            links=[
+                doc_link("SYN-INT-001", "SYN-SRC-003", "consumes", None),
+                doc_link("SYN-INT-005", "SYN-INT-001", "depends_on", "E2"),
+                entity,
+            ],
+            conflicts=[conflict],
+        )
+
+    exclusive = QuestionFrame(documents=["SYN-INT-001"], exclusive=True)
+    result = build()
+    apply_frame(result, exclusive)
+    assert [(link.source, link.target) for link in result.links] == [
+        ("SYN-INT-001", "SYN-SRC-003"),
+        ("ent:integration:I", "ent:system:T"),
+    ]
+    assert [e.id for e in result.evidence] == ["E1", "E3"]  # a shown conflict keeps its side
+    focus_only = build()
+    apply_frame(focus_only, QuestionFrame(documents=["SYN-INT-001"]))
+    assert len(focus_only.links) == 3 and [e.id for e in focus_only.evidence] == ["E1", "E2", "E3"]

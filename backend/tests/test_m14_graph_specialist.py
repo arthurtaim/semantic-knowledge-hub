@@ -256,6 +256,7 @@ def test_an_m14_answer_carries_its_frame_and_graph_claims(m14_client: TestClient
         "direction": "any",
         "conditions": False,
         "time": "current",
+        "exclusive": False,
     }
     graph_claims = [c for c in workflow["claims"] if c["derivation_edge_ids"]]
     derived = [c for c in graph_claims if c["kind"] == "derived"]
@@ -358,3 +359,21 @@ def test_b_graph_ablation_switch_is_on_by_default_and_reaches_the_orchestrator(
     )
     assert _container(client).orchestrator._services["m14_evidence"] is False
     assert _container(client).orchestrator.m14 is True
+
+
+# --- a named identifier anchors only a document that names it (dev gold-v2 resolution class) ----------------------------
+def test_an_unknown_identifier_is_said_and_never_swapped_for_a_title_match(m14_client: TestClient) -> None:
+    body = _ask(m14_client, "List all relations of the entity SYS-TREASURY in the entity graph.")
+    workflow = body["workflow"]
+    assert workflow["links"] == [] and workflow["derived_flows"] == []
+    assert body["citations"] == []  # not the «Dependency Graph» dataset found by the word «graph»
+    assert "SYS-TREASURY" in body["answer"]
+    assert workflow["state"] == "insufficient_evidence"
+
+
+def test_a_named_code_still_anchors_a_document_that_names_it(m14_client: TestClient) -> None:
+    body = _ask(m14_client, "Какие связи у детали CP-104233?")  # a part number: neither a document nor an entity
+    links = body["workflow"]["links"]
+    assert links
+    anchored = {link["source"] for link in links} | {link["target"] for link in links}
+    assert anchored & {"DEMO-SRC-003", "DEMO-SEM-010", "DEMO-INT-004", "DEMO-SEM-003", "DEMO-INT-005"}

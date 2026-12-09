@@ -5,6 +5,8 @@ claim gets its mapping to evidence — additively, only with M14 on.
 - scope: an explicit frame of documents (named in the question, chosen by the reader, or named by the model's frame and
   checked against the snapshot) bounds the direct answer — a quote of another document stays only as a side of a
   conflict that is shown (its claim is marked `external_conflict`) or as the support of a link / gap / outline / premise;
+  an EXCLUSIVE scope («только по X», «using only X») also leaves out the links declared outside it (a document link is
+  declared by its source document, an entity link by `declared_in`) with the quotes that only supported them;
 - conditions: when the question asks a typed predicate and not about conditions, a quote whose every claim about that
   predicate is conditional is not an answer about the current state — it stays only as a side of a shown conflict;
 - uniqueness: a quote contained in another shown quote of the same document and revision adds nothing — left out
@@ -40,10 +42,18 @@ def _used(result: WorkflowResult) -> set[str]:
 
 
 def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
-    """Leaves out the quotes outside the frame; returns how many (added to `unfocused_evidence`)."""
+    """Leaves out the quotes outside the frame; returns how many (added to `unfocused_evidence`). An exclusive scope
+    («только по X») also leaves out the links declared outside it — and so the quotes that only supported them; a
+    shown conflict keeps its sides."""
+    scope = set(frame.documents)
+    if frame.exclusive and scope:
+        result.links = [
+            link
+            for link in result.links
+            if scope & (set(link.declared_in) if link.graph == "entity" else {link.source})
+        ]
     used = _used(result)
     quotes = [e for e in result.evidence if e.kind in QUOTE_KINDS and e.quote]
-    scope = set(frame.documents)
     drop: set[str] = set()
     for e in quotes:
         if e.id in used:

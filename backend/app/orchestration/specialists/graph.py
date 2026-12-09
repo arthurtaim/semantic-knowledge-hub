@@ -49,13 +49,26 @@ def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
     return None
 
 
-async def _focus(ctx: StepContext, out: StepOutput, *, search: bool = True) -> list[DocumentRecord]:
+def _names(doc: DocumentRecord, words: set[str]) -> bool:
+    """The document names one of the identifiers (as the question's own identifier pattern reads them)."""
+    return any(words & set(DOC_ID_RE.findall(text)) for text in (doc.title, *(s.text for s in doc.sections)))
+
+
+async def _focus(
+    ctx: StepContext, out: StepOutput, *, search: bool = True, named_only: bool = False
+) -> list[DocumentRecord]:
+    """`named_only` (M14): when the question names identifiers that are neither visible documents nor resolved
+    entities, a search hit anchors the answer only if it names one of them — an unknown key is said, never swapped for
+    a document that merely shares a word with the question."""
     focus: list[DocumentRecord] = []
+    unresolved: set[str] = set()
     for word in dict.fromkeys(DOC_ID_RE.findall(ctx.question)):
         doc = ctx.snapshot.get(word)
         if doc is not None:
             focus.append(doc)
-        elif re.fullmatch(r"[A-Z]+-[A-Z]+-\d{3}", word):
+            continue
+        unresolved.add(word)
+        if re.fullmatch(r"[A-Z]+-[A-Z]+-\d{3}", word):
             out.unknowns.append(f"Документ {word} не найден в доступном вам каталоге.")
     for doc in ctx.documents:
         if all(d.id != doc.id for d in focus):
@@ -73,6 +86,15 @@ async def _focus(ctx: StepContext, out: StepOutput, *, search: bool = True) -> l
         out.notes.append("Поиск по базе недоступен.")
         return []
     hits = [d for i in dict.fromkeys(p.document_id for p in result.passages) if (d := ctx.snapshot.get(i))]
+    if named_only and unresolved:
+        hits = [d for d in hits if _names(d, unresolved)]
+        if not hits:
+            words = ", ".join(sorted(unresolved))
+            out.unknowns.append(
+                f"«{words}» не найдено ни среди документов, ни в графе сущностей, доступных вам; похожие по написанию "
+                "документы и сущности не подставляются."
+            )
+            return []
     terms = question_terms(ctx.question)
     titled = sorted(
         (d for d in hits if _score(d.title, terms) > 0), key=lambda d: -_score(d.title, terms)
@@ -296,7 +318,7 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
     m14 = bool(ctx.services.get("m14"))
     by_entities = await _entities(ctx, step, out) if m14 else False
-    focus = await _focus(ctx, out, search=not by_entities)
+    focus = await _focus(ctx, out, search=not by_entities, named_only=m14)
     if not focus and by_entities:
         return out
     if not focus:
