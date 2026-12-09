@@ -1,6 +1,6 @@
 """PRE-01: one document with a YAML value the constructor cannot build (an impossible calendar date) or a deeply
 nested block must stay a load issue of that file — never a 500 for the catalog, search or other documents, and
-never a failed start. Audit: m12-independent-audit-af0da2f/03_DEFECTS.md («PRE-01»)."""
+never a failed start. Audit: reports/m12/independent-audit/03_DEFECTS.md («PRE-01»)."""
 
 from __future__ import annotations
 

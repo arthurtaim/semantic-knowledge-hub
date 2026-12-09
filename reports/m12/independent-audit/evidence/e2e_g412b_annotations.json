@@ -1,0 +1,195 @@
+{
+  "config": {
+    "configFile": "<home>/skh-m12-independent-audit/e2e-off/frontend/playwright.config.ts",
+    "rootDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/e2e",
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "desktop",
+        "name": "desktop",
+        "testDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/e2e",
+        "testIgnore": [
+          "/(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\\.spec\\.ts$/",
+          "/tracker\\.spec\\.ts$/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 45000
+      },
+      {
+        "outputDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "mobile",
+        "name": "mobile",
+        "testDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/e2e",
+        "testIgnore": [
+          "/(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\\.spec\\.ts$/",
+          "/tracker\\.spec\\.ts$/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 45000
+      },
+      {
+        "outputDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "gitlab-mock",
+        "name": "gitlab-mock",
+        "testDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/e2e",
+        "testIgnore": [
+          "/(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\\.spec\\.ts$/",
+          "/tracker\\.spec\\.ts$/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 45000
+      },
+      {
+        "outputDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "gitlab-mock-mobile",
+        "name": "gitlab-mock-mobile",
+        "testDir": "<home>/skh-m12-independent-audit/e2e-off/frontend/e2e",
+        "testIgnore": [
+          "/(m57|answerMarkdown|answerProvenance|templateStudioAi|chatHistoryScripted|workAi|adaptiveRag|workChat|createTask|onboarding)\\.spec\\.ts$/",
+          "/tracker\\.spec\\.ts$/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 45000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "runAgents": "none",
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.58.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "auditG412.spec.ts",
+      "file": "auditG412.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "@gitlab AUD-G4-12b flag OFF: block is code, GFM editor offers no merge, edit → MR → merge → sync keeps every other byte",
+          "ok": true,
+          "tags": [
+            "gitlab"
+          ],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "proposal-editor-toolbar",
+                  "description": "true"
+                },
+                {
+                  "type": "caret-in-block-dialog",
+                  "description": "Новая таблица\n\nПервая строка — заголовок таблицы. Кнопки дей"
+                },
+                {
+                  "type": "backlinks-SEM-ARCH-001",
+                  "description": "{\"document_id\":\"SEM-ARCH-001\",\"generation\":\"g3\",\"outgoing\":[{\"target\":{\"document_id\":\"SEM-INT-ARIS-001\",\"title\":\"ARIS integration — questions for discovery\",\"status\":\"draft\",\"type\":\"integration\",\"importance\":null},\"relation\":\"references\",\"via\":[\"related_ids\"],\"labels\":[],\"lines\":[]}],\"backlinks\":[{\"source\":{\"document_id\":\"AUD-G412-A\",\"title\":\"Аудит G4-12 документ А\",\"status\":\"approved\",\"type\":\"pro"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "gitlab-mock",
+              "projectName": "gitlab-mock",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3970,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-04T14:41:14.202Z",
+                  "annotations": [
+                    {
+                      "type": "proposal-editor-toolbar",
+                      "description": "true"
+                    },
+                    {
+                      "type": "caret-in-block-dialog",
+                      "description": "Новая таблица\n\nПервая строка — заголовок таблицы. Кнопки дей"
+                    },
+                    {
+                      "type": "backlinks-SEM-ARCH-001",
+                      "description": "{\"document_id\":\"SEM-ARCH-001\",\"generation\":\"g3\",\"outgoing\":[{\"target\":{\"document_id\":\"SEM-INT-ARIS-001\",\"title\":\"ARIS integration — questions for discovery\",\"status\":\"draft\",\"type\":\"integration\",\"importance\":null},\"relation\":\"references\",\"via\":[\"related_ids\"],\"labels\":[],\"lines\":[]}],\"backlinks\":[{\"source\":{\"document_id\":\"AUD-G412-A\",\"title\":\"Аудит G4-12 документ А\",\"status\":\"approved\",\"type\":\"pro"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "90b3a018cd009656c165-7279bd13c0139007daf1",
+          "file": "auditG412.spec.ts",
+          "line": 104,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-04T14:41:09.618Z",
+    "duration": 9090.006,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

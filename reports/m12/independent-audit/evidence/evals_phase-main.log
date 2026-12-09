@@ -1,0 +1,65 @@
+=== mock-kb-validate @ ad390be 14:51:04
+cd backend && ../.venv/bin/python -m app.tools.kb_validate ../fixtures/knowledge --strict-synthetic --json ../reports/knowledge-eval/validation.json
+documents: 83  edges: 375 (typed 85)
+by type: {'architecture': 1, 'dataset': 3, 'decision': 5, 'domain': 9, 'glossary': 2, 'guide': 5, 'integration': 19, 'overview': 1, 'process': 7, 'source': 12, 'standard': 19}
+by status: {'approved': 73, 'deprecated': 3, 'draft': 3, 'in_review': 4}
+edges by type: {'constrains': 7, 'consumes': 8, 'depends_on': 34, 'derived_from': 7, 'describes': 16, 'maps_to': 4, 'produces': 4, 'references': 290, 'supersedes': 2, 'uses_template': 3}
+chain ok  DEMO-SRC-002 → DEMO-INT-001 → DEMO-INT-002 → DEMO-SEM-002 → DEMO-SEM-009 → DEMO-INT-015 
+chain ok  DEMO-SRC-003 → DEMO-INT-004 → DEMO-INT-005 → DEMO-SEM-010 
+chain ok  DEMO-SRC-005 → DEMO-INT-007 → DEMO-SEM-006 → DEMO-SEM-011 
+chain ok  DEMO-GOV-003 → DEMO-INT-003 → DEMO-SEM-009 
+chain ok  DEMO-GOV-009 → DEMO-GOV-001 → DEMO-GOV-011 
+chain ok  DEMO-PROC-002 → DEMO-PROC-007 → DEMO-SEM-004 → DEMO-SEM-009 
+RESULT: OK
+EXIT[mock-kb-validate]=0
+=== knowledge-eval @ ad390be 14:51:05
+  metadata         10/10 (unsupported 0)
+  metadata_filter  14/14 (unsupported 0)
+  no_answer        3/3 (unsupported 0)
+  provenance       8/8 (unsupported 0)
+  relation         18/18 (unsupported 0)
+  resource         8/8 (unsupported 0)
+  status           10/10 (unsupported 0)
+  sync             10/10 (unsupported 0)
+  synonym          13/14 (unsupported 0)
+  synthesis        6/10 (unsupported 0)
+  template         8/8 (unsupported 0)
+  template_hub     10/10 (unsupported 0)
+  wikilink         10/10 (unsupported 0)
+[after] RESULT: FAILED — 6 of 216 case(s) did not pass: KE-ADR-005 (fail), KX-RAG-04 (fail), KE-INTA-012 (fail), KE-SRC-004 (fail), KE-SRC-012 (fail), KE-SRC-013 (fail)
+make: *** [knowledge-eval] Error 1
+EXIT[knowledge-eval]=0
+=== work-eval @ ad390be 14:52:15
+PASS sched-locked         M6-29          A locked successor makes the preview a conflict
+PASS sched-unscheduled    M6-27          An unscheduled predecessor is a diagnostic, not a date
+PASS write-milestone      M6-10          A milestone is a zero-duration point
+PASS write-refusals       M6-05/06/07    Cycle, self and cross-project dependencies refused, nothing written
+PASS write-preview-apply  M6-30/31/32    Preview writes nothing; stale apply 409; replay is one application
+PASS seed-contract        07 §2          Three synthetic projects, ≥30 tasks, 4 levels, statuses, delays, milestones, chains
+PASS seed-idempotent      M6-22          Seed and demo links twice: no duplicates
+PASS seed-links           07 §2          Demo links point only at synthetic documents of the base
+PASS links-hidden         M6-12/M6-34    A hidden document leaks no id, title or count
+PASS links-revision       M6-24          A changed revision is flagged, never re-approved
+PASS ai-cycle             M6-16          A cyclic plan is refused
+PASS ai-unknown-id        M6-16          A dependency on an unknown local id is refused
+PASS ai-hallucinations    M6-33          Assignees, dates and invented sources never become data
+PASS ai-dates             M6-09/M6-13    Plan dates are the server's (Mon–Fri, FS)
+[work-eval] cases=17 pass=17 fail=0 seconds=0.61
+EXIT[work-eval]=0
+=== discovery-eval @ ad390be 14:52:16
+|---|---|---|---|---|---|---|---|
+| train | 18 | 1.0 / 1.0 / 1.0 (tp 17, fp 0, fn 0) | 1.0 / 1.0 / 1.0 | 0 | 0.0 of 1 | 0.0 | 0.944 |
+| dev | 16 | 0.9 / 0.6429 / 0.75 (tp 9, fp 1, fn 5) | 1.0 / 1.0 / 1.0 | 0 | 0.0 of 1 | 0.0 | 0.625 |
+| eval (dev-quality) | 20 | 1.0 / 0.8947 / 0.9444 (tp 17, fp 0, fn 2) | 1.0 / 0.9778 / 0.9888 | 0 | 0.0 of 1 | 0.0 | 0.85 |
+| holdout2 (hold-out) | 16 | 0.9231 / 0.9231 / 0.9231 (tp 12, fp 1, fn 1) | 1.0 / 1.0 / 1.0 | 0 | 0.0 of 1 | 0.0 | 0.812 |
+| all | 70 | 0.9649 / 0.873 / 0.9167 (tp 55, fp 2, fn 8) | 1.0 / 0.9934 / 0.9967 | 0 | 0.0 of 4 | 0.0 | 0.814 |
+
+## Verification against a hostile model double
+
+- invented relations offered 70, kept **0**
+- denied relations offered as positive 9, kept **0**
+- true pairs with a predicate the text does not state offered 63, kept **0**
+- true relations offered 63, kept 56
+
+
+EXIT[discovery-eval]=0

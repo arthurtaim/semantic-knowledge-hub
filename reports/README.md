@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | `m13.1/` | report | последний срез выпуска | Базовая линия, исправления, качество, производительность, безопасность, передача аудитору (`FINAL_HANDOFF.md`), интеграция и готовность к выпуску (`release/`), прогоны `assistant_eval` (`r4/`, `r6/`), снимки E2E | `audit/`: отчёты аудитора (`M13_1_INDEPENDENT_AUDIT.md`, `M13_1_TARGETED_RECHECK.md`, `M13_1_RECHECK_OWNER_DECISIONS.md`, доказательства); там же материалы разработчика для повторной проверки (`AUD01_AUD02_REMEDIATION.md`, `TARGETED_RECHECK_HANDOFF.md`, `aud01-*.md`) |
 | `m13/` | report | исторический | Фазы A0–A6, матрица приёмки, `M13_FINAL_REMEDIATION.md` (решение владельца, бэклог) | `audit/M13_INTEGRATION_AUDIT.md` |
-| `m12/` | report | исторический | Базовая линия, фазы G1–G5 со снимками, исправления по аудиту, `M12_FINAL_HANDOFF.md`, `PRE-03_ON_LOOP_PARSING.md` (долг `main`) | `remediation/REAUDIT_*.md` — копии повторных аудитов; исходный аудит в `main` не входит |
+| `m12/` | report | исторический | Базовая линия, фазы G1–G5 со снимками, исправления по аудиту, `M12_FINAL_HANDOFF.md`, `PRE-03_ON_LOOP_PARSING.md` (долг `main`) | `remediation/REAUDIT_*.md` — копии повторных аудитов; исходный аудит (`b4e88e5`, код `af0da2f`) — архив с редакцией в `independent-audit/` |
 | `m11-tracker-sync/` | report | исторический | Отчёт M11-A, проверка отката | нет (раунды аудита — в `docs/M11_TRACKER_SYNC_ARCHITECTURE.md` §12) |
 | `m11-optional-extension/` | report | исторический | Проверка отката M11-A4 (скрипт и журнал) | нет |
 | `m8-m10-remediation/` | report | исторический | Гейты, вердикты, готовность, живой M10, реестр дефектов | нет: сам аудит вне репозитория |

@@ -1,0 +1,265 @@
+..........................FFF..F.F.....F.FFF.FF.....F..........          [100%]
+=================================== FAILURES ===================================
+____________ test_a_g3_06_model_negation_before_abbreviation_vetoes ____________
+
+make_client = <function make_client.<locals>.factory at 0x109f6c0e0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_model_negation_be0/workspace/knowledge')
+
+    def test_a_g3_06_model_negation_before_abbreviation_vetoes(make_client, workspace):
+        f = _model_case(
+            make_client,
+            workspace,
+            "Неверно, что витрина, т.е. набор DATASET-AUD, обновляется еженедельно.",
+            "набор DATASET-AUD, обновляется еженедельно",
+        )
+>       assert f["evidence_state"] == "insufficient_evidence", (f["evidence_state"], f["evidence"][0]["quote"])
+E       AssertionError: ('verified', 'набор DATASET-AUD, обновляется еженедельно.')
+E       assert 'verified' == 'insufficient_evidence'
+E         
+E         - insufficient_evidence
+E         + verified
+
+test_g3_model.py:433: AssertionError
+__________ test_a_g3_06_model_negation_before_sm_abbreviation_vetoes ___________
+
+make_client = <function make_client.<locals>.factory at 0x109f6ce00>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_model_negation_be1/workspace/knowledge')
+
+    def test_a_g3_06_model_negation_before_sm_abbreviation_vetoes(make_client, workspace):
+        f = _model_case(
+            make_client,
+            workspace,
+            "Никогда не считайте, что витрина (см. DATASET-AUD) обновляется еженедельно.",
+            "DATASET-AUD) обновляется еженедельно",
+        )
+>       assert f["evidence_state"] == "insufficient_evidence", (f["evidence_state"], f["evidence"][0]["quote"])
+E       AssertionError: ('verified', 'DATASET-AUD) обновляется еженедельно.')
+E       assert 'verified' == 'insufficient_evidence'
+E         
+E         - insufficient_evidence
+E         + verified
+
+test_g3_model.py:443: AssertionError
+___________ test_a_g3_06_model_negation_in_wrapped_list_item_vetoes ____________
+
+make_client = <function make_client.<locals>.factory at 0x10a03d440>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_model_negation_in1/workspace/knowledge')
+
+    def test_a_g3_06_model_negation_in_wrapped_list_item_vetoes(make_client, workspace):
+        f = _model_case(
+            make_client, workspace, "- Неверно, что набор\n  DATASET-AUD обновляется еженедельно.", "DATASET-AUD обновляется еженедельно"
+        )
+>       assert f["evidence_state"] == "insufficient_evidence", (f["evidence_state"], f["evidence"][0]["quote"])
+E       AssertionError: ('verified', 'DATASET-AUD обновляется еженедельно.')
+E       assert 'verified' == 'insufficient_evidence'
+E         
+E         - insufficient_evidence
+E         + verified
+
+test_g3_model.py:450: AssertionError
+______________ test_a_g3_07_model_conditional_before_abbreviation ______________
+
+make_client = <function make_client.<locals>.factory at 0x10b5b7e20>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_07_model_conditional1/workspace/knowledge')
+
+    def test_a_g3_07_model_conditional_before_abbreviation(make_client, workspace):
+        f = _model_case(
+            make_client, workspace, "Если витрина (см. DATASET-AUD) недоступна, она обновляется еженедельно.", "недоступна, она обновляется еженедельно"
+        )
+>       assert f["hypothesis"] is True and f["severity"] == "suggestion", (f["hypothesis"], f["evidence"][0]["quote"])
+E       AssertionError: (False, 'DATASET-AUD) недоступна, она обновляется еженедельно.')
+E       assert (False is True)
+
+test_g3_model.py:476: AssertionError
+_________ test_a_cross_03_model_quote_of_real_cell_text_is_verifiable __________
+
+make_client = <function make_client.<locals>.factory at 0x10ab16b60>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_cross_03_model_quote_of0/workspace/knowledge')
+
+    def test_a_cross_03_model_quote_of_real_cell_text_is_verifiable(make_client, workspace):
+        """The same cell text in a GFM table is accepted as a verified quote; inside a skh-table it is rejected as
+        quote_not_found (fenced lines are blanked), so a model finding on table content can never be grounded."""
+        gfm = "| Термин | Частота |\n|---|---|\n| Термин ЗОНТИЧНАЯ ВИТРИНА без определения | еженедельно |\n"
+        write_doc(workspace, "AUD-T-2.md", doc("AUD-T-2", "# Т\n\n## Таблица\n\n" + gfm))
+        write_doc(workspace, "AUD-T-1.md", doc("AUD-T-1", "# Т\n\n## Таблица\n\n" + SKH_SYN))
+        c = make_client(quality_review_model_enabled=True)
+        out = {}
+        for d in ("AUD-T-2", "AUD-T-1"):
+            install_spy(c, reply({"category": "unclear_definition", "statement": "термин", "quotes": [q(d, "Термин ЗОНТИЧНАЯ ВИТРИНА без определения")]}))
+            res = review(c, d, mode="ai")
+            out[d] = ([f["evidence"][0]["quote"] for f in res["findings"] if f["origin"] == "ai"], res["model_rejected"])
+>       assert out["AUD-T-2"][0] and out["AUD-T-1"][0], out
+E       AssertionError: {'AUD-T-2': (['| Термин ЗОНТИЧНАЯ ВИТРИНА без определения | еженедельно |'], {}), 'AUD-T-1': ([], {'quote_not_found': 1})}
+E       assert (['| Термин ЗОНТИЧНАЯ ВИТРИНА без определения | еженедельно |'] and [])
+
+test_g3_model.py:520: AssertionError
+___________________ test_flag_off_creates_no_quality_tables ____________________
+
+make_client = <function make_client.<locals>.factory at 0x10b1b49a0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_flag_off_creates_no_quali0/workspace/knowledge')
+
+    def test_flag_off_creates_no_quality_tables(make_client, workspace):
+        """Spec §6: QUALITY_REVIEW_ENABLED=false — «ничего не пишется». The tables are created at startup regardless."""
+        import sqlite3
+    
+        c = make_client(quality_review_enabled=False)
+        db = Path(c.app.state.container.settings.app_state_file)
+        con = sqlite3.connect(db)
+        names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        con.close()
+>       assert "quality_reviews" not in names and "quality_finding_decisions" not in names, names
+E       AssertionError: {'ai_proposals', 'assistant_attachments', 'assistant_conversations', 'assistant_turns', 'audit_events', 'discovery_links', ...}
+E       assert ('quality_reviews' not in {'ai_proposals', 'assistant_attachments', 'assistant_conversations', 'assistant_turns', 'audit_events', 'discovery_links', ...})
+
+test_g3_rules.py:122: AssertionError
+_________ test_a_g3_06_rule_negation_on_previous_line_of_same_sentence _________
+
+make_client = <function make_client.<locals>.factory at 0x10ab14cc0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_rule_negation_on_0/workspace/knowledge')
+
+    def test_a_g3_06_rule_negation_on_previous_line_of_same_sentence(make_client, workspace):
+        """A hard-wrapped Markdown paragraph: the negation is on line 1, the subject + frequency on line 2 of ONE sentence."""
+        _partner(workspace)
+        _subject(workspace, "Неверно, что набор\nDATASET-AUD обновляется еженедельно.")
+        c = make_client()
+        res = review(c, "AUD-S-1")
+>       assert _contradictions(res) == [], [f["evidence"] for f in _contradictions(res)]
+E       AssertionError: [[{'document_id': 'AUD-S-1', 'title': 'Документ AUD-S-1', 'status': 'approved', 'revision': 'sha256:41a6451c4a1c8711',...cument_id': 'AUD-P-1', 'title': 'Документ AUD-P-1', 'status': 'approved', 'revision': 'sha256:712cb3f39a968b8f', ...}]]
+E       assert [{'id': 'QF-1...'rules', ...}] == []
+E         
+E         Left contains one more item: {'id': 'QF-1ed258754d5e', 'category': 'possible_contradiction', 'severity': 'warning', 'origin': 'rules', ...}
+E         Use -v to get more diff
+
+test_g3_rules.py:153: AssertionError
+________________ test_a_g3_06_rule_negation_before_abbreviation ________________
+
+make_client = <function make_client.<locals>.factory at 0x10af54c20>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_rule_negation_bef0/workspace/knowledge')
+
+    def test_a_g3_06_rule_negation_before_abbreviation(make_client, workspace):
+        """«см.», «т.е.», «и т.д.» followed by a capitalised key cut the sentence in split_sentences."""
+        _partner(workspace)
+        bodies = (
+            "Никогда не считайте, что витрина (см. DATASET-AUD) обновляется еженедельно.",
+            "Неверно, что витрина, т.е. DATASET-AUD, обновляется еженедельно.",
+            "Не утверждается, что отчёты, выгрузки и т.д. DATASET-AUD обновляются еженедельно.",
+        )
+        for i, body in enumerate(bodies):
+            _subject(workspace, body, doc_id=f"AUD-S-{i + 20}")
+        c = make_client()
+        bad = {}
+        for i in range(len(bodies)):
+            res = review(c, f"AUD-S-{i + 20}")
+            if _contradictions(res):
+                bad[bodies[i]] = [e["quote"] for e in _contradictions(res)[0]["evidence"]]
+>       assert bad == {}, bad
+E       AssertionError: {'Никогда не считайте, что витрина (см. DATASET-AUD) обновляется еженедельно.': ['DATASET-AUD) обновляется еженедельно...ET-AUD обновляются еженедельно.': ['DATASET-AUD обновляются еженедельно.', 'Набор DATASET-AUD обновляется ежедневно.']}
+E       assert {'Никогда не ... ежедневно.']} == {}
+E         
+E         Left contains 3 more items:
+E         {'Не утверждается, что отчёты, выгрузки и т.д. DATASET-AUD обновляются еженедельно.': ['DATASET-AUD '
+E                                                                                                'обновляются '
+E                                                                                                'еженедельно.',
+E                                                                                                'Набор '
+E                                                                                                'DATASET-AUD '...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+test_g3_rules.py:172: AssertionError
+___________ test_a_g3_06_rule_negation_on_previous_line_of_list_item ___________
+
+make_client = <function make_client.<locals>.factory at 0x10a0932e0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_06_rule_negation_on_1/workspace/knowledge')
+
+    def test_a_g3_06_rule_negation_on_previous_line_of_list_item(make_client, workspace):
+        _partner(workspace)
+        _subject(workspace, "- Неверно, что набор\n  DATASET-AUD обновляется еженедельно.")
+        c = make_client()
+        res = review(c, "AUD-S-1")
+>       assert _contradictions(res) == [], [f["evidence"] for f in _contradictions(res)]
+E       AssertionError: [[{'document_id': 'AUD-S-1', 'title': 'Документ AUD-S-1', 'status': 'approved', 'revision': 'sha256:0384e0c50b97fe54',...cument_id': 'AUD-P-1', 'title': 'Документ AUD-P-1', 'status': 'approved', 'revision': 'sha256:712cb3f39a968b8f', ...}]]
+E       assert [{'id': 'QF-1...'rules', ...}] == []
+E         
+E         Left contains one more item: {'id': 'QF-1ed258754d5e', 'category': 'possible_contradiction', 'severity': 'warning', 'origin': 'rules', ...}
+E         Use -v to get more diff
+
+test_g3_rules.py:180: AssertionError
+________________ test_a_g3_07_rule_conditional_on_previous_line ________________
+
+make_client = <function make_client.<locals>.factory at 0x10af86020>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_07_rule_conditional_0/workspace/knowledge')
+
+    def test_a_g3_07_rule_conditional_on_previous_line(make_client, workspace):
+        _partner(workspace)
+        _subject(workspace, "Если витрина недоступна, то\nDATASET-AUD обновляется еженедельно.")
+        c = make_client()
+        cs = _contradictions(review(c, "AUD-S-1"))
+>       assert len(cs) == 1 and cs[0]["hypothesis"] is True and cs[0]["severity"] == "suggestion", cs
+E       AssertionError: [{'id': 'QF-1ed258754d5e', 'category': 'possible_contradiction', 'severity': 'warning', 'origin': 'rules', ...}]
+E       assert (1 == 1 and False is True)
+E        +  where 1 = len([{'id': 'QF-1ed258754d5e', 'category': 'possible_contradiction', 'severity': 'warning', 'origin': 'rules', ...}])
+
+test_g3_rules.py:208: AssertionError
+______________ test_a_g3_07_rule_conditional_before_abbreviation _______________
+
+make_client = <function make_client.<locals>.factory at 0x10b1b4540>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_g3_07_rule_conditional_1/workspace/knowledge')
+
+    def test_a_g3_07_rule_conditional_before_abbreviation(make_client, workspace):
+        _partner(workspace)
+        _subject(workspace, "Если витрина (см. DATASET-AUD) недоступна, она обновляется еженедельно.")
+        c = make_client()
+        cs = _contradictions(review(c, "AUD-S-1"))
+>       assert all(f["hypothesis"] for f in cs), [(f["hypothesis"], f["evidence"][0]["quote"]) for f in cs]
+E       AssertionError: [(False, 'DATASET-AUD) недоступна, она обновляется еженедельно.')]
+E       assert False
+E        +  where False = all(<generator object test_a_g3_07_rule_conditional_before_abbreviation.<locals>.<genexpr> at 0x10af95cb0>)
+
+test_g3_rules.py:216: AssertionError
+_ test_a_cross_03_rule_placeholder_in_skh_table_cell_is_seen_like_in_gfm_table _
+
+make_client = <function make_client.<locals>.factory at 0x10a532b60>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2782/test_a_cross_03_rule_placehold0/workspace/knowledge')
+
+    def test_a_cross_03_rule_placeholder_in_skh_table_cell_is_seen_like_in_gfm_table(make_client, workspace):
+        """Cell text is document content (G4 indexes it). A «Требует уточнения» placeholder in a GFM table cell is
+        reported; the same placeholder in a skh-table cell is not (every fenced line is blanked by `_lines`)."""
+        _subject(workspace, "## Таблица\n\n| Поле | Значение |\n|---|---|\n| Ключ | Требует уточнения |\n", doc_id="AUD-S-2")
+        _subject(workspace, "## Таблица\n\n" + SKH_TABLE)
+        c = make_client()
+        gfm = review(c, "AUD-S-2")
+        skh = review(c, "AUD-S-1")
+        seen = {
+            "gfm": any(f.get("code") == "unresolved_placeholder" for f in gfm["findings"]),
+            "skh": any(f.get("code") == "unresolved_placeholder" for f in skh["findings"]),
+        }
+>       assert seen == {"gfm": True, "skh": True}, seen
+E       AssertionError: {'gfm': True, 'skh': False}
+E       assert {'gfm': True, 'skh': False} == {'gfm': True, 'skh': True}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'skh': False} != {'skh': True}
+E         Use -v to get more diff
+
+test_g3_rules.py:320: AssertionError
+=============================== warnings summary ===============================
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test_g3_model.py::test_a_g3_06_model_negation_before_abbreviation_vetoes
+FAILED test_g3_model.py::test_a_g3_06_model_negation_before_sm_abbreviation_vetoes
+FAILED test_g3_model.py::test_a_g3_06_model_negation_in_wrapped_list_item_vetoes
+FAILED test_g3_model.py::test_a_g3_07_model_conditional_before_abbreviation
+FAILED test_g3_model.py::test_a_cross_03_model_quote_of_real_cell_text_is_verifiable
+FAILED test_g3_rules.py::test_flag_off_creates_no_quality_tables - AssertionE...
+FAILED test_g3_rules.py::test_a_g3_06_rule_negation_on_previous_line_of_same_sentence
+FAILED test_g3_rules.py::test_a_g3_06_rule_negation_before_abbreviation - Ass...
+FAILED test_g3_rules.py::test_a_g3_06_rule_negation_on_previous_line_of_list_item
+FAILED test_g3_rules.py::test_a_g3_07_rule_conditional_on_previous_line - Ass...
+FAILED test_g3_rules.py::test_a_g3_07_rule_conditional_before_abbreviation - ...
+FAILED test_g3_rules.py::test_a_cross_03_rule_placeholder_in_skh_table_cell_is_seen_like_in_gfm_table
+12 failed, 51 passed, 1 warning in 30.42s

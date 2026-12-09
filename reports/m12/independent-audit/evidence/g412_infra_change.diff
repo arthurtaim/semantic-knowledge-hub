@@ -1,0 +1,15 @@
+diff --git a/frontend/e2e/gitlab-stack.sh b/frontend/e2e/gitlab-stack.sh
+index 7e036c5..01da6e5 100755
+--- a/frontend/e2e/gitlab-stack.sh
++++ b/frontend/e2e/gitlab-stack.sh
+@@ -28,6 +28,6 @@ export CONFLUENCE_REST_TOKEN=mock-confluence-publish-token-not-a-secret CONFLUEN
+ export CONFLUENCE_TARGET_SPACE=SKHTEST CONFLUENCE_PARENT_PAGE_ID=5000001 CONFLUENCE_PUBLISH_ENABLED=true
+ # M12-G4 merged cells (docs/ADR_M12_STRUCTURED_TABLES.md): ON for e2e/structuredTables.spec.ts. No fixture
+ # document has a ```skh-table block and no other @gitlab scenario opens the table editor: nothing else changes.
+-export STRUCTURED_TABLES_ENABLED=true
++export STRUCTURED_TABLES_ENABLED=false
+ export AI_PROVIDER=mock APP_PUBLIC_URL=http://127.0.0.1:5175
+ exec ../.venv/bin/python -m app
+ M frontend/e2e/gitlab-stack.sh
+?? .venv
+?? frontend/e2e/auditG412.spec.ts

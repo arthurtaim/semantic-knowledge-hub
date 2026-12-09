@@ -1,0 +1,11 @@
+(node:14864) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+Running 1 test using 1 worker
+
+(node:14880) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+  ✓  1 [desktop] › e2e/auditG4merge.spec.ts:22:1 › AUD-G4-07/08 merge → edit merged text → explicit choice → unmerge/undo/redo → save → reload → reopen (6.4s)
+
+  1 passed (9.0s)
+EXIT=0
