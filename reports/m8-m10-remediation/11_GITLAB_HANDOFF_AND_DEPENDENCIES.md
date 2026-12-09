@@ -1,5 +1,7 @@
 # 11. Зависимость от GitLab: передача и итог прогона
 
+> Редакция 2026-12-09: IP-адрес и внутреннее имя хоста GitLab заменены на плейсхолдеры (`<gitlab-host-ip>`, `<gitlab-internal-host>`) по решению владельца; технические выводы и результаты не изменялись. Прежний текст остаётся в истории Git.
+
 Здесь нет секретов: токенов, паролей, закрытых ключей, содержимого env-файлов.
 
 ## Статус на 29.11.2026
@@ -11,7 +13,7 @@
 | Проверенный код | **`4e5336c`**. Дерево стенда совпадает с `git archive 4e5336c`; образы `skh-rc-it-*:4e5336c` собраны из него (`07`) |
 | Кто запускал | сессия агента инфраструктуры по поручению владельца. Мастер прогон не запускал; он сверил отчёт с доказательствами: в `results.jsonl` 16 строк PASS, в журнале прогона строка `E2E-15: SKIPPED (owner restriction…)` |
 | Передача `READY_FOR_TESTS` | `~/GitHub/skh-gitlab-staging-report/hetzner/finalization/09_RC_PROJECT_READY_FOR_TESTS.md` (≈16:40 UTC) |
-| GitLab | CE 19.6.2, x86_64, выделенный Hetzner `188.34.203.228`, только через WireGuard; `https://gitlab.skh-staging.internal:8443`, TLS проверяется по частному CA |
+| GitLab | CE 19.6.2, x86_64, выделенный Hetzner `<gitlab-host-ip>`, только через WireGuard; `https://<gitlab-internal-host>:8443`, TLS проверяется по частному CA |
 | Проект | **ID 6** `skh-staging/knowledge-rc`, приватный; seed — 83 фикстуры `4e5336c` |
 | Учётные записи | `skh-rc-bot` (Developer), `skh-rc-reviewer` (Maintainer), `skh-rc-observer` (Reporter). Все — участники только проекта 6. Админского токена и SSH к хосту нет |
 | Разрешение на запись | владелец, 29.11.2026, только проект 6; `GITLAB_WRITE_ALLOWED_PROJECT_IDS=6` |
