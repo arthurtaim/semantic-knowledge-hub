@@ -11,7 +11,7 @@ COMPOSE_MOCK = FRONTEND_PORT=5174 docker compose -p skh-mock -f docker-compose.y
 CLAUDE_TEST_ENV ?= deploy/claude-test/claude-test.env
 COMPOSE_CLAUDE_TEST = docker compose -p semantic-kb-claude-test --env-file $(CLAUDE_TEST_ENV) -f docker-compose.yml -f docker-compose.claude-test.yml
 
-.PHONY: assistant-eval discovery-eval core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
+.PHONY: assistant-eval discovery-eval docs-check docs-impact core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
 	mock-kb-validate mock-kb-sync knowledge-eval knowledge-demo knowledge-eval-live work-eval \
 	preflight preflight-integration integration-up test-live readiness mock-up mock-down mock-e2e mock-readiness mock-logs \
 	claude-test-up claude-test-down claude-test-ps claude-test-logs claude-test-check claude-test-restart-worker
@@ -54,7 +54,13 @@ e2e-gitlab: ## Only the GitLab-mock lifecycle scenarios (starts the loopback Git
 gitlab-mock: ## Run the loopback GitLab TEST DOUBLE on :8929 (not GitLab; for manual exploration)
 	cd backend && ../$(PY) -m tests.support.gitlab_mock --port 8929
 
-check: lint test ## Everything that runs without a started stack
+check: lint test ## Everything that runs without a started stack (includes the documentation checks below)
+
+docs-check: ## Project documentation: metadata of docs/*.md, links and anchors, indexes, make targets, skills, flags, enumerations vs code
+	cd backend && ../$(PY) -m app.tools.docs_check
+
+docs-impact: ## Which documents and contracts a change should make you review: `make docs-impact BASE=main`
+	cd backend && ../$(PY) -m app.tools.docs_check --changed-since $(or $(BASE),main)
 
 # --- M5.6.2: synthetic knowledge base, evaluation ---------------------------------------------------------
 core-only-check: ## SKH core in a SEPARATE virtualenv without the Tracker Sync package: install, start, core test suite
