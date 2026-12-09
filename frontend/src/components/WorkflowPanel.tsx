@@ -326,6 +326,7 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
   });
   const flows = result.derived_flows ?? [];
   const dropped = result.dropped_links ?? 0;
+  const outOfScope = result.out_of_scope_links ?? 0;
   return (
     <section className="workflow__section" role="region" aria-label="Связи">
       <h4 className="workflow__title">Связи</h4>
@@ -347,6 +348,11 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
         <p className="workflow__explain">
           Не показано {dropped} {pluralRu(dropped, "связь", "связи", "связей")}: доступ к их источникам изменился во время
           ответа.
+        </p>
+      ) : null}
+      {outOfScope > 0 ? (
+        <p className="workflow__explain">
+          Вне заданной рамки документов не показано: {outOfScope} {pluralRu(outOfScope, "связь", "связи", "связей")}.
         </p>
       ) : null}
     </section>
@@ -505,7 +511,10 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
         </section>
       ) : null}
 
-      {result.links.length > 0 || (result.derived_flows ?? []).length > 0 || (result.dropped_links ?? 0) > 0 ? (
+      {result.links.length > 0 ||
+      (result.derived_flows ?? []).length > 0 ||
+      (result.dropped_links ?? 0) > 0 ||
+      (result.out_of_scope_links ?? 0) > 0 ? (
         <GraphLinks result={result} />
       ) : null}
 

@@ -553,6 +553,8 @@ export interface SystemFact {
   truncated: boolean;
   /** facets: {status: {approved: 73, …}, type: {…}, owner: {…}, tag: {…}}. */
   breakdown: Record<string, Record<string, number>> | null;
+  /** M14: documents whose declarations gave the entity names shown (re-checked server-side; not rendered). */
+  named_by?: string[];
 }
 
 /** ok · invalid (schema/limit/duplicate) · unknown_tool · not_found (unknown and hidden look the same) · denied ·
@@ -980,6 +982,8 @@ export interface WorkflowLink {
   flow_to?: string | null;
   /** Number (1…3) of the path a `path` link belongs to. */
   path?: number | null;
+  /** M14: documents whose declarations gave the entity names shown (re-checked server-side; not rendered). */
+  named_by?: string[];
 }
 
 /** verified — declared in an approved document; declared_unapproved — only in a draft / in review; historical — in a
@@ -997,6 +1001,7 @@ export interface DerivedFlow {
   edge_ids: string[];
   eligibility: GraphEligibility;
   derived: true;
+  named_by?: string[];
 }
 
 export interface WorkflowTraceStep {
@@ -1073,6 +1078,8 @@ export interface WorkflowResult {
   derived_flows?: DerivedFlow[];
   /** M14: links / flows dropped because the reader lost a source during the answer. */
   dropped_links?: number;
+  /** M14: links an exclusive document frame («только по X») left out — counted, not silently gone */
+  out_of_scope_links?: number;
   /** M14.E1: derived semantic profiles of the subjects the question names (never citations). */
   profiles?: SemanticProfile[];
   /** M14.E1: profiles suppressed whole because an input became invisible during the answer. */

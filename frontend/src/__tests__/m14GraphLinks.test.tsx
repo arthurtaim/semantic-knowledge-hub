@@ -97,6 +97,12 @@ describe("M14 graph links in the assistant result", () => {
     expect(links).toHaveTextContent("Не показано 2 связи: доступ к их источникам изменился во время ответа.");
   });
 
+  it("counts the links an exclusive document frame left out, even when none is left", () => {
+    const links = show({ ...base, links: [], derived_flows: [], out_of_scope_links: 3 });
+    expect(links).toHaveTextContent("Вне заданной рамки документов не показано: 3 связи.");
+    expect(links).not.toHaveTextContent("доступ к их источникам изменился");
+  });
+
   it("keeps an M13 link (no edge id) exactly as before", () => {
     const links = show({
       ...base,
