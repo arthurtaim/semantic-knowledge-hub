@@ -13,6 +13,7 @@ Every API result is bounded: overview ≤ 200 nodes, neighbourhood depth ≤ 2, 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections import deque
 from collections.abc import Callable
@@ -28,6 +29,7 @@ from app.domain.models import (
     RelationType,
     UserContext,
 )
+from app.services.offload import off_loop
 
 if TYPE_CHECKING:
     from app.services.knowledge import KnowledgeService
@@ -208,7 +210,9 @@ def build_canonical_graph(
                 target=target_id,
                 type=rel.type.value,
                 origin="canonical_metadata",
-                verified=True,
+                # PRE-08 (M14, D-11): «verified» is the status of the DECLARING document — a relation declared by a
+                # draft, a document in review or a deprecated one is declared, not confirmed knowledge
+                verified=doc.status == DocStatus.approved,
                 declared_in=doc.id,
                 field=rel.field,
                 path=doc.path,
@@ -225,7 +229,7 @@ def build_canonical_graph(
                     target=template_node_id(doc.template_id),
                     type=RelationType.uses_template.value,
                     origin="verified_registry",
-                    verified=True,
+                    verified=doc.status == DocStatus.approved,
                     declared_in=doc.id,
                     field="template",
                     path=doc.path,
@@ -360,6 +364,82 @@ def neighbours(
     )
 
 
+# Work caps of one traversal (docs/m14/02 §5, ADR-M14-01 §2.6): counted INSIDE the loop, not only on the output.
+VISITED_MAX = 200
+EXAMINED_EDGES_MAX = 500
+
+
+@dataclass(frozen=True)
+class PathSearch:
+    """The outcome of one bounded path search. `chain` is None when no path was found; `truncated` says the search
+    stopped at a bound (depth, visited nodes, examined edges) before it exhausted the reachable graph — then «no path»
+    is NOT established, only «not found within the bounds» (T31)."""
+
+    chain: list[GraphEdge] | None
+    truncated: bool
+    reasons: tuple[str, ...]
+    visited: int
+    examined: int
+
+
+def bounded_shortest_path(
+    graph: CanonicalGraph,
+    source: str,
+    target: str,
+    *,
+    max_depth: int = PATH_DEPTH_MAX,
+    directed: bool = False,
+    flt: GraphFilter | None = None,
+    visited_max: int = VISITED_MAX,
+    examined_max: int = EXAMINED_EDGES_MAX,
+) -> PathSearch:
+    """Shortest chain of declared edges (undirected by default), with the work counted inside the BFS."""
+    if source not in graph.nodes or target not in graph.nodes:
+        return PathSearch(None, False, (), 0, 0)
+    if source == target:
+        return PathSearch([], False, (), 1, 0)
+    flt = flt or GraphFilter()
+    max_depth = max(1, min(max_depth, PATH_DEPTH_MAX))
+    previous: dict[str, tuple[str, GraphEdge] | None] = {source: None}
+    frontier = deque([(source, 0)])
+    reasons: list[str] = []
+    examined = 0
+    found = False
+    while frontier and not found:
+        current, level = frontier.popleft()
+        adjacent = sorted(_adjacent(graph, current, "out" if directed else "both", flt), key=lambda e: e.id)
+        if level >= max_depth:
+            if any((e.target if e.source == current else e.source) not in previous for e in adjacent):
+                reasons.append("depth_limit")  # an unexplored neighbour beyond the depth bound
+            continue
+        for edge in adjacent:
+            if examined >= examined_max:
+                reasons.append("edge_limit")
+                frontier.clear()
+                break
+            examined += 1
+            other = edge.target if edge.source == current else edge.source
+            if other in previous or not flt.node_ok(graph.nodes[other]):
+                continue
+            if len(previous) >= visited_max:
+                reasons.append("visited_limit")
+                frontier.clear()
+                break
+            previous[other] = (current, edge)
+            if other == target:
+                found = True
+                break
+            frontier.append((other, level + 1))
+    if not found:
+        return PathSearch(None, bool(reasons), tuple(dict.fromkeys(reasons)), len(previous), examined)
+    chain: list[GraphEdge] = []
+    node = target
+    while (step := previous[node]) is not None:
+        node, edge = step
+        chain.append(edge)
+    return PathSearch(list(reversed(chain)), False, (), len(previous), examined)
+
+
 def shortest_path(
     graph: CanonicalGraph,
     source: str,
@@ -369,33 +449,20 @@ def shortest_path(
     directed: bool = False,
     flt: GraphFilter | None = None,
 ) -> list[GraphEdge] | None:
-    """Shortest chain of declared edges (undirected by default). None if no path within max_depth."""
-    if source not in graph.nodes or target not in graph.nodes:
-        return None
-    flt = flt or GraphFilter()
-    max_depth = max(1, min(max_depth, PATH_DEPTH_MAX))
-    previous: dict[str, tuple[str, GraphEdge] | None] = {source: None}
-    frontier = deque([(source, 0)])
-    while frontier:
-        current, level = frontier.popleft()
-        if current == target:
-            break
-        if level >= max_depth:
-            continue
-        for edge in sorted(_adjacent(graph, current, "out" if directed else "both", flt), key=lambda e: e.id):
-            other = edge.target if edge.source == current else edge.source
-            if other in previous or not flt.node_ok(graph.nodes[other]):
-                continue
-            previous[other] = (current, edge)
-            frontier.append((other, level + 1))
-    if target not in previous:
-        return None
-    chain: list[GraphEdge] = []
-    node = target
-    while (step := previous[node]) is not None:
-        node, edge = step
-        chain.append(edge)
-    return list(reversed(chain))
+    """Shortest chain of declared edges (undirected by default). None if no path within max_depth.
+
+    The legacy, uncapped-by-work form (Graph Explorer, explain_relation): bounded by depth only, as before M14."""
+    found = bounded_shortest_path(
+        graph,
+        source,
+        target,
+        max_depth=max_depth,
+        directed=directed,
+        flt=flt,
+        visited_max=len(graph.nodes) + 1,
+        examined_max=2 * len(graph.edges) + 1,
+    )
+    return found.chain
 
 
 def reader_scope(snapshot: KnowledgeSnapshot) -> str:
@@ -431,16 +498,37 @@ class GraphService:
         self._knowledge = knowledge
         self._templates = templates
         self._cache: tuple[tuple[str, str, str, str], CanonicalGraph] | None = None
+        self._building: dict[tuple[str, str, str, str], asyncio.Future[CanonicalGraph]] = {}
         self._scopes = ReaderScopes()
 
     async def graph(self, user: UserContext) -> CanonicalGraph:
         snapshot = await self._knowledge.snapshot(user)
+        return await self.graph_for(snapshot, self._knowledge.generation_label(snapshot))
+
+    async def graph_for(self, snapshot: KnowledgeSnapshot, generation: str) -> CanonicalGraph:
+        """The graph of exactly this (reader's, possibly pinned) snapshot — a workflow that pinned its snapshot reads
+        the graph of that snapshot, never a newer one (ADR-M14-01 §2.3, D-6)."""
         templates = self._templates()
-        generation = self._knowledge.generation_label(snapshot)
         # The reader's snapshot version AND the set of documents this reader sees are part of the key: a graph built
         # from another reader's (larger) snapshot is never served (M5.7 — no hidden node, edge or path through the
         # cache), not even under the same version, and an access change rebuilds it (audit O-01).
         key = (generation, snapshot.version, self._scopes.of(snapshot), repr(sorted(templates.items())))
-        if self._cache is None or self._cache[0] != key:
-            self._cache = (key, build_canonical_graph(snapshot, generation, templates))
-        return self._cache[1]
+        if self._cache is not None and self._cache[0] == key:
+            return self._cache[1]
+        pending = self._building.get(key)
+        if pending is not None:  # one build per key at a time (T47): the second reader waits for the first
+            return await asyncio.shield(pending)
+        future: asyncio.Future[CanonicalGraph] = asyncio.get_running_loop().create_future()
+        self._building[key] = future
+        try:
+            # off the event loop (PRE-09): the projection walks every relation of every visible document
+            built = await off_loop(build_canonical_graph, snapshot, generation, templates)
+        except BaseException as exc:
+            future.set_exception(exc)
+            future.exception()  # retrieved: a build nobody else awaited does not warn
+            raise
+        finally:
+            self._building.pop(key, None)
+        future.set_result(built)
+        self._cache = (key, built)
+        return built

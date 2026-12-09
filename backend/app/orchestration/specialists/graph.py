@@ -104,6 +104,12 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
                 out.facts.append(result.fact)
             if result.payload.get("path_found"):
                 links += [_link(e, "path") for e in result.payload.get("edges") or [] if isinstance(e, dict)]
+            elif result.payload.get("search_truncated"):  # T31: a cut search is not «no link»
+                out.partial = True
+                out.unknowns.append(
+                    f"Поиск пути между {a.id} и {b.id} остановлен на пределе обхода: связь не найдена в пределах "
+                    "обхода, но и её отсутствие не установлено."
+                )
             else:
                 out.unknowns.append(f"Связи между {a.id} и {b.id} в доступном графе (до 4 шагов) не найдено.")
     else:

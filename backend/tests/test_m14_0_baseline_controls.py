@@ -917,12 +917,6 @@ def test_aud03_control_a_single_model_call_is_counted_once() -> None:
 # ======================================================================================================================
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M14 baseline gap D-11 / C3 (T11): 20 edges declared by draft, in_review or deprecated documents are "
-    "reported as verified (graph) and confirmed (graph_inspect)",
-)
 def test_gap_d11_an_edge_declared_by_an_unapproved_document_is_not_reported_as_confirmed(
     kb: Tools, doc_graph: CanonicalGraph
 ) -> None:
@@ -947,12 +941,6 @@ def test_gap_d11_an_edge_declared_by_an_unapproved_document_is_not_reported_as_c
     assert [r for r in rows if r["confirmed"] is not False] == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M14 baseline gap T31 (01 §6; R1 D-3/D-5): a path search cut by graph_inspect's depth bound (4) is "
-    "reported as a plain not-found",
-)
 def test_gap_t31_a_depth_limited_path_search_is_not_reported_as_plain_not_found(
     kb: Tools, doc_graph: CanonicalGraph
 ) -> None:
@@ -988,12 +976,6 @@ def test_gap_t31_a_depth_limited_path_search_is_not_reported_as_plain_not_found(
 R_INT, R_SRC, R_GLO, R_DS = "SYN-RINT-001", "SYN-RSRC-001", "SYN-RGLO-001", "SYN-RDS-001"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M14 baseline gap D-6 (02 §2; T14, T32): graph_inspect links/path read the current snapshot, not the "
-    "workflow's pinned one",
-)
 def test_gap_d6_graph_tools_answer_from_the_pinned_workflow_snapshot(tmp_path: Path) -> None:
     """T14, T32, T33; docs/m14/02 §2 (one pinned snapshot, «не брать несогласованный graph(user)»); R1 D-6; R2 §3.1.
     fixtures/m13_1_relations copy: a workflow pins its snapshot, then SYN-RGLO-001 gains «[[SYN-RSRC-001]]».
@@ -1046,12 +1028,6 @@ def test_gap_d6_graph_tools_answer_from_the_pinned_workflow_snapshot(tmp_path: P
         tools.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="M14 baseline gap D-9 (02 §2; T36): LinkService caches its backlink index per snapshot version, so one "
-    "reader's backlinks depend on which reader filled the cache first",
-)
 def test_gap_d9_a_readers_backlinks_never_depend_on_which_reader_filled_the_cache(tmp_path: Path) -> None:
     """T36 («Кэш/права не смешиваются»); docs/m14/02 §2 (the cache key carries the reader scope); R1 D-9, R4 C5.
     fixtures/m13_1_relations copy: SYN-RGLO-001 is referenced by SYN-RINT-001 (WikiLink) and mapped to by SYN-RDS-001;

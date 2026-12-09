@@ -22,9 +22,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.domain.entities import PREDICATE_LABELS, entity_id
+from app.domain.graph_semantics import FLOW_OPPOSITE
 
-# Data flows with a direction: «X reads from Y» is Y → X, «X writes to Y» is X → Y (DEF-30).
-OPPOSITE = {"reads_from": "writes_to", "writes_to": "reads_from"}
+# Data flows with a direction: «X reads from Y» is Y → X, «X writes to Y» is X → Y (DEF-30). One table with the M14
+# graph answers (domain/graph_semantics.py, ADR-M14-01 §2.5).
+OPPOSITE = FLOW_OPPOSITE
 CONFLICT_ORDER = {"negation": 0, "opposite_direction": 1, "competing_constraint": 2}
 
 

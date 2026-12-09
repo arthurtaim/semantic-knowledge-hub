@@ -85,6 +85,13 @@ REFERENCES_NOTE = (
     "references — ссылка (WikiLink [[ID]] или related_ids), а не подтверждённая зависимость; бизнес-связи "
     "(depends_on, consumes, produces, maps_to, …) объявлены людьми в метаданных документа."
 )
+# The path depth of graph_inspect (M13; the graph's own bound is graph.PATH_DEPTH_MAX = 6). A search cut by it — or by
+# the work caps — is reported as truncated, never as «no link» (T31, PRE-10).
+PATH_TOOL_DEPTH = 4
+TRUNCATED_PATH_NOTE = (
+    "Поиск пути остановлен на пределе обхода: отсутствие связи НЕ установлено — только то, что в пределах обхода путь "
+    "не найден."
+)
 
 
 @dataclass(frozen=True)
@@ -764,8 +771,9 @@ class SystemToolExecutor:
         if relations:
             effective["relations"] = sorted(relations)
         if args.operation == "links":
-            return await self._links_of(ctx, doc, args, relations, effective, generation, ref)
-        graph = await self._graph.graph(ctx.user)
+            return await self._links_of(ctx, snapshot, doc, args, relations, effective, generation, ref)
+        # the graph of the workflow's pinned snapshot (D-6, ADR-M14-01 §2.3), never a newer one
+        graph = await self._graph.graph_for(snapshot, generation)
 
         def visible(node_id: str) -> bool:
             node = graph.nodes.get(node_id)
@@ -782,9 +790,10 @@ class SystemToolExecutor:
                     "not_found", "not_found", "Документ с таким ID не найден в доступном каталоге."
                 )
             effective["target_id"] = target.id
-            chain = g.shortest_path(
-                graph, g.doc_node_id(doc.id), g.doc_node_id(target.id), max_depth=4, flt=flt
+            search = g.bounded_shortest_path(
+                graph, g.doc_node_id(doc.id), g.doc_node_id(target.id), max_depth=PATH_TOOL_DEPTH, flt=flt
             )
+            chain = search.chain
             if chain is not None and not all(visible(e.source) and visible(e.target) for e in chain):
                 chain = None  # never a path through something the reader cannot see
             edges = [self._edge_row(e) for e in chain or []]
@@ -800,6 +809,8 @@ class SystemToolExecutor:
                 effective_filters=effective,
                 definition=REFERENCES_NOTE,
                 items=[self._relation_item(e, snapshot) for e in chain or []],
+                # T31 / PRE-10: a search stopped at a bound is not «no link» — the fact says it was cut short
+                truncated=chain is None and search.truncated,
             )
             payload = {
                 **self._provenance(fact),
@@ -807,6 +818,10 @@ class SystemToolExecutor:
                 "edges": edges,
                 "note": REFERENCES_NOTE,
             }
+            if chain is None and search.truncated:
+                payload["search_truncated"] = True
+                payload["truncation_reasons"] = list(search.reasons)
+                payload["note"] = f"{TRUNCATED_PATH_NOTE} {REFERENCES_NOTE}"
             return ToolResult("graph_inspect", "path", "ok", payload, fact=fact, result_count=len(edges))
         sub = g.neighbours(
             graph,
@@ -865,6 +880,7 @@ class SystemToolExecutor:
     async def _links_of(
         self,
         ctx: ToolContext,
+        snapshot: KnowledgeSnapshot,
         doc: DocumentRecord,
         args: GraphInspectArgs,
         relations: set[str] | None,
@@ -872,7 +888,8 @@ class SystemToolExecutor:
         generation: str,
         ref: str,
     ) -> ToolResult:
-        links = await self._links.links(ctx.user, doc.id)  # computed from the reader's snapshot only
+        # computed from the workflow's pinned (reader's) snapshot only (D-6)
+        links = self._links.links_in(snapshot, doc.id, generation=generation)
         if links is None:
             raise ToolFailure("not_found", "not_found", "Документ с таким ID не найден в доступном каталоге.")
         rows: list[dict[str, Any]] = []
@@ -891,7 +908,8 @@ class SystemToolExecutor:
                         "relation": out.relation,
                         "declared_via": list(out.via),
                         "lines": out.lines[:5],
-                        "confirmed": True,
+                        # PRE-08 / D-11: confirmed only when the DECLARING document (here: this one) is approved
+                        "confirmed": doc.status == DocStatus.approved,
                         "origin": "canonical_metadata",
                     }
                 )
@@ -919,7 +937,8 @@ class SystemToolExecutor:
                         "relation": back.relation,
                         "declared_via": list(back.via),
                         "lines": back.lines[:5],
-                        "confirmed": True,
+                        "confirmed": back.source.status
+                        == DocStatus.approved,  # declared by the backlinking doc
                         "origin": "canonical_metadata",
                     }
                 )
