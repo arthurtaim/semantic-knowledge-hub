@@ -61,7 +61,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Board window (B2)", () => {
+// Each case renders a 160-card plan and drives it with user-event in jsdom: 0.96 s for the slowest one on a quiet
+// machine, 2.8-4.5 s inside a full `make check` and once 5.1 s, past vitest's default 5 s. The timeout guards against
+// a hang, it is not a speed criterion (the window's speed is asserted by what it renders), so the B2 cases get 15 s.
+describe("Board window (B2)", { timeout: 15_000 }, () => {
   it("a long column renders its first cards; the count is the whole column; list positions are announced", async () => {
     mockApi(projectRoutes({ snapshot: gantt(bigPlan(), { dependencies: [] }) }));
     renderRoutes("/projects/ARIS?view=board", ROUTES);
