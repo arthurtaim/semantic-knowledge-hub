@@ -1,0 +1,60 @@
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to Layout inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/__tests__/workApi.test.ts (4 tests) 7ms
+(node:57218) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/assistantApi.test.ts (5 tests) 7ms
+ ✓ src/__tests__/header.test.tsx (8 tests) 477ms
+ ✓ src/__tests__/a11y.test.tsx (5 tests) 427ms
+ ✓ src/__tests__/onboardingWording.test.tsx (4 tests) 316ms
+ ✓ src/__tests__/workPlanDates.test.tsx (2 tests) 875ms
+   ✓ dates from the request in the task-plan review > shows the due date and the pin with their origin; edits the due date and removes the pin  664ms
+ ✓ src/__tests__/onboardingLayout.test.tsx (2 tests) 152ms
+(node:57230) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/when.test.tsx (6 tests) 43ms
+ ✓ src/__tests__/structuredTableHtml.test.tsx (2 tests) 74ms
+ ✓ src/__tests__/documentDetails.test.tsx (2 tests) 65ms
+ ✓ src/__tests__/leaveGuardProgrammatic.test.tsx (3 tests) 106ms
+ ✓ src/__tests__/workBoardWindow.test.tsx (7 tests) 5172ms
+   ✓ Board window (B2) > a long column renders its first cards; the count is the whole column; list positions are announced  762ms
+   ✓ Board window (B2) > «Показать ещё» adds the next cards and moves focus to the first new one  723ms
+   ✓ Board window (B2) > the window grows by itself when the end of the column comes into view  411ms
+   ✓ Board window (B2) > Alt + → into a column whose window ends earlier still shows the card there, and focus follows it  781ms
+   ✓ Board window (B2) > the card menu moves a card that is beyond the first window once it is shown  2142ms
+   ✓ Board window (B2) > dragging a card of a grown window saves its status  320ms
+ ✓ src/__tests__/notFound.test.tsx (2 tests) 616ms
+   ✓ «Не найдено в документах» > names the missing words the server reports under the new label  416ms
+ ✓ src/__tests__/featureGates.test.tsx (3 tests) 82ms
+ ✓ src/__tests__/rowFit.test.ts (4 tests) 3ms
+ ✓ src/__tests__/m131EvidenceFocus.test.tsx (2 tests) 100ms
+ ✓ src/__tests__/frontMatter.test.ts (8 tests) 2ms
+ ✓ src/__tests__/graphCanvasFit.test.ts (3 tests) 2ms
+ ✓ src/__tests__/inlineDateLabel.test.tsx (2 tests) 45ms
+
+ Test Files  95 passed (95)
+      Tests  1114 passed (1114)
+   Start at  19:06:01
+   Duration  20.71s (transform 2.75s, setup 29.33s, collect 9.69s, tests 103.70s, environment 22.76s, prepare 3.89s)
+
+make check  382.12s user 61.66s system 127% cpu 5:47.10 total
+EXIT=0
