@@ -86,6 +86,7 @@ class LinkDraft:
     revisions: list[str] = field(default_factory=list)
     flow: tuple[str, str] | None = None
     path: int | None = None
+    named_by: list[str] = field(default_factory=list)  # documents that gave the entity names shown
 
 
 @dataclass
@@ -98,6 +99,7 @@ class FlowDraft:
     edge_ids: list[str]
     eligibility: str
     labels: dict[str, str] = field(default_factory=dict)
+    named_by: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -127,6 +129,9 @@ class StepOutput:
     proposal_id: str | None = None
     notes: list[str] = field(default_factory=list)
     partial: bool = False
+    # M14 (review P2-1): entity name shown in free text (unknowns) -> the documents that gave it; a name whose document
+    # the reader lost or that changed before the answer leaves takes the text that shows it along
+    names: dict[str, set[str]] = field(default_factory=dict)
 
 
 @dataclass

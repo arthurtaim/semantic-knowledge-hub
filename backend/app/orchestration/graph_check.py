@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +52,14 @@ class GraphNow:
     def lost(self, document_id: str) -> bool:
         """A document the workflow saw that the reader no longer sees."""
         return self.pinned.get(document_id) is not None and not self.visible(document_id)
+
+    def names_hold(self, documents: list[str]) -> bool:
+        """Every document that gave a shown entity name is still visible at the same revision (review P2-1)."""
+        return self.current is not None and all(self.unchanged(d) for d in documents)
+
+    def stale_names(self, names: Iterable[tuple[str, set[str]]]) -> set[str]:
+        """The shown names whose giving document the reader lost or that changed (all of them: no re-check)."""
+        return {name for name, documents in names if name and not self.names_hold(sorted(documents))}
 
 
 def needs_entities(result: WorkflowResult, facts: list[SystemFact]) -> bool:
@@ -99,17 +108,25 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
                 and link.target in now.entities
             )
             if ok:
+                # only the declarations the link was shown on (already narrowed to the reader's statuses) and that still
+                # declare it count: a link whose every such declaration was lost or changed goes — another declaration
+                # (a draft the reader left out) never takes its place (review P2-4)
                 declared = now.relations.get(link.edge_id or "", ())
-                link.declared_in = [d for d in link.declared_in if d in declared and now.visible(d)]
+                still = [d for d in link.declared_in if d in declared and now.visible(d)]
+                ok = any(now.unchanged(d) for d in still)
+                link.declared_in = still
         else:
+            # an end that was a document must still be visible; an end that never was one (a template node of the M13
+            # path) cannot name a hidden document and stays (review P2-3a)
             ok = (
-                now.visible(link.source)
-                and now.visible(link.target)
+                now.current is not None
+                and not now.lost(link.source)
+                and not now.lost(link.target)
                 and (not link.declared_in or any(now.unchanged(d) for d in link.declared_in))
             )
             if ok:
                 link.declared_in = [d for d in link.declared_in if now.visible(d)]
-        if ok:
+        if ok and now.names_hold(link.named_by):
             kept.append(link)
     shown = {link.edge_id for link in kept if link.edge_id}
     flows = [
@@ -118,6 +135,7 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
         if flow.edge_ids
         and set(flow.edge_ids) <= shown
         and {flow.source, flow.via, flow.target} <= now.entities
+        and now.names_hold(flow.named_by)
     ]
     result.dropped_links += (len(result.links) - len(kept)) + (len(result.derived_flows) - len(flows))
     result.links, result.derived_flows = kept, flows
@@ -150,7 +168,7 @@ def recheck_facts(facts: list[SystemFact], now: GraphNow) -> list[SystemFact]:
             if fact.tool != GRAPH_TOOL:
                 kept.append(fact)
             continue
-        if _names_lost_document(fact, now):
+        if _names_lost_document(fact, now) or not now.names_hold(fact.named_by):
             continue
         if fact.source == "skh_entity_graph" and not _entity_fact_ok(fact, now):
             continue

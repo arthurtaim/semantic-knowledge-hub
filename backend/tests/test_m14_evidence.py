@@ -238,6 +238,31 @@ def test_text_claims_get_their_mapping_polarity_and_modality() -> None:
     assert len({c.claim_id for c in result.claims}) == len(result.claims)
 
 
+def test_a_historical_link_is_never_a_confirmed_actual_claim() -> None:
+    """Review P2-8: an edge only a deprecated document declares is history — like a deprecated quote and a historical
+    flow it is a hypothesis with partial support, never `direct` / `actual` / `supported` (О-4)."""
+    old = LinkInfo(
+        source="ent:integration:N",
+        target="ent:system:S",
+        relation="reads_from",
+        declared=True,
+        graph="entity",
+        edge_id="e-h",
+        eligibility="historical",
+        declared_in=["SYN-INT-009"],
+    )
+    result = _result([], links=[old])
+    map_claims(result, None)
+    (claim,) = result.claims
+    assert (claim.kind, claim.mapping, claim.modality, claim.support, claim.scope_relation) == (
+        "hypothesis",
+        "hypothesis",
+        "unknown",
+        "partial",
+        "historical_context",
+    )
+
+
 def test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges() -> None:
     def link(edge: str, source: str, target: str, eligibility: str, quote: str | None = None) -> LinkInfo:
         return LinkInfo(
@@ -302,6 +327,11 @@ def test_rule_frame_reads_an_exclusive_scope_only_next_to_a_document_of_the_fram
     )  # «только» elsewhere
     assert rule_frame("Using only SYN-HIDDEN-009: what is it?", snap).exclusive is False  # no visible scope
     assert rule_frame("Using only SYN-INT-001.", snap).describe()["exclusive"] is True
+    # review P2-9: the cue binds to the document («только по X», «based only on X»), not to a nearby verb
+    assert rule_frame("Какие интеграции только читают данные из SYN-INT-001?", snap).exclusive is False
+    assert rule_frame("Поток только читает ARIS? Ответь по SYN-INT-001", snap).exclusive is False
+    assert rule_frame("Answer based only on SYN-INT-001: where does it write?", snap).exclusive is True
+    assert rule_frame("Исключительно из SYN-INT-001: куда пишет поток?", snap).exclusive is True
 
 
 def test_an_exclusive_scope_leaves_out_links_declared_elsewhere_with_their_quotes() -> None:
@@ -349,6 +379,7 @@ def test_an_exclusive_scope_leaves_out_links_declared_elsewhere_with_their_quote
         ("ent:integration:I", "ent:system:T"),
     ]
     assert [e.id for e in result.evidence] == ["E1", "E3"]  # a shown conflict keeps its side
+    assert result.out_of_scope_links == 1  # the link left out is counted, never silently gone (review P2-9)
     focus_only = build()
     apply_frame(focus_only, QuestionFrame(documents=["SYN-INT-001"]))
     assert len(focus_only.links) == 3 and [e.id for e in focus_only.evidence] == ["E1", "E2", "E3"]

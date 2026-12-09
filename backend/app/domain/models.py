@@ -490,6 +490,9 @@ class SystemFact(BaseModel):
     items: list[SystemFactItem] = Field(default_factory=list)  # bounded; `truncated` when more exist
     truncated: bool = False
     breakdown: dict[str, dict[str, int]] | None = None  # facets: {"status": {"approved": 73, …}, …}
+    # M14 (review P2-1): documents whose declarations gave the entity names in `label` / `items` — re-checked before
+    # the answer and a dependency of a stored one, like a cited document
+    named_by: list[str] = Field(default_factory=list)
 
 
 class ToolStepInfo(BaseModel):

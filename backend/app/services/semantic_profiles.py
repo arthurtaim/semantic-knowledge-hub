@@ -55,10 +55,10 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "system": ("purpose", "boundary", "constraint"),
     "domain": ("purpose", "boundary"),
 }
-EDGE_MODALITY: dict[str, ProfileModality] = {
+ELIGIBILITY_MODALITY: dict[str, ProfileModality] = {
     "verified": "asserted",
-    "declared": "hypothesis",
-    "deprecated": "historical",
+    "declared_unapproved": "hypothesis",
+    "historical": "historical",
 }
 SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
 
@@ -135,12 +135,27 @@ def _lead(text: str) -> str:
     return text[: space if space > 0 else CLAIM_CHARS]
 
 
+Statuses = frozenset[str] | None  # the document statuses a reader's request included; None: every visible one
+
+
+def _doc_ok(snapshot: KnowledgeSnapshot, allowed: Statuses) -> graph_ops.DocOk:
+    def ok(document_id: str) -> bool:
+        doc = snapshot.get(document_id)
+        return doc is not None and (allowed is None or doc.status.value in allowed)
+
+    return ok
+
+
 class _Builder:
-    def __init__(self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> None:
+    def __init__(
+        self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+    ) -> None:
         self.subject = subject
         self.snapshot = snapshot
         self.egraph = egraph
+        self.doc_ok = _doc_ok(snapshot, allowed)
         self.read: dict[str, DocumentRecord] = {}
+        self.named: dict[str, DocumentRecord] = {}  # documents whose declarations gave a shown entity name
         self.claims: list[ProfileClaimInfo] = []
 
     def _read(self, doc_ids: list[str]) -> None:
@@ -148,7 +163,7 @@ class _Builder:
             if len(self.read) >= MAX_DOCS:
                 return
             doc = self.snapshot.get(doc_id)
-            if doc is not None and doc.id not in self.read:
+            if doc is not None and doc.id not in self.read and self.doc_ok(doc.id):
                 self.read[doc.id] = doc
 
     def _add(
@@ -186,19 +201,30 @@ class _Builder:
                 )
 
     def _name(self, entity_id: str) -> str:
+        """The entity's name as the reader's request admits it; the document that gives it joins the manifest (a name
+        is read text: the profile stands on it like on a quote — review P2-1)."""
         ent = self.egraph.entities.get(entity_id)
-        return ent.canonical_name if ent else entity_id
+        if ent is None:
+            return entity_id
+        name = graph_ops.display_name(self.egraph, entity_id, self.doc_ok)
+        lead = graph_ops.name_source(ent)
+        if lead is not None and name == ent.canonical_name and (doc := self.snapshot.get(lead.document_id)):
+            self.named.setdefault(doc.id, doc)
+        return name
 
     def _edges(self, relations: list[EntityRelation]) -> None:
         for rel in sorted(relations, key=lambda r: r.id):
-            declared = sorted({e.document_id for e in rel.evidence if e.document_id in self.read})
+            edge = graph_ops.entity_edge(rel, self.doc_ok, self.egraph)
+            if edge is None:
+                continue  # no declaration in a status the reader included
+            declared = sorted(d for d in edge.declared_in if d in self.read)
             if not declared:
                 continue  # the declaration was not read for this profile (cap): not used
             text = f"{self._name(rel.subject_id)} — {PREDICATE_LABELS.get(rel.predicate, rel.predicate)} — "
             self._add(
                 "typical_relation",
                 text + self._name(rel.object_id),
-                EDGE_MODALITY.get(rel.status, "hypothesis"),
+                ELIGIBILITY_MODALITY[edge.eligibility],
                 ProfileSourceInfo(kind="edge", edge_id=rel.id, declared_in=declared),
             )
 
@@ -225,16 +251,26 @@ class _Builder:
 
     def system(self) -> ProfileInfo | None:
         ent = self.egraph.entities.get(self.subject.subject_ref)
-        if ent is None:
+        if ent is None or not graph_ops.entity_admitted(self.egraph, ent.id, self.doc_ok):
             return None
-        declaring = [r.document_id for r in ent.provenance]
+        declaring = [r.document_id for r in ent.provenance if self.doc_ok(r.document_id)]
         relations = [*self.egraph.out_adj.get(ent.id, []), *self.egraph.in_adj.get(ent.id, [])]
-        touching = sorted({e.document_id for r in relations for e in r.evidence} - set(declaring))
+        touching = sorted(
+            {e.document_id for r in relations for e in r.evidence if self.doc_ok(e.document_id)}
+            - set(declaring)
+        )
         self._read(declaring + touching)
         own = [self.read[d] for d in declaring if d in self.read]
+        label = self._name(ent.id)
         self._sections(own)
         self._edges(relations)
-        if ent.aliases and own:
+        lead = graph_ops.name_source(ent)
+        if ent.aliases and own and lead is not None and self.doc_ok(lead.document_id):
+            # aliases come from the declarations of the best status only (M9): the documents that give them are read
+            top = [r.document_id for r in ent.provenance if r.status == lead.status]
+            for doc_id in top:
+                if (doc := self.snapshot.get(doc_id)) is not None:
+                    self.named.setdefault(doc.id, doc)
             self._add(
                 "alias_signal",
                 "Другие названия: " + ", ".join(ent.aliases),
@@ -243,7 +279,7 @@ class _Builder:
                 experimental=True,
             )
         self._tags(own)
-        return self._finish(self.subject.label if not ent.canonical_name else ent.canonical_name)
+        return self._finish(label or self.subject.label)
 
     def domain(self) -> ProfileInfo | None:
         self._read(list(self.subject.core[:MAX_DOCS]))
@@ -258,7 +294,8 @@ class _Builder:
 
     def _finish(self, label: str) -> ProfileInfo:
         gaps = self._gaps()
-        manifest = [ProfileManifestEntry(document_id=d.id, revision=d.revision) for d in self.read.values()]
+        used = {**self.read, **{k: v for k, v in self.named.items() if k not in self.read}}
+        manifest = [ProfileManifestEntry(document_id=d.id, revision=d.revision) for d in used.values()]
         body = json.dumps(
             {
                 "manifest": [m.model_dump() for m in manifest],
@@ -284,23 +321,32 @@ class _Builder:
         )
 
 
-def build_profile(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> ProfileInfo | None:
-    """The profile as THIS snapshot gives it; None — the reader cannot see the subject (no trace of it)."""
-    builder = _Builder(subject, snapshot, egraph)
+def build_profile(
+    subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+) -> ProfileInfo | None:
+    """The profile as THIS snapshot and the statuses the reader included give it; None — the reader cannot see the
+    subject (no trace of it)."""
+    builder = _Builder(subject, snapshot, egraph, allowed)
     return builder.system() if subject.kind == "system" else builder.domain()
 
 
-def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> str:
-    """A cheap key of everything a build of this subject would read (ids, revisions, statuses) — no claims built."""
-    rel_parts: list[str] = []
+def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses) -> str:
+    """A cheap key of everything a build of this subject would read (ids, revisions, statuses) — no claims built.
+    It covers the documents that NAME the entities a claim shows (both ends of every relation, review P2-1) and the
+    statuses the reader included: a reader who cannot see a name-giving document never gets a profile built for one
+    who can."""
+    rel_parts: list[str] = [f"allowed={','.join(sorted(allowed)) if allowed is not None else '*'}"]
     if subject.kind == "system":
         ent = egraph.entities.get(subject.subject_ref)
         if ent is None:
             return ""
         rels = [*egraph.out_adj.get(ent.id, []), *egraph.in_adj.get(ent.id, [])]
-        doc_ids = [r.document_id for r in ent.provenance]
-        doc_ids += sorted({e.document_id for r in rels for e in r.evidence})
-        rel_parts = sorted(f"{r.id}:{r.status}" for r in rels)
+        ends = sorted({ent.id, *(r.subject_id for r in rels), *(r.object_id for r in rels)})
+        doc_ids = sorted({e.document_id for r in rels for e in r.evidence})
+        doc_ids += sorted(
+            {p.document_id for end in ends if (x := egraph.entities.get(end)) for p in x.provenance}
+        )
+        rel_parts += sorted(f"{r.id}:{r.status}" for r in rels)
     else:
         doc_ids = list(subject.core)
     parts = []
@@ -318,12 +364,14 @@ class ProfileStore:
         self._cache: OrderedDict[tuple[str, str, str], ProfileInfo | None] = OrderedDict()
         self.builds = 0
 
-    def get(self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> ProfileInfo | None:
-        key = (subject.profile_id, _inputs(subject, snapshot, egraph), ALGORITHM)
+    def get(
+        self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+    ) -> ProfileInfo | None:
+        key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed), ALGORITHM)
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
-        profile = build_profile(subject, snapshot, egraph)
+        profile = build_profile(subject, snapshot, egraph, allowed)
         self.builds += 1
         self._cache[key] = profile
         if len(self._cache) > self._size:

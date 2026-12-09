@@ -47,11 +47,13 @@ def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
     shown conflict keeps its sides."""
     scope = set(frame.documents)
     if frame.exclusive and scope:
-        result.links = [
+        inside = [
             link
             for link in result.links
             if scope & (set(link.declared_in) if link.graph == "entity" else {link.source})
         ]
+        result.out_of_scope_links += len(result.links) - len(inside)
+        result.links = inside
     used = _used(result)
     quotes = [e for e in result.evidence if e.kind in QUOTE_KINDS and e.quote]
     drop: set[str] = set()
@@ -135,7 +137,8 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
             continue
         n += 1
         quoted = bool(link.evidence_id)
-        unapproved = link.eligibility == "declared_unapproved"
+        # a draft's declaration and a deprecated (historical) one are never a confirmed current fact (О-4, review P2-8)
+        unapproved = link.eligibility in ("declared_unapproved", "historical")
         result.claims.append(
             ClaimInfo(
                 subject=link.source,

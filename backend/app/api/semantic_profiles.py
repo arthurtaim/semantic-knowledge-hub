@@ -33,9 +33,10 @@ def _store(container: Annotated[Container, Depends(get_container)]) -> sp.Profil
 
 @router.get("", response_model=list[ProfileListItem])
 async def list_profiles(
+    # the permission is checked first: a reader without it learns nothing, not even whether the experiment is on
+    user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
     container: Annotated[Container, Depends(get_container)],
     store: Annotated[sp.ProfileStore, Depends(_store)],
-    user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
 ) -> list[ProfileListItem]:
     snapshot = await container.knowledge.snapshot(user)
     egraph = await container.entity_graph.graph_for(snapshot, container.knowledge.generation_label(snapshot))
@@ -44,9 +45,10 @@ async def list_profiles(
 
 @router.get("/{profile_id}", response_model=ProfileInfo)
 async def get_profile(
+    # the permission is checked first: a reader without it learns nothing, not even whether the experiment is on
+    user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
     container: Annotated[Container, Depends(get_container)],
     store: Annotated[sp.ProfileStore, Depends(_store)],
-    user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
     profile_id: Annotated[str, Path(max_length=80)],
 ) -> ProfileInfo:
     subject = sp.BY_ID.get(profile_id)

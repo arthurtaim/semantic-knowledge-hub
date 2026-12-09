@@ -605,8 +605,26 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
             # M14: a link stands on the documents that declare it; the ends of an entity link are entities, not
             # documents (an `ent:` id is never looked up as one)
             ids.update(str(d) for d in link.get("declared_in") or [] if isinstance(d, str))
+            # … and on the documents that gave the entity names it shows (review P2-1)
+            ids.update(str(d) for d in link.get("named_by") or [] if isinstance(d, str))
             if link.get("graph", "document") == "document":
                 ids.update(str(link[end]) for end in ("source", "target") if isinstance(link.get(end), str))
+        for flow in workflow.get("derived_flows") or []:
+            if isinstance(flow, dict):
+                ids.update(str(d) for d in flow.get("named_by") or [] if isinstance(d, str))
+        # M14.E1 (review P2-3): a profile stands on every document it READ (its manifest) — cited or not
+        for profile in workflow.get("profiles") or []:
+            if not isinstance(profile, dict):
+                continue
+            for entry in profile.get("manifest") or []:
+                if isinstance(entry, dict) and isinstance(entry.get("document_id"), str):
+                    ids.add(entry["document_id"])
+            for claim in profile.get("claims") or []:
+                source = claim.get("source") if isinstance(claim, dict) else None
+                if isinstance(source, dict):
+                    if isinstance(source.get("document_id"), str):
+                        ids.add(source["document_id"])
+                    ids.update(str(d) for d in source.get("declared_in") or [] if isinstance(d, str))
         for action in workflow.get("next_actions") or []:  # «Открыть документ» / «Уточнить у владельца {id}»
             if (
                 isinstance(action, dict)
@@ -620,6 +638,11 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
         for excluded in response.get("excluded_sources") or []:
             if isinstance(excluded, dict) and isinstance(excluded.get("document_id"), str):
                 ids.add(excluded["document_id"])
+    for fact in (
+        response.get("system_facts") or []
+    ):  # M14: the documents that gave the entity names a fact shows
+        if isinstance(fact, dict):
+            ids.update(str(d) for d in fact.get("named_by") or [] if isinstance(d, str))
     proposal = response.get("proposal") or {}
     if isinstance(proposal, dict):
         match = _FOCUS_RE.search(str(proposal.get("graph_link") or ""))

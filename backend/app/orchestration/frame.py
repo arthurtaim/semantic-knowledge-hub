@@ -42,18 +42,18 @@ _HISTORY_QUESTION_RE = re.compile(
 )
 
 
-# «только по X», «using only X», «исключительно из X»: an exclusivity word at most EXCLUSIVE_WINDOW characters BEFORE a
-# document of the frame makes the scope exclusive (links declared elsewhere leave too). «только» alone is not a cue — in
-# a question it asks many other things («поток только читает?»).
-_EXCLUSIVE_RE = re.compile(r"(?i)(?<![\w-])(только|исключительно|лишь|only|solely|exclusively)(?![\w-])")
-EXCLUSIVE_WINDOW = 40
+# An exclusive scope (links declared elsewhere leave too) binds the cue TO a document of the frame: «только по X»,
+# «исключительно из документа X», «using only X», «based only on X» — at most three binding words between them.
+# «только» alone is not a cue: «какие интеграции только читают данные из X?» asks something else (review P2-9).
+_EXCLUSIVE_CUE = r"(?:только|исключительно|лишь|only|solely|exclusively)"
+_EXCLUSIVE_BINDING = r"(?:(?:по|из|в|во|на\s+основании|согласно|from|in|on|by|per|according\s+to|the|документ\w*|document)\s+){0,3}"
 
 
 def exclusive_scope(question: str, documents: Iterable[str]) -> bool:
     for doc in documents:
-        for match in re.finditer(rf"(?<![\w-]){re.escape(doc)}(?![\w-])", question):
-            if _EXCLUSIVE_RE.search(question[max(0, match.start() - EXCLUSIVE_WINDOW) : match.start()]):
-                return True
+        bound = rf"(?i)(?<![\w-]){_EXCLUSIVE_CUE}\s+{_EXCLUSIVE_BINDING}{re.escape(doc)}(?![\w-])"
+        if re.search(bound, question):
+            return True
     return False
 
 

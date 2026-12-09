@@ -263,7 +263,9 @@ def proposal_dependencies(proposal: AiProposal) -> set[str]:
             deps.add(item.target_id)
         deps.update(e.document_id for e in item.evidence if e.document_id)
         if item.kind == "metadata" and item.field == "related_ids" and isinstance(item.proposed, list):
-            deps.update(str(v) for v in item.proposed if isinstance(v, str))
+            # only the NEW suggestions: `proposed` repeats the draft's own current values (review P2-4)
+            had = set(item.current) if isinstance(item.current, list) else set()
+            deps.update(str(v) for v in item.proposed if isinstance(v, str) and v not in had)
     return {d for d in deps if d}
 
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.domain.models import DocStatus, DocumentRecord
+from app.domain.models import DocumentRecord
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
@@ -139,8 +139,45 @@ def _m14_link(
     )
 
 
-def _entity_labels(egraph: Any) -> dict[str, str]:
-    return {ent_id: ent.canonical_name for ent_id, ent in egraph.entities.items()}
+def _doc_ok(ctx: StepContext) -> ops.DocOk:
+    def doc_ok(document_id: str) -> bool:
+        return ctx.doc(document_id) is not None
+
+    return doc_ok
+
+
+def _entity_labels(ctx: StepContext, egraph: Any) -> dict[str, str]:
+    """Entity names as the reader's request admits them: a name only a left-out draft gives is never shown."""
+    doc_ok = _doc_ok(ctx)
+    return {ent_id: ops.display_name(egraph, ent_id, doc_ok) for ent_id in egraph.entities}
+
+
+def _name_documents(
+    ctx: StepContext, egraph: Any, out: StepOutput, labels: dict[str, str], ids: set[str]
+) -> None:
+    """Record the documents that gave the entity names the output shows (review P2-1): on every entity link and derived
+    flow (`named_by`) and, for the names in free text, in `out.names`. A shown key gives no name: it needs none."""
+    doc_ok = _doc_ok(ctx)
+    named: dict[str, str] = {}
+    for ent_id in (
+        ids
+        | {e for link in out.links if link.graph == "entity" for e in (link.source, link.target)}
+        | {e for flow in out.flows for e in (flow.source, flow.via, flow.target)}
+    ):
+        ent = egraph.entities.get(ent_id)
+        lead = ops.name_source(ent) if ent is not None else None
+        if (
+            ent is not None
+            and lead is not None
+            and ops.display_name(egraph, ent_id, doc_ok) == ent.canonical_name
+        ):
+            named[ent_id] = lead.document_id
+            out.names.setdefault(labels.get(ent_id, ent.canonical_name), set()).add(lead.document_id)
+    for link in out.links:
+        if link.graph == "entity":
+            link.named_by = sorted({named[e] for e in (link.source, link.target) if e in named})
+    for flow in out.flows:
+        flow.named_by = sorted({named[e] for e in (flow.source, flow.via, flow.target) if e in named})
 
 
 def _relation_quote(ctx: StepContext, egraph: Any, link: LinkDraft) -> tuple[str, str] | None:
@@ -157,13 +194,7 @@ def _relation_quote(ctx: StepContext, egraph: Any, link: LinkDraft) -> tuple[str
 def _admitted(ctx: StepContext) -> frozenset[str]:
     """The edge eligibilities the reader's own request admits: verified always; draft / in-review declarations when
     the reader included drafts; deprecated ones («historical») when they included deprecated documents."""
-    allowed = ctx.tool_context.allowed_statuses
-    admitted = {"verified"}
-    if DocStatus.draft in allowed or DocStatus.in_review in allowed:
-        admitted.add("declared_unapproved")
-    if DocStatus.deprecated in allowed:
-        admitted.add("historical")
-    return frozenset(admitted)
+    return ops.admitted_eligibilities(s.value for s in ctx.tool_context.allowed_statuses)
 
 
 def _admit(ctx: StepContext, edge: object, admitted: frozenset[str]) -> dict[str, Any] | None:
@@ -181,8 +212,10 @@ def _admit(ctx: StepContext, edge: object, admitted: frozenset[str]) -> dict[str
 async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str], a: str, b: str) -> None:
     name_a, name_b = labels.get(a, a), labels.get(b, b)
     attempts = ((a, b, "flow"), (b, a, "flow"), (a, b, "connected"))
-    # a path is one search: unapproved edges join it only when the reader admitted all of them (drafts AND deprecated)
-    every = _admitted(ctx) == ops.ELIGIBLE_ALL
+    # the tool bounds the search by the statuses the reader included (review P2-5): an edge only a left-out draft
+    # declares never joins a path, so whatever the reader admitted may
+    widened = _admitted(ctx) != ops.ELIGIBLE_DEFAULT
+    failed = False  # an attempt that did not run to its end (timeout, error): «not checked», never «no path» (P2-7)
     for n, (x, y, mode) in enumerate(attempts, 1):
         result = await ctx.call(
             "graph_inspect",
@@ -192,7 +225,7 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
                 "entity_id": x,
                 "target_entity_id": y,
                 "mode": mode,
-                "include_unapproved": every,
+                "include_unapproved": widened,
             },
         )
         if result is None:
@@ -200,6 +233,7 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
             out.notes.append("Бюджет вызовов исчерпан: путь между сущностями не проверен.")
             return
         if result.outcome != "ok":
+            failed = True
             continue
         status = result.payload.get("status")
         decisive = status in ("found", "not_found_within_bounds") or n == len(attempts)
@@ -218,6 +252,13 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
                 "не найдена, но и её отсутствие не установлено."
             )
             return
+    if failed:
+        out.partial = True
+        out.unknowns.append(
+            f"Поиск пути между «{name_a}» и «{name_b}» не завершён: часть проверок не выполнена, отсутствие связи "
+            "не установлено."
+        )
+        return
     out.unknowns.append(
         f"В доступном вам графе сущностей пути между «{name_a}» и «{name_b}» не найдено (до "
         f"{ops.DEFAULT_CAPS.path_length} шагов). Это не значит, что связи нет вне базы SKH."
@@ -304,8 +345,9 @@ async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> boo
     mentions = ops.mentioned_labels(egraph, ctx.question, limit=MAX_MENTIONS)
     if not mentions:
         return False
-    labels = _entity_labels(egraph)
+    labels = _entity_labels(ctx, egraph)
     resolved: list[str] = []
+    named_ids: set[str] = set()  # every entity a name of the output comes from
     ambiguous = False
     for mention in mentions:
         result = await ctx.call(
@@ -327,6 +369,7 @@ async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> boo
                 resolved.append(entity_id)
         elif status == "ambiguous":
             ambiguous = True
+            named_ids.update(str(c.get("entity_id")) for c in candidates[:5])
             names = "; ".join(f"{c.get('name')} ({c.get('key')}, {c.get('kind')})" for c in candidates[:5])
             out.unknowns.append(
                 f"«{mention}» неоднозначно — в доступном вам графе сущностей несколько совпадений: {names}. "
@@ -336,6 +379,7 @@ async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> boo
         await _entity_path(ctx, out, labels, resolved[0], resolved[1])
     elif resolved:
         await _entity_neighbours(ctx, out, labels, resolved[0])
+    _name_documents(ctx, egraph, out, labels, named_ids | set(resolved[:MAX_ENTITIES]))
     for n, link in enumerate(out.links[:MAX_LINKS], 1):
         found = _relation_quote(ctx, egraph, link)
         if found is not None and ctx.budget.add_source(found[0]):

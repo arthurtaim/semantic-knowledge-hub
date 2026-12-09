@@ -168,9 +168,11 @@ class WorkflowOrchestrator:
         snapshot: KnowledgeSnapshot,
         current: KnowledgeSnapshot | None,
         generation: str,
+        allowed: frozenset[str],
     ) -> None:
-        """M14.E1: the derived profiles of the subjects the question names (built from the pinned reader snapshot, no
-        model call), kept only if every input is still visible at the same revision NOW — else suppressed whole."""
+        """M14.E1: the derived profiles of the subjects the question names (built from the pinned reader snapshot and
+        the statuses the reader included — review P2-2 —, no model call), kept only if every input is still visible at
+        the same revision NOW — else suppressed whole."""
         store = self._services.get("profiles")
         egraphs = self._services.get("entity_graph")
         if store is None or egraphs is None or not self.m14:
@@ -179,13 +181,13 @@ class WorkflowOrchestrator:
         found = [
             p
             for s in profiles.mentioned(question, egraph)
-            if (p := store.get(s, snapshot, egraph)) is not None
+            if (p := store.get(s, snapshot, egraph, allowed)) is not None
         ]
         result.profiles = [p for p in found if profiles.still_visible(p, current)]
         result.suppressed_profiles = len(found) - len(result.profiles)
 
     async def _profile_notes(
-        self, question: str, snapshot: KnowledgeSnapshot, generation: str
+        self, question: str, snapshot: KnowledgeSnapshot, generation: str, allowed: frozenset[str]
     ) -> tuple[str, ...]:
         """M14.E1: one bounded note per profile the question names (purpose and boundary leads) for the plan call."""
         store = self._services.get("profiles")
@@ -195,7 +197,7 @@ class WorkflowOrchestrator:
         egraph = await egraphs.graph_for(snapshot, generation)
         notes: list[str] = []
         for subject in profiles.mentioned(question, egraph):
-            profile = store.get(subject, snapshot, egraph)
+            profile = store.get(subject, snapshot, egraph, allowed)
             if profile is None:
                 continue
             # the leads go to the model: neutralised like every retrieved passage (an instruction in a source is data)
@@ -354,7 +356,8 @@ class WorkflowOrchestrator:
         generation = self._knowledge.generation_label(snapshot)
         trace_steps: list[TraceStepInfo] = []
         yield {"type": "status", "stage": "retrieving"}
-        profile_notes = await self._profile_notes(plan.request.question, snapshot, generation)
+        statuses = frozenset(s.value for s in allowed)
+        profile_notes = await self._profile_notes(plan.request.question, snapshot, generation, statuses)
         steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(
             skill, plan, budget, profile_notes
         )
@@ -495,7 +498,7 @@ class WorkflowOrchestrator:
             map_claims(result, frame)
             self._evidence_support(result, snapshot)
             result.frame = frame.describe()
-        await self._profiles(result, plan.request.question, snapshot, current, generation)
+        await self._profiles(result, plan.request.question, snapshot, current, generation, statuses)
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
             (verified.items or self.m14)  # M14: links answered alone, then the re-check / frame took them all
@@ -544,6 +547,13 @@ class WorkflowOrchestrator:
         )
         excluded = self._excluded(outputs, steps)
         unknowns = [u for s in steps if s.id in outputs for u in outputs[s.id].unknowns]
+        # M14 (review P2-1): a text that shows an entity name whose document the reader lost (or that changed) goes
+        stale = graph_seen.stale_names(
+            name_docs for s in steps if s.id in outputs for name_docs in outputs[s.id].names.items()
+        )
+        if stale:
+            unknowns = [u for u in unknowns if not any(name in u for name in stale)]
+            notes = [n for n in notes if not any(name in n for name in stale)]
         if skill.report_uncovered:
             read = [
                 d
@@ -698,6 +708,7 @@ class WorkflowOrchestrator:
                         flow_from=link.flow[0] if link.flow else None,
                         flow_to=link.flow[1] if link.flow else None,
                         path=link.path,
+                        named_by=list(link.named_by),
                     )
                 )
             for flow in output.flows:
@@ -711,6 +722,7 @@ class WorkflowOrchestrator:
                         target_label=flow.labels.get(flow.target),
                         edge_ids=list(flow.edge_ids),
                         eligibility=cast(Any, flow.eligibility),
+                        named_by=list(flow.named_by),
                     )
                 )
             for statement, keys in output.inferences:

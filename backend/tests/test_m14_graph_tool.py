@@ -24,6 +24,7 @@ from app.domain.assistant_tools import GRAPH_INSPECT_M14_DESCRIPTION, TOOL_DESCR
 from app.domain.models import DocStatus, UserContext
 from app.domain.template_registry import TemplateRegistry
 from app.domain.templates import DEFAULT_TEMPLATES_DIR
+from app.services import graph_ops as ops
 from app.services.assistant_tools import SystemToolExecutor, ToolContext, ToolResult
 from app.services.entity_graph import EntityGraphService
 from app.services.graph import GraphService
@@ -56,8 +57,10 @@ class Harness:
             m14=m14,
         )
 
-    def call(self, reader: UserContext, args: dict[str, Any]) -> ToolResult:
-        ctx = ToolContext(user=reader, allowed_statuses=APPROVED)
+    def call(
+        self, reader: UserContext, args: dict[str, Any], allowed: frozenset[DocStatus] = APPROVED
+    ) -> ToolResult:
+        ctx = ToolContext(user=reader, allowed_statuses=allowed)
         name, parsed = validate_call("graph_inspect", args, self.executor.available(ctx))
         return asyncio.run(self.executor.execute(ctx, name, parsed, fact_ref="F1", cid_start=1))
 
@@ -113,7 +116,11 @@ def test_t06_who_sends_data_into_the_catalog_is_two_derived_flows(m14: Harness) 
 
 def test_t11_the_deprecated_nightly_export_joins_only_on_request_and_labelled(m14: Harness) -> None:
     loose = m14.call(
-        OWNER, {"operation": "neighbors", "graph": "entity", "entity_id": CAT, "include_unapproved": True}
+        OWNER,
+        {"operation": "neighbors", "graph": "entity", "entity_id": CAT, "include_unapproved": True},
+        allowed=frozenset(
+            {DocStatus.approved, DocStatus.deprecated}
+        ),  # the reader included deprecated documents
     )
     assert (ARIS, "ent:integration:INT-ARIS-NIGHTLY", CAT, "historical") in _flows(loose)
 
@@ -217,8 +224,9 @@ def test_mutation_control_a_projection_of_the_full_base_leaks_the_hidden_flow(
     base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Negative control: an entity graph built from the OWNER's snapshot instead of the reader's (the class of a
-    visibility-blind cache) shows reader-b the ARIS → Catalog flow of the hidden DEMO-INT-001 — the oracle above sees
-    it."""
+    visibility-blind cache) is held by the second layer — every declaring document is checked against the reader's own
+    snapshot (review P2-5). With that check also removed, reader-b sees the ARIS → Catalog flow of the hidden
+    DEMO-INT-001 — the oracle above sees it."""
     leaky = Harness(base, tmp_path / "s.sqlite3", MAIN_HIDDEN, m14=True)
     try:
         original = EntityGraphService.graph_for
@@ -228,6 +236,14 @@ def test_mutation_control_a_projection_of_the_full_base_leaks_the_hidden_flow(
             return await original(self, full, generation)
 
         monkeypatch.setattr(EntityGraphService, "graph_for", owners_projection)
+        held = leaky.call(READER_B, {"operation": "neighbors", "graph": "entity", "entity_id": CAT})
+        assert (ARIS, INT_ARIS, CAT, "verified") not in _flows(held)
+        assert "DEMO-INT-001" not in json.dumps(held.payload, default=str)
+
+        unchecked = ops.entity_adjacency
+        monkeypatch.setattr(
+            ops, "entity_adjacency", lambda graph, **kw: unchecked(graph, **{**kw, "declared_ok": None})
+        )
         hood = leaky.call(READER_B, {"operation": "neighbors", "graph": "entity", "entity_id": CAT})
         assert (ARIS, INT_ARIS, CAT, "verified") in _flows(hood)
         assert "DEMO-INT-001" in json.dumps(hood.payload, default=str)

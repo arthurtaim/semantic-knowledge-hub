@@ -261,6 +261,9 @@ class LinkInfo(BaseModel):
     flow_from: str | None = None  # the direction of the data, when the predicate carries data
     flow_to: str | None = None
     path: int | None = None  # number of the path (1…3) a `path` link belongs to
+    # M14 (review P2-1): the documents whose declarations gave the entity names shown (`source_label`/`target_label`);
+    # the link stands on them like on its declarations — re-checked before the answer, a dependency of a stored one
+    named_by: list[str] = Field(default_factory=list)
 
 
 class DerivedFlowInfo(BaseModel):
@@ -276,6 +279,9 @@ class DerivedFlowInfo(BaseModel):
     edge_ids: list[str] = Field(default_factory=list)
     eligibility: Literal["verified", "declared_unapproved", "historical"] = "verified"
     derived: Literal[True] = True
+    named_by: list[str] = Field(
+        default_factory=list
+    )  # the documents that gave the three names shown (review P2-1)
 
 
 class WorkflowResult(BaseModel):
@@ -296,6 +302,9 @@ class WorkflowResult(BaseModel):
     # M14 T33: links / flows whose declaration or end the reader no longer sees at the re-check (or that could not be
     # re-checked in time); they are not shown
     dropped_links: int = 0
+    # M14: links left out because an EXCLUSIVE frame of documents («только по X») bounds the answer and they are declared
+    # outside it — counted, never silently gone
+    out_of_scope_links: int = 0
     frame: dict[str, Any] | None = None  # M14: the checked question frame (codes and counts, no text)
     outline: OutlineInfo | None = None
     next_actions: list[NextAction] = Field(default_factory=list)

@@ -200,6 +200,32 @@ def test_a_related_id_only_dependency_is_enough_to_withhold(
     assert body["withheld"] is True and not _leaks(body)
 
 
+def test_a_dangling_related_id_the_draft_already_has_never_withholds_its_proposal(
+    env: tuple[TestClient, HidingRepository, Any],
+) -> None:
+    """Review P2-4: `proposed` of a related_ids item is the draft's current list PLUS the suggestions. A value the draft
+    already carries (here a dangling id) is the reader's own metadata, not something the proposal relies on — only the
+    NEW suggestions are dependencies."""
+    client, _repo, container = env
+    user = container.demo_user()
+    proposal = _propose(client, container, related=[VISIBLE])
+    stored = container.ai_workflows.get(user, proposal.id)
+    stored.items.append(
+        aiw.ProposalItem(
+            id="rel-2",
+            kind="metadata",
+            field="related_ids",
+            current=["SEM-999"],
+            proposed=["SEM-999", VISIBLE],
+            applicable=True,
+        )
+    )
+    container.ai_workflows._store.save(user.user_id, stored)
+    assert "SEM-999" not in proposal_dependencies(stored)
+    body = client.get(f"/api/ai/proposals/{proposal.id}", headers=H).json()
+    assert body["withheld"] is False
+
+
 def test_template_studio_refuses_a_template_proposal_with_a_hidden_source(
     env: tuple[TestClient, HidingRepository, Any],
 ) -> None:

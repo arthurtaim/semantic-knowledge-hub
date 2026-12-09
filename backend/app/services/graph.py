@@ -14,6 +14,7 @@ Every API result is bounded: overview ≤ 200 nodes, neighbourhood depth ≤ 2, 
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 from collections import deque
 from collections.abc import Callable
@@ -498,7 +499,7 @@ class GraphService:
         self._knowledge = knowledge
         self._templates = templates
         self._cache: tuple[tuple[str, str, str, str], CanonicalGraph] | None = None
-        self._building: dict[tuple[str, str, str, str], asyncio.Future[CanonicalGraph]] = {}
+        self._building: dict[tuple[str, str, str, str], asyncio.Task[CanonicalGraph]] = {}
         self._scopes = ReaderScopes()
 
     async def graph(self, user: UserContext) -> CanonicalGraph:
@@ -516,19 +517,28 @@ class GraphService:
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
         pending = self._building.get(key)
-        if pending is not None:  # one build per key at a time (T47): the second reader waits for the first
-            return await asyncio.shield(pending)
-        future: asyncio.Future[CanonicalGraph] = asyncio.get_running_loop().create_future()
-        self._building[key] = future
-        try:
-            # off the event loop (PRE-09): the projection walks every relation of every visible document
-            built = await off_loop(build_canonical_graph, snapshot, generation, templates)
-        except BaseException as exc:
-            future.set_exception(exc)
-            future.exception()  # retrieved: a build nobody else awaited does not warn
-            raise
-        finally:
-            self._building.pop(key, None)
-        future.set_result(built)
+        if pending is None:
+            # one build per key at a time (T47), run as its OWN task: every reader awaits it through a shield, so a
+            # reader that is cancelled (its tool call timed out) never cancels the build the others wait for (review P2-1)
+            pending = asyncio.ensure_future(self._build(key, snapshot, generation, templates))
+            self._building[key] = pending
+            pending.add_done_callback(functools.partial(self._built, key))
+        return await asyncio.shield(pending)
+
+    async def _build(
+        self,
+        key: tuple[str, str, str, str],
+        snapshot: KnowledgeSnapshot,
+        generation: str,
+        templates: dict[str, tuple[str, int]],
+    ) -> CanonicalGraph:
+        # off the event loop (PRE-09): the projection walks every relation of every visible document
+        built = await off_loop(build_canonical_graph, snapshot, generation, templates)
         self._cache = (key, built)
         return built
+
+    def _built(self, key: tuple[str, str, str, str], done: asyncio.Task[CanonicalGraph]) -> None:
+        if self._building.get(key) is done:
+            self._building.pop(key, None)
+        if not done.cancelled():
+            done.exception()  # retrieved: a failed build every reader stopped waiting for does not warn
