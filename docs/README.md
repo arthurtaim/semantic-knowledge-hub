@@ -45,6 +45,8 @@ reviewed_commit: eb04832
 
 **Ограничения и технический долг** выпуска — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md#ограничения-приняты-не-скрыты)
 и [RELEASE_READINESS.md §5](../reports/m13.1/release/RELEASE_READINESS.md#5-ограничения-технический-долг-временные-тесты);
+долг вне M13.1 — PRE-07: сообщения сервера называют «Плановую проверку» прежним именем «Актуальность документов»
+([DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md), [M12_DOCUMENT_GOVERNANCE.md §6](M12_DOCUMENT_GOVERNANCE.md#6-риски-и-ограничения));
 до промышленного использования — [PRODUCTION_BLOCKERS.md](PRODUCTION_BLOCKERS.md).
 
 **Не начато:** M14 (Semantic Memory, семантические паспорта). Требований M14 / v2.0 в репозитории нет — до их
