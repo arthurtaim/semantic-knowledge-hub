@@ -3,7 +3,7 @@ id: SKH-SECURITY
 type: requirements
 status: current
 milestones: [M0, M4, M12]
-components: [security]
+components: [security, deploy]
 tags: [security-requirements, go-live-gates]
 ---
 
@@ -52,7 +52,33 @@ token cut by the raw 1500-character slice in `services/external.py` before maski
 - Local MVP: one developer, localhost-only, clearly labeled `DEMO`, no fake SSO.
 - Production: corporate SSO, per-user authorization for GitLab and Confluence, backend-enforced content filtering, least privileged service roles and audit trail.
 - `AUTH_MODE=local_demo` MUST be rejected for non-local or publicly exposed deployment. Inside Docker the service may listen on its container interface, but host port publishing MUST be loopback-only (`127.0.0.1:HOST_PORT:CONTAINER_PORT`), with no reverse proxy exposing demo mode. Production must require SSO/RBAC.
+  The one documented exception is the owner's personal demo stand with synthetic data only — see «Personal demo
+  stand: actual posture» below; it is not a pattern for any deployment with real data.
 - Do not infer that MCP client-side tool filtering enforces server-side access. Validate principal/context at the backend/MCP server.
+
+### Personal demo stand: actual posture (checked 2026-12-09)
+
+The personal test stack (`deploy/claude-test/`, `docs/CLAUDE_CODE_CLI_INTEGRATION.md`) deliberately deviates from
+the «localhost-only demo» rule above. **Owner decision:** security of the demo is not a priority; the stand is public
+behind a login and holds **synthetic data only**. Checked read-only on the stand on 2026-12-09 (code `eb04832`, the
+same as `main` `5e96f7e`); hosts are written as placeholders:
+
+| Area | Actual setting |
+|---|---|
+| Exposure | The gateway container (Caddy) publishes ports 80/443 on all interfaces; the backend has no host port and the frontend only `127.0.0.1:5180`. The gateway forwards with `Host: 127.0.0.1`, so the backend's host guard and fail-closed start-up checks run unchanged, and marks requests `X-SKH-Exposure: public-login` |
+| Login | `SKH_PUBLIC_CADDYFILE=Caddyfile.login`: HTTP basic auth with ONE shared account in front of every path, including `/api/*` (an anonymous request gets `401`) |
+| TLS | `https://<stand-host>/` with an automatic Let's Encrypt certificate; `http://<stand-host>/` redirects (`308`) to HTTPS. The plain `http://<stand-ip>/` site is also served and also asks for the login — over it the shared password travels without TLS |
+| Identity | `AUTH_MODE=local_demo`: everyone with the shared login is the same single operator; no SSO, no RBAC, no per-person audit |
+| Writes | every state-changing `/api/*` call needs `X-SKH-Client` (`CsrfGuardMiddleware`, `app/middleware.py`); task writes through the shared login are allowed (`WORK_SHARED_LOGIN_WRITES=true`, M6 owner decision) |
+| Integrations | `INTEGRATION_PROFILE=live_write_staging`, `KNOWLEDGE_BACKEND=gitlab`: the stand reads a synthetic GitLab project and opens MRs there (owner: full write to the demo GitLab is wanted); tracker sync is off |
+| AI | `AI_PROVIDER=claude_cli` with `CLAUDE_CLI_PERSONAL_USE_ACK=true`: prompts with synthetic content leave the host through the egress proxy to the model provider; M13 on; `QUALITY_REVIEW_MODEL_ENABLED` and `STRUCTURED_TABLES_ENABLED` off |
+| Dictation | `STT_ADAPTER=web_speech`, `STT_ALLOW_CLOUD=true` (owner decision): the browser may send audio to its vendor's recognition service; the backend receives no audio |
+| State | no backups of the stand state (owner decision; rollback by Git only) |
+
+What this means: the stand is acceptable **only** with synthetic data. None of these settings may be carried over to a
+deployment with real data — a public reverse proxy in front of `local_demo`, a shared login, plain-HTTP login, an
+external model and cloud dictation are each excluded there, and the go-live gates below still apply. How to run the
+stand: `docs/CLAUDE_CODE_CLI_INTEGRATION.md`, `docs/DEVELOPMENT.md`.
 
 ### Drafts are reader-scoped (DEF-36)
 A draft (change proposal) carries document text — `base_content`, `proposed_content`, the diff — so the action right
