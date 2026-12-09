@@ -353,7 +353,7 @@ class ClaudeCodeCLIProvider:
         from app.adapters.ai.workflow_protocol import build_workflow_plan_message, workflow_plan_system_prompt
 
         return await self._collect(
-            workflow_plan_system_prompt(request.max_steps),
+            workflow_plan_system_prompt(request.max_steps, frame=request.frame),
             build_workflow_plan_message(request, max_chars),
             self._timeout,
         )

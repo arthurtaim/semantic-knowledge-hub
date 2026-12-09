@@ -600,7 +600,12 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
                 if isinstance(item, dict) and isinstance(item.get("document_id"), str):
                     ids.add(item["document_id"])
         for link in workflow.get("links") or []:
-            if isinstance(link, dict):
+            if not isinstance(link, dict):
+                continue
+            # M14: a link stands on the documents that declare it; the ends of an entity link are entities, not
+            # documents (an `ent:` id is never looked up as one)
+            ids.update(str(d) for d in link.get("declared_in") or [] if isinstance(d, str))
+            if link.get("graph", "document") == "document":
                 ids.update(str(link[end]) for end in ("source", "target") if isinstance(link.get(end), str))
         for action in workflow.get("next_actions") or []:  # «Открыть документ» / «Уточнить у владельца {id}»
             if (

@@ -18,7 +18,23 @@ MAX_QUESTION_CHARS = 1_000
 _DELIMITER_RE = re.compile(r"<<<|>>>")
 
 
-def workflow_plan_system_prompt(max_steps: int) -> str:
+FRAME_RULES = """
+Дополнительно (рамка вопроса) — в том же JSON-объекте поле "frame":
+{"frame": {"subjects": ["<о чём вопрос: названия систем, наборов данных, идентификаторы>"],
+ "documents": ["<ID документов, которыми вопрос явно ограничен: «из документа X», «в X и Y»>"],
+ "relation": "<что спрашивают: frequency | reads_from | writes_to | depends_on | … или null>",
+ "direction": "any | from | to | between", "conditions": false, "time": "current | historical | any"}}
+- documents — только если вопрос САМ ограничивает ответ этими документами; иначе пустой список;
+- conditions — true, только если спрашивают об условиях («при каком условии», «если …»);
+- direction: from — что идёт ИЗ субъекта, to — что приходит В субъект, between — связь двух субъектов;
+- рамка — данные для сервера: он проверит её сам; ничего не выдумывай, лишнего не добавляй."""
+
+
+def workflow_plan_system_prompt(max_steps: int, *, frame: bool = False) -> str:
+    return _plan_prompt(max_steps) + (FRAME_RULES if frame else "")
+
+
+def _plan_prompt(max_steps: int) -> str:
     return f"""{WORKFLOW_MARKER}
 Ты составляешь короткий план шагов для навыка ассистента базы знаний. Ты НЕ выполняешь шаги, НЕ вызываешь
 инструменты и НЕ отвечаешь на вопрос — шаги выполняет сервер.

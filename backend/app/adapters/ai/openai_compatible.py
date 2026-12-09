@@ -553,7 +553,10 @@ class OpenAICompatibleAIProvider:
 
         return await self._post_chat(
             [
-                {"role": "system", "content": workflow_plan_system_prompt(request.max_steps)},
+                {
+                    "role": "system",
+                    "content": workflow_plan_system_prompt(request.max_steps, frame=request.frame),
+                },
                 {"role": "user", "content": build_workflow_plan_message(request, max_chars)},
             ]
         )

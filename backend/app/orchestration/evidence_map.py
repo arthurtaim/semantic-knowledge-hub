@@ -1,0 +1,170 @@
+"""M14 evidence reasoning (ADR-M14-01 §2.7–2.8): the question frame narrows what the answer shows (BL-Q1), and every
+claim gets its mapping to evidence — additively, only with M14 on.
+
+`apply_frame` LEAVES OUT quotes (it never edits or adds one), after `focus.apply_focus`:
+- scope: an explicit frame of documents (named in the question, chosen by the reader, or named by the model's frame and
+  checked against the snapshot) bounds the direct answer — a quote of another document stays only as a side of a
+  conflict that is shown (its claim is marked `external_conflict`) or as the support of a link / gap / outline / premise;
+- conditions: when the question asks a typed predicate and not about conditions, a quote whose every claim about that
+  predicate is conditional is not an answer about the current state — it stays only as a side of a shown conflict;
+- uniqueness: a quote contained in another shown quote of the same document and revision adds nothing — left out
+  (independent confirmations in OTHER documents stay; the many-to-many between claims and evidence is kept).
+There is no top-N: nothing is cut by rank.
+
+`map_claims` fills the claim contract: id, kind, polarity, modality, mapping (direct / declaration / derived / partial /
+hypothesis / insufficient), support, scope relation, evidence ids and — for a graph claim — the edges it stands on.
+A graph link is a claim of its declaration (`declaration`; `direct` when a verified quote shows it); a derived data flow
+is a `derived` claim backed by both of its edges. Status (approved / draft …) and «Актуальность» stay separate fields.
+"""
+
+from __future__ import annotations
+
+from app.domain.workflow import QUOTE_KINDS, ClaimInfo, WorkflowResult
+from app.orchestration.claims import claims_of
+from app.orchestration.frame import QuestionFrame
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _used(result: WorkflowResult) -> set[str]:
+    """Evidence a shown conclusion stands on: conflict sides, gaps, links, outline sections, inference premises."""
+    used = {i for c in result.conflicts for i in c.evidence_ids}
+    used |= {i for g in result.gaps for i in g.evidence_ids}
+    used |= {link.evidence_id for link in result.links if link.evidence_id}
+    if result.outline is not None:
+        used |= {i for s in result.outline.sections for i in s.evidence_ids}
+    used |= {p for e in result.evidence if e.kind == "inference" for p in e.premises}
+    return used
+
+
+def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
+    """Leaves out the quotes outside the frame; returns how many (added to `unfocused_evidence`)."""
+    used = _used(result)
+    quotes = [e for e in result.evidence if e.kind in QUOTE_KINDS and e.quote]
+    scope = set(frame.documents)
+    drop: set[str] = set()
+    for e in quotes:
+        if e.id in used:
+            continue
+        if scope and e.document_id not in scope:
+            drop.add(e.id)
+            continue
+        if frame.relation and not frame.conditions:
+            typed = [c for c in claims_of(e.quote or "") if c.predicate == frame.relation]
+            if typed and all(c.conditional for c in typed):
+                drop.add(e.id)
+    kept = [e for e in quotes if e.id not in drop]
+    for e in kept:
+        if e.id in used:
+            continue
+        text = _norm(e.quote or "")
+        for other in kept:
+            if (
+                other.id != e.id
+                and other.id not in drop
+                and other.document_id == e.document_id
+                and other.revision == e.revision
+                and len(text) < len(other.quote or "")
+                and text in _norm(other.quote or "")
+            ):
+                drop.add(e.id)
+                break
+    if drop:
+        result.evidence = [e for e in result.evidence if e.id not in drop]
+        result.claims = [c for c in result.claims if c.evidence_id not in drop]
+        result.unfocused_evidence += len(drop)
+    return len(drop)
+
+
+def consistent_flows(result: WorkflowResult) -> None:
+    """A derived flow is shown only with BOTH of its edges (focus may have left a link out)."""
+    shown = {link.edge_id for link in result.links if link.edge_id}
+    result.derived_flows = [f for f in result.derived_flows if f.edge_ids and set(f.edge_ids) <= shown]
+
+
+def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
+    """The M14 claim contract on the text claims, plus one claim per graph link and per derived flow."""
+    by_id = {e.id: e for e in result.evidence}
+    real_sides = {i for c in result.conflicts if c.classification == "real" for i in c.evidence_ids}
+    sides = {i for c in result.conflicts for i in c.evidence_ids}
+    unverified_sides = {
+        i for c in result.conflicts if c.classification == "insufficient_evidence" for i in c.evidence_ids
+    }
+    scope = set(frame.documents) if frame is not None else set()
+    n = 0
+    for claim in result.claims:
+        n += 1
+        item = by_id.get(claim.evidence_id)
+        status = item.status if item is not None else None
+        claim.claim_id = f"C{n}"
+        claim.evidence_ids = [claim.evidence_id] if claim.evidence_id else []
+        claim.polarity = "negated" if claim.negated else "affirmed"
+        claim.modality = "conditional" if claim.conditional else "actual"
+        if claim.subject is None:
+            claim.kind, claim.mapping, claim.support = "uncertainty", "partial", "partial"
+        elif claim.conditional:
+            claim.kind, claim.mapping, claim.support = "hypothesis", "hypothesis", "partial"
+        elif status != "approved":
+            claim.kind, claim.mapping, claim.support = "hypothesis", "partial", "partial"
+        else:
+            claim.kind, claim.mapping, claim.support = "direct", "direct", "supported"
+        if claim.evidence_id in unverified_sides:
+            claim.mapping, claim.support = "insufficient", "unsupported"
+        if claim.evidence_id in real_sides:
+            claim.kind = "conflict"
+        if status == "deprecated":
+            claim.scope_relation = "historical_context"
+        elif scope and claim.document_id not in scope and claim.evidence_id in sides:
+            claim.scope_relation = "external_conflict"
+        else:
+            claim.scope_relation = "in_scope"
+    for link in result.links:
+        if link.edge_id is None:
+            continue
+        n += 1
+        quoted = bool(link.evidence_id)
+        unapproved = link.eligibility == "declared_unapproved"
+        result.claims.append(
+            ClaimInfo(
+                subject=link.source,
+                predicate=link.relation,
+                object=link.target,
+                evidence_id=link.evidence_id or "",
+                document_id=link.declared_in[0] if link.declared_in else "",
+                claim_id=f"C{n}",
+                kind="hypothesis" if unapproved else "direct",
+                polarity="affirmed",
+                modality="unknown" if unapproved else "actual",
+                mapping="hypothesis" if unapproved else "direct" if quoted else "declaration",
+                support="partial" if unapproved else "supported",
+                scope_relation="historical_context" if link.eligibility == "historical" else "in_scope",
+                evidence_ids=[link.evidence_id] if link.evidence_id else [],
+                derivation_edge_ids=[link.edge_id],
+            )
+        )
+    for flow in result.derived_flows:
+        n += 1
+        edges = [link for link in result.links if link.edge_id in flow.edge_ids]
+        quotes = list(dict.fromkeys(link.evidence_id for link in edges if link.evidence_id))
+        verified = flow.eligibility == "verified"
+        result.claims.append(
+            ClaimInfo(
+                subject=flow.source,
+                predicate="data_flow",
+                value=flow.via,
+                object=flow.target,
+                evidence_id=quotes[0] if quotes else "",
+                document_id=edges[0].declared_in[0] if edges and edges[0].declared_in else "",
+                claim_id=f"C{n}",
+                kind="derived",
+                polarity="affirmed",
+                modality="actual" if verified else "unknown",
+                mapping="derived" if verified else "hypothesis",
+                support="supported" if verified else "partial",
+                scope_relation="historical_context" if flow.eligibility == "historical" else "in_scope",
+                evidence_ids=quotes,
+                derivation_edge_ids=list(flow.edge_ids),
+            )
+        )

@@ -72,9 +72,32 @@ class LinkDraft:
     target: str
     relation: str
     via: list[str]
-    direction: str  # in | out | path
+    direction: str  # in | out | path | flow
     status: str | None = None
     candidate_key: str | None = None
+    # M14 (additive): the stored edge as `graph_inspect` returned it
+    graph: str = "document"
+    edge_id: str | None = None
+    label: str | None = None
+    source_label: str | None = None
+    target_label: str | None = None
+    eligibility: str | None = None
+    declared_in: list[str] = field(default_factory=list)
+    revisions: list[str] = field(default_factory=list)
+    flow: tuple[str, str] | None = None
+    path: int | None = None
+
+
+@dataclass
+class FlowDraft:
+    """M14: a derived data flow source → via → target (two declared edges of one integration)."""
+
+    source: str
+    via: str
+    target: str
+    edge_ids: list[str]
+    eligibility: str
+    labels: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -95,6 +118,7 @@ class StepOutput:
     unknowns: list[str] = field(default_factory=list)  # what was looked for and not found (server text)
     excluded: list[Excluded] = field(default_factory=list)
     links: list[LinkDraft] = field(default_factory=list)
+    flows: list[FlowDraft] = field(default_factory=list)  # M14
     facts: list[SystemFact] = field(
         default_factory=list
     )  # server facts of the tools (graph), shown as provenance

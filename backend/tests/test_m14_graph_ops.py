@@ -335,3 +335,22 @@ def test_evidence_lookup_answers_only_items_of_the_projection() -> None:
     found = ops.evidence_of_entity_item(graph, rel_id)
     assert found is not None and found["type"] == "entity_relation"
     assert ops.evidence_of_entity_item(graph, "rel:ent:system:HIDDEN:reads_from:x") is None
+
+
+# --- mentions: a question against the projection's own labels (data, not a dictionary) ------------------------------
+def test_mentioned_labels_are_whole_words_longest_first_in_question_order() -> None:
+    graph = _egraph(
+        [
+            _entity("system", "SYS-ARIS", name="ARIS"),
+            _entity("system", "SYS-CAT", name="Data Catalog", aliases=("Catalog",)),
+            _entity("integration", "INT-ARIS-CAT", name="ARIS → Catalog"),
+            _entity("attribute", "A", name="id"),  # shorter than the minimum: never matched
+        ],
+        [],
+    )
+    assert ops.mentioned_labels(graph, "Как данные из ARIS попадают в Catalog?") == ["aris", "catalog"]
+    assert ops.mentioned_labels(graph, "Что делает поток ARIS → Catalog ночью?") == ["aris → catalog"]
+    assert ops.mentioned_labels(graph, "Профиль SYS-ARIS и его id") == ["sys-aris"]
+    assert ops.mentioned_labels(graph, "PARIS и CATALOGUE — не сущности") == []
+    assert ops.mentioned_labels(graph, "ARIS, «ARIS» и снова ARIS") == ["aris"]
+    assert ops.mentioned_labels(graph, "Data Catalog и ARIS", limit=1) == ["data catalog"]

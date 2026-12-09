@@ -74,7 +74,8 @@ async def _open_proposal(
     3. The proposal is saved with its key in one insert; binding the lease afterwards is best effort, never awaited.
     """
     actor = ctx.user.user_id
-    found = await workflows.find_open(ctx.user, key)  # PRE-05: a proposal with a hidden source is never reused
+    # PRE-05: a proposal with a hidden source is never reused
+    found = await workflows.find_open(ctx.user, key)
     if found is not None:
         out.notes.append(REPEAT_NOTE)
         return found

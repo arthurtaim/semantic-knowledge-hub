@@ -11,7 +11,7 @@ Pure data (imported by `app.domain.models`; must not import it back). Two famili
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -61,6 +61,9 @@ class WorkflowPlanDraft(BaseModel):
     steps: list[PlanStepDraft] = Field(
         min_length=1, max_length=8
     )  # the skill's limit (≤ 4) is checked after parsing
+    # M14: the question frame the model may add (checked by `orchestration/frame.py`; an invalid frame is ignored — the
+    # rules decide — it never refuses the plan)
+    frame: dict[str, Any] | None = None
 
 
 # --- the result (server output) ---------------------------------------------------------------------------------------
@@ -102,6 +105,19 @@ class EvidenceItem(BaseModel):
     section_anchor: str | None = None
     quote: str | None = None
     premises: list[str] = Field(default_factory=list)
+    # M14 (additive, set only with M14 on): the analyst's «Актуальность» of THIS revision — a separate assessment, never
+    # the status (docs/DOCUMENT_ACTUALITY.md); and the kind of support the item is
+    actuality: str | None = None  # state code of the assessment, when it applies to `revision`
+    support: Literal["verbatim", "structured_declaration", "graph_edge", "inference"] | None = None
+
+
+ClaimKind = Literal["direct", "derived", "uncertainty", "conflict", "hypothesis"]
+# how a claim is backed (M14 claim–evidence mapping):
+# direct — a verbatim verified quote states it; declaration — a structured declaration (a typed relation people
+# declared in metadata) without a quote; derived — a server conclusion from several verified items (a data flow of two
+# edges); partial — backed only in part (the subject is not unambiguous, or the source is not approved); hypothesis —
+# a condition, a draft's declaration or a hypothesis; insufficient — a side the server could not verify
+ClaimMapping = Literal["direct", "declaration", "derived", "partial", "hypothesis", "insufficient"]
 
 
 class ClaimInfo(BaseModel):
@@ -121,6 +137,18 @@ class ClaimInfo(BaseModel):
     document_id: str
     candidates: list[str] = Field(default_factory=list)
     mentions: list[str] = Field(default_factory=list)
+    # M14 claim contract (additive; absent / default without M14). `evidence_id` stays: the first of `evidence_ids`, or
+    # "" for a structured declaration without a quote.
+    claim_id: str | None = None
+    kind: ClaimKind | None = None
+    object: str | None = None  # the other end of a relation claim
+    polarity: Literal["affirmed", "negated", "unknown"] | None = None
+    modality: Literal["actual", "conditional", "planned", "unknown"] | None = None
+    mapping: ClaimMapping | None = None
+    support: Literal["supported", "partial", "unsupported", "unknown"] | None = None
+    scope_relation: Literal["in_scope", "external_conflict", "historical_context"] | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+    derivation_edge_ids: list[str] = Field(default_factory=list)
 
 
 class ConflictItem(BaseModel):
@@ -213,9 +241,39 @@ class LinkInfo(BaseModel):
     relation: str
     declared: bool
     via: list[str] = Field(default_factory=list)  # inline (WikiLink) | related_ids | typed
-    direction: Literal["in", "out", "path"] = "out"  # relative to the document the question is about
+    direction: Literal["in", "out", "path", "flow"] = (
+        "out"  # relative to the document / entity the question is about; flow: an edge of a derived data flow (M14)
+    )
     status: str | None = None  # status of the other end
     evidence_id: str | None = None  # a verified quote that shows the link, if one is long enough
+    # M14 (additive; absent / default on the M13 path): which graph, the stored edge, who declared it, how far it is
+    # confirmed and which way the data goes. `declared_in` holds only documents the reader still sees.
+    graph: Literal["document", "entity"] = "document"
+    edge_id: str | None = None
+    label: str | None = None  # the predicate in Russian («читает из»)
+    source_label: str | None = None
+    target_label: str | None = None
+    eligibility: Literal["verified", "declared_unapproved", "historical"] | None = None
+    declared_in: list[str] = Field(default_factory=list)
+    revisions: list[str] = Field(default_factory=list)
+    flow_from: str | None = None  # the direction of the data, when the predicate carries data
+    flow_to: str | None = None
+    path: int | None = None  # number of the path (1…3) a `path` link belongs to
+
+
+class DerivedFlowInfo(BaseModel):
+    """M14: a data flow S → I → T the server DERIVES from two declared edges of one integration (I reads_from S,
+    I writes_to T). It is a conclusion, not an edge of the graph; both edges are among `WorkflowResult.links`."""
+
+    source: str
+    via: str
+    target: str
+    source_label: str | None = None
+    via_label: str | None = None
+    target_label: str | None = None
+    edge_ids: list[str] = Field(default_factory=list)
+    eligibility: Literal["verified", "declared_unapproved", "historical"] = "verified"
+    derived: Literal[True] = True
 
 
 class WorkflowResult(BaseModel):
@@ -228,6 +286,11 @@ class WorkflowResult(BaseModel):
     conflicts: list[ConflictItem] = Field(default_factory=list)
     gaps: list[GapItem] = Field(default_factory=list)
     links: list[LinkInfo] = Field(default_factory=list)
+    derived_flows: list[DerivedFlowInfo] = Field(default_factory=list)  # M14
+    # M14 T33: links / flows whose declaration or end the reader no longer sees at the re-check (or that could not be
+    # re-checked in time); they are not shown
+    dropped_links: int = 0
+    frame: dict[str, Any] | None = None  # M14: the checked question frame (codes and counts, no text)
     outline: OutlineInfo | None = None
     next_actions: list[NextAction] = Field(default_factory=list)
     scope: ScopeStatement | None = None

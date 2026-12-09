@@ -19,6 +19,7 @@ minimal length found by one layered BFS — never an enumeration of all simple p
 
 from __future__ import annotations
 
+import re
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -284,6 +285,29 @@ def resolve_entity(
     return Resolution(
         "resolved" if len(survivors) == 1 else "ambiguous", rows, len(survivors), len(survivors) > len(shown)
     )
+
+
+MENTION_MIN_CHARS = 3
+MENTION_TEXT_MAX = 1000
+
+
+def mentioned_labels(graph: EntityGraph, text: str, *, limit: int = 4) -> list[str]:
+    """The labels (normalised names, aliases and keys) of the projection's entities that `text` names as whole words:
+    longest first, non-overlapping, in the order of the text, each once. The reader's own projection is the vocabulary
+    — no dictionary, no model — and a label shorter than three characters is never matched. A label is only a
+    CANDIDATE: `resolve_entity` decides (an ambiguous one is never picked)."""
+    norm = normalize_label(text[:MENTION_TEXT_MAX])
+    spans: list[tuple[int, int, str]] = []
+    for label in graph.by_label:
+        if len(label) < MENTION_MIN_CHARS or label not in norm:
+            continue
+        for match in re.finditer(rf"(?<![\w-]){re.escape(label)}(?![\w-])", norm):
+            spans.append((match.start(), match.end(), label))
+    taken: list[tuple[int, int, str]] = []
+    for span in sorted(spans, key=lambda s: (s[0] - s[1], s[0])):
+        if all(span[1] <= t[0] or span[0] >= t[1] for t in taken):
+            taken.append(span)
+    return list(dict.fromkeys(label for _start, _end, label in sorted(taken)))[:limit]
 
 
 # --- neighbourhood --------------------------------------------------------------------------------------------------

@@ -6,15 +6,22 @@ titles match the question. Reads only through `graph_inspect` / `knowledge_searc
 budget; both compute from the reader's snapshot, a hidden document is absent) and the pinned snapshot. A link is a
 graph FACT (its provenance is the tool's system fact); the sentence that shows it — a sentence of the source naming
 the target, or of the target naming the source — is a candidate quote the validator re-checks.
+
+M14 (`services["m14"]`, ADR-M14-01): the entities the question names are matched against the reader's own entity
+projection (its labels are the vocabulary — no dictionary, no model) and resolved through `graph_inspect resolve`; an
+ambiguous label is named with its candidates, never picked. One entity → its declared neighbours and the data flows
+derived from them; two → a path in the direction of the data, then the other way, then any connection. Every link keeps
+its edge id, declaring documents and eligibility; the engine re-checks them against the reader's CURRENT snapshot.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from app.domain.models import DocumentRecord
 from app.orchestration.plan import PlannedStep
-from app.orchestration.specialists import Candidate, LinkDraft, StepContext, StepOutput
+from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
     DOC_ID_RE,
     _score,
@@ -22,11 +29,15 @@ from app.orchestration.specialists.research import (
     question_terms,
     sentences,
 )
+from app.services import graph_ops as ops
 from app.services.assistant import MIN_QUOTE_CHARS
 
 MAX_FOCUS = 2
 MAX_LINKS = 12
 SEARCH_LIMIT = 6
+MAX_MENTIONS = 3  # M14: labels of the question resolved against the entity graph
+MAX_ENTITIES = 2
+MAX_FLOWS = 6
 
 
 def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
@@ -38,7 +49,7 @@ def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
     return None
 
 
-async def _focus(ctx: StepContext, out: StepOutput) -> list[DocumentRecord]:
+async def _focus(ctx: StepContext, out: StepOutput, *, search: bool = True) -> list[DocumentRecord]:
     focus: list[DocumentRecord] = []
     for word in dict.fromkeys(DOC_ID_RE.findall(ctx.question)):
         doc = ctx.snapshot.get(word)
@@ -49,7 +60,7 @@ async def _focus(ctx: StepContext, out: StepOutput) -> list[DocumentRecord]:
     for doc in ctx.documents:
         if all(d.id != doc.id for d in focus):
             focus.append(doc)
-    if focus:
+    if focus or not search:
         return focus[:MAX_FOCUS]
     result = await ctx.call(
         "knowledge_search", {"operation": "search", "query": ctx.question[:300], "limit": SEARCH_LIMIT}
@@ -81,9 +92,213 @@ def _link(row: dict[str, object], direction: str) -> LinkDraft:
     )
 
 
+def _m14_link(
+    edge: dict[str, Any], direction: str, labels: dict[str, str], *, path: int | None = None
+) -> LinkDraft:
+    """A link from an M14 edge row (`graph_ops.Edge.as_dict`, possibly with `traversal`)."""
+    flow = edge.get("flow")
+    source, target = str(edge.get("from")), str(edge.get("to"))
+    return LinkDraft(
+        source=source,
+        target=target,
+        relation=str(edge.get("predicate") or "references"),
+        via=[str(v) for v in edge.get("fields") or []],
+        direction=direction,
+        graph=str(edge.get("graph") or "document"),
+        edge_id=str(edge["edge_id"]) if edge.get("edge_id") else None,
+        label=str(edge["label"]) if edge.get("label") else None,
+        source_label=labels.get(source),
+        target_label=labels.get(target),
+        eligibility=str(edge["eligibility"]) if edge.get("eligibility") else None,
+        declared_in=[str(d) for d in edge.get("declared_in") or []],
+        revisions=[str(r) for r in edge.get("revisions") or []],
+        flow=(str(flow["from"]), str(flow["to"])) if isinstance(flow, dict) else None,
+        path=path,
+    )
+
+
+def _entity_labels(egraph: Any) -> dict[str, str]:
+    return {ent_id: ent.canonical_name for ent_id, ent in egraph.entities.items()}
+
+
+def _relation_quote(ctx: StepContext, egraph: Any, link: LinkDraft) -> tuple[str, str] | None:
+    """The quote a declaration of the relation carries (an exact span of an eligible declaring document)."""
+    for rel in egraph.relations:
+        if rel.id != link.edge_id:
+            continue
+        for ref in rel.evidence:
+            if ref.excerpt and len(ref.excerpt) >= MIN_QUOTE_CHARS and ctx.doc(ref.document_id) is not None:
+                return ref.document_id, ref.excerpt
+    return None
+
+
+async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str], a: str, b: str) -> None:
+    name_a, name_b = labels.get(a, a), labels.get(b, b)
+    attempts = ((a, b, "flow"), (b, a, "flow"), (a, b, "connected"))
+    for n, (x, y, mode) in enumerate(attempts, 1):
+        result = await ctx.call(
+            "graph_inspect",
+            {"operation": "path", "graph": "entity", "entity_id": x, "target_entity_id": y, "mode": mode},
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: путь между сущностями не проверен.")
+            return
+        if result.outcome != "ok":
+            continue
+        status = result.payload.get("status")
+        decisive = status in ("found", "not_found_within_bounds") or n == len(attempts)
+        if decisive and result.fact is not None:
+            out.facts.append(result.fact)
+        if status == "found":
+            for number, found in enumerate(result.payload.get("paths") or [], 1):
+                for edge in found.get("edges") or []:
+                    if isinstance(edge, dict):
+                        out.links.append(_m14_link(edge, "path", labels, path=number))
+            return
+        if status == "not_found_within_bounds":  # T31: a cut search is not «no link»
+            out.partial = True
+            out.unknowns.append(
+                f"Поиск пути между «{name_a}» и «{name_b}» остановлен на пределе обхода: связь в пределах обхода "
+                "не найдена, но и её отсутствие не установлено."
+            )
+            return
+    out.unknowns.append(
+        f"В доступном вам графе сущностей пути между «{name_a}» и «{name_b}» не найдено (до "
+        f"{ops.DEFAULT_CAPS.path_length} шагов). Это не значит, что связи нет вне базы SKH."
+    )
+
+
+async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str, str], entity: str) -> None:
+    result = await ctx.call(
+        "graph_inspect",
+        {
+            "operation": "neighbors",
+            "graph": "entity",
+            "entity_id": entity,
+            "direction": "both",
+            "depth": 1,
+            "limit": MAX_LINKS,
+        },
+    )
+    if result is None:
+        out.partial = True
+        out.notes.append("Бюджет вызовов исчерпан: связи сущности не проверены.")
+        return
+    if result.outcome != "ok":
+        return
+    if result.fact is not None:
+        out.facts.append(result.fact)
+    seen: set[str] = set()
+    for edge in result.payload.get("edges") or []:
+        if isinstance(edge, dict):
+            link = _m14_link(edge, "out" if edge.get("traversal") == "out" else "in", labels)
+            seen.add(link.edge_id or "")
+            out.links.append(link)
+    for flow in (result.payload.get("derived_flows") or [])[:MAX_FLOWS]:
+        if not isinstance(flow, dict):
+            continue
+        edges = [e for e in flow.get("edges") or [] if isinstance(e, dict)]
+        for edge in edges:  # a derived flow is shown with BOTH of its edges
+            if str(edge.get("edge_id")) not in seen:
+                seen.add(str(edge.get("edge_id")))
+                out.links.append(_m14_link(edge, "flow", labels))
+        ends = (str(flow.get("from")), str(flow.get("via")), str(flow.get("to")))
+        out.flows.append(
+            FlowDraft(
+                source=ends[0],
+                via=ends[1],
+                target=ends[2],
+                edge_ids=[str(i) for i in flow.get("edge_ids") or []],
+                eligibility=str(flow.get("eligibility") or "verified"),
+                labels={e: labels[e] for e in ends if e in labels},
+            )
+        )
+    truncation = result.payload.get("truncation")
+    if isinstance(truncation, dict) and truncation.get("truncated"):
+        out.partial = True
+        out.unknowns.append(
+            f"Связи «{labels.get(entity, entity)}» показаны не полностью: обход остановлен на пределе "
+            f"({', '.join(str(r) for r in truncation.get('reasons') or [])})."
+        )
+    if not out.links:
+        out.unknowns.append(f"У «{labels.get(entity, entity)}» в доступном вам графе сущностей нет связей.")
+
+
+async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> bool:
+    """M14: the entities the question names. True when the entity graph answered the question (a resolved entity or
+    an ambiguity that was named) — the document search is then not needed."""
+    service = ctx.services.get("entity_graph")
+    if not ctx.services.get("m14") or service is None:
+        return False
+    egraph = await service.graph_for(ctx.snapshot, ctx.generation)
+    mentions = ops.mentioned_labels(egraph, ctx.question, limit=MAX_MENTIONS)
+    if not mentions:
+        return False
+    labels = _entity_labels(egraph)
+    resolved: list[str] = []
+    ambiguous = False
+    for mention in mentions:
+        result = await ctx.call(
+            "graph_inspect", {"operation": "resolve", "graph": "entity", "label": mention}
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: сущности вопроса не разрешены.")
+            break
+        if result.outcome != "ok":
+            continue
+        if result.fact is not None:
+            out.facts.append(result.fact)
+        candidates = [c for c in result.payload.get("candidates") or [] if isinstance(c, dict)]
+        status = result.payload.get("status")
+        if status == "resolved" and candidates:
+            entity_id = str(candidates[0].get("entity_id"))
+            if entity_id not in resolved:
+                resolved.append(entity_id)
+        elif status == "ambiguous":
+            ambiguous = True
+            names = "; ".join(f"{c.get('name')} ({c.get('key')}, {c.get('kind')})" for c in candidates[:5])
+            out.unknowns.append(
+                f"«{mention}» неоднозначно — в доступном вам графе сущностей несколько совпадений: {names}. "
+                "Сервер не выбирает сам: уточните, о какой сущности речь."
+            )
+    if len(resolved) >= MAX_ENTITIES:
+        await _entity_path(ctx, out, labels, resolved[0], resolved[1])
+    elif resolved:
+        await _entity_neighbours(ctx, out, labels, resolved[0])
+    for n, link in enumerate(out.links[:MAX_LINKS], 1):
+        found = _relation_quote(ctx, egraph, link)
+        if found is not None and ctx.budget.add_source(found[0]):
+            link.candidate_key = f"{step.id}:entity-link:{n}"
+            if all(c.quote != found[1] or c.document_id != found[0] for c in out.candidates):
+                out.candidates.append(Candidate(link.candidate_key, found[0], found[1], found[1]))
+            else:
+                link.candidate_key = next(
+                    c.key for c in out.candidates if c.quote == found[1] and c.document_id == found[0]
+                )
+    return bool(resolved) or ambiguous
+
+
+def _path_links(payload: dict[str, Any], m14: bool) -> list[LinkDraft]:
+    """The edges of a found document path: the M13 payload (`edges`) or the M14 one (`paths[].edges`)."""
+    if not m14:
+        return [_link(e, "path") for e in payload.get("edges") or [] if isinstance(e, dict)]
+    links: list[LinkDraft] = []
+    for number, found in enumerate(payload.get("paths") or [], 1):
+        for edge in found.get("edges") or []:
+            if isinstance(edge, dict):
+                links.append(_m14_link(edge, "path", {}, path=number))
+    return links
+
+
 async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
-    focus = await _focus(ctx, out)
+    m14 = bool(ctx.services.get("m14"))
+    by_entities = await _entities(ctx, step, out) if m14 else False
+    focus = await _focus(ctx, out, search=not by_entities)
+    if not focus and by_entities:
+        return out
     if not focus:
         if not out.partial:
             out.unknowns.append(
@@ -103,15 +318,19 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
             if result.fact is not None:
                 out.facts.append(result.fact)
             if result.payload.get("path_found"):
-                links += [_link(e, "path") for e in result.payload.get("edges") or [] if isinstance(e, dict)]
-            elif result.payload.get("search_truncated"):  # T31: a cut search is not «no link»
+                links += _path_links(result.payload, m14)
+            elif result.payload.get("search_truncated") or result.payload.get("status") == (
+                "not_found_within_bounds"
+            ):  # T31: a cut search is not «no link»
                 out.partial = True
                 out.unknowns.append(
                     f"Поиск пути между {a.id} и {b.id} остановлен на пределе обхода: связь не найдена в пределах "
                     "обхода, но и её отсутствие не установлено."
                 )
             else:
-                out.unknowns.append(f"Связи между {a.id} и {b.id} в доступном графе (до 4 шагов) не найдено.")
+                out.unknowns.append(
+                    f"Связи между {a.id} и {b.id} в доступном графе (до {ops.DEFAULT_CAPS.path_length if m14 else 4} шагов) не найдено."
+                )
     else:
         doc = focus[0]
         result = await ctx.call(

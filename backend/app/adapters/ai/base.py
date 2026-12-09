@@ -442,6 +442,8 @@ class WorkflowPlanRequest:
     max_steps: int
     chosen: tuple[tuple[str, str], ...] = ()  # (document id, title) the reader chose («@»)
     repair: str = ""
+    # M14 (BL-Q1): also ask for the question frame `{"frame": {...}}` in the same reply — no extra call
+    frame: bool = False
 
 
 class WorkflowPlanningAIProvider(Protocol):

@@ -18,7 +18,7 @@ from app.domain.models import (
     SystemFact,
 )
 from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING
-from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, EvidenceItem, LinkInfo, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import actuality_warnings, excerpt_display
 
@@ -89,6 +89,32 @@ def citation_for(
         excerpt_parts=excerpt_display((doc.body, anchor), item.quote),
         actuality=actuality(doc) if actuality is not None else None,
     )
+
+
+ELIGIBILITY_LABEL = {
+    "verified": "подтверждена: объявлена в утверждённом документе",
+    "declared_unapproved": "объявлена в неутверждённом документе — не подтверждённое знание",
+    "historical": "историческая: объявлена в устаревшем документе",
+}
+
+
+def _m14_link_line(link: LinkInfo) -> str:
+    """An M14 link: the declared arrow with its predicate, eligibility, declaring documents and the data direction."""
+    names = {
+        link.source: f"«{link.source_label or link.source}»",
+        link.target: f"«{link.target_label or link.target}»",
+    }
+    predicate = link.label or link.relation
+    if link.graph == "document" and not link.declared:
+        predicate = f"{link.relation} — ссылка, а не объявленная зависимость"
+    line = f"{names[link.source]} —{predicate}→ {names[link.target]}"
+    if link.eligibility:
+        line += f" · {ELIGIBILITY_LABEL[link.eligibility]}"
+    if link.declared_in:
+        line += f" ({', '.join(link.declared_in)})"
+    if link.flow_from and link.flow_to:
+        line += f" · данные идут: {names.get(link.flow_from, link.flow_from)} → {names.get(link.flow_to, link.flow_to)}"
+    return line
 
 
 def compose(
@@ -193,9 +219,10 @@ def compose(
             lines.append(
                 f"[{ref_of[e.id]}] «{e.quote}» — {e.title} ({e.document_id}){where} — {unapproved_status[e.id]}."
             )
-    if result.claims:
+    text_claims = [c for c in result.claims if not c.derivation_edge_ids]  # M14 graph claims: shown as links
+    if text_claims:
         lines += ["", "Утверждения (разобраны сервером из цитат):"]
-        for claim in result.claims:
+        for claim in text_claims:
             refs = f" [{ref_of[claim.evidence_id]}]" if claim.evidence_id in ref_of else ""
             status = unapproved_status.get(claim.evidence_id)
             source = f"{claim.document_id}, {status}" if status else claim.document_id
@@ -221,8 +248,18 @@ def compose(
     if result.links:
         lines += ["", "Связи (граф знаний по вашему снимку базы):"]
         via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}
+        path_number: int | None = None
         for link in result.links:
             link_ref = f" {ref(link.evidence_id)}" if link.evidence_id and link.evidence_id in ref_of else ""
+            if link.edge_id is not None:  # M14: a stored edge with its declaration and eligibility
+                if link.direction == "path" and link.path != path_number:
+                    path_number = link.path
+                    lines.append(
+                        f"Путь {link.path} — цепочка объявленных связей; путь не означает причинность и не "
+                        "является новой связью:"
+                    )
+                lines.append(f"— {_m14_link_line(link)}{link_ref}.")
+                continue
             if link.declared:
                 kind = f"{link.relation} — типизированная связь, объявлена людьми в метаданных"
             else:
@@ -231,7 +268,7 @@ def compose(
             lines.append(f"— {link.source} → {link.target} · {kind}{link_ref}.")
         incoming: dict[str, list[str]] = {}
         for link in result.links:
-            if link.direction == "in":
+            if link.direction == "in" and link.graph == "document":
                 incoming.setdefault(link.target, []).append(link.source)
         for target, sources in incoming.items():
             lines.append(
@@ -243,6 +280,22 @@ def compose(
                 "все они — ссылки (references). Ссылка не является доказательством зависимости и не подтверждает "
                 "происхождение данных."
             )
+    if result.derived_flows:
+        lines += [
+            "",
+            "Потоки данных — вывод сервера из двух объявленных связей (читает из + записывает в), а не отдельная "
+            "связь графа:",
+        ]
+        for flow in result.derived_flows:
+            names = [
+                f"«{flow.source_label or flow.source}»",
+                f"«{flow.via_label or flow.via}»",
+                f"«{flow.target_label or flow.target}»",
+            ]
+            unconfirmed = (
+                f" · {ELIGIBILITY_LABEL[flow.eligibility]}" if flow.eligibility != "verified" else ""
+            )
+            lines.append(f"— {names[0]} → {names[1]} → {names[2]}{unconfirmed}.")
     inferences = [e for e in result.evidence if e.kind == "inference"]
     if inferences:
         lines += ["", "Выводы сервера (из проверенных фактов):"]

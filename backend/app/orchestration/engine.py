@@ -25,6 +25,7 @@ from app.domain.workflow import (
     QUOTE_KINDS,
     ClaimInfo,
     ConflictItem,
+    DerivedFlowInfo,
     EvidenceItem,
     GapItem,
     LinkInfo,
@@ -41,9 +42,12 @@ from app.domain.workflow import (
 from app.errors import ApiError
 from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import compose
+from app.orchestration.evidence_map import apply_frame, consistent_flows, map_claims
 from app.orchestration.focus import apply_focus, question_focus
+from app.orchestration.frame import checked_frame, rule_frame
+from app.orchestration.graph_check import graph_now, needs_entities, recheck_facts, recheck_links
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
-from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
+from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, plan_frame, validate_plan
 from app.orchestration.skills import RuntimeSkill, runtime_skill
 from app.orchestration.specialists import Specialist, StepContext, StepOutput, build_specialists
 from app.orchestration.validator import Verified, verify
@@ -55,6 +59,8 @@ if TYPE_CHECKING:
     from app.services.skills import AskPlan
 
 logger = logging.getLogger("skh.orchestration")
+# M14 (owner decision O-2): skills that plan with the model under M14 only to get the question frame
+FRAME_PLANNING_SKILLS = frozenset({"explain_graph"})
 
 # The worker runs one request at a time (CLAUDE_WORKER_MAX_CONCURRENCY=1): «busy» is not «unavailable» — the reader can
 # repeat the request in a minute. The code stays in the trace (`plan_rejected`), never in the text (M13.1 R6.5).
@@ -149,14 +155,21 @@ class WorkflowOrchestrator:
             for s in override
         )
 
+    @property
+    def m14(self) -> bool:
+        """M14 graph evidence is on (the container sets it only together with M13)."""
+        return bool(self._services.get("m14"))
+
     async def _plan(
         self, skill: RuntimeSkill, plan: AskPlan, budget: Budget
-    ) -> tuple[tuple[PlannedStep, ...], str, str | None, int]:
-        """(steps, plan source, why a model plan was refused, duration ms)."""
+    ) -> tuple[tuple[PlannedStep, ...], str, str | None, int, object | None]:
+        """(steps, plan source, why a model plan was refused, duration ms, the model's frame object or None)."""
         started = self._clock()
         provider = self.provider
-        if not (skill.model_planning and getattr(provider, "supports_workflow_planning", False)):
-            return self._default(skill), "default", None, 0
+        # M14 (O-2): explain_graph plans with the model too, so the question frame comes from the same call
+        planning = skill.model_planning or (self.m14 and skill.id in FRAME_PLANNING_SKILLS)
+        if not (planning and getattr(provider, "supports_workflow_planning", False)):
+            return self._default(skill), "default", None, 0, None
         request = WorkflowPlanRequest(
             question=plan.request.question,
             skill_id=skill.id,
@@ -166,6 +179,7 @@ class WorkflowOrchestrator:
             default_plan=tuple((s.id, s.task, s.goal, s.depends_on) for s in skill.default_plan),
             max_steps=self.limits.max_steps,
             chosen=tuple((d.id, d.title) for d in plan.documents),
+            frame=self.m14,
         )
         rejected: str | None = None
         for attempt in range(1 + self.limits.repairs):
@@ -175,8 +189,9 @@ class WorkflowOrchestrator:
             try:
                 async with asyncio.timeout(max(min(PLAN_TIMEOUT_SECONDS, budget.remaining() / 2), 0.001)):
                     raw = await provider.plan_workflow(request, max_chars=4_000)
-                steps = validate_plan(raw, skill, self.limits)
-                return steps, "model", None, int((self._clock() - started) * 1000)
+                steps = validate_plan(raw, skill, self.limits, allow_frame=self.m14)
+                frame_raw = plan_frame(raw) if self.m14 else None
+                return steps, "model", None, int((self._clock() - started) * 1000), frame_raw
             except PlanRejected as exc:
                 rejected = exc.code
                 if exc.code != "invalid_json" or attempt >= self.limits.repairs:
@@ -189,7 +204,7 @@ class WorkflowOrchestrator:
                 rejected = f"model_unavailable:{exc.code}"[:60]
                 break
         logger.info("workflow plan refused skill=%s code=%s", skill.id, rejected)
-        return self._default(skill), "default", rejected, int((self._clock() - started) * 1000)
+        return self._default(skill), "default", rejected, int((self._clock() - started) * 1000), None
 
     # --- steps -----------------------------------------------------------------------------------------------------
     async def _run_level(
@@ -288,7 +303,14 @@ class WorkflowOrchestrator:
         generation = self._knowledge.generation_label(snapshot)
         trace_steps: list[TraceStepInfo] = []
         yield {"type": "status", "stage": "retrieving"}
-        steps, plan_source, rejected, plan_ms = await self._plan(skill, plan, budget)
+        steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(skill, plan, budget)
+        chosen_ids = [d.id for d in plan.documents]
+        frame = (
+            checked_frame(frame_raw, snapshot, chosen_ids)
+            or rule_frame(plan.request.question, snapshot, chosen_ids)
+            if self.m14
+            else None
+        )
         trace_steps.append(
             TraceStepInfo(code="plan", state=plan_source, duration_ms=plan_ms, model_calls=budget.model_calls)
         )
@@ -390,7 +412,18 @@ class WorkflowOrchestrator:
         )
         result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
         result.state = state or self._state(infos, verified, outputs)
-        self._compare(result, verified)
+        step_facts = [f for s in steps if s.id in outputs for f in outputs[s.id].facts]
+        # M14 T33: links, derived flows and graph facts are re-checked against what the reader sees NOW
+        graph_seen = await graph_now(
+            snapshot,
+            current,
+            entity_graph=self._services.get("entity_graph"),
+            generation=generation,
+            entities=needs_entities(result, step_facts),
+            seconds=budget.hard_remaining(),
+        )
+        recheck_links(result, graph_seen)
+        self._compare(result, verified, negation_conflicts=self.m14)
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
         # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model
@@ -400,6 +433,12 @@ class WorkflowOrchestrator:
             plan.request.question, snapshot, (d.id for d in plan.documents), links=about_links
         )
         apply_focus(result, focus, snapshot)
+        if frame is not None:  # M14: the frame narrows the answer (BL-Q1), then every claim gets its mapping
+            apply_frame(result, frame)
+            consistent_flows(result)
+            map_claims(result, frame)
+            self._evidence_support(result, snapshot)
+            result.frame = frame.describe()
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
             verified.items
@@ -457,7 +496,7 @@ class WorkflowOrchestrator:
             unknowns += uncovered(plan.request.question, verified.items, read, snapshot)
         facts = [
             f.model_copy(update={"ref": f"F{n}"})
-            for n, f in enumerate((f for s in steps if s.id in outputs for f in outputs[s.id].facts), 1)
+            for n, f in enumerate(recheck_facts(step_facts, graph_seen), 1)
         ]
         response = compose(
             result,
@@ -525,6 +564,7 @@ class WorkflowOrchestrator:
         conflicts: list[ConflictItem] = []
         gaps: list[GapItem] = []
         links: list[LinkInfo] = []
+        flows: list[DerivedFlowInfo] = []
         next_actions: list[NextAction] = []
         outline = None
         for step in steps:
@@ -582,6 +622,30 @@ class WorkflowOrchestrator:
                         direction=cast(Any, link.direction),
                         status=link.status,
                         evidence_id=verified.by_key.get(link.candidate_key) if link.candidate_key else None,
+                        graph=cast(Any, link.graph),
+                        edge_id=link.edge_id,
+                        label=link.label,
+                        source_label=link.source_label,
+                        target_label=link.target_label,
+                        eligibility=cast(Any, link.eligibility),
+                        declared_in=list(link.declared_in),
+                        revisions=list(link.revisions),
+                        flow_from=link.flow[0] if link.flow else None,
+                        flow_to=link.flow[1] if link.flow else None,
+                        path=link.path,
+                    )
+                )
+            for flow in output.flows:
+                flows.append(
+                    DerivedFlowInfo(
+                        source=flow.source,
+                        via=flow.via,
+                        target=flow.target,
+                        source_label=flow.labels.get(flow.source),
+                        via_label=flow.labels.get(flow.via),
+                        target_label=flow.labels.get(flow.target),
+                        edge_ids=list(flow.edge_ids),
+                        eligibility=cast(Any, flow.eligibility),
                     )
                 )
             for statement, keys in output.inferences:
@@ -610,6 +674,7 @@ class WorkflowOrchestrator:
             conflicts=conflicts,
             gaps=gaps,
             links=links,
+            derived_flows=flows,
             outline=outline,
             next_actions=next_actions,
             scope=ScopeStatement(
@@ -665,10 +730,10 @@ class WorkflowOrchestrator:
         return draft.model_copy(update={"sections": sections})
 
     @staticmethod
-    def _compare(result: WorkflowResult, verified: Verified) -> None:
+    def _compare(result: WorkflowResult, verified: Verified, *, negation_conflicts: bool = False) -> None:
         """Typed claims of the verified facts and the conflicts between them (claims.py); each conflict's inference
         cites its premises. Specialists' own conflicts stay; an identical one is not repeated."""
-        claims, conflicts, inferences = analyse(verified.items)
+        claims, conflicts, inferences = analyse(verified.items, negation_conflicts=negation_conflicts)
         result.claims += claims
         seen = {(c.subject.casefold(), c.predicate, tuple(sorted(c.evidence_ids))) for c in result.conflicts}
         for conflict in conflicts:
@@ -686,6 +751,19 @@ class WorkflowOrchestrator:
                     premises=premises,
                 )
             )
+
+    def _evidence_support(self, result: WorkflowResult, snapshot: KnowledgeSnapshot) -> None:
+        """M14: the kind of support of each item and the analyst's «Актуальность» of the quoted revision — a separate
+        field, never folded into the status."""
+        for item in result.evidence:
+            if item.kind in QUOTE_KINDS:
+                item.support = "verbatim"
+                doc = snapshot.get(item.document_id or "")
+                actuality = self._knowledge.source_actuality(doc) if doc is not None else None
+                if actuality is not None and actuality.assessed_revision == item.revision:
+                    item.actuality = str(actuality.status)
+            elif item.kind == "inference":
+                item.support = "inference"
 
     @staticmethod
     def _conflict_gaps(result: WorkflowResult) -> None:

@@ -23,6 +23,8 @@ Classes (ADR §2.4):
   value differs from a plain approved one;
 - insufficient_evidence — set by the engine when a side of a «real» conflict was not verified.
 A negated sentence is never a side: it denies a value, it does not state one (as in M12: counted, not shown).
+M14 (T20, owner decision O-3, only with M14 on): an approved plain statement of a value and an approved plain NEGATION of
+the same value for the same subject and predicate are a «real» conflict — both sides shown, never resolved by the server.
 Importance (T1–T4) never decides which side is true.
 """
 
@@ -124,9 +126,10 @@ def _sides(claims: list[ClaimInfo]) -> str:
 
 
 def analyse(
-    items: list[EvidenceItem],
+    items: list[EvidenceItem], *, negation_conflicts: bool = False
 ) -> tuple[list[ClaimInfo], list[ConflictItem], list[tuple[str, list[str]]]]:
-    """Claims of the verified facts, the conflicts between them and the inferences (statement, premise ids)."""
+    """Claims of the verified facts, the conflicts between them and the inferences (statement, premise ids).
+    `negation_conflicts` (M14, T20): «P» against «not P» of approved sources is a real conflict too."""
     claims: list[ClaimInfo] = []
     groups: dict[tuple[str, str], list[tuple[ClaimInfo, str]]] = {}
     for item in items:
@@ -176,6 +179,36 @@ def analyse(
             )
         if not stated:
             continue
+        if negation_conflicts:
+            denied: set[tuple[str, str]] = set()
+            for other, status in group:
+                value = other.value or ""
+                if not (other.negated and not other.conditional and status == "approved" and value in stated):
+                    continue
+                if (value, other.document_id) in denied:
+                    continue
+                denied.add((value, other.document_id))
+                side = stated[value]
+                ids = [side.evidence_id, other.evidence_id]
+                shown = value_label(predicate, value)
+                conflicts.append(
+                    ConflictItem(
+                        classification="real",
+                        subject=subject,
+                        predicate=predicate,
+                        evidence_ids=ids,
+                        explanation=(
+                            f"{subject} — {label}: «{shown}» утверждается ({side.document_id}) и отрицается "
+                            f"({other.document_id}). Сервер не выбирает сторону: решают люди."
+                        ),
+                    )
+                )
+                inferences.append(
+                    (
+                        f"Для {subject} «{label}» = «{shown}» в утверждённых документах и утверждается, и отрицается.",
+                        ids,
+                    )
+                )
         for other, status in group:
             if other.negated or (other.value or "") in stated:
                 continue
