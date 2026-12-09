@@ -1,5 +1,7 @@
 # 07. Гейт E — настоящий GitLab
 
+> Редакция 2026-12-09: IP-адрес и внутреннее имя хоста GitLab, а также адрес стенда в частной сети заменены на плейсхолдеры (`<gitlab-host-ip>`, `<gitlab-internal-host>`, `<stand-private-ip>`) по решению владельца; технические выводы и результаты не изменялись. Прежний текст остаётся в истории Git.
+
 ## Итог для кандидата `4e5336c` (29.11.2026, 17:37:48–17:43:07 UTC)
 
 **16 PASS · 1 SKIPPED (E2E-15) · 0 FAIL · 0 BLOCKED.** Это **не** «17/17 PASS»: E2E-15 (перезапуск GitLab) по решению владельца не запускался.
@@ -7,7 +9,7 @@
 | | Значение |
 |---|---|
 | Код SKH | **`4e5336c`**. Дерево стенда побайтно совпадает с `git archive 4e5336c`. Образы `skh-rc-it-backend:4e5336c` (`337bd9d779bd`) и `skh-rc-it-frontend:4e5336c` (`50689531a203`) собраны из этого дерева; контейнеры прогона запущены из них. Между `4e5336c` и `ece4130` отличаются только `reports/` и `docs/` |
-| GitLab | CE 19.6.2 (x86_64), выделенный Hetzner `188.34.203.228`, только WireGuard; `https://gitlab.skh-staging.internal:8443`, TLS проверяется по частному CA |
+| GitLab | CE 19.6.2 (x86_64), выделенный Hetzner `<gitlab-host-ip>`, только WireGuard; `https://<gitlab-internal-host>:8443`, TLS проверяется по частному CA |
 | Проект | **ID 6** `skh-staging/knowledge-rc`, приватный; seed `1efbc4f9` = 83 фикстуры `4e5336c` |
 | Права | отдельные пользователи, состоят **только в проекте 6**: `skh-rc-bot` (Developer), `skh-rc-reviewer` (Maintainer), `skh-rc-observer` (Reporter, наблюдатель вместо root). Админского токена и SSH к хосту у прогона не было |
 | Разрешение на запись | владелец, 29.11.2026: запись, коммиты, MR и merge — только в проекте 6. `GITLAB_WRITE_ALLOWED_PROJECT_IDS=6` |
@@ -39,7 +41,7 @@
 
 ## Безопасность и границы прогона (проверено после)
 
-- **Запись только в проект 6.** В журнале nginx GitLab все запросы на запись с адреса стенда (`10.77.0.3`) с 17:37 идут в `projects/skh-staging%2Fknowledge-rc` (34 POST) или `projects/6` (29 PUT, 11 POST). Ещё 2 запроса — `POST personal_access_tokens/self` (самоповорот в E2E-14b).
+- **Запись только в проект 6.** В журнале nginx GitLab все запросы на запись с адреса стенда (`<stand-private-ip>`) с 17:37 идут в `projects/skh-staging%2Fknowledge-rc` (34 POST) или `projects/6` (29 PUT, 11 POST). Ещё 2 запроса — `POST personal_access_tokens/self` (самоповорот в E2E-14b).
 - **Проекты 1–5 не изменились** — снимок до и после совпадает (`08-write-scope-after-run.json`).
 - **Итог в проекте 6:** 14 MR (12 merged, 2 closed); слито только `skh-rc-reviewer`; автор MR от SKH — `skh-rc-bot`.
 - **Основной стенд не изменился:** 83 документа, дайджест ревизий и топ-5 поиска совпадают с базовым снимком, `live_read_only`, `gitlab_proposals=disabled`, без логина 401.

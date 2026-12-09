@@ -2,14 +2,19 @@
 id: SKH-ARCHITECTURE
 type: architecture
 status: current
-milestones: [M0, M4, M5, M11]
-components: [knowledge, search, assistant, graph, integrations, ai-providers, tracker-sync, security]
+milestones: [M0, M4, M5, M8, M9, M10, M11, M12, M13, M13.1]
+components: [knowledge, search, assistant, graph, governance, authoring, integrations, ai-providers, tracker-sync, speech, security]
 tags: [topology, adapters]
+reviewed_at: 2026-12-09
+reviewed_commit: 5e96f7e
 ---
 
 # Architecture and technology decisions
 
 ## 1. Topology (as implemented, M4.6 + M4 readiness + M5)
+
+Later milestones add services inside the same backend, not new deployables: M8–M11 — §12–§14, M12 — §15,
+M13 / M13.1 — §16–§17, «Актуальность», the unified editor and dictation — §18.
 
 ```text
 Browser (React/Vite, CSP, no external resources)
@@ -28,7 +33,7 @@ FastAPI backend — every route: require(Action) → AuthorizationPolicy (LocalD
   │                        M5.7: optional ToolCallingAIProvider.tool_turn → bounded ToolLoop → SystemToolExecutor
   │                        (catalog / search / graph / templates / proposals / work_inspect; reader's snapshot;
   │                         docs/AI_NATIVE_TOOLS.md)
-   ├─ WorkService (M6) ──── work.sqlite3 (versioned migrations v1–v3, backup before migrating): projects, tasks,
+   ├─ WorkService (M6) ──── work.sqlite3 (versioned core migrations v1–v4, backup before migrating; the frozen M11-A v5 is adopted by the optional module, §14): projects, tasks,
    │   (identity gate,       FS dependencies, schedule previews, task↔document links, AI task-plan proposals, audit;
    │    scheduler,           links read the READER's knowledge snapshot on every request (no document copies);
    │    links, AI plan)      WorkAiService: AIProvider.plan_work (optional capability) → validated typed proposal →
@@ -78,10 +83,10 @@ Docker: `docker-compose.yml` (offline; backend on an `internal` network), `docke
 
 ## 3. Clean component boundaries
 Implement separate protocols/interfaces:
-- `KnowledgeRepository`: list/get/search-index input/read version, optional propose-change. Implement `LocalKnowledgeRepository` now; `GitLabKnowledgeRepository` later.
+- `KnowledgeRepository`: list/get/search-index input/read version, optional propose-change. Implementations: `LocalKnowledgeRepository` and `GitLabKnowledgeRepository` (`app/adapters/gitlab/repository.py`, GitLab REST v4, read-only).
 - `SearchService`: lexical search over accessible documents; optional corporate search connector; deduplicated source-aware results.
-- `AIProvider`: `generate_answer(question, grounded_context, options)`; `MockAIProvider` returns deterministic supported snippets, `OpenAICompatibleAIProvider` uses explicitly configured internal endpoint. Future `GigaCodeAdapter` only if documented accessible integration exists.
-- `CorporateKnowledgeConnector`: `search(query,user_context)`, `get_page(page_id,user_context)`; `DisabledConnector`/`MockConnector` and eventual `ConfluenceMCPConnector`.
+- `AIProvider`: `answer(question, passages, options)` plus optional capabilities (`app/adapters/ai/base.py`); `MockAIProvider` returns deterministic supported snippets, `OpenAICompatibleAIProvider` uses explicitly configured internal endpoint. Future `GigaCodeAdapter` only if documented accessible integration exists.
+- `CorporateKnowledgeConnector`: `search(query,user_context)`, `get_page(page_id,user_context)`; `DisabledCorporateConnector` / `MockCorporateConnector` / `ConfluenceMCPConnector` (read-only).
 - `ProposalStore`: create/get/list/reject/mark_ready diff proposals with version preconditions; editable drafts (`save_draft` with `expected_version`, `delete_draft`); do not write approved source silently.
 - `ProposalPublisher`: `DisabledProposalPublisher` (offline) or `GitLabMRPublisher` (branch + one `update`/`create` commit + Draft MR).
 - `AuthoringService`: templates (files, `app/document_templates/` or `DOCUMENT_TEMPLATES_DIR`), generated frontmatter, validation incl. ID/path uniqueness, safe preview, AI-assisted drafts with server-side citation verification. Never writes the knowledge base.
@@ -208,3 +213,81 @@ frontend slots reported by `GET /api/extensions`. The one module today is Tracke
 (`backend/extensions/tracker_sync/`, M11). The historical core migration v5 of M11-A stays frozen in the core history
 for verification and is adopted by the module without DDL. Docs: `docs/OPTIONAL_MODULES.md`,
 `docs/ADR_M11_OPTIONAL_TRACKER_EXTENSION.md`.
+
+## 15. M12 document governance
+
+Six phases on top of the existing lifecycle — no second store of document truth, every runtime phase has a flag
+(`docs/M12_DOCUMENT_GOVERNANCE.md` §2.4). A disabled phase answers `503 feature_disabled` (`app/api/features.py`) and
+the UI hides it.
+
+- **G0** — ADR, baseline and fixtures; no runtime code.
+- **G1 «Плановая проверка»** (`FRESHNESS_ENABLED`, on): `domain/freshness.py` computes the next review from
+  `reviewed_at` and the MANUAL importance T1–T4 (`FRESHNESS_POLICY_DAYS` = `t1=90,t2=180,t3=365,t4=730`; without a
+  level only `REVIEW_STALE_DAYS` applies). «Подтвердить проверку» (`services/freshness_confirm.py`) is an ordinary
+  change proposal that sets only `reviewed_at`: review, MR and merge as usual. `docs/DOCUMENT_FRESHNESS.md`; naming
+  debt PRE-07 there.
+- **G2 «Влияние изменений»** (`IMPACT_PREVIEW_ENABLED`, on): `services/impact.py` — a read-only projection of the
+  reader's snapshot (base vs proposed text, explicit links only); nothing is stored. `docs/DOCUMENT_IMPACT.md`.
+- **G3 «Проверка качества»** (`QUALITY_REVIEW_ENABLED`, on): `services/quality_review.py` — deterministic rules plus
+  an optional model layer (`QUALITY_REVIEW_MODEL_ENABLED`, off by default and on the demo stand; synthetic documents
+  only). A person decides every finding; reviews and decisions live in `app_state.sqlite3`; the document is never
+  written. `docs/DOCUMENT_QUALITY_REVIEW.md`.
+- **G4 structured tables** (`STRUCTURED_TABLES_ENABLED`, off by default and on the stand): a `skh-table` code block
+  with merged cells, one server definition in `domain/structured_table.py`; the validator runs regardless of the
+  flag. `docs/ADR_M12_STRUCTURED_TABLES.md`, `docs/DOCUMENT_TABLES.md`.
+- **G5 «История решений»** (`DECISION_HISTORY_ENABLED`, on): `services/decision_history.py`, read-only — the MR of a
+  revision only by the strict match `ProposalService.merged_approvals` (DEF-M12-001), replacements only from a
+  declared `supersedes`. `docs/DECISION_HISTORY.md`.
+
+## 16. M13 AI Assistant 2.0 — bounded orchestration
+
+`M13_ORCHESTRATION_ENABLED` is off by default (on on the demo stand since 2026-12-06); off, the M13 skills are not
+listed and the assistant works as in M12. ADR: `docs/ADR_M13_ORCHESTRATION.md`; behaviour and API:
+`docs/M13_AI_ASSISTANT.md`.
+
+- **Skills are code, versioned** (`app/orchestration/skills.py`): `research_compare` «Исследовать и сравнить»,
+  `explain_graph` «Объяснить связи», `coauthor_outline` «Соавтор: план документа», `gap_audit` «Найти пробелы». A
+  skill only NARROWS the read-only tools (`catalog_query`, `knowledge_search`, `graph_inspect`, `templates_inspect`)
+  and the budget; a document or prompt cannot create a skill or a tool.
+- **`WorkflowOrchestrator`** (`app/orchestration/engine.py`): plan (a model plan is data, validated by `plan.py`;
+  otherwise the skill's default plan) → steps over ONE pinned reader snapshot through the existing reader-scoped
+  `ToolLoop` / `SystemToolExecutor` (`services/assistant_loop.py`, `services/assistant_tools.py`) — no second
+  authorization boundary → evidence validator (`validator.py`: verbatim quote, eligible status, same revision in the
+  reader's current snapshot) → the server's typed answer (`compose.py`). NDJSON events; closing the stream cancels.
+- **Specialists** (`app/orchestration/specialists/`: research, graph, coauthor, gaps) are bounded functions: depth 1,
+  at most 2 steps in parallel, one shared budget, no write privilege.
+- **Budget** — the stricter of the M13 limits and the existing `AI_TOOLS_*` (`limits.py`): ≤ 4 steps, ≤ 4 model
+  rounds, tool calls `min(12, AI_TOOLS_MAX_CALLS_TOTAL)` = 10 by default, ≤ 12 sources, 24 000 context characters,
+  wall time `min(M13_ORCHESTRATION_WALL_SECONDS = 45, AI_TOOLS_BUDGET_SECONDS)`.
+- **The only write**: `coauthor_outline` creates a draft PROPOSAL through `AiWorkflowService.propose`
+  (`draft_from_prompt`), applied by a person; owner, status, importance, typed relations and the GitLab destination
+  are never set by the model.
+
+## 17. M13.1 stabilization
+
+No new authority, services, queues or flags (`docs/M13_1_STABILIZATION.md`, «Где в коде»):
+
+- claim attribution shared by M10, M12 and M13 — `app/domain/attribution.py` (relation-word roles, linear cost;
+  AUD-01, AUD-02);
+- the coauthor draft is created once, also after a cancellation, a crash or a lost response — `orchestration/keys.py`
+  (additive `app_state.sqlite3` columns);
+- one monotonic deadline for the whole workflow, including the snapshot and the evidence re-check (`limits.py`
+  `Budget`); the Accept refusal is neutral and never names a hidden source (`services/ai_workflows.py`);
+- status words everywhere — `app/domain/status_labels.py`, `frontend/src/lib/labels.ts`;
+- evidence focus before the synthesis — `orchestration/focus.py`;
+- PRE-03: heavy authoring parsing runs off the event loop in a two-thread pool `skh-authoring` (`services/offload.py`).
+
+Accepted limitations and debt (TD-AUD-02R, PRE-05, AUD-03, BL-Q1 — the last one in
+`reports/m13.1/QUALITY_EVALUATION.md`) are listed in `docs/M13_1_STABILIZATION.md` «Ограничения».
+
+## 18. Analyst «Актуальность», unified editor, dictation
+
+- **«Актуальность»** is the analyst's assessment — not a status and not M12-G1: `services/actuality.py`, tables
+  `document_actuality` and its history in `app_state.sqlite3` (compare-and-swap, content-free audit), no MR.
+  `docs/DOCUMENT_ACTUALITY.md`.
+- **Unified editor**: an existing document is edited in the creation form; the result is an ordinary `update`
+  proposal bound to its base revision (`domain/document_edit.py`, `GET /api/documents/{id}/edit-view`).
+  `docs/UNIFIED_DOCUMENT_EDITOR.md`.
+- **Dictation**: the browser recognizes speech (Web Speech adapter, `frontend/src/lib/webSpeech.ts`); the text only
+  fills the composer and is never sent by itself; the backend has two settings (`STT_ADAPTER`, `STT_ALLOW_CLOUD`) and
+  never receives audio. `docs/SPEECH_TO_TEXT.md`.
