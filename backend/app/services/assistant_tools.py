@@ -30,7 +30,9 @@ from app.adapters.ai.base import ContextPassage
 from app.adapters.knowledge.base import KnowledgeSnapshot, RepositoryUnavailableError
 from app.adapters.search.base import SearchFilters
 from app.domain.assistant_tools import (
+    GRAPH_INSPECT_M14_DESCRIPTION,
     READ_TOOLS,
+    TOOL_DESCRIPTIONS,
     WORK_TOOL,
     CatalogFilters,
     CatalogQueryArgs,
@@ -58,6 +60,7 @@ from app.domain.models import (
 from app.domain.safety import mask_sensitive, neutralize_citation_markers, redact_prompt_injection
 from app.errors import ApiError
 from app.services import graph as g
+from app.services import graph_tool_m14
 from app.services.knowledge import owner_missing as _owner_missing
 from app.services.knowledge import sort_documents
 from app.services.retrieval import only_boilerplate
@@ -65,6 +68,7 @@ from app.work.links import DocumentScope
 
 if TYPE_CHECKING:
     from app.services.ai_workflows import AiWorkflowService
+    from app.services.entity_graph import EntityGraphService
     from app.services.graph import GraphService
     from app.services.knowledge import KnowledgeService
     from app.services.links import LinkService
@@ -206,14 +210,24 @@ class SystemToolExecutor:
         workflows: AiWorkflowService | None = None,
         work: WorkInspector | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        entity_graph: EntityGraphService | None = None,
+        m14: bool = False,
     ) -> None:
         self._knowledge = knowledge
         self._links = links
         self._graph = graph
+        self._entity_graph = entity_graph
+        self._m14 = m14  # M14_GRAPH_EVIDENCE_ENABLED: the typed graph operations of graph_inspect
         self._templates = templates
         self._workflows = workflows
         self._work = work
         self._clock = clock
+
+    def description(self, tool: ToolName) -> str:
+        """The model-facing description of a tool (the M14 graph operations only while M14 is on)."""
+        if tool == "graph_inspect" and self._m14:
+            return GRAPH_INSPECT_M14_DESCRIPTION
+        return TOOL_DESCRIPTIONS[tool]
 
     def available(self, ctx: ToolContext) -> tuple[ToolName, ...]:
         """Tools offered to the model for this request (a tool the user may not use is not even described)."""
@@ -763,6 +777,11 @@ class SystemToolExecutor:
 
     async def _graph_inspect(self, ctx: ToolContext, args: GraphInspectArgs, ref: str) -> ToolResult:
         snapshot, generation = await self._snapshot(ctx)
+        if args.uses_m14() or args.operation == "neighbors" or (self._m14 and args.operation == "path"):
+            if not self._m14:
+                raise ToolFailure("invalid", "operation_unavailable", "Эта операция графа сейчас недоступна.")
+            return await graph_tool_m14.run(self, ctx, snapshot, generation, args, ref)
+        assert args.document_id is not None  # the schema requires it for the M13 operations
         doc = snapshot.get(args.document_id)
         if doc is None:
             raise ToolFailure("not_found", "not_found", "Документ с таким ID не найден в доступном каталоге.")

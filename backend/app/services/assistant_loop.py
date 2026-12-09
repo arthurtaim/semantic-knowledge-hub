@@ -35,7 +35,7 @@ from app.adapters.ai.base import (
     ToolTurnRequest,
 )
 from app.adapters.ai.tool_protocol import ParsedFinal, ToolProtocolError, parse_tool_reply
-from app.domain.assistant_tools import TOOL_DESCRIPTIONS, ToolArgumentError, validate_call
+from app.domain.assistant_tools import ToolArgumentError, validate_call
 from app.domain.models import ProposalRef, SystemFact, ToolStepInfo
 from app.services.assistant_tools import (
     SystemToolExecutor,
@@ -147,7 +147,7 @@ class ToolLoop:
     ) -> AsyncGenerator[dict[str, Any] | LoopOutcome, None]:
         limits = self.limits
         available = self._executor.available(ctx)
-        specs = tuple(ToolSpec(name=name, description=TOOL_DESCRIPTIONS[name]) for name in available)
+        specs = tuple(ToolSpec(name=name, description=self._executor.description(name)) for name in available)
         outcome = LoopOutcome(final=None, passages=list(passages))
         exchanges: list[ToolExchange] = []
         repair, repaired = "", False

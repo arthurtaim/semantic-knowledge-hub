@@ -637,6 +637,9 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         external=external,
         enabled=settings.assistant_history_enabled,
     )
+    # M14 (ADR-M14-01): the typed graph operations of graph_inspect over both graphs — only together with M13.
+    m14 = settings.m14_graph_evidence_enabled and settings.m13_orchestration_enabled
+    m14_entity_graph = entity_graph if m14 and settings.entity_graph_enabled else None
     # M5.7: the tool loop. Off when disabled by configuration or when the runtime policy fell back to the built-in
     # safe text (which forbids tools): fail closed, never a tool loop under a weaker prompt.
     if settings.ai_tools_enabled and not instructions.fallback:
@@ -650,6 +653,8 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
                     workflows=ai_workflows,
                     # M6: read-only work facts; the global policy decides who may view tasks at all.
                     work=work_inspector,
+                    entity_graph=m14_entity_graph,
+                    m14=m14,
                 ),
                 tool_limits(settings),
             ),
@@ -663,12 +668,20 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
             assistant=assistant_service,
             knowledge=knowledge,
             executor=SystemToolExecutor(
-                knowledge=knowledge, links=link_service, graph=graph_service, templates=template_hub
+                knowledge=knowledge,
+                links=link_service,
+                graph=graph_service,
+                templates=template_hub,
+                entity_graph=m14_entity_graph,
+                m14=m14,
             ),
             settings=settings,
             services={
                 "graph": graph_service,
                 "links": link_service,
+                # M14: graph intelligence and evidence reasoning (None / False while M14 is off)
+                "entity_graph": m14_entity_graph,
+                "m14": m14,
                 "templates": templates,
                 "template_hub": template_hub,
                 "workflows": ai_workflows,

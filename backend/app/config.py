@@ -175,6 +175,11 @@ class Settings(BaseSettings):
     # stricter of the M13 limit (45 s) and the existing loop budget: it can never exceed AI_TOOLS_BUDGET_SECONDS' default.
     m13_orchestration_enabled: bool = False
     m13_orchestration_wall_seconds: float = Field(default=45.0, gt=0, le=300)
+    # M14 (docs/ADR_M14_GRAPH_EVIDENCE.md): graph intelligence and evidence reasoning inside the M13 orchestrator —
+    # typed graph operations of graph_inspect over the document AND the entity graph, edge provenance and eligibility
+    # in answers, derived flows, claim–evidence mapping. Off: the assistant behaves as in M13.1 (plus the M14 fixes
+    # that are not behind a flag: PRE-05, PRE-08…PRE-12). Has effect only while M13_ORCHESTRATION_ENABLED is on.
+    m14_graph_evidence_enabled: bool = False
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)

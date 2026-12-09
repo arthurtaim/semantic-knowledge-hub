@@ -833,7 +833,10 @@ class EntityGraphService:
 
     async def graph(self, user: UserContext) -> EntityGraph:
         snapshot = await self._knowledge.snapshot(user)
-        generation = self._knowledge.generation_label(snapshot)
+        return await self.graph_for(snapshot, self._knowledge.generation_label(snapshot))
+
+    async def graph_for(self, snapshot: KnowledgeSnapshot, generation: str) -> EntityGraph:
+        """The projection of exactly this (reader's, possibly pinned) snapshot (ADR-M14-01 §2.3)."""
         # keyed by the documents this reader sees, not only by the version: two readers share a projection only when
         # they see the same documents, and an access change rebuilds it (audit O-01)
         key = (generation, snapshot.version, self._scopes.of(snapshot))
