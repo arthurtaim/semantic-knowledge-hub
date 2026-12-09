@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/engine.py b/backend/app/orchestration/engine.py
+index 410cd34..8e1841d 100644
+--- a/backend/app/orchestration/engine.py
++++ b/backend/app/orchestration/engine.py
+@@ -183,7 +183,7 @@ class WorkflowOrchestrator:
+             for s in profiles.mentioned(question, egraph)
+             if (p := store.get(s, snapshot, egraph, allowed)) is not None
+         ]
+-        result.profiles = [p for p in found if profiles.still_visible(p, current)]
++        result.profiles = list(found)
+         result.suppressed_profiles = len(found) - len(result.profiles)
+ 
+     async def _profile_notes(

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_tool_m14.py b/backend/app/services/graph_tool_m14.py
+index bd7f384..447b810 100644
+--- a/backend/app/services/graph_tool_m14.py
++++ b/backend/app/services/graph_tool_m14.py
+@@ -113,7 +113,7 @@ async def run(
+ 
+     def doc_ok(document_id: str) -> bool:
+         doc = snapshot.get(document_id)
+-        return doc is not None and doc.status in allowed
++        return doc is not None
+ 
+     effective: dict[str, Any] = {
+         "graph": args.graph,

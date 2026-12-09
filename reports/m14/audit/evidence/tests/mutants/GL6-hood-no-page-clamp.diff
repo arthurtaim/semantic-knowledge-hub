@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..3f172fc 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -450,7 +450,7 @@ def neighbourhood(
+     """Bounded BFS from `start` up to `hops` (≤ caps.hops). Edges are paged in a stable discovery order."""
+     work = Work(caps)
+     hops = max(1, min(hops, caps.hops))
+-    page = max(1, min(limit or caps.page, caps.page))
++    page = max(1, limit or 10**6)
+     seen = {start}
+     work.visit()
+     order: list[str] = []

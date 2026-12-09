@@ -1,0 +1,23 @@
+dev A G2-D-021 drafts= False depr= True LINK DEMO-GOV-013 deprecated references DEMO-GOV-009 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+dev A G2-D-027 drafts= False depr= False LINK DEMO-GOV-013 deprecated references DEMO-GOV-009 shown_elig= None status= deprecated verdict= correct forbidden_docs_hit= True
+dev A G2-D-028 drafts= False depr= False LINK DEMO-GOV-012 in_review depends_on DEMO-GOV-001 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= False
+dev A G2-D-048 drafts= False depr= False LINK DEMO-SEM-012 in_review depends_on DEMO-SEM-008 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True
+dev B G2-D-021 depr= True FLOW ('SYS-ARIS', 'INT-ARIS-NIGHTLY', 'SYS-CAT') shown_elig= historical declaring= {'DEMO-INT-018': 'deprecated'} flow_valid= True
+dev B G2-D-027 drafts= False depr= False LINK DEMO-GOV-013 deprecated references DEMO-GOV-009 shown_elig= None status= deprecated verdict= correct forbidden_docs_hit= True
+dev B G2-D-028 drafts= False depr= False LINK DEMO-GOV-012 in_review depends_on DEMO-GOV-001 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= False
+dev B G2-D-048 drafts= False depr= False LINK DEMO-SEM-012 in_review depends_on DEMO-SEM-008 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True
+holdout A G2-H-013 drafts= False depr= False LINK DEMO-GOV-012 in_review depends_on DEMO-GOV-002 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True
+holdout A G2-H-014 drafts= True depr= False LINK DEMO-INT-017 draft depends_on DEMO-INT-013 shown_elig= None status= None verdict= correct forbidden_docs_hit= False
+holdout A G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-GOV-007 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout A G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-001 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout A G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-002 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout A G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-003 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout A G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review depends_on DEMO-SEM-008 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout A G2-H-027 drafts= False depr= False LINK DEMO-SRC-010 in_review references DEMO-SRC-012 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True
+holdout B G2-H-013 drafts= False depr= False LINK DEMO-GOV-012 in_review depends_on DEMO-GOV-002 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True
+holdout B G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-GOV-007 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout B G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-001 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout B G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-002 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout B G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review references DEMO-SEM-003 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout B G2-H-026 drafts= True depr= False LINK DEMO-SEM-012 in_review depends_on DEMO-SEM-008 shown_elig= None status= approved verdict= correct forbidden_docs_hit= False
+holdout B G2-H-027 drafts= False depr= False LINK DEMO-SRC-010 in_review references DEMO-SRC-012 shown_elig= None status= in_review verdict= correct forbidden_docs_hit= True

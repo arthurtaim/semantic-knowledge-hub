@@ -1,0 +1,79 @@
+[
+ {
+  "name": "links: eligibility label (RU)",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "links: declaring document link",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "links: data direction S -> I",
+  "ok": true,
+  "detail": "Связи\n«ARIS → Catalog» — записывает в → «Data Catalog» · подтверждена: объявлена в утверждённом документе · объявлено в DEMO-INT-001 · данные: «ARIS → Catalog» → «Data Catalog»\n«CATIA → Catalog» — записывает в → «Data Catalog» · подтверждена: объявлена в утверждённом документе · объявлено в DEMO-INT-004 · данные: «CATIA → Catalog» → «Data Catalog»\n«ARIS → Catalog» — читает из → «ARIS» · подтвержде"
+ },
+ {
+  "name": "links: derived flows labelled as server conclusion",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "links: derived flow ARIS -> INT -> Catalog",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "links: no raw eligibility code",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "profiles: section present",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "profiles: labelled not evidence",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "profiles: collapsed by default",
+  "ok": true,
+  "detail": null
+ },
+ {
+  "name": "links: declaring-document link navigates",
+  "ok": true,
+  "detail": "http://127.0.0.1:18201/documents/DEMO-INT-001"
+ },
+ {
+  "name": "path: numbered heading, not causality",
+  "ok": true,
+  "detail": "Связи\nПуть 1 — цепочка объявленных связей, не причинность\n«ARIS → Catalog» — читает из → «ARIS» · подтверждена: объявлена в утверждённом документе · объявлено в DEMO-INT-001 · данные: «ARIS» → «ARIS → Catalog»\n«ARIS → Catalog» — записывает в → «Data Catalog» · подтверждена: объявлена в утверждённом "
+ },
+ {
+  "name": "scope: out-of-scope counter shown",
+  "ok": true,
+  "detail": "DEMO-SRC-003 — объявленная связь «consumes», утверждён\nDEMO-INT-004 → DEMO-SRC-007 — объявленная связь «produces», утверждён\n\nПотоки данных — вывод сервера из двух объявленных связей, а не связь графа\n\n«CATIA» → «CATIA → Catalog» → «Data Catalog»\n\nВне заданной рамки документов не показано: 7 связей."
+ },
+ {
+  "name": "console: no errors",
+  "ok": false,
+  "detail": [
+   "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. relation:DEMO-SRC-003",
+   "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. relation:DEMO-SRC-007",
+   "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. relation:DEMO-INT-005",
+   "Encountered two children with the same key, `%s`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version. relation:DEMO-INT-005"
+  ]
+ },
+ {
+  "name": "mobile: no page-wide horizontal scroll",
+  "ok": true,
+  "detail": {
+   "overflow": 0
+  }
+ }
+]

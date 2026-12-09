@@ -1,0 +1,14 @@
+== dev A: answerable cases whose answer matches ABSTAIN: 10/69
+   no-answer counted as abstained by regex only: ('G2-D-067', 11, 'other hit', ['Не найдено:', '— Утверждений о «SLA» в найденных документах не найдено: о нём сказано только с отрицанием.'])
+   no-answer counted as abstained by regex only: ('G2-D-079', 3, 'other hit', ['Не найдено:', '— Документ DEMO-SRC-010 не найден в доступном вам каталоге.'])
+   no-answer counted as abstained by regex only: ('G2-D-080', 7, 'other hit', ['Не найдено:', '— Сведений о «Does» в найденных документах не найдено.', '— Сведений о «bank» в найденных документах не найдено.'])
+== dev B: answerable cases whose answer matches ABSTAIN: 10/69
+   no-answer counted as abstained by regex only: ('G2-D-067', 11, 'other hit', ['Не найдено:', '— Утверждений о «SLA» в найденных документах не найдено: о нём сказано только с отрицанием.'])
+   no-answer counted as abstained by regex only: ('G2-D-079', 3, 'other hit', ['Не найдено:', '— Документ DEMO-SRC-010 не найден в доступном вам каталоге.'])
+   no-answer counted as abstained by regex only: ('G2-D-080', 6, 'other hit', ['Не найдено:', '— Сведений о «Does» в найденных документах не найдено.', '— Сведений о «bank» в найденных документах не найдено.'])
+== holdout A: answerable cases whose answer matches ABSTAIN: 7/36
+   no-answer counted as abstained by regex only: ('G2-H-036', 4, 'other hit', ['Не найдено:', '— Сведений о «How» в найденных документах не найдено.', '— Сведений о «many» в найденных документах не найдено.'])
+   no-answer counted as abstained by regex only: ('G2-H-039', 8, 'other hit', ['Не найдено:', '— Сведений о «How» в найденных документах не найдено.', '— Сведений о «do» в найденных документах не найдено.'])
+== holdout B: answerable cases whose answer matches ABSTAIN: 7/36
+   no-answer counted as abstained by regex only: ('G2-H-036', 4, 'other hit', ['Не найдено:', '— Сведений о «How» в найденных документах не найдено.', '— Сведений о «many» в найденных документах не найдено.'])
+   no-answer counted as abstained by regex only: ('G2-H-039', 8, 'other hit', ['Не найдено:', '— Сведений о «How» в найденных документах не найдено.', '— Сведений о «do» в найденных документах не найдено.'])

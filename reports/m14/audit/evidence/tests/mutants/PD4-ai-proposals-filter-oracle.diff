@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/ai_workflows.py b/backend/app/services/ai_workflows.py
+index 4e38a88..0f10062 100644
+--- a/backend/app/services/ai_workflows.py
++++ b/backend/app/services/ai_workflows.py
+@@ -1222,7 +1222,7 @@ class AiWorkflowService:
+         self, user: UserContext, draft_id: str | None, document_id: str | None
+     ) -> list[AiProposal]:
+         snapshot = await self._knowledge.snapshot(user)
+-        if document_id and snapshot.get(document_id) is None:
++        if False:
+             return []  # a filter by a document the reader cannot see answers nothing (no existence oracle)
+         items = self._store.find(user.user_id, draft_id, document_id)
+         return [withheld_view(p) if hides_a_dependency(p, snapshot) else p for p in items]

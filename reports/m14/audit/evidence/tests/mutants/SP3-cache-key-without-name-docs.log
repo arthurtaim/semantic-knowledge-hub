@@ -1,0 +1,23 @@
+.......F
+=================================== FAILURES ===================================
+___________ test_a_changed_source_revision_never_serves_the_old_text ___________
+
+on = <starlette.testclient.TestClient object at 0x10c0f6870>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4300/test_a_changed_source_revision0/full-workspace/knowledge')
+
+    def test_a_changed_source_revision_never_serves_the_old_text(on: TestClient, full_workspace: Path) -> None:
+        before = _profile(on, ARIS)
+        path = next(full_workspace.rglob("DEMO-SRC-002.md"))
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(ARIS_PURPOSE, "архив регламентов закупок"), encoding="utf-8"
+        )
+        assert on.post("/api/index/sync", headers=H).status_code == 200
+        after = _profile(on, ARIS)
+>       assert after["artifact_revision"] != before["artifact_revision"]
+E       AssertionError: assert '5182f3a20e74a926' != '5182f3a20e74a926'
+
+tests/test_m14_semantic_profiles.py:175: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_semantic_profiles.py::test_a_changed_source_revision_never_serves_the_old_text
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 7 passed in 5.66s

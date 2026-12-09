@@ -1,0 +1,5 @@
+a) opposite answer: required_met/required: 2/2; abstained=False
+b) abstaining answer: required_met/required: 2/2; abstained=False
+c) quote only in workflow.evidence: required_met/required: 2/2; abstained=False
+metrics over the 3 rows: required_fact_recall: {'num': 6, 'den': 6, 'value': 1.0, 'ci95': [0.6097, 1.0]}
+false_abstention over the 3 rows: {'num': 0, 'den': 3, 'value': 0.0, 'ci95': [0.0, 0.5615]}

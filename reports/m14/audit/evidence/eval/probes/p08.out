@@ -1,0 +1,5 @@
+dev: scoped cases: 1 ['G2-D-020']
+holdout: scoped cases: 1 ['G2-H-009']
+ratio(1, 1): {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+scope_ok with out-of-scope evidence quote, link and flow (only the citation is in scope): True
+scope_compliance: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}

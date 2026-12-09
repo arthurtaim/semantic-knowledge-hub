@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..e731e09 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -293,8 +293,6 @@ def doc_adjacency(
+         view = doc_edge(edge, graph)
+         if view.eligibility not in eligible:
+             return None
+-        if declared_ok is not None and view.declared_in and not declared_ok(view.declared_in[0]):
+-            return None
+         return view
+ 
+     def adjacent(node: str) -> Iterable[Step]:

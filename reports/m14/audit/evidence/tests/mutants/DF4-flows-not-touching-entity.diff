@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..4780a8a 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -645,7 +645,7 @@ def derived_flows(
+             (reads if step.edge.predicate == "reads_from" else writes).append(step.edge)
+         for r in reads:
+             for w in writes:
+-                if entity in (r.target, integration, w.target):
++                if True:
+                     flows.append(DerivedFlow(r.target, integration, w.target, r, w))
+         if work.truncated:
+             break

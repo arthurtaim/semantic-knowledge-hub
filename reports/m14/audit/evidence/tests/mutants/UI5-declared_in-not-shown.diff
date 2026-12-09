@@ -1,0 +1,13 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..b939572 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -283,7 +283,7 @@ function GraphLinkItem({ link }: { link: WorkflowLink }) {
+           · {ELIGIBILITY_TEXT[link.eligibility]}
+         </span>
+       ) : null}
+-      {link.declared_in && link.declared_in.length > 0 ? (
++      {false ? (
+         <span>
+           {" "}
+           · объявлено в{" "}

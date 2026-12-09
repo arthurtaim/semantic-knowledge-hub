@@ -1,0 +1,38 @@
+..F
+=================================== FAILURES ===================================
+__________ test_a_workflow_only_dependency_withholds_the_answer[link] __________
+
+scoped_client = <starlette.testclient.TestClient object at 0x10b7977a0>
+workflow = {'links': [{'source': 'M57-SRC-001', 'target': 'M57-SEC-001', 'relation': 'references', 'declared': False}]}
+
+    @pytest.mark.parametrize(
+        "workflow",
+        [
+            {"evidence": [EVIDENCE]},
+            {"gaps": [{"category": "ambiguous", "topic": "миграция", "explanation": "x", "document_id": SECRET}]},
+            {
+                "links": [
+                    {"source": "M57-SRC-001", "target": SECRET, "relation": "references", "declared": False},
+                ]
+            },
+        ],
+        ids=["evidence", "gap", "link"],
+    )
+    def test_a_workflow_only_dependency_withholds_the_answer(
+        scoped_client: TestClient, workflow: dict[str, Any]
+    ) -> None:
+        _store(scoped_client, _workflow_answer(_base(scoped_client), **workflow))
+        [turn] = conversation(scoped_client, CONV_ID)["turns"]
+        assert turn["withheld"] is None and _leaks(
+            turn["response"]
+        )  # the owner sees it (the oracle precondition)
+        _as_guest(scoped_client)
+        [turn] = conversation(scoped_client, CONV_ID)["turns"]
+>       assert turn["withheld"] == "sources_unavailable" and turn["response"] is None
+E       AssertionError: assert (None == 'sources_unavailable')
+
+tests/test_m14_pre05_history.py:112: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_a_workflow_only_dependency_withholds_the_answer[link]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 2 passed in 0.64s

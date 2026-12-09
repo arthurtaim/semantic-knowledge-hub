@@ -1,0 +1,38 @@
+..F
+=================================== FAILURES ===================================
+__ test_a_stream_read_to_the_end_is_one_call_and_status_is_never_a_model_call __
+
+    def test_a_stream_read_to_the_end_is_one_call_and_status_is_never_a_model_call() -> None:
+        runs: list[str] = []
+        provider = _cli(runs, deltas=3)
+        calls = _ModelCalls(provider)
+    
+        async def consume() -> list[Any]:
+            events = [e async for e in provider.stream_answer(QUESTION, [], AnswerOptions(terms=[]))]
+            await provider.status()
+            return events
+    
+        events = asyncio.run(consume())
+        assert isinstance(events[-1], AnswerComplete) and any(isinstance(e, AnswerDelta) for e in events)
+>       assert_one_run_counted_once(calls.meter, runs)
+
+tests/test_m14_aud03_call_meter.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+meter = CallMeter(logical=2, attempts=1, physical=1, retries=0, cancelled=0, failed=0, derived=0, legacy=2, by_method={'stream_answer': 1, 'status': 1})
+runs = ['POST /v1/run', 'GET /v1/health']
+
+    def assert_one_run_counted_once(meter: metering.CallMeter, runs: list[str]) -> None:
+        """The invariant under test: one logical request, one attempt, one physical call per worker run."""
+        assert [r for r in runs if r.startswith("POST")] == ["POST /v1/run"]
+>       assert (meter.logical, meter.attempts, meter.physical, meter.retries) == (1, 1, 1, 0)
+E       assert (2, 1, 1, 0) == (1, 1, 1, 0)
+E         
+E         At index 0 diff: 2 != 1
+E         Use -v to get more diff
+
+tests/test_m14_aud03_call_meter.py:51: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_aud03_call_meter.py::test_a_stream_read_to_the_end_is_one_call_and_status_is_never_a_model_call
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 2 passed in 0.11s

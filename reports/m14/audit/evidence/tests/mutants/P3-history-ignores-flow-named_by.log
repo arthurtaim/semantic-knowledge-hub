@@ -1,0 +1,43 @@
+.......................................................F
+=================================== FAILURES ===================================
+______ test_a_stored_answer_depends_on_its_profiles_names_and_fact_names _______
+
+    def test_a_stored_answer_depends_on_its_profiles_names_and_fact_names() -> None:
+        from app.services import conversations as conv
+    
+        response = {
+            "workflow": {
+                "links": [
+                    {
+                        "graph": "entity",
+                        "source": "ent:a",
+                        "target": "ent:b",
+                        "declared_in": ["D1"],
+                        "named_by": ["N1"],
+                    }
+                ],
+                "derived_flows": [{"named_by": ["N2"]}],
+                "profiles": [
+                    {
+                        "manifest": [{"document_id": "M1", "revision": "r"}],
+                        "claims": [
+                            {"source": {"kind": "quote", "document_id": "Q1"}},
+                            {"source": {"kind": "edge", "declared_in": ["E1"]}},
+                            {"source": None},
+                        ],
+                    }
+                ],
+            },
+            "system_facts": [{"named_by": ["F1"], "items": []}],
+        }
+>       assert {"D1", "N1", "N2", "M1", "Q1", "E1", "F1"} <= conv.answer_documents(response)
+E       AssertionError: assert {'D1', 'E1', ...1', 'N2', ...} <= {'D1', 'E1', ...', 'N1', 'Q1'}
+E         
+E         Extra items in the left set:
+E         'N2'
+
+tests/test_m14_review_fixes.py:361: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 55 passed in 14.44s

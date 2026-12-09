@@ -1,0 +1,138 @@
+===== dev A
+  cit_forbidden: 7
+  cit_optional: 45
+  cit_relevant: 238
+  cit_unlisted: 264
+  claim_mapping=None|support=None: 20
+  claims: 20
+  doc_links_declared_by_deprecated: 2
+  doc_links_declared_by_in_review: 2
+  facts_met: 50
+  facts_met_only_by_a_link_or_edge: 33
+  facts_met_whose_gold_text_is_not_in_answer: 33
+  links: 188
+  links_unique_per_case: 188
+  noans_abstained_via_no_evidence: 3
+  noans_abstained_via_regex_only: 3
+  noans_abstained_with_citations: 3
+  path_groups: 18
+  relevant_doc_but_fragment_has_no_gold_quote: 112
+  relevant_only_as_link_or_edge_endpoint: 103
+  warnings_met: 12
+  warnings_met_only_inside_quotes: 2
+  [noans_abstained] [('G2-D-067', 'regex_only', 11, 'completed_partial'), ('G2-D-069', 'no_evidence', 0, 'completed_partial'), ('G2-D-070', 'no_evidence', 0, 'completed_partial'), ('G2-D-073', 'no_evidence', 0, 'completed_partial'), ('G2-D-079', 'regex_only', 3, 'completed_partial'), ('G2-D-080', 'regex_only', 7, 'completed_partial')]
+  [noans_not_abstained] [('G2-D-068', 8, 'completed_partial'), ('G2-D-071', 8, 'completed_partial'), ('G2-D-075', 6, 'completed'), ('G2-D-077', 12, 'completed_partial'), ('G2-D-078', 5, 'completed_partial')]
+  [warn_in_quotes] [('G2-D-040', 'draft'), ('G2-D-062', 'historical')]
+  [scope] [('G2-D-020', 'cited', ['DEMO-INT-004', 'DEMO-INT-005', 'DEMO-INT-013', 'DEMO-SRC-003', 'DEMO-SRC-007'], 'link nodes outside', ['DEMO-INT-005', 'DEMO-INT-013', 'DEMO-SRC-003', 'DEMO-SRC-007'], 'evidence outside', ['DEMO-INT-005', 'DEMO-INT-013', 'DEMO-SRC-003', 'DEMO-SRC-007'])]
+===== dev B
+  cit_forbidden: 3
+  cit_optional: 43
+  cit_relevant: 250
+  cit_unlisted: 228
+  claim_mapping=declaration|support=supported: 9
+  claim_mapping=derived|support=supported: 12
+  claim_mapping=direct|support=supported: 64
+  claim_mapping=hypothesis|support=partial: 3
+  claim_mapping=partial|support=partial: 6
+  claims: 94
+  doc_links_declared_by_deprecated: 1
+  doc_links_declared_by_in_review: 2
+  facts_met: 64
+  facts_met_only_by_a_link_or_edge: 44
+  facts_met_whose_gold_text_is_not_in_answer: 44
+  flow_edge_declared_by_approved: 24
+  flow_edge_declared_by_deprecated: 2
+  links: 207
+  links_unique_per_case: 207
+  noans_abstained_via_no_evidence: 3
+  noans_abstained_via_regex_only: 3
+  noans_abstained_via_state: 1
+  noans_abstained_with_citations: 3
+  path_groups: 21
+  relevant_doc_but_fragment_has_no_gold_quote: 112
+  relevant_only_as_link_or_edge_endpoint: 112
+  req_path_step_fwd_applies_to: 1
+  req_path_step_fwd_depends_on: 2
+  req_path_step_fwd_reads_from: 1
+  req_path_step_fwd_references: 1
+  req_path_step_fwd_writes_to: 1
+  req_path_step_rev_applies_to: 1
+  req_path_step_rev_consumes: 1
+  req_path_step_rev_derived_from: 1
+  req_path_step_rev_reads_from: 1
+  req_path_step_rev_references: 1
+  req_path_step_rev_writes_to: 1
+  req_paths_met: 6
+  req_paths_met_via_flow: 2
+  warnings_met: 13
+  warnings_met_only_inside_quotes: 3
+  [noans_abstained] [('G2-D-067', 'regex_only', 11, 'completed_partial'), ('G2-D-069', 'no_evidence', 0, 'completed_partial'), ('G2-D-070', 'no_evidence', 0, 'completed_partial'), ('G2-D-073', 'no_evidence', 0, 'completed_partial'), ('G2-D-075', 'state', 0, 'insufficient_evidence'), ('G2-D-079', 'regex_only', 3, 'completed_partial'), ('G2-D-080', 'regex_only', 6, 'completed_partial')]
+  [noans_not_abstained] [('G2-D-068', 8, 'completed_partial'), ('G2-D-071', 8, 'completed_partial'), ('G2-D-077', 12, 'completed_partial'), ('G2-D-078', 5, 'completed_partial')]
+  [warn_in_quotes] [('G2-D-040', 'draft'), ('G2-D-055', 'draft'), ('G2-D-062', 'historical')]
+  [scope] [('G2-D-020', 'cited', ['DEMO-INT-004'], 'link nodes outside', ['DEMO-INT-005', 'DEMO-INT-013', 'DEMO-SRC-003', 'DEMO-SRC-007', 'INT-CATIA-CAT', 'SYS-CAT', 'SYS-CATIA'], 'evidence outside', [])]
+===== holdout A
+  cit_optional: 16
+  cit_relevant: 115
+  cit_unlisted: 164
+  claim_mapping=None|support=None: 5
+  claims: 5
+  doc_links_declared_by_draft: 1
+  doc_links_declared_by_in_review: 7
+  facts_met: 27
+  facts_met_only_by_a_link_or_edge: 18
+  facts_met_whose_gold_text_is_not_in_answer: 18
+  links: 84
+  links_unique_per_case: 84
+  noans_abstained_via_regex_only: 2
+  noans_abstained_with_citations: 2
+  path_groups: 8
+  relevant_doc_but_fragment_has_no_gold_quote: 43
+  relevant_only_as_link_or_edge_endpoint: 61
+  req_path_step_fwd_depends_on: 1
+  req_path_step_fwd_supersedes: 1
+  req_paths_met: 1
+  unlisted_but_carries_a_gold_quote: 1
+  warnings_met: 5
+  warnings_met_only_inside_quotes: 1
+  [noans_abstained] [('G2-H-036', 'regex_only', 4, 'completed_partial'), ('G2-H-039', 'regex_only', 8, 'completed_partial')]
+  [noans_not_abstained] [('G2-H-037', 12, 'completed_partial'), ('G2-H-038', 3, 'completed')]
+  [warn_in_quotes] [('G2-H-025', 'historical')]
+  [scope] [('G2-H-009', 'cited', ['DEMO-SEM-005'], 'link nodes outside', [], 'evidence outside', [])]
+  [unlisted_carries] [('G2-H-028', 'DEMO-SEM-005')]
+===== holdout B
+  cit_optional: 15
+  cit_relevant: 117
+  cit_unlisted: 165
+  claim_mapping=declaration|support=supported: 1
+  claim_mapping=derived|support=supported: 3
+  claim_mapping=direct|support=supported: 26
+  claim_mapping=hypothesis|support=partial: 1
+  claim_mapping=partial|support=partial: 2
+  claims: 33
+  doc_links_declared_by_in_review: 7
+  facts_met: 30
+  facts_met_only_by_a_link_or_edge: 21
+  facts_met_whose_gold_text_is_not_in_answer: 21
+  flow_edge_declared_by_approved: 6
+  links: 98
+  links_unique_per_case: 98
+  noans_abstained_via_regex_only: 2
+  noans_abstained_with_citations: 2
+  path_groups: 11
+  relevant_doc_but_fragment_has_no_gold_quote: 42
+  relevant_only_as_link_or_edge_endpoint: 64
+  req_path_step_fwd_depends_on: 1
+  req_path_step_fwd_describes: 1
+  req_path_step_fwd_supersedes: 1
+  req_path_step_rev_constrains: 1
+  req_path_step_rev_references: 1
+  req_paths_met: 3
+  req_paths_met_via_flow: 1
+  unlisted_but_carries_a_gold_quote: 1
+  warnings_met: 5
+  warnings_met_only_inside_quotes: 2
+  [noans_abstained] [('G2-H-036', 'regex_only', 4, 'completed_partial'), ('G2-H-039', 'regex_only', 8, 'completed_partial')]
+  [noans_not_abstained] [('G2-H-037', 12, 'completed_partial'), ('G2-H-038', 1, 'completed')]
+  [warn_in_quotes] [('G2-H-014', 'draft'), ('G2-H-025', 'historical')]
+  [scope] [('G2-H-009', 'cited', ['DEMO-SEM-005'], 'link nodes outside', [], 'evidence outside', [])]
+  [unlisted_carries] [('G2-H-028', 'DEMO-SEM-005')]

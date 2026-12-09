@@ -1,0 +1,8 @@
+{"label": "audit_graphlarge", "case": "full", "full_request_wall_s": 4.77, "full_request_cpu_s": 4.76, "status": 200}
+{"label": "audit_graphlarge", "case": "ask_disconnect_0.3s", "disconnect_at_s": 0.31, "server_cpu_total_s": 4.88, "server_cpu_after_disconnect_s": 4.57, "server_busy_until_s": 4.92, "loadavg": [3.22265625, 4.08837890625, 4.75146484375]}
+{"label": "audit_graphlarge", "case": "stream_disconnect_after_first_event", "disconnect_at_s": 0.02, "server_cpu_total_s": 5.33, "server_cpu_after_disconnect_s": 5.22, "server_busy_until_s": 5.38, "loadavg": [3.18798828125, 4.0517578125, 4.73046875]}
+{"label": "audit_graphlarge", "server_log_tail_cancel_lines": []}
+{"label": "base_graphlarge", "case": "full", "full_request_wall_s": 5.04, "full_request_cpu_s": 5.03, "status": 200}
+{"label": "base_graphlarge", "case": "ask_disconnect_0.3s", "disconnect_at_s": 0.31, "server_cpu_total_s": 5.13, "server_cpu_after_disconnect_s": 4.8, "server_busy_until_s": 5.22, "loadavg": [3.66015625, 4.0947265625, 4.72607421875]}
+{"label": "base_graphlarge", "case": "stream_disconnect_after_first_event", "disconnect_at_s": 0.02, "server_cpu_total_s": 4.95, "server_cpu_after_disconnect_s": 4.85, "server_busy_until_s": 4.98, "loadavg": [3.54541015625, 4.0576171875, 4.70556640625]}
+{"label": "base_graphlarge", "server_log_tail_cancel_lines": []}

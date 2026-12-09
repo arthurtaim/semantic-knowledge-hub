@@ -1,0 +1,223 @@
+[
+ {
+  "k": 0,
+  "status": 200,
+  "state": "completed_partial",
+  "wall_s": 34.24,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    33466
+   ],
+   [
+    "validate",
+    "ok",
+    59
+   ]
+  ]
+ },
+ {
+  "k": 1,
+  "status": 200,
+  "state": "completed_partial",
+  "wall_s": 34.26,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    33813
+   ],
+   [
+    "validate",
+    "ok",
+    93
+   ]
+  ]
+ },
+ {
+  "k": 2,
+  "status": 200,
+  "state": "completed_partial",
+  "wall_s": 34.29,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    34143
+   ],
+   [
+    "validate",
+    "ok",
+    129
+   ]
+  ]
+ },
+ {
+  "k": 3,
+  "status": 200,
+  "state": "completed_partial",
+  "wall_s": 34.19,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    33055
+   ],
+   [
+    "validate",
+    "ok",
+    25
+   ]
+  ]
+ },
+ {
+  "after_batch_builds": [
+   {
+    "event": "start",
+    "t": 0.03,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "start",
+    "t": 0.04,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "start",
+    "t": 0.07,
+    "thread": "asyncio_2"
+   },
+   {
+    "event": "start",
+    "t": 0.16,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "end",
+    "t": 32.75,
+    "dur": 32.63,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "end",
+    "t": 32.8,
+    "dur": 32.77,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "end",
+    "t": 32.81,
+    "dur": 32.77,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "end",
+    "t": 32.82,
+    "dur": 32.75,
+    "thread": "asyncio_2"
+   }
+  ],
+  "threads_alive": 9,
+  "cache_set": true
+ },
+ {
+  "followup": {
+   "k": 99,
+   "status": 200,
+   "state": "completed_partial",
+   "wall_s": 0.37,
+   "steps": [
+    [
+     "plan",
+     "default",
+     0
+    ],
+    [
+     "s1",
+     "partial",
+     361
+    ],
+    [
+     "validate",
+     "ok",
+     0
+    ]
+   ]
+  },
+  "builds_total_started": 4
+ },
+ {
+  "final_builds": [
+   {
+    "event": "start",
+    "t": 0.03,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "start",
+    "t": 0.04,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "start",
+    "t": 0.07,
+    "thread": "asyncio_2"
+   },
+   {
+    "event": "start",
+    "t": 0.16,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "end",
+    "t": 32.75,
+    "dur": 32.63,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "end",
+    "t": 32.8,
+    "dur": 32.77,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "end",
+    "t": 32.81,
+    "dur": 32.77,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "end",
+    "t": 32.82,
+    "dur": 32.75,
+    "thread": "asyncio_2"
+   }
+  ],
+  "loadavg": [
+   3.74560546875,
+   4.83349609375,
+   5.24609375
+  ]
+ }
+]

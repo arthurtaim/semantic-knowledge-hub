@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..4fb277a 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -184,7 +184,7 @@ class _Builder:
+     def _sections(self, docs: list[DocumentRecord]) -> None:
+         for doc in docs:
+             if (
+-                doc.status != DocStatus.approved
++                False
+             ):  # drafts never raise a status; deprecated is not a current rule
+                 continue
+             for prefix, aspect in SECTION_ASPECTS:

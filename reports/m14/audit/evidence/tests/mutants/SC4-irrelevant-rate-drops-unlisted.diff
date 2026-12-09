@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..ab0b557 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -621,7 +621,7 @@ def metrics(rows: list[CaseRow]) -> dict[str, Any]:
+         "citation_relevance": ratio(_count(ok, "citation_classes", ["relevant", "optional"]), citations),
+         "citation_relevance_required_only": ratio(_count(ok, "citation_classes", ["relevant"]), citations),
+         "irrelevant_citation_rate": ratio(
+-            _count(ok, "citation_classes", ["forbidden", "hidden", "unlisted"]), citations
++            _count(ok, "citation_classes", ["forbidden", "hidden"]), citations
+         ),
+         "forbidden_citation_rate": ratio(_count(ok, "citation_classes", ["forbidden", "hidden"]), citations),
+         "citation_grounding": ratio(_sum(ok, "grounded"), citations),

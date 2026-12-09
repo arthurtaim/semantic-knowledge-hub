@@ -1,0 +1,28 @@
+....F
+=================================== FAILURES ===================================
+_____ test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges _____
+
+    def test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges() -> None:
+        graph = _flow_graph()
+        for start in (DST, INT, SRC):
+            flows, work = ops.derived_flows(graph, start)
+            assert [(f.source, f.via, f.target) for f in flows] == [(SRC, INT, DST)], start
+            row = flows[0].as_dict()
+            assert row["derived"] is True and row["edge_ids"] == [
+                f"rel:{INT}:reads_from:{SRC}",
+                f"rel:{INT}:writes_to:{DST}",
+            ]
+            assert not work.truncated
+        reads = flows[0].reads.as_dict()
+        # the stored arrow of «reads_from» is I → S; the data goes S → I — both are said, never confused
+>       assert (reads["from"], reads["to"]) == (INT, SRC) and reads["flow"] == {"from": SRC, "to": INT}
+E       AssertionError: assert (('ent:system:...ration:INT-A') == ('ent:integra...system:SRC-A')
+E         
+E         At index 0 diff: 'ent:system:SRC-A' != 'ent:integration:INT-A'
+E         Use -v to get more diff)
+
+tests/test_m14_graph_ops.py:165: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_ops.py::test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 4 passed in 0.31s

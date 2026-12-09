@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/engine.py b/backend/app/orchestration/engine.py
+index 410cd34..bd828f0 100644
+--- a/backend/app/orchestration/engine.py
++++ b/backend/app/orchestration/engine.py
+@@ -475,7 +475,7 @@ class WorkflowOrchestrator:
+         # M14 T33: links, derived flows and graph facts are re-checked against what the reader sees NOW
+         graph_seen = await graph_now(
+             snapshot,
+-            current,
++            snapshot,
+             entity_graph=self._services.get("entity_graph"),
+             generation=generation,
+             entities=needs_entities(result, step_facts),

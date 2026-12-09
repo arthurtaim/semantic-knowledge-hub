@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/proposals.py b/backend/app/services/proposals.py
+index 36214a7..bc9f2b2 100644
+--- a/backend/app/services/proposals.py
++++ b/backend/app/services/proposals.py
+@@ -1635,7 +1635,7 @@ class ProposalService:
+             if not self._may_read(user, r, snapshot):
+                 continue
+             if base_hidden(r, snapshot):  # PRE-05: the author's own draft of a document they no longer see
+-                if document_id:
++                if False:
+                     continue  # a filter by a document the reader cannot see answers nothing (no existence oracle)
+                 items.append(self._withheld_summary(r))
+             else:

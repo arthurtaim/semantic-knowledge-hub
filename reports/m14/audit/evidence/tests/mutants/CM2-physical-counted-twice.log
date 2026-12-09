@@ -1,0 +1,32 @@
+F
+=================================== FAILURES ===================================
+_ test_one_answer_over_the_worker_is_one_logical_one_attempt_one_physical_call _
+
+    def test_one_answer_over_the_worker_is_one_logical_one_attempt_one_physical_call() -> None:
+        runs: list[str] = []
+        provider = _cli(runs)
+        calls = _ModelCalls(provider)
+        answer = asyncio.run(provider.answer(QUESTION, [], AnswerOptions(terms=[])))
+        assert answer.confidence == "insufficient_evidence"
+>       assert_one_run_counted_once(calls.meter, runs)
+
+tests/test_m14_aud03_call_meter.py:60: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+meter = CallMeter(logical=1, attempts=1, physical=2, retries=0, cancelled=0, failed=0, derived=0, legacy=2, by_method={'answer': 1})
+runs = ['POST /v1/run']
+
+    def assert_one_run_counted_once(meter: metering.CallMeter, runs: list[str]) -> None:
+        """The invariant under test: one logical request, one attempt, one physical call per worker run."""
+        assert [r for r in runs if r.startswith("POST")] == ["POST /v1/run"]
+>       assert (meter.logical, meter.attempts, meter.physical, meter.retries) == (1, 1, 1, 0)
+E       assert (1, 1, 2, 0) == (1, 1, 1, 0)
+E         
+E         At index 2 diff: 2 != 1
+E         Use -v to get more diff
+
+tests/test_m14_aud03_call_meter.py:51: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_aud03_call_meter.py::test_one_answer_over_the_worker_is_one_logical_one_attempt_one_physical_call
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed in 0.10s

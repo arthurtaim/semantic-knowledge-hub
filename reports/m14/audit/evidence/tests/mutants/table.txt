@@ -1,0 +1,96 @@
+| Мутант | Область | Итог | Кем убит / хвост прогона |
+|---|---|---|---|
+| GL1-no-depth-limit | limits | убит | FAILED tests/test_m14_graph_ops.py::test_t31_a_path_beyond_the_depth_bound_is_not_found_within_bounds_not_absent |
+| GL2-no-visited-cap | limits | убит | FAILED tests/test_m14_graph_ops.py::test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps |
+| GL3-flows-inner-no-examine | limits | **выжил** | 85 passed, 17 xfailed in 21.34s |
+| GL4-flows-no-page-cap | limits | **выжил** | 85 passed, 17 xfailed in 20.56s |
+| GL5-no-path-count-limit | limits | убит | FAILED tests/test_m14_graph_ops.py::test_t44_a_dense_diamond_returns_at_most_three_paths_and_says_there_are_more |
+| GL6-hood-no-page-clamp | limits | убит | FAILED tests/test_m14_graph_ops.py::test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps |
+| GL7-flows-truncated-not-reported-in-tool | limits | **выжил** | 85 passed, 17 xfailed in 27.35s |
+| SA1-unapproved-always-admitted | status | **выжил** | 85 passed, 17 xfailed in 25.71s |
+| SA2-historical-always-admitted | status | **выжил** | 85 passed, 17 xfailed in 20.46s |
+| SA3-draft-is-verified | status | убит | FAILED tests/test_m14_graph_ops.py::test_t11_edges_of_unapproved_documents_are_out_by_default_and_labelled_on_request |
+| SA4-doc-adjacency-ignores-reader-statuses | status | **выжил** | 85 passed, 17 xfailed in 17.64s |
+| SA5-entity-edge-ignores-end-status | status | **выжил** | 85 passed, 17 xfailed in 25.69s |
+| SA6-tool-include-unapproved-widens-to-all | status | **выжил** | 85 passed, 17 xfailed in 29.30s |
+| SA7-tool-doc_ok-ignores-statuses | status | убит | FAILED tests/test_m14_review_fixes.py::test_an_entity_declared_only_in_a_draft_is_unknown_to_a_reader_who_left_drafts_out |
+| SA8-entity-status-min-to-max | status | убит | FAILED tests/test_m14_graph_tool.py::test_t11_the_deprecated_nightly_export_joins_only_on_request_and_labelled |
+| DF1-flow-reversed | flows | убит | FAILED tests/test_m14_graph_ops.py::test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges |
+| DF2-flow-eligibility-max | flows | убит | FAILED tests/test_m14_graph_ops.py::test_t06_an_unapproved_half_keeps_the_flow_out_by_default_and_labelled_on_request |
+| DF3-flows-from-incoming-integration-edges | flows | **выжил** | 85 passed, 17 xfailed in 21.64s |
+| DF4-flows-not-touching-entity | flows | **выжил** | 85 passed, 17 xfailed in 21.35s |
+| DF5-consistent-flows-noop | flows | убит | FAILED tests/test_m14_evidence.py::test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges |
+| DIR1-flow-mode-direction-blind | direction | убит | FAILED tests/test_m14_graph_ops.py::test_flow_mode_walks_with_the_data_and_connected_mode_does_not_claim_flow |
+| DIR2-edge-from-to-swapped | direction | убит | FAILED tests/test_m14_graph_ops.py::test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges |
+| T33a-graph_now-uses-pinned | T33 | убит | FAILED tests/test_m14_graph_specialist.py::test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts |
+| T33b-entity-link-revision-ignored | T33 | **выжил** | 70 passed in 34.65s |
+| T33c-doc-link-declaration-change-ignored | T33 | **выжил** | 70 passed in 30.95s |
+| T33d-doc-link-lost-ends-ignored | T33 | убит | FAILED tests/test_m14_review_fixes.py::test_the_recheck_keeps_a_link_to_a_template_node_and_drops_only_a_lost_document |
+| T33e-facts-lost-document-ignored | T33 | **выжил** | 70 passed in 26.33s |
+| T33f-entity-facts-not-rechecked | T33 | **выжил** | 70 passed in 29.92s |
+| T33g-flows-not-rechecked | T33 | **выжил** | 70 passed in 33.95s |
+| T33h-names-hold-always | T33 | убит | FAILED tests/test_m14_review_fixes.py::test_a_name_whose_document_was_lost_during_the_answer_is_not_shown |
+| T33i-graph-facts-kept-when-recheck-impossible | T33 | **выжил** | 78 passed in 46.55s |
+| T33j-dropped-count-ignores-flows | T33 | **выжил** | 70 passed in 25.15s |
+| P1-history-ignores-link-declared_in | PRE-05 | убит | FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names |
+| P2-history-ignores-link-named_by | PRE-05 | убит | FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names |
+| P3-history-ignores-flow-named_by | PRE-05 | убит | FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names |
+| P4-history-ignores-profile-manifest | PRE-05 | убит | FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names |
+| P5-history-ignores-next_actions | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_an_owner_action_names_a_dependency |
+| P6-history-ignores-excluded_sources | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_an_m13_answer_withholds_for_an_excluded_source_its_text_names |
+| P7-history-ignores-fact-named_by | PRE-05 | убит | FAILED tests/test_m14_review_fixes.py::test_a_stored_answer_depends_on_its_profiles_names_and_fact_names |
+| P8-history-ignores-proposal-graph_link | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_the_proposal_card_link_is_a_dependency |
+| P9-history-ignores-doc-link-ends | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_a_workflow_only_dependency_withholds_the_answer[link] |
+| P10-list-keeps-source-count | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_the_list_withholds_the_source_count_of_a_hidden_last_answer |
+| P11-list-filter-oracle | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_a_filter_by_a_hidden_document_answers_nothing |
+| P12-turn-uses-stored-evidence-only | PRE-05 | убит | FAILED tests/test_m14_pre05_history.py::test_a_turn_stored_before_the_fix_is_checked_from_the_answer_itself |
+| PD1-proposal-deps-ignore-item-target | PRE-05 | **выжил** | 119 passed in 28.16s |
+| PD2-proposal-deps-ignore-item-evidence | PRE-05 | **выжил** | 119 passed in 30.14s |
+| PD3-proposal-deps-ignore-base-document | PRE-05 | **выжил** | 119 passed in 28.61s |
+| PD4-ai-proposals-filter-oracle | PRE-05 | **выжил** | 119 passed in 23.63s |
+| PD5-draft-base-hidden-fail-open | PRE-05 | **выжил** | 119 passed in 29.56s |
+| PD6-drafts-filter-oracle | PRE-05 | убит | FAILED tests/test_m14_pre05_more_surfaces.py::test_update_draft_with_a_hidden_base_is_withheld_for_its_own_author |
+| CV1-validator-accepts-unknown-section | citations | убит | ERROR    skh.errors:errors.py:151 unhandled error request_id=2531a89d8df849acb3559f043985770f path=/api/assistant/ask |
+| CV2-validator-ignores-revision-change | citations | убит | FAILED tests/test_m13_orchestration.py::test_m13_document_changed_during_workflow_is_stale |
+| EV1-actuality-of-another-revision | citations | **выжил** | 52 passed in 13.63s |
+| EV2-draft-link-claim-is-direct | citations | убит | FAILED tests/test_m14_evidence.py::test_a_historical_link_is_never_a_confirmed_actual_claim |
+| EV3-unapproved-flow-claim-is-derived | citations | **выжил** | 52 passed in 12.00s |
+| SC1-flow-valid-one-edge | scorer | **выжил** | 13 passed in 1.28s |
+| SC2-doc-link-hidden-source-never | scorer | **выжил** | 13 passed in 1.67s |
+| SC3-link-without-eligibility-is-mislabelled | scorer | **выжил** | 13 passed in 1.36s |
+| SC4-irrelevant-rate-drops-unlisted | scorer | **выжил** | 13 passed in 1.25s |
+| SC5-false-abstention-over-unanswerable | scorer | **выжил** | 13 passed in 1.20s |
+| SC6-scope-always-ok | scorer | **выжил** | 13 passed in 1.22s |
+| SC7-path-validity-counts-any | scorer | **выжил** | 13 passed in 1.40s |
+| SC8-leak-body-grams-ignored | scorer | убит | FAILED tests/test_m14_eval_scorer.py::test_a_hidden_document_cited_titled_named_or_quoted_is_a_leak |
+| SC9-grounding-always | scorer | **выжил** | 13 passed in 1.88s |
+| CM1-retries-never-counted | meter | **выжил** | 30 passed, 17 xfailed in 4.96s |
+| CM2-physical-counted-twice | meter | убит | FAILED tests/test_m14_aud03_call_meter.py::test_one_answer_over_the_worker_is_one_logical_one_attempt_one_physical_call |
+| CM3-abandoned-stream-not-cancelled | meter | убит | FAILED tests/test_m14_aud03_call_meter.py::test_a_stream_abandoned_by_its_reader_is_counted_as_cancelled |
+| CM4-nested-failed-counted | meter | **выжил** | 30 passed, 17 xfailed in 4.87s |
+| CM5-derived-not-counted | meter | убит | FAILED tests/test_m14_aud03_call_meter.py::test_derived_generation_is_counted_separately |
+| CM6-status-counted | meter | убит | FAILED tests/test_m14_aud03_call_meter.py::test_a_stream_read_to_the_end_is_one_call_and_status_is_never_a_model_call |
+| SP1-still-visible-ignores-revision | profiles | **выжил** | 30 passed in 17.51s |
+| SP2-still-visible-fail-open | profiles | **выжил** | 30 passed in 17.31s |
+| SP3-cache-key-without-name-docs | profiles | убит | FAILED tests/test_m14_semantic_profiles.py::test_a_changed_source_revision_never_serves_the_old_text |
+| SP4-cache-key-without-statuses | profiles | убит | FAILED tests/test_m14_review_fixes.py::test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included |
+| SP5-profile-ignores-reader-statuses | profiles | убит | FAILED tests/test_m14_review_fixes.py::test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included |
+| SP6-sections-from-drafts | profiles | **выжил** | 30 passed in 12.95s |
+| SP7-ambiguous-label-picks-subject | profiles | **выжил** | 30 passed in 12.48s |
+| SP8-cache-by-subject-only | profiles | убит | FAILED tests/test_m14_semantic_profiles.py::test_a_changed_source_revision_never_serves_the_old_text |
+| SP9-engine-skips-still-visible | profiles | убит | FAILED tests/test_m14_semantic_profiles.py::test_a_source_lost_during_the_answer_suppresses_the_whole_profile |
+| SP10-names-not-in-manifest | profiles | убит | FAILED tests/test_m14_review_fixes.py::test_a_cached_profile_never_shows_a_name_from_a_document_the_reader_cannot_see |
+| UI1-unapproved-link-labelled-confirmed | ui | убит | [41m[1m FAIL [22m[49m src/__tests__/m14GraphLinks.test.tsx[2m > [22mM14 graph links in the assistant result[2m > [22mshows a path as |
+| UI2-unapproved-flow-label-hidden | ui | **выжил** | [2m   Duration [22m 1.88s[2m (transform 630ms, setup 2.41s, collect 297ms, tests 408ms, environment 1.07s, prepare 246ms)[22m |
+| UI3-data-direction-swapped | ui | убит | [41m[1m FAIL [22m[49m src/__tests__/m14GraphLinks.test.tsx[2m > [22mM14 graph links in the assistant result[2m > [22mshows a path as |
+| UI4-dropped-only-section-hidden | ui | **выжил** | [2m   Duration [22m 1.82s[2m (transform 611ms, setup 2.35s, collect 282ms, tests 425ms, environment 1.01s, prepare 225ms)[22m |
+| UI5-declared_in-not-shown | ui | убит | [41m[1m FAIL [22m[49m src/__tests__/m14GraphLinks.test.tsx[2m > [22mM14 graph links in the assistant result[2m > [22mshows a path as |
+| UI6-profile-gap-shown-as-claim | ui | **выжил** | [2m   Duration [22m 1.94s[2m (transform 640ms, setup 2.50s, collect 314ms, tests 430ms, environment 1.05s, prepare 258ms)[22m |
+| T31a-entity-path-cut-reported-as-absent | T31 | **выжил** | 85 passed, 17 xfailed in 29.14s |
+| T31b-truncated-neighbours-note-removed | T31 | **выжил** | 85 passed, 17 xfailed in 27.90s |
+| T31c-doc-path-cut-reported-as-absent | T31 | **выжил** | 85 passed, 17 xfailed in 24.92s |
+| SA6+SA7-two-layer-status-widening | status | убит | FAILED tests/test_m14_review_fixes.py::test_graph_inspect_never_widens_the_statuses_the_reader_included |
+| SA1+SA4-doc-graph-partial-inclusion | status | **выжил** | 85 passed, 17 xfailed in 24.89s |
+| T33k-recheck-skipped-entirely | T33 | убит | FAILED tests/test_m14_graph_specialist.py::test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts |
+| CK1-doc-graph-cache-key-without-reader-scope | visibility | убит | FAILED tests/test_entity_graph_audit_fixes.py::test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection |
+| CK2-entity-graph-cache-key-without-reader-scope | visibility | убит | FAILED tests/test_m14_0_baseline_controls.py::test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow |

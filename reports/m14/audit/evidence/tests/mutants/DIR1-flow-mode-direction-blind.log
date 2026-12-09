@@ -1,0 +1,26 @@
+......F
+=================================== FAILURES ===================================
+__ test_flow_mode_walks_with_the_data_and_connected_mode_does_not_claim_flow ___
+
+    def test_flow_mode_walks_with_the_data_and_connected_mode_does_not_claim_flow() -> None:
+        graph = _flow_graph()
+        adj = ops.entity_adjacency(graph, predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
+        forward = ops.paths_between(adj, SRC, DST, mode="flow")
+        assert forward.status == "found" and [s.edge.predicate for s in forward.paths[0]] == [
+            "reads_from",
+            "writes_to",
+        ]
+        assert [s.traversal for s in forward.paths[0]] == ["in", "out"]
+        backward = ops.paths_between(adj, DST, SRC, mode="flow")
+>       assert backward.status == "not_found" and not backward.work.truncated  # against the data: no flow
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert ('found' == 'not_found'
+E         
+E         - not_found
+E         + found)
+
+tests/test_m14_graph_ops.py:185: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_ops.py::test_flow_mode_walks_with_the_data_and_connected_mode_does_not_claim_flow
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 6 passed in 0.30s

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..38d70c4 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -141,7 +141,7 @@ Statuses = frozenset[str] | None  # the document statuses a reader's request inc
+ def _doc_ok(snapshot: KnowledgeSnapshot, allowed: Statuses) -> graph_ops.DocOk:
+     def ok(document_id: str) -> bool:
+         doc = snapshot.get(document_id)
+-        return doc is not None and (allowed is None or doc.status.value in allowed)
++        return doc is not None
+ 
+     return ok
+ 

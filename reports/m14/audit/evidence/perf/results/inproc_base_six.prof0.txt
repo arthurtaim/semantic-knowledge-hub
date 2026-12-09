@@ -1,0 +1,116 @@
+         20227331 function calls (20140405 primitive calls) in 4.790 seconds
+
+   Ordered by: internal time
+   List reduced from 1075 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+  3568160    1.447    0.000    1.447    0.000 {method 'search' of 're.Pattern' objects}
+   219973    0.599    0.000    1.362    0.000 <base-tree>/backend/app/domain/text.py:152(stem)
+  7351757    0.593    0.000    0.593    0.000 {method 'endswith' of 'str' objects}
+  3477071    0.335    0.000    1.667    0.000 <base-tree>/backend/app/domain/safety.py:248(<genexpr>)
+   218462    0.310    0.000    0.310    0.000 {method 'sub' of 're.Pattern' objects}
+228904/147555    0.195    0.000    1.949    0.000 {built-in method builtins.any}
+    50595    0.111    0.000    0.252    0.000 <base-tree>/backend/app/domain/text.py:143(tokenize)
+   456532    0.105    0.000    0.195    0.000 <base-tree>/backend/app/domain/text.py:138(fold)
+   107890    0.100    0.000    0.100    0.000 {method 'split' of 're.Pattern' objects}
+    49956    0.065    0.000    1.666    0.000 <base-tree>/backend/app/orchestration/specialists/research.py:97(_score)
+       28    0.058    0.002    0.058    0.002 {method 'fetchall' of 'sqlite3.Cursor' objects}
+       54    0.058    0.001    0.058    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+    10065    0.055    0.000    2.578    0.000 <base-tree>/backend/app/orchestration/specialists/research.py:103(sentences)
+    76750    0.050    0.000    0.190    0.000 <base-tree>/backend/app/services/retrieval.py:70(normalize)
+   457165    0.049    0.000    0.049    0.000 {method 'lower' of 'str' objects}
+    10112    0.048    0.000    0.376    0.000 <base-tree>/backend/app/domain/safety.py:200(mask_sensitive)
+   533417    0.048    0.000    0.048    0.000 {method 'replace' of 'str' objects}
+    10112    0.046    0.000    2.061    0.000 <base-tree>/backend/app/domain/safety.py:260(redact_prompt_injection)
+780486/775068    0.045    0.000    0.045    0.000 {built-in method builtins.len}
+   179780    0.034    0.000    0.034    0.000 {method 'split' of 'str' objects}
+    70526    0.033    0.000    0.099    0.000 <base-tree>/backend/app/domain/text.py:348(split_sentences)
+   151177    0.031    0.000    1.870    0.000 <base-tree>/backend/app/domain/safety.py:247(looks_like_prompt_injection)
+   236990    0.029    0.000    0.029    0.000 {method 'group' of 're.Match' objects}
+   241981    0.022    0.000    0.022    0.000 {method 'strip' of 'str' objects}
+170891/170808    0.021    0.000    0.022    0.000 {method 'join' of 'str' objects}
+        6    0.020    0.003    4.227    0.704 <base-tree>/backend/app/orchestration/specialists/research.py:113(best_quotes)
+   104072    0.017    0.000    0.026    0.000 <python>/lib/python3.12/re/__init__.py:280(_compile)
+   151177    0.017    0.000    0.957    0.000 <base-tree>/backend/app/domain/safety.py:266(<genexpr>)
+    76874    0.017    0.000    0.092    0.000 <python>/lib/python3.12/re/__init__.py:179(sub)
+    10112    0.016    0.000    0.030    0.000 <base-tree>/backend/app/domain/safety.py:183(_mask_private_keys)
+
+
+         20227331 function calls (20140405 primitive calls) in 4.790 seconds
+
+   Ordered by: cumulative time
+   List reduced from 1075 to 70 due to restriction <70>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    49/47    0.000    0.000    4.794    0.102 <python>/lib/python3.12/asyncio/base_events.py:1922(_run_once)
+       88    0.000    0.000    4.763    0.054 <python>/lib/python3.12/asyncio/events.py:86(_run)
+    90/89    0.000    0.000    4.763    0.054 {method 'run' of '_contextvars.Context' objects}
+        1    0.000    0.000    4.703    4.703 <base-tree>/backend/app/orchestration/engine.py:206(one)
+        1    0.000    0.000    4.703    4.703 <base-tree>/backend/app/orchestration/specialists/research.py:136(research)
+        6    0.020    0.003    4.227    0.704 <base-tree>/backend/app/orchestration/specialists/research.py:113(best_quotes)
+    10065    0.055    0.000    2.578    0.000 <base-tree>/backend/app/orchestration/specialists/research.py:103(sentences)
+    10100    0.007    0.000    2.445    0.000 <base-tree>/backend/app/services/assistant.py:179(prepare_passage_text)
+    10112    0.046    0.000    2.061    0.000 <base-tree>/backend/app/domain/safety.py:260(redact_prompt_injection)
+228904/147555    0.195    0.000    1.949    0.000 {built-in method builtins.any}
+   151177    0.031    0.000    1.870    0.000 <base-tree>/backend/app/domain/safety.py:247(looks_like_prompt_injection)
+  3477071    0.335    0.000    1.667    0.000 <base-tree>/backend/app/domain/safety.py:248(<genexpr>)
+    49956    0.065    0.000    1.666    0.000 <base-tree>/backend/app/orchestration/specialists/research.py:97(_score)
+  3568160    1.447    0.000    1.447    0.000 {method 'search' of 're.Pattern' objects}
+   219973    0.599    0.000    1.362    0.000 <base-tree>/backend/app/domain/text.py:152(stem)
+   151177    0.017    0.000    0.957    0.000 <base-tree>/backend/app/domain/safety.py:266(<genexpr>)
+  7351757    0.593    0.000    0.593    0.000 {method 'endswith' of 'str' objects}
+        3    0.000    0.000    0.430    0.143 <base-tree>/backend/app/orchestration/specialists/__init__.py:128(call)
+        3    0.000    0.000    0.430    0.143 <python>/lib/python3.12/asyncio/tasks.py:472(wait_for)
+        3    0.000    0.000    0.430    0.143 <base-tree>/backend/app/services/assistant_tools.py:222(execute)
+        3    0.000    0.000    0.430    0.143 <base-tree>/backend/app/services/assistant_tools.py:602(_knowledge_search)
+        3    0.003    0.001    0.419    0.140 <base-tree>/backend/app/services/retrieval.py:325(passages)
+    10112    0.048    0.000    0.376    0.000 <base-tree>/backend/app/domain/safety.py:200(mask_sensitive)
+   218462    0.310    0.000    0.310    0.000 {method 'sub' of 're.Pattern' objects}
+    50595    0.111    0.000    0.252    0.000 <base-tree>/backend/app/domain/text.py:143(tokenize)
+    10821    0.011    0.000    0.227    0.000 <base-tree>/backend/app/services/retrieval.py:65(only_boilerplate)
+    86471    0.011    0.000    0.198    0.000 <base-tree>/backend/app/services/retrieval.py:66(<genexpr>)
+   456532    0.105    0.000    0.195    0.000 <base-tree>/backend/app/domain/text.py:138(fold)
+    76750    0.050    0.000    0.190    0.000 <base-tree>/backend/app/services/retrieval.py:70(normalize)
+        1    0.000    0.000    0.128    0.128 <base-tree>/backend/app/orchestration/specialists/research.py:215(_expand_by_subject)
+   107890    0.100    0.000    0.100    0.000 {method 'split' of 're.Pattern' objects}
+    70526    0.033    0.000    0.099    0.000 <base-tree>/backend/app/domain/text.py:348(split_sentences)
+    76874    0.017    0.000    0.092    0.000 <python>/lib/python3.12/re/__init__.py:179(sub)
+        3    0.000    0.000    0.060    0.020 <base-tree>/backend/app/services/retrieval.py:435(term_weights)
+       17    0.000    0.000    0.059    0.003 <base-tree>/backend/app/adapters/search/sqlite_fts.py:437(matching_document_ids)
+       45    0.000    0.000    0.059    0.001 <main-checkout>/.venv/lib/python3.12/site-packages/anyio/_core/_tasks.py:322(_run_coro)
+       33    0.000    0.000    0.059    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:144(coro)
+       12    0.000    0.000    0.059    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py:47(__call__)
+    24/12    0.000    0.000    0.059    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:31(wrapped_app)
+       12    0.000    0.000    0.059    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py:15(__call__)
+       12    0.000    0.000    0.059    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py:679(__call__)
+       12    0.000    0.000    0.059    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:2908(app)
+       28    0.058    0.002    0.058    0.002 {method 'fetchall' of 'sqlite3.Cursor' objects}
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1913(handle)
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:3009(handle)
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1918(_handle_selected)
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1359(handle)
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:151(app)
+       12    0.000    0.000    0.058    0.005 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:154(app)
+        9    0.000    0.000    0.058    0.006 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:438(app)
+       54    0.058    0.001    0.058    0.001 {method 'execute' of 'sqlite3.Connection' objects}
+        3    0.000    0.000    0.058    0.019 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:372(run_endpoint_function)
+        3    0.000    0.000    0.058    0.019 <base-tree>/backend/app/api/assistant.py:81(ask)
+        3    0.000    0.000    0.057    0.019 <base-tree>/backend/app/services/skills.py:635(run)
+        3    0.000    0.000    0.057    0.019 <base-tree>/backend/app/orchestration/engine.py:243(run)
+       11    0.000    0.000    0.057    0.005 <base-tree>/backend/app/orchestration/engine.py:254(run_stream)
+       11    0.001    0.000    0.057    0.005 <base-tree>/backend/app/orchestration/engine.py:275(_run)
+        4    0.001    0.000    0.052    0.013 <base-tree>/backend/app/services/retrieval.py:177(rank_documents)
+        3    0.000    0.000    0.050    0.017 <base-tree>/backend/app/adapters/search/sqlite_fts.py:404(search_chunks)
+   457165    0.049    0.000    0.049    0.000 {method 'lower' of 'str' objects}
+     3549    0.002    0.000    0.049    0.000 <base-tree>/backend/app/domain/text.py:335(term_matches_text)
+   533417    0.048    0.000    0.048    0.000 {method 'replace' of 'str' objects}
+780486/775068    0.045    0.000    0.045    0.000 {built-in method builtins.len}
+       13    0.000    0.000    0.044    0.003 <base-tree>/backend/app/orchestration/specialists/research.py:204(_claim_sentences)
+    20224    0.005    0.000    0.044    0.000 <base-tree>/backend/app/domain/linear_scan.py:55(sub)
+    20224    0.004    0.000    0.039    0.000 <base-tree>/backend/app/domain/linear_scan.py:41(finditer)
+        1    0.000    0.000    0.038    0.038 <base-tree>/backend/app/orchestration/focus.py:217(apply_focus)
+        1    0.001    0.001    0.038    0.038 <base-tree>/backend/app/orchestration/focus.py:137(__init__)
+        8    0.000    0.000    0.035    0.004 <base-tree>/backend/app/orchestration/focus.py:150(<genexpr>)
+        7    0.000    0.000    0.035    0.005 <base-tree>/backend/app/orchestration/focus.py:129(_mentions)
+
+

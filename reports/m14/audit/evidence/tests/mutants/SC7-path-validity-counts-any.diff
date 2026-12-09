@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..9044604 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -515,7 +515,7 @@ def score_case(
+             paths.setdefault(link.get("path"), []).append(verdict)
+     row.relations = verdicts
+     row.paths = len(paths)
+-    row.paths_valid = sum(all(v == "correct" for v in vs) for vs in paths.values())
++    row.paths_valid = len(paths)
+     row.paths_required = len(case.get("paths_required") or [])
+     row.paths_required_met = sum(
+         _path_met([str(n) for n in p], seen) for p in case.get("paths_required") or []

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..6c01713 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -631,7 +631,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+                 and action.get("kind") in ("open_document", "ask_owner")
+                 and isinstance(action.get("target"), str)
+             ):
+-                ids.add(action["target"])
++                pass
+         # the M13 answer TEXT lists the sources it did not use, by title and id (orchestration/compose.py): a hidden one
+         # cannot be filtered out of the text, so it withholds the answer (the classic answer keeps them only in the
+         # structured field, which the read filters)

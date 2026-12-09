@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..e8d589c 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -423,7 +423,7 @@ def mentioned(question: str, egraph: EntityGraph) -> list[Subject]:
+ def still_visible(profile: ProfileInfo, snapshot: KnowledgeSnapshot | None) -> bool:
+     """Every document the profile READ is still visible to the reader at the same revision (fail-closed)."""
+     if snapshot is None:
+-        return False
++        return True
+     for entry in profile.manifest:
+         doc = snapshot.get(entry.document_id)
+         if doc is None or doc.revision != entry.revision:

@@ -1,0 +1,5 @@
+783:    parser.add_argument("--provider", choices=["mock"], default="mock")
+m14_eval.py: error: argument --provider: invalid choice: 'claude_cli' (choose from mock)
+exit=2
+m14_eval.py: error: argument --provider: invalid choice: 'internal_api' (choose from mock)
+exit=2

@@ -1,0 +1,13 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..da7f427 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -260,7 +260,7 @@ function linkKind(link: WorkflowLink): string {
+ /** M14: how far a declared link is confirmed — never «confirmed» for a draft's declaration. */
+ const ELIGIBILITY_TEXT: Record<GraphEligibility, string> = {
+   verified: "подтверждена: объявлена в утверждённом документе",
+-  declared_unapproved: "объявлена в неутверждённом документе — не подтверждённое знание",
++  declared_unapproved: "подтверждена",
+   historical: "историческая: объявлена в устаревшем документе",
+ };
+ 

@@ -1,0 +1,55 @@
+=== A. support/modality asserted by construction (historical, planned, rejected, test-env) ===
+  C1 subj=SYN-FEED pred=frequency val=daily obj=None kind=conflict mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E1'] edges=[]
+  C2 subj=SYN-FEED pred=frequency val=hourly obj=None kind=conflict mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E2'] edges=[]
+  C3 subj=SYN-FEED pred=frequency val=weekly obj=None kind=conflict mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E3'] edges=[]
+  C4 subj=SYN-FEED pred=frequency val=monthly obj=None kind=conflict mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E4'] edges=[]
+  C5 subj=SYN-FEED pred=frequency val=yearly obj=None kind=direct mapping=direct support=supported polarity=negated modality=actual scope=in_scope ev=['E5'] edges=[]
+  conflicts: [('real', ['E1', 'E2', 'E3', 'E4'])]
+
+=== B. many-to-many: two documents state the same value -> two claims, each with ONE evidence ===
+  C1 subj=SYN-FEED pred=frequency val=daily obj=None kind=direct mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E1'] edges=[]
+  C2 subj=SYN-FEED pred=frequency val=daily obj=None kind=direct mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E2'] edges=[]
+
+=== C. a graph link claim is 'supported' by construction (eligibility=verified); no check of the quote ===
+  C1 subj=ent:integration:I1 pred=reads_from val=None obj=ent:system:S1 kind=direct mapping=direct support=supported polarity=affirmed modality=actual scope=in_scope ev=['E9'] edges=['rel-1']
+
+=== D. frame fields direction/time/subjects have NO effect on apply_frame (dead) ===
+  any                          evidence=['E1', 'E2'] links=['in-1', 'out-1'] dropped=0
+  to+historical+subjects       evidence=['E1', 'E2'] links=['in-1', 'out-1'] dropped=0
+  from+current                 evidence=['E1', 'E2'] links=['in-1', 'out-1'] dropped=0
+  relation=writes_to           evidence=['E1', 'E2'] links=['in-1', 'out-1'] dropped=0
+  identical outputs: True
+
+=== E. rule_frame: what forms a scope ===
+  'Какие документы, кроме SYN-INT-001, указывают частоту SYN-FEED?'
+     -> documents=['SYN-INT-001'] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Найди документы, которые противоречат SYN-INT-001 по частоте SYN-FEED.'
+     -> documents=['SYN-INT-001'] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Что сказано о частоте SYN-FEED в двух документах?'
+     -> documents=[] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Сравни частоту SYN-FEED только в двух интеграционных документах.'
+     -> documents=[] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Ответь, не используя SYN-INT-001: какая частота у SYN-FEED?'
+     -> documents=['SYN-INT-001'] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'What does SYN-INT-002 say, ignoring SYN-INT-001, about SYN-FEED frequency?'
+     -> documents=['SYN-INT-002', 'SYN-INT-001'] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Только по SYN-INT-001: какая частота у SYN-FEED?'
+     -> documents=['SYN-INT-001'] exclusive=True relation=frequency time=current conditions=False subjects=['SYN-FEED']
+  'Как SYN-FEED обновлялся раньше?'
+     -> documents=[] exclusive=False relation=None time=historical conditions=False subjects=['SYN-FEED']
+  'Какая частота будет у SYN-FEED после миграции в 2027 году?'
+     -> documents=[] exclusive=False relation=frequency time=current conditions=False subjects=['SYN-FEED']
+
+=== F. naming a document = scope -> other documents' quotes dropped (over-narrowing) ===
+  frame: {'source': 'rules', 'subjects': 1, 'documents': 1, 'relation': 'frequency', 'direction': 'any', 'conditions': False, 'time': 'current', 'exclusive': False}
+  kept evidence: [('E1', 'SYN-INT-001')] dropped: 2
+
+=== G. 'ignoring X' / 'не используя X' -> X becomes THE scope ===
+  kept evidence: [('E1', 'SYN-INT-001')] dropped: 2
+
+=== H. relation frame drops conditional quotes only for 'frequency'; for a graph predicate nothing ===
+  relation=reads_from, conditional reads_from quote kept: ['E1'] dropped 0
+  relation=frequency, conditional frequency quote kept: [] dropped 1
+
+=== I. model frame with direction/time is accepted and then ignored ===
+  checked: source='model' subjects=['SYN-FEED'] documents=[] relation='writes_to' direction='to' conditions=False time='historical' exclusive=False

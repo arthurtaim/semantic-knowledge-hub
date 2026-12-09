@@ -1,0 +1,14 @@
+diff --git a/backend/app/orchestration/validator.py b/backend/app/orchestration/validator.py
+index 6abd88f..14264fb 100644
+--- a/backend/app/orchestration/validator.py
++++ b/backend/app/orchestration/validator.py
+@@ -61,9 +61,6 @@ def verify(
+             out.dropped += 1
+             continue
+         section = _section_of(doc.sections, quote)
+-        if section is None:
+-            out.dropped += 1
+-            continue
+         now = current.get(c.document_id)
+         if now is None or now.revision != doc.revision or now.status not in allowed:
+             out.dropped += 1

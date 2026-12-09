@@ -1,0 +1,9 @@
+neighbors ent:constraint:CENTRE relations=49949: cpu=0.142s max loop stall=0.138s reported={'truncated': True, 'reasons': ['page_limit'], 'visited': 200, 'examined_edges': 199, 'beyond_depth': True}
+neighbors ent:dataset:H000 relations=49949: cpu=0.001s max loop stall=0.001s reported={'truncated': True, 'reasons': ['visited_limit', 'page_limit'], 'visited': 200, 'examined_edges': 200, 'beyond_depth': False}
+path ent:dataset:H000 relations=49949: cpu=0.001s max loop stall=0.001s reported={'truncated': False, 'reasons': [], 'visited': 1, 'examined_edges': 0, 'beyond_depth': False}
+neighbors ent:constraint:CENTRE relations=199199: cpu=0.786s max loop stall=0.785s reported={'truncated': True, 'reasons': ['page_limit'], 'visited': 200, 'examined_edges': 199, 'beyond_depth': True}
+neighbors ent:dataset:H000 relations=199199: cpu=0.005s max loop stall=0.001s reported={'truncated': True, 'reasons': ['visited_limit', 'page_limit'], 'visited': 200, 'examined_edges': 200, 'beyond_depth': False}
+path ent:dataset:H000 relations=199199: cpu=0.004s max loop stall=0.001s reported={'truncated': False, 'reasons': [], 'visited': 1, 'examined_edges': 0, 'beyond_depth': False}
+neighbors ent:constraint:CENTRE relations=497699: cpu=2.591s max loop stall=2.593s reported={'truncated': True, 'reasons': ['page_limit'], 'visited': 200, 'examined_edges': 199, 'beyond_depth': True}
+neighbors ent:dataset:H000 relations=497699: cpu=0.010s max loop stall=0.008s reported={'truncated': True, 'reasons': ['visited_limit', 'page_limit'], 'visited': 200, 'examined_edges': 200, 'beyond_depth': False}
+path ent:dataset:H000 relations=497699: cpu=0.009s max loop stall=0.005s reported={'truncated': False, 'reasons': [], 'visited': 1, 'examined_edges': 0, 'beyond_depth': False}

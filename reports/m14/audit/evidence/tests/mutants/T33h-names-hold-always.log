@@ -1,0 +1,29 @@
+.............................F
+=================================== FAILURES ===================================
+______ test_a_name_whose_document_was_lost_during_the_answer_is_not_shown ______
+
+client_factory = <function client_factory.<locals>.factory at 0x10a124040>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4259/test_a_name_whose_document_was0/full-workspace/knowledge')
+
+    def test_a_name_whose_document_was_lost_during_the_answer_is_not_shown(
+        client_factory: Any, full_workspace: Any
+    ) -> None:
+        import json
+    
+        (full_workspace / "integrations" / "DEMO-HID-001.md").write_text(HID_DOC, encoding="utf-8")
+        client = _client(client_factory, full_workspace, m14_semantic_profiles_enabled=True)
+        _revoke_after_graph_step(client, "DEMO-HID-001")
+        body = _ask_with(client, "Кто читает данные из ARIS?")
+>       assert HIDDEN_NAME not in json.dumps(body, ensure_ascii=False)
+E       assert 'Скрытое имя потока' not in '{"answer": ...s": 10.0}}}}'
+E         
+E         'Скрытое имя потока' is contained here:
+E         ?           ^                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_m14_review_fixes.py:311: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_a_name_whose_document_was_lost_during_the_answer_is_not_shown
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 29 passed in 16.09s

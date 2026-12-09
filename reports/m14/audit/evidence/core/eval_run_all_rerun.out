@@ -1,0 +1,74 @@
+### p01_unlisted_is_irrelevant
+citation_class(T-INT-003): unlisted
+citation_classes: {'unlisted': 1}
+irrelevant_citation_rate: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+citation_relevance: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}
+required_fact_recall (same fragment, other doc): {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}
+### p02_relevance_by_document
+citation_classes: {'relevant': 2}
+citation_relevance: {'num': 2, 'den': 2, 'value': 1.0, 'ci95': [0.3424, 1.0]}
+citation_relevance_required_only: {'num': 2, 'den': 2, 'value': 1.0, 'ci95': [0.3424, 1.0]}
+irrelevant_citation_rate: {'num': 0, 'den': 2, 'value': 0.0, 'ci95': [0.0, 0.6576]}
+required_fact_recall (neither fact supported): {'num': 0, 'den': 2, 'value': 0.0, 'ci95': [0.0, 0.6576]}
+### p03_recall_from_fragments
+a) opposite answer: required_met/required: 2/2; abstained=False
+b) abstaining answer: required_met/required: 2/2; abstained=False
+c) quote only in workflow.evidence: required_met/required: 2/2; abstained=False
+metrics over the 3 rows: required_fact_recall: {'num': 6, 'den': 6, 'value': 1.0, 'ci95': [0.6097, 1.0]}
+false_abstention over the 3 rows: {'num': 0, 'den': 3, 'value': 0.0, 'ci95': [0.0, 0.5615]}
+### p04_errors_leave_denominators
+error row required (never filled): 0
+cases / errors: (3, 2)
+required_fact_recall (4 required facts in answerable cases, 1 covered): {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+abstention (1 no-answer case, it failed): {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+scope_compliance (the scoped case failed): {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+false_abstention: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}
+### p05_path_met_any_direction_any_predicate
+a) reversed + wrong predicates: paths_required_met: 1/1
+   relation verdicts of the very same links: {'undeclared': 2}
+b) forbidden link + undeclared `references`: paths_required_met: 1/1
+   relation verdicts: {'forbidden': 1, 'undeclared': 1}
+c) invalid derived flow T→A→S: paths_required_met: 1/1; flows_valid=0/1
+### p06_path_validity_edges_not_sequence
+a) 2 correct but DISCONNECTED links as path 1 → paths_valid/paths: 1/1
+b) two path searches, each numbered 1 (one has an undeclared step) → paths_valid/paths: 0/1
+   relation verdicts: {'correct': 3, 'undeclared': 1}
+### p07_flow_valid_ignores_status
+status of T-INT-002 (only declaring doc of INT-B edges): draft
+flow_valid(SYS-S → INT-B → SYS-U), drafts NOT requested: True
+flows_valid/flows (draft-only flow shown as verified, wrong declared_in, bogus edge ids): 1/1
+relation verdict of a draft-only entity link shown without eligibility: {'correct': 1}
+derived_flow_validity: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+relation_correctness: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+### p08_scope_sample_and_citation_only
+dev: scoped cases: 1 ['G2-D-020']
+holdout: scoped cases: 1 ['G2-H-009']
+ratio(1, 1): {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+scope_ok with out-of-scope evidence quote, link and flow (only the citation is in scope): True
+scope_compliance: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+### p09_claim_mapping_not_support
+claims_mapped/claims: 4/4
+claim_mapping_coverage: {'num': 4, 'den': 4, 'value': 1.0, 'ci95': [0.5101, 1.0]}
+### p13_relation_correctness_scope
+a) reversed + transitive relation only in prose → relation_correctness: {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+   same prose + one correct server link → relation_correctness: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+b) link declared only by the HIDDEN T-SEC-009 → verdict: {'correct': 1}
+c) dependency declared only by DRAFT T-INT-002, shown verified, drafts not requested → verdict: {'correct': 1}
+b) hidden_leaks, mini corpus (nobody visible names T-SEC-009): 1
+b') visible T-GOV-001 names T-SEC-009 → verdict / hidden_leaks: {'correct': 1} / 0
+### p14_abstention_regex
+no-answer case, fabricated value + «не найден» → abstained: True
+answerable case, explicit refusal with a citation → abstained (false abstention): False
+abstention: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+false_abstention: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}
+### p15_warning_markers_from_quotes
+warnings_met/required (no warning was given, only quotes): 2/2
+### p16_partial_quote_covers_fact
+quote_matches(gold, 'Задержка растёт экспоненциально'): True
+fragment 'Интеграция A выполняет не более' (no number) → required_met/required: 1/1
+### p10_cli_mock_only
+783:    parser.add_argument("--provider", choices=["mock"], default="mock")
+m14_eval.py: error: argument --provider: invalid choice: 'claude_cli' (choose from mock)
+exit=2
+m14_eval.py: error: argument --provider: invalid choice: 'internal_api' (choose from mock)
+exit=2

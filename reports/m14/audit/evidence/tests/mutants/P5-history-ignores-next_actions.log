@@ -1,0 +1,19 @@
+....F
+=================================== FAILURES ===================================
+___________________ test_an_owner_action_names_a_dependency ____________________
+
+scoped_client = <starlette.testclient.TestClient object at 0x109a58440>
+
+    def test_an_owner_action_names_a_dependency(scoped_client: TestClient) -> None:
+        action = {"kind": "ask_owner", "label": f"Уточнить у владельца {SECRET}", "target": SECRET}
+        _store(scoped_client, _workflow_answer(_base(scoped_client), next_actions=[action]))
+        _as_guest(scoped_client)
+        [turn] = conversation(scoped_client, CONV_ID)["turns"]
+>       assert turn["withheld"] == "sources_unavailable" and not _leaks(turn)
+E       AssertionError: assert (None == 'sources_unavailable')
+
+tests/test_m14_pre05_history.py:141: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_an_owner_action_names_a_dependency
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 4 passed in 1.16s

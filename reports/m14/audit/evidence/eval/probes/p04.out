@@ -1,0 +1,6 @@
+error row required (never filled): 0
+cases / errors: (3, 2)
+required_fact_recall (4 required facts in answerable cases, 1 covered): {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+abstention (1 no-answer case, it failed): {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+scope_compliance (the scoped case failed): {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+false_abstention: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}

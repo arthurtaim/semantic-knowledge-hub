@@ -1,0 +1,21 @@
+.............F
+=================================== FAILURES ===================================
+_ test_t44_a_dense_diamond_returns_at_most_three_paths_and_says_there_are_more _
+
+    def test_t44_a_dense_diamond_returns_at_most_three_paths_and_says_there_are_more() -> None:
+        width = 30
+        edges = [("SYN-S", "depends_on", f"SYN-M{i:02d}", "SYN-S") for i in range(width)]
+        edges += [(f"SYN-M{i:02d}", "depends_on", "SYN-T", f"SYN-M{i:02d}") for i in range(width)]
+        adj = ops.doc_adjacency(_dgraph(edges), predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
+        found = ops.paths_between(adj, "SYN-S", "SYN-T", mode="flow")
+        assert found.status == "found" and len(found.paths) == 3 and all(len(p) == 2 for p in found.paths)
+>       assert "path_count_limit" in found.work.reasons
+E       AssertionError: assert 'path_count_limit' in []
+E        +  where [] = Work(caps=Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50), visited=32, examined=60, reasons=[], beyond_depth=False).reasons
+E        +    where Work(caps=Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50), visited=32, examined=60, reasons=[], beyond_depth=False) = PathResult(status='found', paths=[[Step(edge=Edge(graph='document', id='edge:SYN-S:depends_on:SYN-M00', source='SYN-S'... path_length=6, paths=3, visited=200, examined=500, page=50), visited=32, examined=60, reasons=[], beyond_depth=False)).work
+
+tests/test_m14_graph_ops.py:272: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_ops.py::test_t44_a_dense_diamond_returns_at_most_three_paths_and_says_there_are_more
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 13 passed in 0.21s

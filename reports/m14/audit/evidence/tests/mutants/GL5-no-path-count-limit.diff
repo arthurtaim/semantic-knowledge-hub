@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..077169b 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -564,7 +564,7 @@ def paths_between(
+             count[node] = sum(
+                 count.get(s.start, 0) for s in parents.get(node, []) if dist.get(s.start) == dist[node] - 1
+             )
+-    if count.get(target, 0) > caps.paths:
++    if False:
+         work.stop("path_count_limit")
+     paths: list[list[Step]] = []
+ 

@@ -1,0 +1,77 @@
+[
+ {
+  "phase": "warm",
+  "status": 200,
+  "wall_s": 0.724,
+  "cpu_s": 0.718,
+  "state": "completed_partial"
+ },
+ {
+  "phase": "profiled0",
+  "status": 200,
+  "wall_s": 0.866,
+  "process_cpu_s": 0.864,
+  "loop_thread_cpu_s": 0.864,
+  "state": "completed_partial",
+  "trace_steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    833
+   ],
+   [
+    "validate",
+    "ok",
+    5
+   ],
+   [
+    "compose",
+    "ok",
+    0
+   ]
+  ]
+ },
+ {
+  "phase": "profiled1",
+  "status": 200,
+  "wall_s": 0.851,
+  "process_cpu_s": 0.848,
+  "loop_thread_cpu_s": 0.829,
+  "state": "completed_partial",
+  "trace_steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    798
+   ],
+   [
+    "validate",
+    "ok",
+    24
+   ],
+   [
+    "compose",
+    "ok",
+    0
+   ]
+  ]
+ },
+ {
+  "app_file": "<audit-tree>/backend/app/__init__.py",
+  "loadavg": [
+   4.26611328125,
+   3.44677734375,
+   3.79541015625
+  ]
+ }
+]

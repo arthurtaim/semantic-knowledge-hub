@@ -1,0 +1,48 @@
+........................................................................ [ 53%]
+.............xxxxxxxxxxxxxxxxx...........F
+=================================== FAILURES ===================================
+____ test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges ____
+
+    def test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges() -> None:
+        def link(edge: str, source: str, target: str, eligibility: str, quote: str | None = None) -> LinkInfo:
+            return LinkInfo(
+                source=source,
+                target=target,
+                relation="reads_from" if edge.endswith("r") else "writes_to",
+                declared=True,
+                graph="entity",
+                edge_id=edge,
+                eligibility=eligibility,  # type: ignore[arg-type]
+                declared_in=["SYN-INT-001"],
+                evidence_id=quote,
+                direction="flow",
+            )
+    
+        result = _result(
+            [_quote("E1", "SYN-INT-001", "Поток только читает ARIS и только пишет в каталог")],
+            links=[
+                link("e-r", "ent:integration:I", "ent:system:S", "verified", "E1"),
+                link("e-w", "ent:integration:I", "ent:system:T", "verified"),
+                link("e-x", "ent:integration:J", "ent:system:T", "declared_unapproved"),
+            ],
+            derived_flows=[
+                DerivedFlowInfo(
+                    source="ent:system:S", via="ent:integration:I", target="ent:system:T", edge_ids=["e-r", "e-w"]
+                ),
+                DerivedFlowInfo(
+                    source="ent:system:Q", via="ent:integration:J", target="ent:system:T", edge_ids=["e-q", "e-x"]
+                ),
+            ],
+        )
+        consistent_flows(result)  # the second flow lacks one of its edges: not shown
+>       assert [f.via for f in result.derived_flows] == ["ent:integration:I"]
+E       AssertionError: assert ['ent:integra...ntegration:J'] == ['ent:integration:I']
+E         
+E         Left contains one more item: 'ent:integration:J'
+E         Use -v to get more diff
+
+tests/test_m14_evidence.py:298: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_evidence.py::test_graph_claims_are_declarations_or_derived_and_stand_on_their_edges
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 96 passed, 17 xfailed in 23.42s

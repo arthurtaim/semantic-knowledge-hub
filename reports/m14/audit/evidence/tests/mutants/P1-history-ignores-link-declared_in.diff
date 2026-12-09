@@ -1,0 +1,12 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..e2a817d 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -604,7 +604,6 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+                 continue
+             # M14: a link stands on the documents that declare it; the ends of an entity link are entities, not
+             # documents (an `ent:` id is never looked up as one)
+-            ids.update(str(d) for d in link.get("declared_in") or [] if isinstance(d, str))
+             # … and on the documents that gave the entity names it shows (review P2-1)
+             ids.update(str(d) for d in link.get("named_by") or [] if isinstance(d, str))
+             if link.get("graph", "document") == "document":

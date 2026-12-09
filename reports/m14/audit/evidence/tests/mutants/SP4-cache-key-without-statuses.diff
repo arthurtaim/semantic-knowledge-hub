@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..bd33c4b 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -335,7 +335,7 @@ def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph,
+     It covers the documents that NAME the entities a claim shows (both ends of every relation, review P2-1) and the
+     statuses the reader included: a reader who cannot see a name-giving document never gets a profile built for one
+     who can."""
+-    rel_parts: list[str] = [f"allowed={','.join(sorted(allowed)) if allowed is not None else '*'}"]
++    rel_parts: list[str] = []
+     if subject.kind == "system":
+         ent = egraph.entities.get(subject.subject_ref)
+         if ent is None:

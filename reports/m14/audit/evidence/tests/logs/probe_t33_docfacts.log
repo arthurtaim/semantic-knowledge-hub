@@ -1,0 +1,46 @@
+
+mutant=False lost=DEMO-SRC-007 leaks_in=[] dropped=2
+.
+mutant=True lost=DEMO-SRC-007 leaks_in=['system_facts'] dropped=2
+F
+=================================== FAILURES ===================================
+_______________________________ test_probe[True] _______________________________
+
+client_factory = <function client_factory.<locals>.factory at 0x10b762340>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4261/test_probe_True_0/full-workspace/knowledge')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b5890a0>
+mutant = True
+
+    @pytest.mark.parametrize("mutant", [False, True])
+    def test_probe(client_factory: Any, full_workspace: Any, monkeypatch: pytest.MonkeyPatch, mutant: bool) -> None:
+        client = _client(client_factory, full_workspace, m14=True)
+        before = _ask(client, QUESTION)
+        assert LOST in json.dumps(before, ensure_ascii=False), "precondition: the answer names the document"
+        if mutant:
+            monkeypatch.setattr(engine, "recheck_facts", _skip_lost_document_check)
+        container = _container(client)
+        original = container.orchestrator.specialists["graph_analysis"]
+    
+        async def revoke_after(ctx: Any, step: Any) -> StepOutput:
+            out = await original(ctx, step)
+            container.knowledge._repository.hidden.add(LOST)
+            return out
+    
+        container.orchestrator.specialists = {**container.orchestrator.specialists, "graph_analysis": revoke_after}
+        body = _ask(client, QUESTION)
+        text = json.dumps(body, ensure_ascii=False)
+        where = [k for k in ("answer", "system_facts", "workflow", "citations") if LOST in json.dumps(body.get(k), ensure_ascii=False)]
+        print(f"\nmutant={mutant} lost={LOST} leaks_in={where} dropped={body['workflow']['dropped_links']}")
+>       assert LOST not in text, f"leak of {LOST} in {where}"
+E       AssertionError: leak of DEMO-SRC-007 in ['system_facts']
+E       assert 'DEMO-SRC-007' not in '{"answer": ...s": 10.0}}}}'
+E         
+E         'DEMO-SRC-007' is contained here:
+E         ?           ^^^^^^^^^^^^^^^^^^                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               ...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_zz_probe_t33_docfacts.py:54: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_zz_probe_t33_docfacts.py::test_probe[True] - AssertionError...
+1 failed, 1 passed in 2.42s

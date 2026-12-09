@@ -1,0 +1,16 @@
+entity graph projection failed generation=g2
+entity graph projection failed generation=g2
+--- v1 edges
+[('reads_from', 'ent:system:SYS-S', ['sha256:337850a8fa4e0348']), ('writes_to', 'ent:system:SYS-T', ['sha256:337850a8fa4e0348'])]
+--- pinned v2 revision of AUD-INT-001
+sha256:6f5f676a5ae46a44
+--- v2 declares
+[('INT-1', 'reads_from', 'SYS-S')]
+--- v2 (projection failed) tool outcome
+ok
+--- v2 edges as the tool returns them
+[["reads_from", "ent:system:SYS-S", "verified", true, ["sha256:337850a8fa4e0348"]], ["writes_to", "ent:system:SYS-T", "verified", true, ["sha256:337850a8fa4e0348"]]]
+--- payload mentions stale?
+False
+--- projection served: stale flag / generation
+(True, 'g1')

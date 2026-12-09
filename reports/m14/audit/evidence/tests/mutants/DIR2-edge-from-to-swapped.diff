@@ -1,0 +1,15 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..cad13ac 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -117,8 +117,8 @@ class Edge:
+         return {
+             "edge_id": self.id,
+             "graph": self.graph,
+-            "from": self.source,
+-            "to": self.target,
++            "from": self.target,
++            "to": self.source,
+             "predicate": self.predicate,
+             "label": sem.label,
+             "kind": sem.kind,

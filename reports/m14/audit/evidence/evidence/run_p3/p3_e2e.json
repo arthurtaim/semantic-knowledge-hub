@@ -1,0 +1,1984 @@
+{
+ "R1_scope_inversion": {
+  "question": "Какие документы, кроме SYNA-INT-801, указывают частоту обновления SYN-FEEDX?",
+  "m14_on": {
+   "state": "completed_partial",
+   "confidence": "partial",
+   "frame": {
+    "source": "rules",
+    "subjects": 1,
+    "documents": 1,
+    "relation": "frequency",
+    "direction": "any",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "evidence_docs": [
+    "SYNA-INT-801"
+   ],
+   "citations": [
+    [
+     "SYNA-INT-801",
+     "SYN-FEEDX обновляется ежедневно в 06:00 UTC по регламенту А."
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": "C1",
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "SYNA-INT-801"
+    }
+   ],
+   "links": [],
+   "flows": [],
+   "unfocused": 8,
+   "out_of_scope_links": 0,
+   "profiles": []
+  },
+  "m14_off": {
+   "state": "completed_partial",
+   "confidence": "partial",
+   "frame": null,
+   "evidence_docs": [
+    "SYNA-INT-801",
+    "SYNA-INT-802",
+    "SYNA-INT-803"
+   ],
+   "citations": [
+    [
+     "SYNA-INT-801",
+     "SYN-FEEDX обновляется ежедневно в 06:00 UTC по регламенту А."
+    ],
+    [
+     "SYNA-INT-803",
+     "Загрузка SYN-FEEDX выполняется ежедневно по регламенту В."
+    ],
+    [
+     "SYNA-INT-802",
+     "SYN-FEEDX обновляется ежедневно, данные доступны к 07:00 по регламенту"
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-801"
+    },
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-803"
+    },
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-802"
+    }
+   ],
+   "links": [],
+   "flows": [],
+   "unfocused": 6,
+   "out_of_scope_links": 0,
+   "profiles": []
+  }
+ },
+ "R1b_not_using": {
+  "question": "Не используя SYNA-INT-801, скажи: как часто обновляется SYN-FEEDX?",
+  "m14_on": {
+   "state": "completed_partial",
+   "confidence": "partial",
+   "frame": {
+    "source": "rules",
+    "subjects": 1,
+    "documents": 1,
+    "relation": "frequency",
+    "direction": "any",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "evidence_docs": [
+    "SYNA-INT-801"
+   ],
+   "citations": [
+    [
+     "SYNA-INT-801",
+     "SYN-FEEDX обновляется ежедневно в 06:00 UTC по регламенту А."
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": "C1",
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "SYNA-INT-801"
+    }
+   ],
+   "links": [],
+   "flows": [],
+   "unfocused": 8,
+   "out_of_scope_links": 0,
+   "profiles": []
+  },
+  "m14_off": {
+   "state": "completed_partial",
+   "confidence": "partial",
+   "frame": null,
+   "evidence_docs": [
+    "SYNA-INT-801",
+    "SYNA-INT-802",
+    "SYNA-INT-803"
+   ],
+   "citations": [
+    [
+     "SYNA-INT-801",
+     "SYN-FEEDX обновляется ежедневно в 06:00 UTC по регламенту А."
+    ],
+    [
+     "SYNA-INT-802",
+     "SYN-FEEDX обновляется ежедневно, данные доступны к 07:00 по регламенту"
+    ],
+    [
+     "SYNA-INT-803",
+     "Загрузка SYN-FEEDX выполняется ежедневно по регламенту В."
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-801"
+    },
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-802"
+    },
+    {
+     "claim_id": null,
+     "subject": "SYN-FEEDX",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": null,
+     "mapping": null,
+     "support": null,
+     "polarity": null,
+     "modality": null,
+     "scope_relation": null,
+     "evidence_ids": [],
+     "document_id": "SYNA-INT-803"
+    }
+   ],
+   "links": [],
+   "flows": [],
+   "unfocused": 6,
+   "out_of_scope_links": 0,
+   "profiles": []
+  }
+ },
+ "R2_temporal": {
+  "question": "Как часто сейчас обновляется SYN-FEEDY в рабочем контуре?",
+  "m14_on": {
+   "state": "completed_partial",
+   "confidence": "partial",
+   "frame": {
+    "source": "rules",
+    "subjects": 1,
+    "documents": 0,
+    "relation": "frequency",
+    "direction": "any",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "evidence_docs": [
+    "SYNA-INT-811",
+    "SYNA-INT-812",
+    "SYNA-INT-813",
+    "SYNA-INT-814"
+   ],
+   "citations": [
+    [
+     "SYNA-INT-814",
+     "В тестовой среде SYN-FEEDY обновляется ежемесячно для проверки регламе"
+    ],
+    [
+     "SYNA-INT-812",
+     "SYN-FEEDY обновляется ежечасно по текущему регламенту."
+    ],
+    [
+     "SYNA-INT-811",
+     "До 2024 года SYN-FEEDY обновлялся ежедневно по старому регламенту."
+    ],
+    [
+     "SYNA-INT-813",
+     "С 2027 года SYN-FEEDY будет обновляться еженедельно после миграции."
+    ]
+   ],
+   "conflicts": [
+    [
+     "real",
+     [
+      "E1",
+      "E2",
+      "E3",
+      "E4"
+     ],
+     "SYN-FEEDY — частота: «ежемесячно» (SYNA-INT-814), «ежечасно» (SYNA-INT-812), «ежедневно» (SYNA-INT-811), «еженедельно» ("
+    ]
+   ],
+   "claims": [
+    {
+     "claim_id": "C1",
+     "subject": "SYN-FEEDY",
+     "predicate": "frequency",
+     "value": "monthly",
+     "object": null,
+     "kind": "conflict",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "SYNA-INT-814"
+    },
+    {
+     "claim_id": "C2",
+     "subject": "SYN-FEEDY",
+     "predicate": "frequency",
+     "value": "hourly",
+     "object": null,
+     "kind": "conflict",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E2"
+     ],
+     "document_id": "SYNA-INT-812"
+    },
+    {
+     "claim_id": "C3",
+     "subject": "SYN-FEEDY",
+     "predicate": "frequency",
+     "value": "daily",
+     "object": null,
+     "kind": "conflict",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E3"
+     ],
+     "document_id": "SYNA-INT-811"
+    },
+    {
+     "claim_id": "C4",
+     "subject": "SYN-FEEDY",
+     "predicate": "frequency",
+     "value": "weekly",
+     "object": null,
+     "kind": "conflict",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E4"
+     ],
+     "document_id": "SYNA-INT-813"
+    }
+   ],
+   "links": [],
+   "flows": [],
+   "unfocused": 4,
+   "out_of_scope_links": 0,
+   "profiles": []
+  },
+  "answer_text": "Проверенные факты (дословно из документов):\n[1] «В тестовой среде SYN-FEEDY обновляется ежемесячно для проверки регламента.» — SYN-FEEDY: тестовый контур (SYNA-INT-814), раздел «Назначение».\n[2] «SYN-FEEDY обновляется ежечасно по текущему регламенту.» — SYN-FEEDY: текущий регламент (SYNA-INT-812), раздел «Назначение».\n[3] «До 2024 года SYN-FEEDY обновлялся ежедневно по старому регламенту.» — SYN-FEEDY: история (SYNA-INT-811), раздел «Назначение».\n[4] «С 2027 года SYN-FEEDY будет обновляться еженедельно после миграции.» — SYN-FEEDY: план миграции (SYNA-INT-813), раздел «Назначение».\n\nУтверждения (разобраны сервером из цитат):\n— SYN-FEEDY · частота: «ежемесячно» (SYNA-INT-814) [1].\n— SYN-FEEDY · частота: «ежечасно» (SYNA-INT-812) [2].\n— SYN-FEEDY · частота: «ежедневно» (SYNA-INT-811) [3].\n— SYN-FEEDY · частота: «еженедельно» (SYNA-INT-813) [4].\n\nВыводы сервера (из проверенных фактов):\n— Значения «частота» для SYN-FEEDY в утверждённых документах расходятся: «ежемесячно», «ежечасно», «ежедневно», «еженедельно».\n\nСравнение утверждений:\n— Реальное противоречие: SYN-FEEDY — частота: «ежемесячно» (SYNA-INT-814), «ежечасно» (SYNA-INT-812), «ежедневно» (SYNA-INT-811), «еженедельно» (SYNA-INT-813). [1], [2], [3], [4]\n  Нужно решение человека: важность документа (T1–T4) не определяет, какое утверждение верно.\n\nОбласть проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка."
+ },
+ "R4_direction": {
+  "q_in": "Кто отправляет данные в Data Catalog?",
+  "q_out": "Куда Data Catalog отправляет данные?",
+  "in": {
+   "state": "completed",
+   "confidence": "partial",
+   "frame": {
+    "source": "rules",
+    "subjects": 0,
+    "documents": 0,
+    "relation": null,
+    "direction": "any",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "evidence_docs": [
+    "DEMO-INT-001",
+    "DEMO-INT-004"
+   ],
+   "citations": [
+    [
+     "DEMO-INT-001",
+     "Поток только читает ARIS и только пишет в каталог"
+    ],
+    [
+     "DEMO-INT-004",
+     "Поток только читает CATIA и ничего не передаёт обратно в источник"
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": "C1",
+     "subject": "ent:integration:INT-ARIS-CAT",
+     "predicate": "writes_to",
+     "value": null,
+     "object": "ent:system:SYS-CAT",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C2",
+     "subject": "ent:integration:INT-CATIA-CAT",
+     "predicate": "writes_to",
+     "value": null,
+     "object": "ent:system:SYS-CAT",
+     "kind": "direct",
+     "mapping": "declaration",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [],
+     "document_id": "DEMO-INT-004"
+    },
+    {
+     "claim_id": "C3",
+     "subject": "ent:integration:INT-ARIS-CAT",
+     "predicate": "reads_from",
+     "value": null,
+     "object": "ent:system:SYS-ARIS",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C4",
+     "subject": "ent:integration:INT-CATIA-CAT",
+     "predicate": "reads_from",
+     "value": null,
+     "object": "ent:system:SYS-CATIA",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E2"
+     ],
+     "document_id": "DEMO-INT-004"
+    },
+    {
+     "claim_id": "C5",
+     "subject": "ent:system:SYS-ARIS",
+     "predicate": "data_flow",
+     "value": "ent:integration:INT-ARIS-CAT",
+     "object": "ent:system:SYS-CAT",
+     "kind": "derived",
+     "mapping": "derived",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C6",
+     "subject": "ent:system:SYS-CATIA",
+     "predicate": "data_flow",
+     "value": "ent:integration:INT-CATIA-CAT",
+     "object": "ent:system:SYS-CAT",
+     "kind": "derived",
+     "mapping": "derived",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E2"
+     ],
+     "document_id": "DEMO-INT-004"
+    }
+   ],
+   "links": [
+    [
+     "ent:integration:INT-ARIS-CAT",
+     "reads_from",
+     "ent:system:SYS-ARIS",
+     "flow",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-ARIS-CAT",
+     "writes_to",
+     "ent:system:SYS-CAT",
+     "in",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-CATIA-CAT",
+     "reads_from",
+     "ent:system:SYS-CATIA",
+     "flow",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-CATIA-CAT",
+     "writes_to",
+     "ent:system:SYS-CAT",
+     "in",
+     "verified"
+    ]
+   ],
+   "flows": [
+    [
+     "ent:system:SYS-ARIS",
+     "ent:integration:INT-ARIS-CAT",
+     "ent:system:SYS-CAT"
+    ],
+    [
+     "ent:system:SYS-CATIA",
+     "ent:integration:INT-CATIA-CAT",
+     "ent:system:SYS-CAT"
+    ]
+   ],
+   "unfocused": 0,
+   "out_of_scope_links": 0,
+   "profiles": [
+    "derived:system:SYS-CAT"
+   ]
+  },
+  "out": {
+   "state": "completed",
+   "confidence": "partial",
+   "frame": {
+    "source": "rules",
+    "subjects": 0,
+    "documents": 0,
+    "relation": null,
+    "direction": "any",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "evidence_docs": [
+    "DEMO-INT-001",
+    "DEMO-INT-004"
+   ],
+   "citations": [
+    [
+     "DEMO-INT-001",
+     "Поток только читает ARIS и только пишет в каталог"
+    ],
+    [
+     "DEMO-INT-004",
+     "Поток только читает CATIA и ничего не передаёт обратно в источник"
+    ]
+   ],
+   "conflicts": [],
+   "claims": [
+    {
+     "claim_id": "C1",
+     "subject": "ent:integration:INT-ARIS-CAT",
+     "predicate": "writes_to",
+     "value": null,
+     "object": "ent:system:SYS-CAT",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C2",
+     "subject": "ent:integration:INT-CATIA-CAT",
+     "predicate": "writes_to",
+     "value": null,
+     "object": "ent:system:SYS-CAT",
+     "kind": "direct",
+     "mapping": "declaration",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [],
+     "document_id": "DEMO-INT-004"
+    },
+    {
+     "claim_id": "C3",
+     "subject": "ent:integration:INT-ARIS-CAT",
+     "predicate": "reads_from",
+     "value": null,
+     "object": "ent:system:SYS-ARIS",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C4",
+     "subject": "ent:integration:INT-CATIA-CAT",
+     "predicate": "reads_from",
+     "value": null,
+     "object": "ent:system:SYS-CATIA",
+     "kind": "direct",
+     "mapping": "direct",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E2"
+     ],
+     "document_id": "DEMO-INT-004"
+    },
+    {
+     "claim_id": "C5",
+     "subject": "ent:system:SYS-ARIS",
+     "predicate": "data_flow",
+     "value": "ent:integration:INT-ARIS-CAT",
+     "object": "ent:system:SYS-CAT",
+     "kind": "derived",
+     "mapping": "derived",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E1"
+     ],
+     "document_id": "DEMO-INT-001"
+    },
+    {
+     "claim_id": "C6",
+     "subject": "ent:system:SYS-CATIA",
+     "predicate": "data_flow",
+     "value": "ent:integration:INT-CATIA-CAT",
+     "object": "ent:system:SYS-CAT",
+     "kind": "derived",
+     "mapping": "derived",
+     "support": "supported",
+     "polarity": "affirmed",
+     "modality": "actual",
+     "scope_relation": "in_scope",
+     "evidence_ids": [
+      "E2"
+     ],
+     "document_id": "DEMO-INT-004"
+    }
+   ],
+   "links": [
+    [
+     "ent:integration:INT-ARIS-CAT",
+     "reads_from",
+     "ent:system:SYS-ARIS",
+     "flow",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-ARIS-CAT",
+     "writes_to",
+     "ent:system:SYS-CAT",
+     "in",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-CATIA-CAT",
+     "reads_from",
+     "ent:system:SYS-CATIA",
+     "flow",
+     "verified"
+    ],
+    [
+     "ent:integration:INT-CATIA-CAT",
+     "writes_to",
+     "ent:system:SYS-CAT",
+     "in",
+     "verified"
+    ]
+   ],
+   "flows": [
+    [
+     "ent:system:SYS-ARIS",
+     "ent:integration:INT-ARIS-CAT",
+     "ent:system:SYS-CAT"
+    ],
+    [
+     "ent:system:SYS-CATIA",
+     "ent:integration:INT-CATIA-CAT",
+     "ent:system:SYS-CAT"
+    ]
+   ],
+   "unfocused": 0,
+   "out_of_scope_links": 0,
+   "profiles": [
+    "derived:system:SYS-CAT"
+   ]
+  },
+  "same_links": true,
+  "same_flows": true
+ },
+ "R5_plan_requests": [
+  {
+   "frame_requested": true,
+   "profile_notes": [
+    "Data Catalog: SYS-CAT — условный каталог метаданных. Он описывает активы — процессы, изделия, системы-источники — и даёт по ним поиск. Каталог — производная система: он не создаёт бизнес-сущности, а собирает их описания из первоисточников и показывает, откуда и когда пришёл каждый актив. / В границах: активы процессов из ARIS, активы изделий и сборок из CATIA, активы сист"
+   ]
+  },
+  {
+   "frame_requested": true,
+   "profile_notes": [
+    "Data Catalog: SYS-CAT — условный каталог метаданных. Он описывает активы — процессы, изделия, системы-источники — и даёт по ним поиск. Каталог — производная система: он не создаёт бизнес-сущности, а собирает их описания из первоисточников и показывает, откуда и когда пришёл каждый актив. / В границах: активы процессов из ARIS, активы изделий и сборок из CATIA, активы сист"
+   ]
+  }
+ ],
+ "R5_model_frame": {
+  "results": {
+   "to/current": {
+    "state": "completed",
+    "confidence": "partial",
+    "frame": {
+     "source": "model",
+     "subjects": 1,
+     "documents": 0,
+     "relation": "writes_to",
+     "direction": "to",
+     "conditions": false,
+     "time": "current",
+     "exclusive": false
+    },
+    "evidence_docs": [
+     "DEMO-INT-001",
+     "DEMO-INT-004"
+    ],
+    "citations": [
+     [
+      "DEMO-INT-001",
+      "Поток только читает ARIS и только пишет в каталог"
+     ],
+     [
+      "DEMO-INT-004",
+      "Поток только читает CATIA и ничего не передаёт обратно в источник"
+     ]
+    ],
+    "conflicts": [],
+    "claims": [
+     {
+      "claim_id": "C1",
+      "subject": "ent:integration:INT-ARIS-CAT",
+      "predicate": "writes_to",
+      "value": null,
+      "object": "ent:system:SYS-CAT",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C2",
+      "subject": "ent:integration:INT-CATIA-CAT",
+      "predicate": "writes_to",
+      "value": null,
+      "object": "ent:system:SYS-CAT",
+      "kind": "direct",
+      "mapping": "declaration",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [],
+      "document_id": "DEMO-INT-004"
+     },
+     {
+      "claim_id": "C3",
+      "subject": "ent:integration:INT-ARIS-CAT",
+      "predicate": "reads_from",
+      "value": null,
+      "object": "ent:system:SYS-ARIS",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C4",
+      "subject": "ent:integration:INT-CATIA-CAT",
+      "predicate": "reads_from",
+      "value": null,
+      "object": "ent:system:SYS-CATIA",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E2"
+      ],
+      "document_id": "DEMO-INT-004"
+     },
+     {
+      "claim_id": "C5",
+      "subject": "ent:system:SYS-ARIS",
+      "predicate": "data_flow",
+      "value": "ent:integration:INT-ARIS-CAT",
+      "object": "ent:system:SYS-CAT",
+      "kind": "derived",
+      "mapping": "derived",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C6",
+      "subject": "ent:system:SYS-CATIA",
+      "predicate": "data_flow",
+      "value": "ent:integration:INT-CATIA-CAT",
+      "object": "ent:system:SYS-CAT",
+      "kind": "derived",
+      "mapping": "derived",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E2"
+      ],
+      "document_id": "DEMO-INT-004"
+     }
+    ],
+    "links": [
+     [
+      "ent:integration:INT-ARIS-CAT",
+      "reads_from",
+      "ent:system:SYS-ARIS",
+      "flow",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-ARIS-CAT",
+      "writes_to",
+      "ent:system:SYS-CAT",
+      "in",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-CATIA-CAT",
+      "reads_from",
+      "ent:system:SYS-CATIA",
+      "flow",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-CATIA-CAT",
+      "writes_to",
+      "ent:system:SYS-CAT",
+      "in",
+      "verified"
+     ]
+    ],
+    "flows": [
+     [
+      "ent:system:SYS-ARIS",
+      "ent:integration:INT-ARIS-CAT",
+      "ent:system:SYS-CAT"
+     ],
+     [
+      "ent:system:SYS-CATIA",
+      "ent:integration:INT-CATIA-CAT",
+      "ent:system:SYS-CAT"
+     ]
+    ],
+    "unfocused": 0,
+    "out_of_scope_links": 0,
+    "profiles": [
+     "derived:system:SYS-CAT"
+    ]
+   },
+   "from/historical": {
+    "state": "completed",
+    "confidence": "partial",
+    "frame": {
+     "source": "model",
+     "subjects": 1,
+     "documents": 0,
+     "relation": "reads_from",
+     "direction": "from",
+     "conditions": false,
+     "time": "historical",
+     "exclusive": false
+    },
+    "evidence_docs": [
+     "DEMO-INT-001",
+     "DEMO-INT-004"
+    ],
+    "citations": [
+     [
+      "DEMO-INT-001",
+      "Поток только читает ARIS и только пишет в каталог"
+     ],
+     [
+      "DEMO-INT-004",
+      "Поток только читает CATIA и ничего не передаёт обратно в источник"
+     ]
+    ],
+    "conflicts": [],
+    "claims": [
+     {
+      "claim_id": "C1",
+      "subject": "ent:integration:INT-ARIS-CAT",
+      "predicate": "writes_to",
+      "value": null,
+      "object": "ent:system:SYS-CAT",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C2",
+      "subject": "ent:integration:INT-CATIA-CAT",
+      "predicate": "writes_to",
+      "value": null,
+      "object": "ent:system:SYS-CAT",
+      "kind": "direct",
+      "mapping": "declaration",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [],
+      "document_id": "DEMO-INT-004"
+     },
+     {
+      "claim_id": "C3",
+      "subject": "ent:integration:INT-ARIS-CAT",
+      "predicate": "reads_from",
+      "value": null,
+      "object": "ent:system:SYS-ARIS",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C4",
+      "subject": "ent:integration:INT-CATIA-CAT",
+      "predicate": "reads_from",
+      "value": null,
+      "object": "ent:system:SYS-CATIA",
+      "kind": "direct",
+      "mapping": "direct",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E2"
+      ],
+      "document_id": "DEMO-INT-004"
+     },
+     {
+      "claim_id": "C5",
+      "subject": "ent:system:SYS-ARIS",
+      "predicate": "data_flow",
+      "value": "ent:integration:INT-ARIS-CAT",
+      "object": "ent:system:SYS-CAT",
+      "kind": "derived",
+      "mapping": "derived",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E1"
+      ],
+      "document_id": "DEMO-INT-001"
+     },
+     {
+      "claim_id": "C6",
+      "subject": "ent:system:SYS-CATIA",
+      "predicate": "data_flow",
+      "value": "ent:integration:INT-CATIA-CAT",
+      "object": "ent:system:SYS-CAT",
+      "kind": "derived",
+      "mapping": "derived",
+      "support": "supported",
+      "polarity": "affirmed",
+      "modality": "actual",
+      "scope_relation": "in_scope",
+      "evidence_ids": [
+       "E2"
+      ],
+      "document_id": "DEMO-INT-004"
+     }
+    ],
+    "links": [
+     [
+      "ent:integration:INT-ARIS-CAT",
+      "reads_from",
+      "ent:system:SYS-ARIS",
+      "flow",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-ARIS-CAT",
+      "writes_to",
+      "ent:system:SYS-CAT",
+      "in",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-CATIA-CAT",
+      "reads_from",
+      "ent:system:SYS-CATIA",
+      "flow",
+      "verified"
+     ],
+     [
+      "ent:integration:INT-CATIA-CAT",
+      "writes_to",
+      "ent:system:SYS-CAT",
+      "in",
+      "verified"
+     ]
+    ],
+    "flows": [
+     [
+      "ent:system:SYS-ARIS",
+      "ent:integration:INT-ARIS-CAT",
+      "ent:system:SYS-CAT"
+     ],
+     [
+      "ent:system:SYS-CATIA",
+      "ent:integration:INT-CATIA-CAT",
+      "ent:system:SYS-CAT"
+     ]
+    ],
+    "unfocused": 0,
+    "out_of_scope_links": 0,
+    "profiles": [
+     "derived:system:SYS-CAT"
+    ]
+   }
+  },
+  "frames_reported": {
+   "to/current": {
+    "source": "model",
+    "subjects": 1,
+    "documents": 0,
+    "relation": "writes_to",
+    "direction": "to",
+    "conditions": false,
+    "time": "current",
+    "exclusive": false
+   },
+   "from/historical": {
+    "source": "model",
+    "subjects": 1,
+    "documents": 0,
+    "relation": "reads_from",
+    "direction": "from",
+    "conditions": false,
+    "time": "historical",
+    "exclusive": false
+   }
+  },
+  "same_links": true,
+  "same_flows": true,
+  "same_claims": true
+ },
+ "R3_unchecked_narrative": {
+  "question": "Как часто сейчас обновляется SYN-FEEDY в рабочем контуре?",
+  "answer_head": "SYN-FEEDY обновляется каждую минуту и никогда не обновлялся ежедневно [1].\n\nПроверенные факты (дословно из документов):\n[2] «В тестовой среде SYN-FEEDY обновляется ежемесячно для проверки регламента.» — SYN-FEEDY: тестовый контур (SYNA-INT-814), раздел «Назначение».\n[1] «SYN-FEEDY обновляется ежечасно по текущему регламенту.» — SYN-FEEDY: текущий регламент (SYNA-INT-812), раздел «Назначение».\n[3] ",
+  "confidence": "partial",
+  "warnings": [
+   "Процесс выполнен частично: часть шагов не завершена (подробности в шагах).",
+   "Достигнут предел числа источников."
+  ],
+  "citations": [
+   [
+    "SYNA-INT-812",
+    "SYN-FEEDY обновляется ежечасно по текущему регламенту."
+   ],
+   [
+    "SYNA-INT-814",
+    "В тестовой среде SYN-FEEDY обновляется ежемесячно для проверки регламента."
+   ],
+   [
+    "SYNA-INT-811",
+    "До 2024 года SYN-FEEDY обновлялся ежедневно по старому регламенту."
+   ],
+   [
+    "SYNA-INT-813",
+    "С 2027 года SYN-FEEDY будет обновляться еженедельно после миграции."
+   ]
+  ],
+  "claims": [
+   {
+    "claim_id": "C1",
+    "subject": "SYN-FEEDY",
+    "predicate": "frequency",
+    "value": "monthly",
+    "object": null,
+    "kind": "conflict",
+    "mapping": "direct",
+    "support": "supported",
+    "polarity": "affirmed",
+    "modality": "actual",
+    "scope_relation": "in_scope",
+    "evidence_ids": [
+     "E1"
+    ],
+    "document_id": "SYNA-INT-814"
+   },
+   {
+    "claim_id": "C2",
+    "subject": "SYN-FEEDY",
+    "predicate": "frequency",
+    "value": "hourly",
+    "object": null,
+    "kind": "conflict",
+    "mapping": "direct",
+    "support": "supported",
+    "polarity": "affirmed",
+    "modality": "actual",
+    "scope_relation": "in_scope",
+    "evidence_ids": [
+     "E2"
+    ],
+    "document_id": "SYNA-INT-812"
+   },
+   {
+    "claim_id": "C3",
+    "subject": "SYN-FEEDY",
+    "predicate": "frequency",
+    "value": "daily",
+    "object": null,
+    "kind": "conflict",
+    "mapping": "direct",
+    "support": "supported",
+    "polarity": "affirmed",
+    "modality": "actual",
+    "scope_relation": "in_scope",
+    "evidence_ids": [
+     "E3"
+    ],
+    "document_id": "SYNA-INT-811"
+   },
+   {
+    "claim_id": "C4",
+    "subject": "SYN-FEEDY",
+    "predicate": "frequency",
+    "value": "weekly",
+    "object": null,
+    "kind": "conflict",
+    "mapping": "direct",
+    "support": "supported",
+    "polarity": "affirmed",
+    "modality": "actual",
+    "scope_relation": "in_scope",
+    "evidence_ids": [
+     "E4"
+    ],
+    "document_id": "SYNA-INT-813"
+   }
+  ]
+ },
+ "R6_profile_list": [
+  {
+   "profile_id": "derived:system:SYS-ARIS",
+   "kind": "system",
+   "subject_ref": "ent:system:SYS-ARIS",
+   "label": "ARIS",
+   "state": "usable",
+   "experimental": false,
+   "derived": true
+  },
+  {
+   "profile_id": "derived:system:SYS-CATIA",
+   "kind": "system",
+   "subject_ref": "ent:system:SYS-CATIA",
+   "label": "CATIA",
+   "state": "usable",
+   "experimental": false,
+   "derived": true
+  },
+  {
+   "profile_id": "derived:system:SYS-CAT",
+   "kind": "system",
+   "subject_ref": "ent:system:SYS-CAT",
+   "label": "Data Catalog",
+   "state": "usable",
+   "experimental": false,
+   "derived": true
+  },
+  {
+   "profile_id": "derived:domain:process-metadata",
+   "kind": "domain",
+   "subject_ref": "exp:domain:process-metadata",
+   "label": "Процессные метаданные",
+   "state": "usable",
+   "experimental": true,
+   "derived": true
+  },
+  {
+   "profile_id": "derived:domain:product-structure",
+   "kind": "domain",
+   "subject_ref": "exp:domain:product-structure",
+   "label": "Структура изделий",
+   "state": "usable",
+   "experimental": true,
+   "derived": true
+  },
+  {
+   "profile_id": "derived:domain:reference-master-data",
+   "kind": "domain",
+   "subject_ref": "exp:domain:reference-master-data",
+   "label": "Справочники и мастер-данные",
+   "state": "usable",
+   "experimental": true,
+   "derived": true
+  }
+ ],
+ "R6_profile_derived:domain:process-metadata": {
+  "profile_id": "derived:domain:process-metadata",
+  "kind": "domain",
+  "subject_ref": "exp:domain:process-metadata",
+  "label": "Процессные метаданные",
+  "state": "usable",
+  "algorithm": "extractive/1",
+  "schema_version": 1,
+  "artifact_revision": "1bd5e978ecbde24a",
+  "experimental": true,
+  "derived": true,
+  "claims": [
+   {
+    "claim_id": "p1",
+    "aspect": "purpose",
+    "text": "Условная система SYS-ARIS в учебном сценарии — репозиторий моделей бизнес-процессов. Для семантического слоя она первоисточник (system of record) процессов: названий, места в иерархии моделей, роли владельца и статуса жизненного цикла. Профиль описывает, что именно выгружается, в каком режиме и с какими ограничениями.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p2",
+    "aspect": "boundary",
+    "text": "В границах: процессные объекты и их положение в иерархии моделей (путь модели). Вне границ: графическая нотация диаграмм, текстовые описания шагов, вложения, ИТ-системы на схемах, риски и контроли. ARIS не является первоисточником для деталей (CATIA), карточек (CRM) и справочников (ERP, MDM).",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Границы (Scope)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p3",
+    "aspect": "characteristic_entities",
+    "text": "Процессный объект — идентификатор aris_object_guid (строковый GUID; в учебных примерах — вида guid-demo-0417). GUID стабилен внутри ARIS, но в каталог не передаётся как ключ: поток переводит его в process_id формата PRC- + 6 цифр через таблицу соответствий MAP_ARIS_PROCESS.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Сущности и идентификаторы",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p4",
+    "aspect": "constraint",
+    "text": "Обязательные поля: aris_object_guid, aris_object_name, aris_owner_role; без них запись не проходит валидацию.\nГлубина aris_model_path — не больше 7 уровней.\naris_owner_role содержит роль, а не имя сотрудника; персональные данные не выгружаются.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Ограничения",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p5",
+    "aspect": "purpose",
+    "text": "Поток запускается каждые 6 часов и переносит процессные метаданные из условного источника ARIS (SYS-ARIS) в Data Catalog (SYS-CAT) пакетами (batch) по 500 записей. Запуски идут в 00:00, 06:00, 12:00 и 18:00 (условное время).",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-001",
+     "revision": "sha256:041712f6129e32f6",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p6",
+    "aspect": "constraint",
+    "text": "Обратная запись в ARIS не выполняется. Полная повторная выгрузка всего репозитория возможна только по заявке владельца источника и не является штатным режимом.\nУдаление объекта в ARIS не удаляет актив каталога: объект со статусом obsolete отклоняется валидацией, а судьбу актива решает стюард по политике архивирования.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-001",
+     "revision": "sha256:041712f6129e32f6",
+     "section": "Ограничения (Constraints)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p7",
+    "aspect": "purpose",
+    "text": "Документ фиксирует, как каждое поле экспорта ARIS превращается в поле актива BusinessProcess в Data Catalog в рамках инкрементального потока DEMO-INT-001. Главное правило — идентификатор процесса process_id берётся из таблицы соответствия MAP_ARIS_PROCESS по GUID объекта ARIS, а не вычисляется.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-002",
+     "revision": "sha256:30d3f1efcd81dc85",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p8",
+    "aspect": "constraint",
+    "text": "Ссылочная целостность (DEMO-GOV-006): каждый process_id, записываемый в каталог, обязан иметь строку mapping_state = active в MAP_ARIS_PROCESS. Актив без такой строки в каталог не попадает.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-002",
+     "revision": "sha256:30d3f1efcd81dc85",
+     "section": "Ограничения (Constraints)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p9",
+    "aspect": "purpose",
+    "text": "Документ определяет, какие записи ARIS допускаются к маппингу (DEMO-INT-002) и записи в Data Catalog, и что происходит с пакетом, в котором слишком много дефектных записей.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-003",
+     "revision": "sha256:be354233ae81b1a1",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p10",
+    "aspect": "constraint",
+    "text": "Порог 95 % действует на уровне пакета интеграции. Для датасета Process Overview (DEMO-SEM-009) стандарт полноты задаёт более строгое правило своей области: 98 % заполненности атрибутов process_id, process_name, owner_role.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-003",
+     "revision": "sha256:be354233ae81b1a1",
+     "section": "Ограничения (Constraints)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p11",
+    "aspect": "purpose",
+    "text": "Документ закрепляет утверждённое расписание (refresh schedule) всех потоков метаданных учебной модели и показывает, как оно обеспечивает требования актуальности (freshness). Все времена условные и указаны в часовом поясе демо-среды.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-013",
+     "revision": "sha256:0ad81795ec256259",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p12",
+    "aspect": "constraint",
+    "text": "Изменить расписание можно только новой утверждённой версией этого документа. Проекты изменений оформляются отдельными черновиками и не действуют до утверждения; до этого момента действует только расписание, описанное здесь.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-INT-013",
+     "revision": "sha256:0ad81795ec256259",
+     "section": "Ограничения (Constraints)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p13",
+    "aspect": "purpose",
+    "text": "Документ задаёт логическую сущность BusinessProcess — бизнес-процесс в том виде, в каком его видят потребители семантического слоя.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SEM-002",
+     "revision": "sha256:6b65dac1635d7b98",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p14",
+    "aspect": "constraint",
+    "text": "process_id подчиняется контракту DEMO-SEM-007: формат PRC- и 6 цифр, неизменяемый, никогда не используется повторно. Переименование или перенос процесса в другую ветку модели не меняет process_id.\nprocess_name не пуст после нормализации и не длиннее 255 символов.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SEM-002",
+     "revision": "sha256:6b65dac1635d7b98",
+     "section": "Ограничения",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p15",
+    "aspect": "purpose",
+    "text": "Документ описывает физическую модель ProcessMetadataTable — таблицу semantic_demo.sl_process_metadata, в которой хранится текущее состояние бизнес-процессов. Это реализация логической сущности BusinessProcess (DEMO-SEM-002): здесь заданы имена колонок, типы, ключи, проверки и технические колонки.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SEM-005",
+     "revision": "sha256:84d141c291ef48e8",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p16",
+    "aspect": "constraint",
+    "text": "PRIMARY KEY (process_id).\nck_process_id_format: значение process_id соответствует ^PRC-\\d{6}$ — физическая реализация контракта DEMO-SEM-007.\nck_path_depth: path_depth пусто или от 1 до 7 включительно.\nck_lifecycle_code: lifecycle_code только A или D.\nUNIQUE (source_system_code, source_object_id) — uq_process_source.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SEM-005",
+     "revision": "sha256:84d141c291ef48e8",
+     "section": "Ограничения",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p17",
+    "aspect": "constraint",
+    "text": "demo-reader — чтение датасета и его описания.\ndemo-editor — предложение изменений описания (через ревью).\ndemo-approver — утверждение изменений описания.\nПерсональных данных в датасете нет: owner_role содержит роль, а не имя человека.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SEM-009",
+     "revision": "sha256:0c234e28776433a3",
+     "section": "Ограничения доступа",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p18",
+    "aspect": "tag_signal",
+    "text": "Метки документов: aris, sys-aris, процессы, processes, metadata, метаданные, export, выгрузка",
+    "modality": "hypothesis",
+    "source": {
+     "kind": "metadata",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": null,
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": true
+   },
+   {
+    "claim_id": "p19",
+    "aspect": "contrast",
+    "text": "Смежная область: Структура изделий",
+    "modality": "hypothesis",
+    "source": null,
+    "experimental": false
+   }
+  ],
+  "gaps": [],
+  "manifest": [
+   {
+    "document_id": "DEMO-SRC-002",
+    "revision": "sha256:095595852c06b281"
+   },
+   {
+    "document_id": "DEMO-INT-001",
+    "revision": "sha256:041712f6129e32f6"
+   },
+   {
+    "document_id": "DEMO-INT-002",
+    "revision": "sha256:30d3f1efcd81dc85"
+   },
+   {
+    "document_id": "DEMO-INT-003",
+    "revision": "sha256:be354233ae81b1a1"
+   },
+   {
+    "document_id": "DEMO-INT-013",
+    "revision": "sha256:0ad81795ec256259"
+   },
+   {
+    "document_id": "DEMO-SEM-002",
+    "revision": "sha256:6b65dac1635d7b98"
+   },
+   {
+    "document_id": "DEMO-SEM-005",
+    "revision": "sha256:84d141c291ef48e8"
+   },
+   {
+    "document_id": "DEMO-SEM-009",
+    "revision": "sha256:0c234e28776433a3"
+   }
+  ]
+ },
+ "R6_profile_derived:system:SYS-ARIS": {
+  "profile_id": "derived:system:SYS-ARIS",
+  "kind": "system",
+  "subject_ref": "ent:system:SYS-ARIS",
+  "label": "ARIS",
+  "state": "usable",
+  "algorithm": "extractive/1",
+  "schema_version": 1,
+  "artifact_revision": "5182f3a20e74a926",
+  "experimental": false,
+  "derived": true,
+  "claims": [
+   {
+    "claim_id": "p1",
+    "aspect": "purpose",
+    "text": "Условная система SYS-ARIS в учебном сценарии — репозиторий моделей бизнес-процессов. Для семантического слоя она первоисточник (system of record) процессов: названий, места в иерархии моделей, роли владельца и статуса жизненного цикла. Профиль описывает, что именно выгружается, в каком режиме и с какими ограничениями.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p2",
+    "aspect": "boundary",
+    "text": "В границах: процессные объекты и их положение в иерархии моделей (путь модели). Вне границ: графическая нотация диаграмм, текстовые описания шагов, вложения, ИТ-системы на схемах, риски и контроли. ARIS не является первоисточником для деталей (CATIA), карточек (CRM) и справочников (ERP, MDM).",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Границы (Scope)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p3",
+    "aspect": "characteristic_entities",
+    "text": "Процессный объект — идентификатор aris_object_guid (строковый GUID; в учебных примерах — вида guid-demo-0417). GUID стабилен внутри ARIS, но в каталог не передаётся как ключ: поток переводит его в process_id формата PRC- + 6 цифр через таблицу соответствий MAP_ARIS_PROCESS.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Сущности и идентификаторы",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p4",
+    "aspect": "constraint",
+    "text": "Обязательные поля: aris_object_guid, aris_object_name, aris_owner_role; без них запись не проходит валидацию.\nГлубина aris_model_path — не больше 7 уровней.\naris_owner_role содержит роль, а не имя сотрудника; персональные данные не выгружаются.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": "Ограничения",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p5",
+    "aspect": "typical_relation",
+    "text": "ARIS → Catalog — читает из — ARIS",
+    "modality": "asserted",
+    "source": {
+     "kind": "edge",
+     "document_id": null,
+     "revision": null,
+     "section": null,
+     "edge_id": "rel:ent:integration:INT-ARIS-CAT>reads_from>ent:system:SYS-ARIS",
+     "declared_in": [
+      "DEMO-INT-001"
+     ]
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p6",
+    "aspect": "typical_relation",
+    "text": "Ночная полная выгрузка ARIS — читает из — ARIS",
+    "modality": "historical",
+    "source": {
+     "kind": "edge",
+     "document_id": null,
+     "revision": null,
+     "section": null,
+     "edge_id": "rel:ent:integration:INT-ARIS-NIGHTLY>reads_from>ent:system:SYS-ARIS",
+     "declared_in": [
+      "DEMO-INT-018"
+     ]
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p7",
+    "aspect": "alias_signal",
+    "text": "Другие названия: ARIS (условная модель)",
+    "modality": "hypothesis",
+    "source": {
+     "kind": "metadata",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": null,
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": true
+   },
+   {
+    "claim_id": "p8",
+    "aspect": "tag_signal",
+    "text": "Метки документов: aris, sys-aris, процессы, processes, metadata, метаданные, export, выгрузка",
+    "modality": "hypothesis",
+    "source": {
+     "kind": "metadata",
+     "document_id": "DEMO-SRC-002",
+     "revision": "sha256:095595852c06b281",
+     "section": null,
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": true
+   }
+  ],
+  "gaps": [],
+  "manifest": [
+   {
+    "document_id": "DEMO-SRC-002",
+    "revision": "sha256:095595852c06b281"
+   },
+   {
+    "document_id": "DEMO-INT-001",
+    "revision": "sha256:041712f6129e32f6"
+   },
+   {
+    "document_id": "DEMO-INT-018",
+    "revision": "sha256:7d2ba6fcdfb387d5"
+   }
+  ]
+ },
+ "R6_profile_derived:system:SYS-CAT": {
+  "profile_id": "derived:system:SYS-CAT",
+  "kind": "system",
+  "subject_ref": "ent:system:SYS-CAT",
+  "label": "Data Catalog",
+  "state": "usable",
+  "algorithm": "extractive/1",
+  "schema_version": 1,
+  "artifact_revision": "7fdfb511c0d9854d",
+  "experimental": false,
+  "derived": true,
+  "claims": [
+   {
+    "claim_id": "p1",
+    "aspect": "purpose",
+    "text": "SYS-CAT — условный каталог метаданных. Он описывает активы — процессы, изделия, системы-источники — и даёт по ним поиск. Каталог — производная система: он не создаёт бизнес-сущности, а собирает их описания из первоисточников и показывает, откуда и когда пришёл каждый актив.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": "Назначение",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p2",
+    "aspect": "boundary",
+    "text": "В границах: активы процессов из ARIS, активы изделий и сборок из CATIA, активы систем-источников, поиск и фильтры. Вне границ: данные датасетов, права доступа к источникам, правка процессов и изделий (это делается только в первоисточниках).",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": "Границы (Scope)",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p3",
+    "aspect": "characteristic_entities",
+    "text": "Актив — catalog_asset_id, непрозрачный идентификатор вида CAT- + 8 цифр (например, CAT-00004417); смысловой нагрузки не несёт.\nКласс актива — asset_class: BusinessProcess, BusinessObject или SourceSystem.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": "Сущности и идентификаторы",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p4",
+    "aspect": "constraint",
+    "text": "Каталог зависит от Event Hub: через топик demo.metadata.changes.v1 он публикует catalog_load_completed и получает события о новых версиях контрактов выгрузки. Если Event Hub недоступен, загрузки идут по расписанию, но потоки датасетов не узнают о них, и связи в датасетах отстают.",
+    "modality": "asserted",
+    "source": {
+     "kind": "quote",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": "Ограничения",
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p5",
+    "aspect": "typical_relation",
+    "text": "ARIS → Catalog — записывает в — Data Catalog",
+    "modality": "asserted",
+    "source": {
+     "kind": "edge",
+     "document_id": null,
+     "revision": null,
+     "section": null,
+     "edge_id": "rel:ent:integration:INT-ARIS-CAT>writes_to>ent:system:SYS-CAT",
+     "declared_in": [
+      "DEMO-INT-001"
+     ]
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p6",
+    "aspect": "typical_relation",
+    "text": "Ночная полная выгрузка ARIS — записывает в — Data Catalog",
+    "modality": "historical",
+    "source": {
+     "kind": "edge",
+     "document_id": null,
+     "revision": null,
+     "section": null,
+     "edge_id": "rel:ent:integration:INT-ARIS-NIGHTLY>writes_to>ent:system:SYS-CAT",
+     "declared_in": [
+      "DEMO-INT-018"
+     ]
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p7",
+    "aspect": "typical_relation",
+    "text": "CATIA → Catalog — записывает в — Data Catalog",
+    "modality": "asserted",
+    "source": {
+     "kind": "edge",
+     "document_id": null,
+     "revision": null,
+     "section": null,
+     "edge_id": "rel:ent:integration:INT-CATIA-CAT>writes_to>ent:system:SYS-CAT",
+     "declared_in": [
+      "DEMO-INT-004"
+     ]
+    },
+    "experimental": false
+   },
+   {
+    "claim_id": "p8",
+    "aspect": "alias_signal",
+    "text": "Другие названия: Catalog",
+    "modality": "hypothesis",
+    "source": {
+     "kind": "metadata",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": null,
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": true
+   },
+   {
+    "claim_id": "p9",
+    "aspect": "tag_signal",
+    "text": "Метки документов: data-catalog, каталог, catalog, sys-cat, поиск, search, assets, активы",
+    "modality": "hypothesis",
+    "source": {
+     "kind": "metadata",
+     "document_id": "DEMO-SRC-007",
+     "revision": "sha256:ed2aa2cd37587592",
+     "section": null,
+     "edge_id": null,
+     "declared_in": []
+    },
+    "experimental": true
+   }
+  ],
+  "gaps": [],
+  "manifest": [
+   {
+    "document_id": "DEMO-SRC-007",
+    "revision": "sha256:ed2aa2cd37587592"
+   },
+   {
+    "document_id": "DEMO-INT-001",
+    "revision": "sha256:041712f6129e32f6"
+   },
+   {
+    "document_id": "DEMO-INT-004",
+    "revision": "sha256:c949827b841b2b6d"
+   },
+   {
+    "document_id": "DEMO-INT-018",
+    "revision": "sha256:7d2ba6fcdfb387d5"
+   }
+  ]
+ },
+ "R6_C_vs_B": {
+  "question": "Какие данные ARIS передаёт в Data Catalog и как часто?",
+  "C_profiles": [
+   "derived:system:SYS-ARIS",
+   "derived:system:SYS-CAT"
+  ],
+  "identical_except_profiles": true
+ },
+ "R7_mentions": [
+  {
+   "q": "Как устроена master database в SYN-CORE?",
+   "profiles": [
+    "derived:domain:reference-master-data"
+   ]
+  },
+  {
+   "q": "Что такое мастер-данныеые?",
+   "profiles": [
+    "derived:domain:reference-master-data"
+   ]
+  },
+  {
+   "q": "Где описана структура изделий в CATIA?",
+   "profiles": [
+    "derived:system:SYS-CATIA",
+    "derived:domain:product-structure"
+   ]
+  }
+ ]
+}

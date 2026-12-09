@@ -1,0 +1,12 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..634407c 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -426,6 +426,6 @@ def still_visible(profile: ProfileInfo, snapshot: KnowledgeSnapshot | None) -> b
+         return False
+     for entry in profile.manifest:
+         doc = snapshot.get(entry.document_id)
+-        if doc is None or doc.revision != entry.revision:
++        if doc is None:
+             return False
+     return True

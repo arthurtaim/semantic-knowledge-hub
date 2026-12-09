@@ -1,0 +1,25 @@
+..............F
+=================================== FAILURES ===================================
+___________ test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps ____________
+
+    def test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps() -> None:
+        hub = [("SYN-HUB", "references", f"SYN-L{i:05d}", "SYN-HUB") for i in range(3000)]
+        adj = ops.doc_adjacency(_dgraph(hub), predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
+        started = time.perf_counter()
+        hood = ops.neighbourhood(adj, "SYN-HUB", hops=2)
+        assert time.perf_counter() - started < 2.0
+        assert hood.work.visited <= ops.DEFAULT_CAPS.visited and hood.work.examined <= ops.DEFAULT_CAPS.examined
+>       assert hood.work.truncated and len(hood.steps) <= ops.DEFAULT_CAPS.page
+E       AssertionError: assert (True and 200 <= 50)
+E        +  where True = Work(caps=Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50), visited=200, examined=200, reasons=['visited_limit'], beyond_depth=False).truncated
+E        +    where Work(caps=Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50), visited=200, examined=200, reasons=['visited_limit'], beyond_depth=False) = Neighbourhood(start='SYN-HUB', steps=[Step(edge=Edge(graph='document', id='edge:SYN-HUB:references:SYN-L00000', source...page=50), visited=200, examined=200, reasons=['visited_limit'], beyond_depth=False), total_edges=200, next_cursor=None).work
+E        +  and   200 = len([Step(edge=Edge(graph='document', id='edge:SYN-HUB:references:SYN-L00000', source='SYN-HUB', target='SYN-L00000', pred...ified', declared_in=('SYN-HUB',), revisions=('rev-SYN-HUB',), fields=('relations.references',)), traversal='out'), ...])
+E        +    where [Step(edge=Edge(graph='document', id='edge:SYN-HUB:references:SYN-L00000', source='SYN-HUB', target='SYN-L00000', pred...ified', declared_in=('SYN-HUB',), revisions=('rev-SYN-HUB',), fields=('relations.references',)), traversal='out'), ...] = Neighbourhood(start='SYN-HUB', steps=[Step(edge=Edge(graph='document', id='edge:SYN-HUB:references:SYN-L00000', source...page=50), visited=200, examined=200, reasons=['visited_limit'], beyond_depth=False), total_edges=200, next_cursor=None).steps
+E        +  and   50 = Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50).page
+E        +    where Caps(hops=2, path_length=6, paths=3, visited=200, examined=500, page=50) = ops.DEFAULT_CAPS
+
+tests/test_m14_graph_ops.py:282: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_ops.py::test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 14 passed in 0.22s

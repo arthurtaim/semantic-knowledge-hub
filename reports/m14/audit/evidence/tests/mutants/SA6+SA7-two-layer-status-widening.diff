@@ -1,0 +1,21 @@
+diff --git a/backend/app/services/graph_tool_m14.py b/backend/app/services/graph_tool_m14.py
+index bd7f384..b1b703f 100644
+--- a/backend/app/services/graph_tool_m14.py
++++ b/backend/app/services/graph_tool_m14.py
+@@ -106,14 +106,14 @@ async def run(
+     # widens to them, never beyond — a draft the reader left out neither declares an edge nor names an entity
+     allowed = ctx.allowed_statuses
+     eligible = (
+-        ops.admitted_eligibilities(s.value for s in allowed)
++        ops.ELIGIBLE_ALL
+         if args.include_unapproved
+         else ops.ELIGIBLE_DEFAULT
+     )
+ 
+     def doc_ok(document_id: str) -> bool:
+         doc = snapshot.get(document_id)
+-        return doc is not None and doc.status in allowed
++        return doc is not None
+ 
+     effective: dict[str, Any] = {
+         "graph": args.graph,

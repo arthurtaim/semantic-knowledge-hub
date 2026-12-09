@@ -1,0 +1,11 @@
+--- (1) M14 path PROC-004 → GOV-001 (approved-only reader)
+[{"confirmed": true, "edges": [["DEMO-PROC-004", "approved", "depends_on", "DEMO-GOV-012", "in_review", "verified"], ["DEMO-GOV-001", "approved", "references", "DEMO-GOV-012", "in_review", "verified"]]}]
+--- (2) flow-mode 2-step chains depends_on + data predicate (count)
+5
+    ('DEMO-INT-002', 'depends_on', 'DEMO-INT-001', 'produces', 'DEMO-INT-001', '→', 'DEMO-SRC-007')
+    ('DEMO-INT-005', 'depends_on', 'DEMO-INT-004', 'produces', 'DEMO-INT-004', '→', 'DEMO-SRC-007')
+    ('DEMO-SEM-006', 'depends_on', 'DEMO-SEM-002', 'derived_from', 'DEMO-SEM-005', '→', 'DEMO-SEM-005')
+    ('DEMO-SEM-006', 'depends_on', 'DEMO-SEM-002', 'derived_from', 'DEMO-SEM-009', '→', 'DEMO-SEM-009')
+    ('DEMO-SEM-011', 'depends_on', 'DEMO-SRC-007', 'consumes', 'DEMO-INT-008', '→', 'DEMO-INT-008')
+--- (2) tool flow path DEMO-INT-002 → DEMO-SRC-007
+[{"meaning": "flow", "confirmed": true, "edges": [["DEMO-INT-002", "depends_on", "DEMO-INT-001", {"from": "DEMO-INT-002", "to": "DEMO-INT-001"}], ["DEMO-INT-001", "produces", "DEMO-SRC-007", {"from": "DEMO-INT-001", "to": "DEMO-SRC-007"}]]}]

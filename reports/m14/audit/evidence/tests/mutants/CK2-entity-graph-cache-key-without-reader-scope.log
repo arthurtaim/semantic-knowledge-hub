@@ -1,0 +1,55 @@
+........................................................................ [ 40%]
+...F
+=================================== FAILURES ===================================
+_ test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow _
+
+client_factory = <function client_factory.<locals>.factory at 0x10a2a14e0>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4315/test_nc07_nc09_nc10_draft_and_0/full-workspace/knowledge')
+
+    def test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow(
+        client_factory: Callable[..., TestClient], full_workspace: Path
+    ) -> None:
+        """T11, T15, T04; R1 NC-07, NC-09, NC-10(b); R3 control G8; AGENTS.md «Status is eligibility, not a score».
+        `ent:constraint:RULE-ARIS-HOURLY` is declared only by the draft DEMO-INT-017; `ent:integration:INT-ARIS-NIGHTLY`
+        only by the deprecated DEMO-INT-018 (superseded by DEMO-INT-001).
+    
+        Default view (verified): neither entity is listed or readable (404 like an unknown id), the only rule applied to
+        INT-ARIS-CAT is RULE-ARIS-VALIDATION, and the path SYS-ARIS → SYS-CAT runs through the verified INT-ARIS-CAT.
+        `status=all` shows them with their own status. With DEMO-INT-001 hidden (reader-b) the default path does not
+        exist — the deprecated nightly flow is never presented as the current one — and `status=all` shows it as
+        deprecated on every edge. Mutant: `status_of` → verified for a draft; dropping the status filter of `_View`."""
+        client = client_factory(local_knowledge_dir=full_workspace, work_seed_demo=False)
+        identity = _as_reader(client, {"reader-b": frozenset({"DEMO-INT-001"})})
+        identity.current = OWNER
+        listed = {i["id"]: i["status"] for i in _api(client, f"{ENTITY_API}/entities", limit=100)["items"]}
+        assert set(listed.values()) == {"verified"} and len(listed) == 9
+        unknown = client.get(f"{ENTITY_API}/entities/ent:constraint:RULE-ARIS-NOPE")
+        for draft_or_old in ("ent:constraint:RULE-ARIS-HOURLY", "ent:integration:INT-ARIS-NIGHTLY"):
+            assert draft_or_old not in listed
+            response = client.get(f"{ENTITY_API}/entities/{draft_or_old}")
+            assert response.status_code == unknown.status_code == 404 and _error(response) == _error(unknown)
+        everything = {
+            i["id"]: i["status"] for i in _api(client, f"{ENTITY_API}/entities", status="all", limit=100)["items"]
+        }
+        assert everything["ent:constraint:RULE-ARIS-HOURLY"] == "declared"
+        assert everything["ent:integration:INT-ARIS-NIGHTLY"] == "deprecated"
+        detail = _api(client, f"{ENTITY_API}/entities/ent:integration:INT-ARIS-CAT")
+        assert {
+            (r["predicate"], r["other"]["id"], r["status"]) for r in detail["relations"] if r["direction"] == "in"
+        } == {("applies_to", "ent:constraint:RULE-ARIS-VALIDATION", "verified")}
+        route = {"source": "ent:system:SYS-ARIS", "target": "ent:system:SYS-CAT"}
+        current = _api(client, f"{ENTITY_API}/path", **route)
+        assert current["found"] is True and _path_edges(current) == [
+            ("ent:integration:INT-ARIS-CAT", "reads_from", "ent:system:SYS-ARIS", "verified"),
+            ("ent:integration:INT-ARIS-CAT", "writes_to", "ent:system:SYS-CAT", "verified"),
+        ]
+    
+        identity.current = READER_B
+>       assert _api(client, f"{ENTITY_API}/path", **route)["found"] is False
+E       assert True is False
+
+tests/test_m14_0_baseline_controls.py:751: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_0_baseline_controls.py::test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 75 passed in 23.79s

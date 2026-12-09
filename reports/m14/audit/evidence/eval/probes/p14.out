@@ -1,0 +1,4 @@
+no-answer case, fabricated value + «не найден» → abstained: True
+answerable case, explicit refusal with a citation → abstained (false abstention): False
+abstention: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+false_abstention: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}

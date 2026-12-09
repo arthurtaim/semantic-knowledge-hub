@@ -1,0 +1,6 @@
+status of T-INT-002 (only declaring doc of INT-B edges): draft
+flow_valid(SYS-S → INT-B → SYS-U), drafts NOT requested: True
+flows_valid/flows (draft-only flow shown as verified, wrong declared_in, bogus edge ids): 1/1
+relation verdict of a draft-only entity link shown without eligibility: {'correct': 1}
+derived_flow_validity: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+relation_correctness: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}

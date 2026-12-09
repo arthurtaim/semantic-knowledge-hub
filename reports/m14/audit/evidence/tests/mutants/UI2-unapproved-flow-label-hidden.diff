@@ -1,0 +1,13 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..088b37b 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -338,7 +338,7 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
+             {flows.map((flow) => (
+               <li key={flow.edge_ids.join("+")}>
+                 «{flow.source_label ?? flow.source}» → «{flow.via_label ?? flow.via}» → «{flow.target_label ?? flow.target}»
+-                {flow.eligibility !== "verified" ? ` · ${ELIGIBILITY_TEXT[flow.eligibility]}` : ""}
++                {""}
+               </li>
+             ))}
+           </ul>

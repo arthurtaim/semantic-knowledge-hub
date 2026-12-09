@@ -1,0 +1,2 @@
+quote_matches(gold, 'Задержка растёт экспоненциально'): True
+fragment 'Интеграция A выполняет не более' (no number) → required_met/required: 1/1

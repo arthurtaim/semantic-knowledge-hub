@@ -1,0 +1,16 @@
+S1 neighbors depth1 of a hub with 1000 in-edges: cpu=0.003s reported visited=200 examined=200 reasons=['visited_limit', 'page_limit'] | actual edge views=1000 adjacency calls=1
+S2 neighbors depth1 of a leaf next to that hub (n=1000): cpu=0.002s reported visited=2 examined=1 beyond_depth=True | actual edge views=1001
+S3 derived_flows of the hub (n=1000): cpu=0.001s flows=0 reported examined=500 reasons=['edge_limit']
+S1 neighbors depth1 of a hub with 10000 in-edges: cpu=0.027s reported visited=200 examined=200 reasons=['visited_limit', 'page_limit'] | actual edge views=10000 adjacency calls=1
+S2 neighbors depth1 of a leaf next to that hub (n=10000): cpu=0.037s reported visited=2 examined=1 beyond_depth=True | actual edge views=10001
+S3 derived_flows of the hub (n=10000): cpu=0.002s flows=0 reported examined=500 reasons=['edge_limit']
+S1 neighbors depth1 of a hub with 50000 in-edges: cpu=0.182s reported visited=200 examined=200 reasons=['visited_limit', 'page_limit'] | actual edge views=50000 adjacency calls=1
+S2 neighbors depth1 of a leaf next to that hub (n=50000): cpu=0.130s reported visited=2 examined=1 beyond_depth=True | actual edge views=50001
+S3 derived_flows of the hub (n=50000): cpu=0.003s flows=0 reported examined=500 reasons=['edge_limit']
+S4 neighbors depth1 from a centre with 199 hubs × 1000 attributes (199199 relations): cpu=0.655s reported visited=200 examined=199 reasons=['page_limit'] beyond=True | actual edge views=199398 calls=200
+S4 neighbors depth2 from a centre with 199 hubs × 1000 attributes (199199 relations): cpu=0.003s reported visited=200 examined=200 reasons=['visited_limit', 'page_limit'] beyond=False | actual edge views=1200 calls=2
+S5 flow path S→T past a dataset with 10000 has_attribute edges: cpu=0.023s status=not_found reported visited=3 examined=2 reasons=[] | actual edge views=10004
+S6 connected path S→T (T isolated) with 10000 attributes: cpu=0.000s status=not_found_within_bounds reported visited=3 examined=3 reasons=['depth_limit'] | actual edge views=4
+S5 flow path S→T past a dataset with 100000 has_attribute edges: cpu=0.244s status=not_found reported visited=3 examined=2 reasons=[] | actual edge views=100004
+S6 connected path S→T (T isolated) with 100000 attributes: cpu=0.004s status=not_found_within_bounds reported visited=3 examined=3 reasons=['depth_limit'] | actual edge views=4
+S7 derived_flows of an integration with 240 reads × 240 writes: cpu=0.001s flows returned=0 examined=500 reasons=['edge_limit']

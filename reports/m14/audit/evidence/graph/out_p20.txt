@@ -1,0 +1,6 @@
+--- entity graph + document relations=[depends_on]
+('ok', {'graph': 'entity', 'include_unapproved': False, 'eligibility': ['verified'], 'start': 'ent:system:SYS-S', 'depth': 1, 'direction': 'both'}, ['reads_from', 'reads_from'])
+--- entity path + relations=[references]
+('ok', 'found', [['reads_from', 'writes_to']])
+--- document graph + entity predicates=[reads_from]
+('ok', [])

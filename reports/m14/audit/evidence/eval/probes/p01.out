@@ -1,0 +1,5 @@
+citation_class(T-INT-003): unlisted
+citation_classes: {'unlisted': 1}
+irrelevant_citation_rate: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+citation_relevance: {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}
+required_fact_recall (same fragment, other doc): {'num': 0, 'den': 1, 'value': 0.0, 'ci95': [0.0, 0.7935]}

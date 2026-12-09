@@ -1,0 +1,8 @@
+needles after loss: {'SYN-NOT-001': True, 'Вспомогательная техническая записка': False, 'задержка SYN-CAT составляла 250 миллисекунд': True}
+   item metadata summary current= None | proposed= При локальном тесте задержка SYN-CAT составляла 250 миллисекунд. Это только синт
+   item metadata related_ids current= [] | proposed= ['SYN-RUN-001', 'SYN-INJ-001', 'SYN-INT-001', 'SYN-CND-001', 'PRIVATE-SYS-999']
+   item template None current= None | proposed= {'template_id': 'data_quality_rule', 'version': 1, 'title': 'Правило качества да
+   accept -> 500 {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"f3d6b4d1ae8f4eafb10f3b17d21329f0"}
+   draft after accept attempt: withheld= True edit_version= 1
+    from starlette.testclient import TestClient as TestClient  # noqa
+1 passed, 4 deselected, 1 warning in 0.40s

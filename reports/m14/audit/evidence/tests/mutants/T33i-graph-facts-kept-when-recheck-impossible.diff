@@ -1,0 +1,14 @@
+diff --git a/backend/app/orchestration/graph_check.py b/backend/app/orchestration/graph_check.py
+index f8971ae..2b5e142 100644
+--- a/backend/app/orchestration/graph_check.py
++++ b/backend/app/orchestration/graph_check.py
+@@ -165,8 +165,7 @@ def recheck_facts(facts: list[SystemFact], now: GraphNow) -> list[SystemFact]:
+     kept = []
+     for fact in facts:
+         if now.current is None:
+-            if fact.tool != GRAPH_TOOL:
+-                kept.append(fact)
++            kept.append(fact)
+             continue
+         if _names_lost_document(fact, now) or not now.names_hold(fact.named_by):
+             continue

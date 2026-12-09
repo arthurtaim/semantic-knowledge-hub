@@ -1,0 +1,2 @@
+audit {"sections": 1666, "bytes": 511735, "first_section_quote": {"cpu_s": 0.0, "kept": 1}, "last_section_quote": {"cpu_s": 0.338, "kept": 1}, "six_docs_last_section": {"cpu_s": 1.969, "kept": 6}}
+base {"sections": 1666, "bytes": 511735, "first_section_quote": {"cpu_s": 0.0, "kept": 1}, "last_section_quote": {"cpu_s": 0.333, "kept": 1}, "six_docs_last_section": {"cpu_s": 1.98, "kept": 6}}

@@ -1,0 +1,13 @@
+diff --git a/backend/app/adapters/ai/metering.py b/backend/app/adapters/ai/metering.py
+index be5b588..2c4b389 100644
+--- a/backend/app/adapters/ai/metering.py
++++ b/backend/app/adapters/ai/metering.py
+@@ -154,7 +154,7 @@ def _wrap_gen(meter: CallMeter, name: str, bound: Callable[..., Any]) -> Callabl
+             async with contextlib.aclosing(bound(*args, **kwargs)) as events:
+                 async for item in events:
+                     yield item
+-        except (asyncio.CancelledError, GeneratorExit):
++        except asyncio.CancelledError:
+             # GeneratorExit: the consumer stopped reading before the end (a deadline, a disconnect)
+             if opened is not None:
+                 meter.cancelled += 1

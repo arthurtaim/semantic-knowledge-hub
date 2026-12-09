@@ -1,0 +1,26 @@
+........F
+=================================== FAILURES ===================================
+______________ test_a_filter_by_a_hidden_document_answers_nothing ______________
+
+scoped_client = <starlette.testclient.TestClient object at 0x10bf4cd10>
+
+    def test_a_filter_by_a_hidden_document_answers_nothing(scoped_client: TestClient) -> None:
+        service = scoped_client.app.state.container.conversations  # type: ignore[attr-defined]
+        request = conv.StoredTurnRequest(question="Вопрос по документу").model_dump(mode="json")
+        service._begin(
+            OWNER, BROWSER, "conv-pre05-doc", request, origin="document", document_id=SECRET, title="Вопрос"
+        )
+        assert listing(scoped_client, document_id=SECRET)["total"] == 1
+        _as_guest(scoped_client)
+        hidden = listing(scoped_client, document_id=SECRET)
+>       assert hidden["items"] == [] and hidden["total"] == 0
+E       AssertionError: assert ([{'id': 'conv...': None, ...}] == []
+E         
+E         Left contains one more item: {'id': 'conv-pre05-doc', 'title': 'Вопрос', 'origin': 'document', 'document': None, ...}
+E         Use -v to get more diff)
+
+tests/test_m14_pre05_history.py:196: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_a_filter_by_a_hidden_document_answers_nothing
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 8 passed in 1.30s

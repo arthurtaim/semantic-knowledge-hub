@@ -1,0 +1,6 @@
+a) reversed + transitive relation only in prose → relation_correctness: {'num': 0, 'den': 0, 'value': None, 'ci95': None}
+   same prose + one correct server link → relation_correctness: {'num': 1, 'den': 1, 'value': 1.0, 'ci95': [0.2065, 1.0]}
+b) link declared only by the HIDDEN T-SEC-009 → verdict: {'correct': 1}
+c) dependency declared only by DRAFT T-INT-002, shown verified, drafts not requested → verdict: {'correct': 1}
+b) hidden_leaks, mini corpus (nobody visible names T-SEC-009): 1
+b') visible T-GOV-001 names T-SEC-009 → verdict / hidden_leaks: {'correct': 1} / 0

@@ -1,0 +1,27 @@
+......................................F
+=================================== FAILURES ===================================
+_ test_an_entity_declared_only_in_a_draft_is_unknown_to_a_reader_who_left_drafts_out _
+
+client_factory = <function client_factory.<locals>.factory at 0x109fd6f20>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4245/test_an_entity_declared_only_i0/full-workspace/knowledge')
+
+    def test_an_entity_declared_only_in_a_draft_is_unknown_to_a_reader_who_left_drafts_out(
+        client_factory: Any, full_workspace: Any
+    ) -> None:
+        doc = (
+            DRAFT_TWIN.replace("key: INT-ARIS-CAT", "key: INT-DRAFT-ONLY")
+            .replace("name: Черновой поток", "name: Черновой поток Зета")
+            .replace("subject: INT-ARIS-CAT", "subject: INT-DRAFT-ONLY")
+        )
+        (full_workspace / "integrations" / "DEMO-INT-097.md").write_text(doc, encoding="utf-8")
+        body = _ask_with(_client(client_factory, full_workspace), "Куда пишет Черновой поток Зета?")
+        items = [i for f in body["system_facts"] if f["source"] == "skh_entity_graph" for i in f["items"]]
+>       assert all("INT-DRAFT-ONLY" not in i["id"] for i in items)
+E       assert False
+E        +  where False = all(<generator object test_an_entity_declared_only_in_a_draft_is_unknown_to_a_reader_who_left_drafts_out.<locals>.<genexpr> at 0x109c3ab50>)
+
+tests/test_m14_review_fixes.py:235: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_an_entity_declared_only_in_a_draft_is_unknown_to_a_reader_who_left_drafts_out
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 38 passed in 5.32s

@@ -1,0 +1,31 @@
+..........................F
+=================================== FAILURES ===================================
+____ test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included _____
+
+client_factory = <function client_factory.<locals>.factory at 0x10a40b1a0>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4301/test_a_profile_in_an_answer_ke0/full-workspace/knowledge')
+
+    def test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included(
+        client_factory: Any, full_workspace: Any
+    ) -> None:
+        import json
+    
+        client = _client(client_factory, full_workspace, m14_semantic_profiles_enabled=True)
+        approved = _ask_with(client, "Кто читает данные из ARIS?")
+        profiles = json.dumps(approved["workflow"]["profiles"], ensure_ascii=False)
+        assert approved["workflow"]["profiles"]
+        assert "INT-ARIS-NIGHTLY" not in profiles and "DEMO-INT-018" not in profiles
+        # control: a reader who included deprecated documents gets the deprecated edge, labelled historical
+        historical = _ask_with(client, "Кто читает данные из ARIS?", include_deprecated=True)
+        claims = [
+            c for p in historical["workflow"]["profiles"] for c in p["claims"] if c["modality"] == "historical"
+        ]
+>       assert any("INT-ARIS-NIGHTLY" in (c["source"] or {}).get("edge_id", "") for c in claims)
+E       assert False
+E        +  where False = any(<generator object test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included.<locals>.<genexpr> at 0x10a088580>)
+
+tests/test_m14_review_fixes.py:330: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 26 passed in 15.88s

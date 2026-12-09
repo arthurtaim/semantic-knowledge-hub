@@ -1,0 +1,5 @@
+a) reversed + wrong predicates: paths_required_met: 1/1
+   relation verdicts of the very same links: {'undeclared': 2}
+b) forbidden link + undeclared `references`: paths_required_met: 1/1
+   relation verdicts: {'forbidden': 1, 'undeclared': 1}
+c) invalid derived flow T→A→S: paths_required_met: 1/1; flows_valid=0/1

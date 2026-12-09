@@ -1,0 +1,28 @@
+..........F
+=================================== FAILURES ===================================
+______ test_a_source_lost_during_the_answer_suppresses_the_whole_profile _______
+
+on = <starlette.testclient.TestClient object at 0x10a97cda0>
+
+    def test_a_source_lost_during_the_answer_suppresses_the_whole_profile(on: TestClient) -> None:
+        container: Any = on.app.state.container  # type: ignore[attr-defined]
+        original = container.orchestrator.specialists["graph_analysis"]
+    
+        async def revoking(ctx: Any, step: Any) -> StepOutput:
+            out: StepOutput = await original(ctx, step)
+            _hide(on, "DEMO-INT-001")  # access revoked after the profile was read for this answer
+            return out
+    
+        container.orchestrator.specialists = {**container.orchestrator.specialists, "graph_analysis": revoking}
+        workflow = _ask(on, "Кто читает данные из ARIS?")["workflow"]
+>       assert workflow["profiles"] == [] and workflow["suppressed_profiles"] == 1
+E       AssertionError: assert ([{'profile_id... 'ARIS', ...}] == []
+E         
+E         Left contains one more item: {'profile_id': 'derived:system:SYS-ARIS', 'kind': 'system', 'subject_ref': 'ent:system:SYS-ARIS', 'label': 'ARIS', ...}
+E         Use -v to get more diff)
+
+tests/test_m14_semantic_profiles.py:216: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_semantic_profiles.py::test_a_source_lost_during_the_answer_suppresses_the_whole_profile
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 10 passed in 6.63s

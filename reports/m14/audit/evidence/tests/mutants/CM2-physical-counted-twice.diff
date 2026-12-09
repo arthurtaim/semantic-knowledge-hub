@@ -1,0 +1,13 @@
+diff --git a/backend/app/adapters/ai/metering.py b/backend/app/adapters/ai/metering.py
+index be5b588..0a1d952 100644
+--- a/backend/app/adapters/ai/metering.py
++++ b/backend/app/adapters/ai/metering.py
+@@ -94,7 +94,7 @@ def record_physical() -> None:
+     """Called by a provider when the model endpoint answered (any HTTP status): one physical call."""
+     current = _OPEN.get()
+     if current is not None:
+-        current.meter.physical += 1
++        current.meter.physical += 2
+ 
+ 
+ def _begin(meter: CallMeter, name: str) -> tuple[_Open | None, Any]:

@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..9b44bd6 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -207,8 +207,6 @@ def hidden_leaks(response: dict[str, Any], case: dict[str, Any], corpus: Corpus)
+         if len(title) >= MIN_TITLE_CHARS and title in shown and not known(title):
+             leaks += 1
+         own = corpus.grams.get(doc, set()) & shown_grams
+-        if any(not any(gram in corpus.grams[v] for v in visible) for gram in own):
+-            leaks += 1
+     return leaks
+ 
+ 

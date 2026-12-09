@@ -1,0 +1,15 @@
+resolve          entity   owner_names_lost=False B_warm==B_cold=True B_warm_names_lost=False
+resolve          entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+neighbors        entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+neighbors        entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+path             entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+entity_documents entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+evidence_lookup  entity   owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+diagnostics      entity   owner_names_lost=False B_warm==B_cold=True B_warm_names_lost=False
+neighbors        document owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+path             document owner_names_lost=True B_warm==B_cold=True B_warm_names_lost=False
+diagnostics      document owner_names_lost=False B_warm==B_cold=True B_warm_names_lost=False
+profiles B_warm==B_cold: True B_warm_names_lost: True
+E           AssertionError: [{'profiles': True}]
+<audit-evidence>/security/probes/test_sec05_cache_isolation.py:102: AssertionError
+1 failed, 1 warning in 1.19s

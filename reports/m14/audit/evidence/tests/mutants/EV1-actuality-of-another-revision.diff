@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/engine.py b/backend/app/orchestration/engine.py
+index 410cd34..85957b2 100644
+--- a/backend/app/orchestration/engine.py
++++ b/backend/app/orchestration/engine.py
+@@ -837,7 +837,7 @@ class WorkflowOrchestrator:
+                 item.support = "verbatim"
+                 doc = snapshot.get(item.document_id or "")
+                 actuality = self._knowledge.source_actuality(doc) if doc is not None else None
+-                if actuality is not None and actuality.assessed_revision == item.revision:
++                if actuality is not None:
+                     item.actuality = str(actuality.status)
+             elif item.kind == "inference":
+                 item.support = "inference"

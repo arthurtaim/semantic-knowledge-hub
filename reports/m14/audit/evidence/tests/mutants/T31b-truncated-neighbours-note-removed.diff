@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/specialists/graph.py b/backend/app/orchestration/specialists/graph.py
+index cb3e237..0cdbbe9 100644
+--- a/backend/app/orchestration/specialists/graph.py
++++ b/backend/app/orchestration/specialists/graph.py
+@@ -325,7 +325,7 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
+             )
+         )
+     truncation = result.payload.get("truncation")
+-    if isinstance(truncation, dict) and truncation.get("truncated"):
++    if False:
+         out.partial = True
+         out.unknowns.append(
+             f"Связи «{labels.get(entity, entity)}» показаны не полностью: обход остановлен на пределе "

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/ai_workflows.py b/backend/app/services/ai_workflows.py
+index 4e38a88..e68a990 100644
+--- a/backend/app/services/ai_workflows.py
++++ b/backend/app/services/ai_workflows.py
+@@ -259,8 +259,6 @@ def proposal_dependencies(proposal: AiProposal) -> set[str]:
+     if proposal.base.document_id and not proposal.base.draft_id:
+         deps.add(proposal.base.document_id)
+     for item in proposal.items:
+-        if item.target_id:
+-            deps.add(item.target_id)
+         deps.update(e.document_id for e in item.evidence if e.document_id)
+         if item.kind == "metadata" and item.field == "related_ids" and isinstance(item.proposed, list):
+             # only the NEW suggestions: `proposed` repeats the draft's own current values (review P2-4)

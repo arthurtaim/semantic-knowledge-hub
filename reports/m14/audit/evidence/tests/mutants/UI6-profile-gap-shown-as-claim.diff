@@ -1,0 +1,12 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..afe3287 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -422,7 +422,6 @@ function ProfilesSection({ result }: { result: WorkflowResult }) {
+           </summary>
+           <ul className="workflow__list">
+             {profile.claims
+-              .filter((claim) => claim.aspect !== "gap")
+               .map((claim) => (
+                 <ProfileClaimItem key={claim.claim_id} claim={claim} />
+               ))}

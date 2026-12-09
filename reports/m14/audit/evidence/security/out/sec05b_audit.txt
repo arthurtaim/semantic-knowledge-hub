@@ -1,0 +1,3 @@
+READER_B sees DEMO-INT-001: False
+derived:domain:process-metadata .claims[4].text = Документ фиксирует, как каждое поле экспорта ARIS превращается в поле актива BusinessProcess в Data Catalog в рамках инкрементального потока DEMO-INT-001. Главн
+1 passed, 1 warning in 0.37s

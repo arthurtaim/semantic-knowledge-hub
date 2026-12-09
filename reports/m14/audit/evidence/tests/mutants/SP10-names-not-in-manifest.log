@@ -1,0 +1,24 @@
+........................F
+=================================== FAILURES ===================================
+_ test_a_cached_profile_never_shows_a_name_from_a_document_the_reader_cannot_see _
+
+client_factory = <function client_factory.<locals>.factory at 0x10b6399e0>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4307/test_a_cached_profile_never_sh0/full-workspace/knowledge')
+
+    def test_a_cached_profile_never_shows_a_name_from_a_document_the_reader_cannot_see(
+        client_factory: Any, full_workspace: Any
+    ) -> None:
+        (full_workspace / "integrations" / "DEMO-HID-001.md").write_text(HID_DOC, encoding="utf-8")
+        shared = _client(client_factory, full_workspace, m14_semantic_profiles_enabled=True)
+        seen = _profile(shared)  # a reader who sees DEMO-HID-001 builds the profile first
+        assert HIDDEN_NAME in str(seen)
+>       assert "DEMO-HID-001" in {
+            m["document_id"] for m in seen["manifest"]
+        }  # the name is read text: in the manifest
+E       AssertionError: assert 'DEMO-HID-001' in {'DEMO-INT-001', 'DEMO-INT-018', 'DEMO-SRC-002'}
+
+tests/test_m14_review_fixes.py:291: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_a_cached_profile_never_shows_a_name_from_a_document_the_reader_cannot_see
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 24 passed in 13.70s

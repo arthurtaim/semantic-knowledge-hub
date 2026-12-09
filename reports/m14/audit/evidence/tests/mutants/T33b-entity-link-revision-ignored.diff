@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/graph_check.py b/backend/app/orchestration/graph_check.py
+index f8971ae..5ea3232 100644
+--- a/backend/app/orchestration/graph_check.py
++++ b/backend/app/orchestration/graph_check.py
+@@ -113,7 +113,7 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
+                 # (a draft the reader left out) never takes its place (review P2-4)
+                 declared = now.relations.get(link.edge_id or "", ())
+                 still = [d for d in link.declared_in if d in declared and now.visible(d)]
+-                ok = any(now.unchanged(d) for d in still)
++                ok = bool(still)
+                 link.declared_in = still
+         else:
+             # an end that was a document must still be visible; an end that never was one (a template node of the M13

@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/evidence_map.py b/backend/app/orchestration/evidence_map.py
+index ea5c742..0a1ec29 100644
+--- a/backend/app/orchestration/evidence_map.py
++++ b/backend/app/orchestration/evidence_map.py
+@@ -161,7 +161,7 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
+         n += 1
+         edges = [link for link in result.links if link.edge_id in flow.edge_ids]
+         quotes = list(dict.fromkeys(link.evidence_id for link in edges if link.evidence_id))
+-        verified = flow.eligibility == "verified"
++        verified = True
+         result.claims.append(
+             ClaimInfo(
+                 subject=flow.source,

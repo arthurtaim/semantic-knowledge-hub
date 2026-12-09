@@ -1,0 +1,4 @@
+dev A: facts met only via a shown PART of the gold span: 0
+dev B: facts met only via a shown PART of the gold span: 0
+holdout A: facts met only via a shown PART of the gold span: 0
+holdout B: facts met only via a shown PART of the gold span: 0

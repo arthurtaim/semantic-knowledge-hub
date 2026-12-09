@@ -1,0 +1,6 @@
+[m14=False] OWNER answer leaks (precondition, H visible): ['PRB-SEC-001']
+  system_facts: [{"ref": "F1", "tool": "graph_inspect", "operation": "path", "label": "Путь связей PRB-INT-001 → PRB-INT-002", "value": 2, "unit": "relations", "effective_filters": {"document_id": "PRB-INT-001", "target_id": "PRB-INT-002"}, "definition": "references — ссылка (WikiLink [[ID]] или rel
+  stored evidence_json: {"documents": ["PRB-INT-001", "PRB-INT-002", "PRB-SEC-001"], "pages": [], "attachments": []}
+  GUEST detail: withheld=sources_unavailable leaks=[]
+  GUEST list: last_sources=0 leaks=[]
+1 passed, 1 deselected, 1 warning in 0.25s

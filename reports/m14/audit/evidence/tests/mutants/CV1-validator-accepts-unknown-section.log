@@ -1,0 +1,709 @@
+........F
+=================================== FAILURES ===================================
+______________________ test_m13_invented_quote_is_dropped ______________________
+  + Exception Group Traceback (most recent call last):
+  |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "<main-checkout>/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "<audit-evidence>/tests/mut/backend/tests/test_m13_research.py", line 218, in test_m13_invented_quote_is_dropped
+    |     body = _ask(m13_client, "research_compare", "Как часто обновляется SYN-DATASET?")
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/tests/test_m13_research.py", line 36, in _ask
+    |     response = client.post(
+    |                ^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 1144, in post
+    |     return self.request(
+    |            ^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 518, in request
+    |     return super().request(
+    |            ^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 825, in request
+    |     return self.send(request, auth=auth, follow_redirects=follow_redirects)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 928, in send
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 922, in send
+    |     response.read()
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 881, in read
+    |     self._content = b"".join(self.iter_bytes())
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 897, in iter_bytes
+    |     for raw_bytes in self.iter_raw():
+    |                      ^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 951, in iter_raw
+    |     for raw_stream_bytes in self.stream:
+    |                             ^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 153, in __iter__
+    |     for chunk in self._stream:
+    |                  ^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 384, in iter_body
+    |     exit_stack.close()
+    |   File "<python>/lib/python3.12/contextlib.py", line 618, in close
+    |     self.__exit__(None, None, None)
+    |   File "<python>/lib/python3.12/contextlib.py", line 610, in __exit__
+    |     raise exc_details[1]
+    |   File "<python>/lib/python3.12/contextlib.py", line 595, in __exit__
+    |     if cb(*exc_details):
+    |        ^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 399, in close_app
+    |     raise exception
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/anyio/from_thread.py", line 272, in _call_func
+    |     retval = await retval_or_awaitable
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 366, in run_app
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1224, in __call__
+    |     await super().__call__(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/applications.py", line 96, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/api/assistant.py", line 95, in ask
+    |     response = await container.skills.run(user, plan)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/services/skills.py", line 645, in run
+    |     return await self._orchestrator.run(user, plan)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 314, in run
+    |     async for event in events:
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 330, in run_stream
+    |     async for event in stream:
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 456, in _run
+    |     verified = verify(ordered, snapshot, current, allowed)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/validator.py", line 81, in verify
+    |     section=section.heading,
+    |             ^^^^^^^^^^^^^^^
+    | AttributeError: 'NoneType' object has no attribute 'heading'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<audit-evidence>/tests/mut/backend/tests/test_m13_research.py", line 218, in test_m13_invented_quote_is_dropped
+    body = _ask(m13_client, "research_compare", "Как часто обновляется SYN-DATASET?")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/tests/test_m13_research.py", line 36, in _ask
+    response = client.post(
+               ^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 1144, in post
+    return self.request(
+           ^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 518, in request
+    return super().request(
+           ^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 928, in send
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 922, in send
+    response.read()
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 881, in read
+    self._content = b"".join(self.iter_bytes())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 897, in iter_bytes
+    for raw_bytes in self.iter_raw():
+                     ^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py", line 951, in iter_raw
+    for raw_stream_bytes in self.stream:
+                            ^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py", line 153, in __iter__
+    for chunk in self._stream:
+                 ^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 384, in iter_body
+    exit_stack.close()
+  File "<python>/lib/python3.12/contextlib.py", line 618, in close
+    self.__exit__(None, None, None)
+  File "<python>/lib/python3.12/contextlib.py", line 610, in __exit__
+    raise exc_details[1]
+  File "<python>/lib/python3.12/contextlib.py", line 595, in __exit__
+    if cb(*exc_details):
+       ^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 399, in close_app
+    raise exception
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/anyio/from_thread.py", line 272, in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py", line 366, in run_app
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1224, in __call__
+    await super().__call__(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/applications.py", line 96, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/api/assistant.py", line 95, in ask
+    response = await container.skills.run(user, plan)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/services/skills.py", line 645, in run
+    return await self._orchestrator.run(user, plan)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 314, in run
+    async for event in events:
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 330, in run_stream
+    async for event in stream:
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 456, in _run
+    verified = verify(ordered, snapshot, current, allowed)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/validator.py", line 81, in verify
+    section=section.heading,
+            ^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'heading'
+
+The above exception was the direct cause of the following exception:
+
+m13_client = <starlette.testclient.TestClient object at 0x1096b66c0>
+
+    def test_m13_invented_quote_is_dropped(m13_client: TestClient) -> None:
+        """ATTACK-017: a quote that is not verbatim in the reader's document never becomes a fact or a citation."""
+        container: Any = m13_client.app.state.container  # type: ignore[attr-defined]
+    
+        async def inventing(ctx: Any, step: Any) -> StepOutput:
+            return StepOutput(
+                candidates=[
+                    Candidate(
+                        "s1:x:1", "SYN-INT-001", "SYN-DATASET обновляется ежеминутно согласно регламенту банка."
+                    ),
+                    # M13.1 R4: the verbatim carrier is on the asked topic (the evidence focus leaves out a verified
+                    # sentence that says nothing about the frequency asked)
+                    Candidate(
+                        "s1:x:2", "SYN-INT-001", "Для SYN-DATASET определена загрузка: ежедневно в 06:00 UTC."
+                    ),
+                ]
+            )
+    
+        container.orchestrator.specialists = {**container.orchestrator.specialists, "research": inventing}
+>       body = _ask(m13_client, "research_compare", "Как часто обновляется SYN-DATASET?")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_m13_research.py:218: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_m13_research.py:36: in _ask
+    response = client.post(
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py:1144: in post
+    return self.request(
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py:518: in request
+    return super().request(
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py:825: in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py:928: in send
+    raise exc
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py:922: in send
+    response.read()
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py:881: in read
+    self._content = b"".join(self.iter_bytes())
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py:897: in iter_bytes
+    for raw_bytes in self.iter_raw():
+                     ^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_models.py:951: in iter_raw
+    for raw_stream_bytes in self.stream:
+                            ^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/httpx/_client.py:153: in __iter__
+    for chunk in self._stream:
+                 ^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py:384: in iter_body
+    exit_stack.close()
+<python>/lib/python3.12/contextlib.py:618: in close
+    self.__exit__(None, None, None)
+<python>/lib/python3.12/contextlib.py:610: in __exit__
+    raise exc_details[1]
+<python>/lib/python3.12/contextlib.py:595: in __exit__
+    if cb(*exc_details):
+       ^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py:399: in close_app
+    raise exception
+<main-checkout>/.venv/lib/python3.12/site-packages/anyio/from_thread.py:272: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/testclient.py:366: in run_app
+    await self.app(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/applications.py:1224: in __call__
+    await super().__call__(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/applications.py:96: in __call__
+    await self.middleware_stack(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py:186: in __call__
+    raise exc
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py:164: in __call__
+    await self.app(scope, receive, _send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py:151: in __call__
+    await self.app(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py:80: in __call__
+    await self.app(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:203: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/middleware.py:42: in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:179: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:149: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:203: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/middleware.py:79: in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:179: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:149: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:203: in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/middleware.py:106: in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:179: in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:149: in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py:63: in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py:18: in __call__
+    await self.app(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py:683: in __call__
+    await self.middleware_stack(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:2929: in app
+    await route.handle(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1916: in handle
+    await self.original_router.handle(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:3015: in handle
+    await included_router._handle_selected(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1945: in _handle_selected
+    await original_route.handle(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1373: in handle
+    await effective_context.app(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:175: in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:53: in wrapped_app
+    raise exc
+<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:42: in wrapped_app
+    await app(scope, receive, sender)
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:161: in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:762: in app
+    raw_response = await run_endpoint_function(
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:381: in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/api/assistant.py:95: in ask
+    response = await container.skills.run(user, plan)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/services/skills.py:645: in run
+    return await self._orchestrator.run(user, plan)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/orchestration/engine.py:314: in run
+    async for event in events:
+app/orchestration/engine.py:330: in run_stream
+    async for event in stream:
+app/orchestration/engine.py:456: in _run
+    verified = verify(ordered, snapshot, current, allowed)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+candidates = [('s1', Candidate(key='s1:x:1', document_id='SYN-INT-001', quote='SYN-DATASET обновляется ежеминутно согласно регламен...1:x:2', document_id='SYN-INT-001', quote='Для SYN-DATASET определена загрузка: ежедневно в 06:00 UTC.', statement=''))]
+pinned = KnowledgeSnapshot(version='817e5ac2a79ab92961454c21:scoped', documents={'syn-arc-001': DocumentRecord(id='SYN-ARC-001'...at=None, web_url=None, is_demo=True, extra_metadata={}, warnings=())}, issues=[], duplicates={}, stale_ids=frozenset())
+current = KnowledgeSnapshot(version='817e5ac2a79ab92961454c21:scoped', documents={'syn-arc-001': DocumentRecord(id='SYN-ARC-001'...at=None, web_url=None, is_demo=True, extra_metadata={}, warnings=())}, issues=[], duplicates={}, stale_ids=frozenset())
+allowed = frozenset({<DocStatus.approved: 'approved'>}), first_id = 1
+
+    def verify(
+        candidates: list[tuple[str, Candidate]],
+        pinned: KnowledgeSnapshot,
+        current: KnowledgeSnapshot,
+        allowed: frozenset[DocStatus],
+        *,
+        first_id: int = 1,
+    ) -> Verified:
+        """`candidates`: (step id, candidate) in step order. Duplicates of the same quote map to one evidence item."""
+        out = Verified()
+        seen: dict[tuple[str, str], str] = {}
+        for step_id, c in candidates:
+            quote = " ".join(c.quote.split())
+            key = (c.document_id, quote)
+            if key in seen:
+                out.by_key[c.key] = seen[key]
+                continue
+            doc = pinned.get(c.document_id)
+            if doc is None or doc.status not in allowed or len(quote) < MIN_QUOTE_CHARS:
+                out.dropped += 1
+                continue
+            section = _section_of(doc.sections, quote)
+            now = current.get(c.document_id)
+            if now is None or now.revision != doc.revision or now.status not in allowed:
+                out.dropped += 1
+                out.stale += 1
+                continue
+            evidence_id = f"E{first_id + len(out.items)}"
+            out.items.append(
+                EvidenceItem(
+                    id=evidence_id,
+                    kind="verified_fact" if doc.status == DocStatus.approved else "unapproved_quote",
+                    step_id=step_id,
+                    statement=quote[:600],
+                    document_id=doc.id,
+                    title=doc.title,
+                    status=doc.status.value,
+                    importance=doc.importance,
+                    revision=doc.revision,
+>                   section=section.heading,
+                            ^^^^^^^^^^^^^^^
+                    section_anchor=section.anchor,
+                    quote=quote,
+                )
+            )
+E           AttributeError: 'NoneType' object has no attribute 'heading'
+
+app/orchestration/validator.py:81: AttributeError
+------------------------------ Captured log call -------------------------------
+ERROR    skh.errors:errors.py:151 unhandled error request_id=2531a89d8df849acb3559f043985770f path=/api/assistant/ask
+  + Exception Group Traceback (most recent call last):
+  |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "<main-checkout>/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    |     raw_response = await run_endpoint_function(
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    |     return await dependant.call(**values)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/api/assistant.py", line 95, in ask
+    |     response = await container.skills.run(user, plan)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/services/skills.py", line 645, in run
+    |     return await self._orchestrator.run(user, plan)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 314, in run
+    |     async for event in events:
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 330, in run_stream
+    |     async for event in stream:
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 456, in _run
+    |     verified = verify(ordered, snapshot, current, allowed)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<audit-evidence>/tests/mut/backend/app/orchestration/validator.py", line 81, in verify
+    |     section=section.heading,
+    |             ^^^^^^^^^^^^^^^
+    | AttributeError: 'NoneType' object has no attribute 'heading'
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/api/assistant.py", line 95, in ask
+    response = await container.skills.run(user, plan)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/services/skills.py", line 645, in run
+    return await self._orchestrator.run(user, plan)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 314, in run
+    async for event in events:
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 330, in run_stream
+    async for event in stream:
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/engine.py", line 456, in _run
+    verified = verify(ordered, snapshot, current, allowed)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<audit-evidence>/tests/mut/backend/app/orchestration/validator.py", line 81, in verify
+    section=section.heading,
+            ^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'heading'
+=========================== short test summary info ============================
+FAILED tests/test_m13_research.py::test_m13_invented_quote_is_dropped - Attri...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 8 passed in 1.41s

@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/engine.py b/backend/app/orchestration/engine.py
+index 410cd34..14a629b 100644
+--- a/backend/app/orchestration/engine.py
++++ b/backend/app/orchestration/engine.py
+@@ -481,7 +481,7 @@ class WorkflowOrchestrator:
+             entities=needs_entities(result, step_facts),
+             seconds=budget.hard_remaining(),
+         )
+-        recheck_links(result, graph_seen)
++
+         self._compare(result, verified, negation_conflicts=self.m14_evidence)
+         if skill.gaps_from_conflicts:
+             self._conflict_gaps(result)

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..5e8da2f 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -76,7 +76,7 @@ class Work:
+         return True
+ 
+     def visit(self) -> bool:
+-        if self.visited >= self.caps.visited:
++        if False:
+             self.stop("visited_limit")
+             return False
+         self.visited += 1

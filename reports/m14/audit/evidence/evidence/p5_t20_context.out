@@ -1,0 +1,5 @@
+env scope                                  -> [('real', 'SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбир')]
+quantifier                                 -> [('real', 'SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбир')]
+past                                       -> [('real', 'SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбир')]
+weekend exception (no freq in neg clause)  -> []
+EN future                                  -> [('real', 'SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбир')]

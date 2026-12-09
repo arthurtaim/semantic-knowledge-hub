@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..8ad4514 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -638,8 +638,6 @@ def derived_flows(
+         reads: list[Edge] = []
+         writes: list[Edge] = []
+         for step in adjacent(integration):
+-            if step.traversal != "out":
+-                continue
+             if not work.examine():
+                 break
+             (reads if step.edge.predicate == "reads_from" else writes).append(step.edge)

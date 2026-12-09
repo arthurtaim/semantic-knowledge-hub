@@ -1,0 +1,210 @@
+[
+ {
+  "k": 0,
+  "status": 200,
+  "state": "budget_exhausted",
+  "wall_s": 45.63,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "cancelled",
+    42204
+   ],
+   [
+    "validate",
+    "ok",
+    2864
+   ]
+  ]
+ },
+ {
+  "k": 1,
+  "status": 200,
+  "state": "budget_exhausted",
+  "wall_s": 45.62,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "cancelled",
+    42268
+   ],
+   [
+    "validate",
+    "ok",
+    2819
+   ]
+  ]
+ },
+ {
+  "k": 2,
+  "status": 200,
+  "state": "budget_exhausted",
+  "wall_s": 45.62,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "cancelled",
+    42268
+   ],
+   [
+    "validate",
+    "ok",
+    2829
+   ]
+  ]
+ },
+ {
+  "k": 3,
+  "status": 200,
+  "state": "budget_exhausted",
+  "wall_s": 45.65,
+  "steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "cancelled",
+    42252
+   ],
+   [
+    "validate",
+    "ok",
+    2828
+   ]
+  ]
+ },
+ {
+  "after_batch_builds": [
+   {
+    "event": "start",
+    "t": 0.03,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "start",
+    "t": 0.09,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "start",
+    "t": 0.1,
+    "thread": "asyncio_2"
+   },
+   {
+    "event": "start",
+    "t": 0.15,
+    "thread": "asyncio_3"
+   }
+  ],
+  "threads_alive": 11,
+  "cache_set": false
+ },
+ {
+  "followup": {
+   "k": 99,
+   "status": 200,
+   "state": "budget_exhausted",
+   "wall_s": 43.29,
+   "steps": [
+    [
+     "plan",
+     "default",
+     0
+    ],
+    [
+     "s1",
+     "cancelled",
+     11703
+    ],
+    [
+     "validate",
+     "ok",
+     728
+    ]
+   ]
+  },
+  "builds_total_started": 5
+ },
+ {
+  "final_builds": [
+   {
+    "event": "start",
+    "t": 0.03,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "start",
+    "t": 0.09,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "start",
+    "t": 0.1,
+    "thread": "asyncio_2"
+   },
+   {
+    "event": "start",
+    "t": 0.15,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "end",
+    "t": 75.45,
+    "dur": 75.39,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "end",
+    "t": 76.0,
+    "dur": 76.0,
+    "thread": "asyncio_0"
+   },
+   {
+    "event": "end",
+    "t": 76.3,
+    "dur": 76.2,
+    "thread": "asyncio_2"
+   },
+   {
+    "event": "end",
+    "t": 76.42,
+    "dur": 76.27,
+    "thread": "asyncio_3"
+   },
+   {
+    "event": "start",
+    "t": 76.57,
+    "thread": "asyncio_1"
+   },
+   {
+    "event": "end",
+    "t": 88.97,
+    "dur": 12.4,
+    "thread": "asyncio_1"
+   }
+  ],
+  "loadavg": [
+   3.57421875,
+   4.47705078125,
+   5.05712890625
+  ]
+ }
+]

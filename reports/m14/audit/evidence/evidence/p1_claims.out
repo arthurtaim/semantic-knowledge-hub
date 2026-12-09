@@ -1,0 +1,42 @@
+app from: <audit-tree>/backend/app/__init__.py
+'SYN-FEED читает данные из SYN-CRM.' -> []
+'SYN-FEED хранит данные 5 лет.' -> []
+'SYN-FEED retains data for 30 days.' -> []
+'Владелец SYN-FEED — команда SYN-TEAM-A.' -> []
+'SYN-FEED передаёт данные в SYN-DWH без повторной попытки.' -> []
+'SYN-FEED обновляется ежедневно.' -> [('SYN-FEED', 'frequency', 'daily', '', '', ())]
+'До 2024 года SYN-FEED обновлялся ежедневно.' -> [('SYN-FEED', 'frequency', 'daily', '', '', ())]
+'С 2027 года SYN-FEED будет обновляться ежечасно.' -> [('SYN-FEED', 'frequency', 'hourly', '', '', ())]
+'SYN-FEED обновлялся еженедельно до миграции в 2023 году.' -> [('SYN-FEED', 'frequency', 'weekly', '', '', ())]
+'Since 2025 SYN-FEED is updated hourly; before that it was updated daily.' -> [(None, 'frequency', 'hourly', '', '', ('SYN-FEED',))]
+'В проекте предлагалось обновлять SYN-FEED ежечасно, но предложение отклонено.' -> [('SYN-FEED', 'frequency', 'hourly', '', 'cond', ())]
+'Утверждение, что SYN-FEED обновляется ежечасно, отклонено архитектурным комитетом.' -> [('SYN-FEED', 'frequency', 'hourly', '', '', ())]
+'В тестовой среде SYN-FEED обновляется ежечасно.' -> [('SYN-FEED', 'frequency', 'hourly', '', '', ())]
+'SYN-FEED is not updated daily.' -> [('SYN-FEED', 'frequency', 'daily', 'neg', '', ())]
+'SYN-FEED больше не обновляется ежедневно.' -> [('SYN-FEED', 'frequency', 'daily', 'neg', '', ())]
+'Неверно, что SYN-FEED не обновляется ежедневно.' -> [('SYN-FEED', 'frequency', 'daily', 'neg', '', ())]
+'SYN-FEED отменил ежедневную загрузку.' -> [('SYN-FEED', 'frequency', 'daily', '', '', ())]
+'Витрина клиентов обновляется ежедневно.' -> []
+
+=== analyse: prose contradictions (non-frequency) ===
+retry vs no-retry: claims 0 conflicts []
+retention 5y vs 3y: claims 0 conflicts []
+EN P vs not-P (non-frequency): claims 0 conflicts []
+
+=== analyse: temporal context ignored -> false 'real' conflict ===
+  real | SYN-FEED — частота: «ежедневно» (SYN-A), «ежечасно» (SYN-B).
+
+=== analyse: planned future vs current -> 'real' conflict? ===
+  real | SYN-FEED — частота: «ежечасно» (SYN-A), «ежедневно» (SYN-B).
+
+=== analyse: rejected proposal vs current ===
+  real | SYN-FEED — частота: «ежечасно» (SYN-A), «ежедневно» (SYN-B).
+
+=== analyse: test-environment scope vs production ===
+  real | SYN-FEED — частота: «ежечасно» (SYN-A), «ежедневно» (SYN-B).
+
+=== T20 EN negation (frequency) ===
+  real | SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбирает сторону: решают люди.
+
+=== T20: 'больше не' (temporal cessation) vs old statement -> real conflict ===
+  real | SYN-FEED — частота: «ежедневно» утверждается (SYN-A) и отрицается (SYN-B). Сервер не выбирает сторону: решают люди.

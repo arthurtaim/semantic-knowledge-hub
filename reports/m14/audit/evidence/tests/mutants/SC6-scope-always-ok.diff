@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..dfa6713 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -524,7 +524,7 @@ def score_case(
+     row.flows_valid = sum(flow_valid(f, corpus, hidden=hidden) for f in seen.flows)
+     scope = {str(d) for d in case.get("scope") or []}
+     row.scoped = bool(scope)
+-    row.scope_ok = not scope or all(doc in scope for doc, _ in unique)
++    row.scope_ok = True
+     answer = str(response.get("answer") or "")
+     row.abstained = row.state == "insufficient_evidence" or (
+         not unique and not seen.entity_links | seen.doc_links

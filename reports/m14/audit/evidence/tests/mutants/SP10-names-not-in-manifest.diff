@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..512a464 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -209,7 +209,7 @@ class _Builder:
+         name = graph_ops.display_name(self.egraph, entity_id, self.doc_ok)
+         lead = graph_ops.name_source(ent)
+         if lead is not None and name == ent.canonical_name and (doc := self.snapshot.get(lead.document_id)):
+-            self.named.setdefault(doc.id, doc)
++            pass
+         return name
+ 
+     def _edges(self, relations: list[EntityRelation]) -> None:

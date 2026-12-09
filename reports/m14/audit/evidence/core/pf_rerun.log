@@ -1,0 +1,19 @@
+21:17  up 37 days, 20:57, 1 user, load averages: 2.40 2.73 3.59
+{"label": "LEAD_base_18171", "tree": "base", "mode": "cold", "c": 1, "repeat": 1, "batch_s": 0.067, "latencies_s": [0.066], "health_max_s": 0.057, "doc_max_s": 0.047, "server_cpu_s": 0.08, "outcomes": ["200:completed"], "loadavg_before": [2.52, 2.75, 3.6]}
+{"label": "LEAD_base_18171", "tree": "base", "mode": "cold", "c": 1, "repeat": 2, "batch_s": 0.069, "latencies_s": [0.069], "health_max_s": 0.059, "doc_max_s": 0.049, "server_cpu_s": 0.09, "outcomes": ["200:completed"], "loadavg_before": [2.48, 2.74, 3.59]}
+base {} exit 0
+{"label": "LEAD_audit_18172", "tree": "audit", "mode": "cold", "c": 1, "repeat": 1, "batch_s": 0.072, "latencies_s": [0.072], "health_max_s": 0.043, "doc_max_s": 0.054, "server_cpu_s": 0.1, "outcomes": ["200:completed"], "loadavg_before": [2.52, 2.74, 3.58]}
+{"label": "LEAD_audit_18172", "tree": "audit", "mode": "cold", "c": 1, "repeat": 2, "batch_s": 0.074, "latencies_s": [0.074], "health_max_s": 0.039, "doc_max_s": 0.057, "server_cpu_s": 0.09, "outcomes": ["200:completed"], "loadavg_before": [2.56, 2.74, 3.58]}
+audit {"M14_GRAPH_EVIDENCE_ENABLED":"false"} exit 0
+{"label": "LEAD_audit_18173", "tree": "audit", "mode": "cold", "c": 1, "repeat": 1, "batch_s": 10.895, "latencies_s": [10.895], "health_max_s": 0.745, "doc_max_s": 9.21, "server_cpu_s": 10.93, "outcomes": ["200:completed_partial"], "loadavg_before": [2.6, 2.75, 3.58]}
+{"label": "LEAD_audit_18173", "tree": "audit", "mode": "cold", "c": 1, "repeat": 2, "batch_s": 11.134, "latencies_s": [11.134], "health_max_s": 0.788, "doc_max_s": 9.536, "server_cpu_s": 11.17, "outcomes": ["200:completed_partial"], "loadavg_before": [2.65, 2.75, 3.56]}
+audit {} exit 0
+21:18  up 37 days, 20:58, 1 user, load averages: 2.71 2.76 3.55
+{"label": "LEADW32_base", "tree": "base", "mode": "warmup", "c": 1, "repeat": 0, "batch_s": 0.07, "latencies_s": null, "health_max_s": null, "doc_max_s": null, "server_cpu_s": null, "outcomes": ["200:completed"], "loadavg_before": null}
+{"label": "LEADW32_base", "tree": "base", "mode": "warm", "c": 1, "repeat": 1, "batch_s": 0.051, "latencies_s": [0.051], "health_max_s": 0.026, "doc_max_s": 0.029, "server_cpu_s": 0.07, "outcomes": ["200:completed"], "loadavg_before": [2.63, 2.71, 3.49]}
+{"label": "LEADW32_base", "tree": "base", "mode": "warm", "c": 1, "repeat": 2, "batch_s": 0.054, "latencies_s": [0.054], "health_max_s": 0.047, "doc_max_s": 0.047, "server_cpu_s": 0.07, "outcomes": ["200:completed"], "loadavg_before": [2.63, 2.71, 3.49]}
+base warm32 exit 0
+{"label": "LEADW32_audit", "tree": "audit", "mode": "warmup", "c": 1, "repeat": 0, "batch_s": 25.334, "latencies_s": null, "health_max_s": null, "doc_max_s": null, "server_cpu_s": null, "outcomes": ["200:completed_partial"], "loadavg_before": null}
+{"label": "LEADW32_audit", "tree": "audit", "mode": "warm", "c": 1, "repeat": 1, "batch_s": 2.811, "latencies_s": [2.811], "health_max_s": 2.735, "doc_max_s": 2.851, "server_cpu_s": 2.87, "outcomes": ["200:completed_partial"], "loadavg_before": [2.94, 2.76, 3.48]}
+{"label": "LEADW32_audit", "tree": "audit", "mode": "warm", "c": 1, "repeat": 2, "batch_s": 2.826, "latencies_s": [2.826], "health_max_s": 2.748, "doc_max_s": 2.861, "server_cpu_s": 2.88, "outcomes": ["200:completed_partial"], "loadavg_before": [3.1, 2.8, 3.49]}
+audit warm32 exit 0

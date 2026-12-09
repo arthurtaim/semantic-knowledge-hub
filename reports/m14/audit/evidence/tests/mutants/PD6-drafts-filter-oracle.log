@@ -1,0 +1,45 @@
+..........................F
+=================================== FAILURES ===================================
+_____ test_update_draft_with_a_hidden_base_is_withheld_for_its_own_author ______
+
+env = (<starlette.testclient.TestClient object at 0x10bec9640>, <tests.test_m14_pre05_more_surfaces.RevokingRepository object at 0x10bf4d670>)
+
+    def test_update_draft_with_a_hidden_base_is_withheld_for_its_own_author(
+        env: tuple[TestClient, RevokingRepository],
+    ) -> None:
+        client, repo = env
+        draft = _update_draft(client, HIDDEN, "Абзац автора PRE-05.")
+        assert m13_leaks(draft)  # the oracle's precondition: the draft carries the base document
+        repo.hidden.add(HIDDEN)
+        body = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        assert not m13_leaks(body)
+        assert body["withheld"] is True and body["warnings"] == [proposals_module.DRAFT_WITHHELD_MESSAGE]
+        assert (body["id"], body["status"], body["operation"], body["author"], body["created_at"]) == (
+            draft["id"],
+            "draft",
+            "update",
+            draft["author"],
+            draft["created_at"],
+        )
+        assert body["base_content"] == body["proposed_content"] == "" and body["diff"]["lines"] == []
+        assert body["document_title"] == "" and body["document_id"] == "" and body["reason"] == ""
+        assert not (body["can_edit"] or body["can_mark_ready"] or body["can_submit"])
+        listed = client.get("/api/drafts", headers=H).json()
+        assert not m13_leaks(listed)
+        assert next(i for i in listed["items"] if i["id"] == draft["id"])["withheld"] is True
+>       assert client.get("/api/drafts", params={"document_id": HIDDEN}, headers=H).json() == {
+            "items": [],
+            "total": 0,
+        }
+E       AssertionError: assert {'items': [{'...], 'total': 1} == {'items': [], 'total': 0}
+E         
+E         Differing items:
+E         {'total': 1} != {'total': 0}
+E         {'items': [{'id': '0110879d7ebd46709135329a0122395e', 'operation': 'update', 'document_id': '', 'document_title': '', ...}]} != {'items': []}
+E         Use -v to get more diff
+
+tests/test_m14_pre05_more_surfaces.py:253: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_more_surfaces.py::test_update_draft_with_a_hidden_base_is_withheld_for_its_own_author
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 26 passed in 4.78s

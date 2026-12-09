@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..0fc7c49 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -529,7 +529,7 @@ def paths_between(
+     found = False
+     depth = 0
+     while layer and not found and work.truncated is False:
+-        if depth >= length:
++        if False:
+             if any(s.end not in dist for n in layer for s in adjacent(n) if _passes(s, mode)):
+                 work.stop("depth_limit")
+             break

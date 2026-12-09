@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..2f7041a 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -329,7 +329,7 @@ def flow_valid(flow: tuple[str, str, str], corpus: Corpus, *, hidden: set[str])
+     source, via, target = flow
+     reads = corpus.entity_edges.get((via, "reads_from", source), set()) - hidden
+     writes = corpus.entity_edges.get((via, "writes_to", target), set()) - hidden
+-    return bool(reads and writes)
++    return bool(reads or writes)
+ 
+ 
+ def _path_met(nodes: list[str], seen: Seen) -> bool:

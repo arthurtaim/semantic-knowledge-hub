@@ -1,0 +1,13 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..73c001a 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -295,7 +295,7 @@ function GraphLinkItem({ link }: { link: WorkflowLink }) {
+           ))}
+         </span>
+       ) : null}
+-      {link.flow_from && link.flow_to ? ` · данные: ${graphName(link, link.flow_from)} → ${graphName(link, link.flow_to)}` : ""}
++      {link.flow_from && link.flow_to ? ` · данные: ${graphName(link, link.flow_to)} → ${graphName(link, link.flow_from)}` : ""}
+     </li>
+   );
+ }

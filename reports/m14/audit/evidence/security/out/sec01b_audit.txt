@@ -1,0 +1,9 @@
+fact items: [('rel:ent:integration:INT-CATIA-CAT>reads_from>ent:system:SYS-CATIA', 'reads_from · объявлено в DEMO-INT-004, DEMO-INT-094', '/documents/DEMO-INT-004')]
+fact named_by: ['DEMO-INT-004', 'DEMO-SRC-003']
+before revocation: withheld= None
+stored evidence: {"documents": ["DEMO-INT-004", "DEMO-SRC-003"], "pages": [], "attachments": []}
+after revocation: withheld= None names hidden id= True
+E       AssertionError: the stored answer re-serves the id of a document the reader lost
+E           -INT-004, DEMO-INT-094", "app_path": "/documents/DEMO-INT-004", "is_demo": null}], "truncated": false, "breakdown": null, "named_by": ["DEMO-INT-004", "DEMO-SRC-003"]}], "tool_steps": [], "general_knowledge": false, "conversation_context": [], "provenance": {"overall": "synthetic", "synthetic": 4, "not_synthetic": 0, "unknown": 0, "by_kind": {"team": 4}}, "workflow": null}, "error": null, "withheld": null, "notes": ["Ответ дан по поколению g1; база с тех пор обновлена (сейчас g2)."],
+<audit-evidence>/security/probes/test_sec01b_entity_fact_history.py:80: AssertionError
+1 failed, 1 warning in 0.47s

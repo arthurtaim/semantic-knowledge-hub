@@ -1,0 +1,3 @@
+declaring hidden, target visible : correct
+declaring visible, target hidden : correct
+both hidden                       : hidden_source

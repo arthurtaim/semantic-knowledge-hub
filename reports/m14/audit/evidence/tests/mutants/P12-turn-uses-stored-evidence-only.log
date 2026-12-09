@@ -1,0 +1,25 @@
+......F
+=================================== FAILURES ===================================
+_____ test_a_turn_stored_before_the_fix_is_checked_from_the_answer_itself ______
+
+scoped_client = <starlette.testclient.TestClient object at 0x109afbb90>
+
+    def test_a_turn_stored_before_the_fix_is_checked_from_the_answer_itself(scoped_client: TestClient) -> None:
+        """Old rows kept no workflow documents in their evidence: the read derives them from the stored answer."""
+        _store(scoped_client, _workflow_answer(_base(scoped_client), evidence=[EVIDENCE]))
+        path = scoped_client.app.state.container.settings.app_state_file  # type: ignore[attr-defined]
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "UPDATE assistant_turns SET evidence_json = ? WHERE conversation_id = ?",
+                (json.dumps({"documents": [], "pages": [], "attachments": []}), CONV_ID),
+            )
+        _as_guest(scoped_client)
+        [turn] = conversation(scoped_client, CONV_ID)["turns"]
+>       assert turn["withheld"] == "sources_unavailable" and not _leaks(turn)
+E       AssertionError: assert (None == 'sources_unavailable')
+
+tests/test_m14_pre05_history.py:172: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_a_turn_stored_before_the_fix_is_checked_from_the_answer_itself
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 6 passed in 1.09s

@@ -1,0 +1,58 @@
+resolve('Hawk') approved-only: draft_alias_in_payload=False
+   payload: {"fact_id": "F1", "scope": "visible_to_request_context", "source": "skh_entity_graph", "generation": "g1", "as_of": "2026-12-09T19:55:47+00:00", "status": "resolved", "candidates": [{"entity_id": "ent:system:SYS-HAWK", "kind": "system", "key": "SYS-HAWK", "name": "Hawk", "aliases": [], "scope": null, "status": "verified", "declared_in": ["PRB-INT-031"]}], "total": 1, "truncated": false, "note": "Путь — цепочка объявленных связей, не причинность; references (WikiLink, related_ids) — ссылка, не зависимость; поток S→I→T — вывод из двух связей, а не отдельная связь; «не найдено в пределах обхода» — не «связи нет»."}
+resolve('Проект Сокол закрытия филиала') approved-only: draft_alias_in_payload=False
+   payload: {"fact_id": "F1", "scope": "visible_to_request_context", "source": "skh_entity_graph", "generation": "g1", "as_of": "2026-12-09T19:55:47+00:00", "status": "unknown", "candidates": [], "total": 0, "truncated": false, "note": "Путь — цепочка объявленных связей, не причинность; references (WikiLink, related_ids) — ссылка, не зависимость; поток S→I→T — вывод из двух связей, а не отдельная связь; «не найдено в пределах обхода» — не «связи нет»."}
+.resolve('SYS-HAWK') approved+deprecated: draft_alias=True draft_name=False
+   payload: {"fact_id": "F1", "scope": "visible_to_request_context", "source": "skh_entity_graph", "generation": "g1", "as_of": "2026-12-09T19:55:47+00:00", "status": "resolved", "candidates": [{"entity_id": "ent:system:SYS-HAWK", "kind": "system", "key": "SYS-HAWK", "name": "SYS-HAWK", "aliases": ["Проект Сокол закрытия филиала"], "scope": null, "status": "deprecated", "declared_in": ["PRB-INT-032"]}], "total": 1, "truncated": false, "note": "Путь — цепочка объявленных связей, не причинность; references (WikiLink, related_ids) — ссылка, не зависимость; поток S→I→T — вывод из двух связей, а не отдельная связь; «не найдено в пределах обхода» — не «связи нет»."}
+resolve('Hawk') approved+deprecated: draft_alias=False draft_name=False
+   payload: {"fact_id": "F1", "scope": "visible_to_request_context", "source": "skh_entity_graph", "generation": "g1", "as_of": "2026-12-09T19:55:47+00:00", "status": "unknown", "candidates": [], "total": 0, "truncated": false, "note": "Путь — цепочка объявленных связей, не причинность; references (WikiLink, related_ids) — ссылка, не зависимость; поток S→I→T — вывод из двух связей, а не отдельная связь; «не найдено в пределах обхода» — не «связи нет»."}
+resolve('Проект Сокол закрытия филиала') approved+deprecated: draft_alias=True draft_name=False
+   payload: {"fact_id": "F1", "scope": "visible_to_request_context", "source": "skh_entity_graph", "generation": "g1", "as_of": "2026-12-09T19:55:47+00:00", "status": "resolved", "candidates": [{"entity_id": "ent:system:SYS-HAWK", "kind": "system", "key": "SYS-HAWK", "name": "SYS-HAWK", "aliases": ["Проект Сокол закрытия филиала"], "scope": null, "status": "deprecated", "declared_in": ["PRB-INT-032"]}], "total": 1, "truncated": false, "note": "Путь — цепочка объявленных связей, не причинность; references (WikiLink, related_ids) — ссылка, не зависимость; поток S→I→T — вывод из двух связей, а не отдельная связь; «не найдено в пределах обхода» — не «связи нет»."}
+F
+=================================== FAILURES ===================================
+______________________ test_sec09b_deprecated_plus_draft _______________________
+
+tmp_path = PosixPath('<audit-evidence>/security/tmp/test_sec09_draft_alias_resolve-skh-m14-audit/test_sec09b_deprecated_plus_dr0')
+
+    def test_sec09b_deprecated_plus_draft(tmp_path: Path) -> None:
+        """The entity is declared by a DEPRECATED document and by a DRAFT. A request admitting approved + deprecated (not
+        draft): M9's best status is the draft's («declared» > «deprecated»), so `ent.aliases` come from the draft only."""
+        root = tmp_path / "kb"
+        root.mkdir()
+        (root / "PRB-INT-032.md").write_text(_doc(
+            "PRB-INT-032", "deprecated", "Поток Ястреб (устарел)",
+            "  - key: SYS-HAWK\n    kind: system\n    name: Hawk",
+            "Поток Ястреб передавал данные системы Hawk в каталог без преобразований и дубликатов."), encoding="utf-8")
+        (root / "PRB-DRF-032.md").write_text(_doc(
+            "PRB-DRF-032", "draft", "Черновик Ястреб",
+            f"  - key: SYS-HAWK\n    kind: system\n    name: Hawk Next\n    aliases: [\"{DRAFT_ALIAS}\"]",
+            "Черновик описывает будущую судьбу системы Hawk и ещё не согласован с владельцами."), encoding="utf-8")
+        h = Harness(root, tmp_path / "s.sqlite3", {}, m14=True)
+        try:
+            ctx_statuses = frozenset({DocStatus.approved, DocStatus.deprecated})
+            out = {}
+            for label in ("SYS-HAWK", "Hawk", DRAFT_ALIAS):
+                ctx = ToolContext(user=READER, allowed_statuses=ctx_statuses)
+                args = {"operation": "resolve", "graph": "entity", "label": label, "include_unapproved": True}
+                name, parsed = validate_call("graph_inspect", args, h.executor.available(ctx))
+                result = asyncio.run(h.executor.execute(ctx, name, parsed, fact_ref="F1", cid_start=1))
+                text = bounded_json(result.payload, 12_000)
+                out[label] = text
+                print(f"resolve({label!r}) approved+deprecated: draft_alias={DRAFT_ALIAS in text} "
+                      f"draft_name={'Hawk Next' in text}")
+                print("   payload:", text[:700])
+>           assert not any(DRAFT_ALIAS in t for t in out.values()), "a draft-only alias reaches a request that left drafts out"
+E           AssertionError: a draft-only alias reaches a request that left drafts out
+E           assert not True
+E            +  where True = any(<generator object test_sec09b_deprecated_plus_draft.<locals>.<genexpr> at 0x10b0658a0>)
+
+<audit-evidence>/security/probes/test_sec09_draft_alias_resolve.py:98: AssertionError
+=============================== warnings summary ===============================
+../../semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec09_draft_alias_resolve.py::test_sec09b_deprecated_plus_draft
+1 failed, 1 passed, 1 warning in 0.21s

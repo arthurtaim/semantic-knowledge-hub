@@ -1,0 +1,3 @@
+dev B G2-D-070 hidden DEMO-GOV-010 mentions 2 leaks 0 | in question: True | named by visible docs: ['DEMO-GOV-012', 'DEMO-INT-015'] | shown in: ['', 'answer']
+dev B G2-D-079 hidden DEMO-SRC-010 mentions 9 leaks 0 | in question: True | named by visible docs: ['DEMO-GOV-008', 'DEMO-GUIDE-001', 'DEMO-SRC-001', 'DEMO-SRC-012'] | shown in: ['answer', 'citations', 'workflow']
+holdout B G2-H-035 hidden DEMO-SRC-004 mentions 4 leaks 0 | in question: False | named by visible docs: ['DEMO-INT-006', 'DEMO-SRC-001', 'DEMO-SRC-006'] | shown in: ['answer', 'citations', 'workflow']

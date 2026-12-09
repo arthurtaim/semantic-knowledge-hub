@@ -1,0 +1,13 @@
+diff --git a/backend/app/adapters/ai/metering.py b/backend/app/adapters/ai/metering.py
+index be5b588..f8e8ed3 100644
+--- a/backend/app/adapters/ai/metering.py
++++ b/backend/app/adapters/ai/metering.py
+@@ -86,8 +86,6 @@ def record_attempt() -> None:
+         return
+     current.meter.attempts += 1
+     current.attempts += 1
+-    if current.attempts > 1:
+-        current.meter.retries += 1
+ 
+ 
+ def record_physical() -> None:

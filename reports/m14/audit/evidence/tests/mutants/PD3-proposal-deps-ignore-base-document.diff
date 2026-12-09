@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/ai_workflows.py b/backend/app/services/ai_workflows.py
+index 4e38a88..b3aa916 100644
+--- a/backend/app/services/ai_workflows.py
++++ b/backend/app/services/ai_workflows.py
+@@ -256,8 +256,6 @@ def proposal_dependencies(proposal: AiProposal) -> set[str]:
+     """Every knowledge document the proposal names or relies on (its target, pinned sources, item targets, quoted
+     evidence, proposed related ids). The target of a draft proposal is the reader's own draft, not a document."""
+     deps: set[str] = set(proposal.base.evidence_revisions)
+-    if proposal.base.document_id and not proposal.base.draft_id:
+-        deps.add(proposal.base.document_id)
+     for item in proposal.items:
+         if item.target_id:
+             deps.add(item.target_id)

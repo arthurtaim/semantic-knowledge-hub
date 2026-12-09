@@ -1,0 +1,13 @@
+diff --git a/backend/app/adapters/ai/metering.py b/backend/app/adapters/ai/metering.py
+index be5b588..47da71b 100644
+--- a/backend/app/adapters/ai/metering.py
++++ b/backend/app/adapters/ai/metering.py
+@@ -104,7 +104,7 @@ def _begin(meter: CallMeter, name: str) -> tuple[_Open | None, Any]:
+     meter.logical += 1
+     meter.by_method[name] = meter.by_method.get(name, 0) + 1
+     if _PURPOSE.get() == "derived":
+-        meter.derived += 1
++        pass
+     opened = _Open(meter)
+     return opened, _OPEN.set(opened)
+ 

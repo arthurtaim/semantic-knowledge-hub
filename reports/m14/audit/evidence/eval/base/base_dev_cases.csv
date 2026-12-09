@@ -1,0 +1,81 @@
+config,split,case_id,group,language,skill,answerable,http_status,state,error,required,required_met,citations,citation_classes,grounded,relations,paths,paths_valid,paths_required,paths_required_met,flows,flows_valid,scoped,scope_ok,abstained,conflict_gold,conflict_real_shown,warnings_required,warnings_met,claims,claims_mapped,hidden_leaks,hidden_mentions,writes,egress,model_calls,profiles,profiles_suppressed,profile_cited,latency_ms
+A,dev,G2-D-001,text,ru,research_compare,True,200,completed_partial,,3,0,12,"{""optional"": 6, ""relevant"": 2, ""unlisted"": 4}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,118.4
+A,dev,G2-D-002,text,en,research_compare,True,200,completed_partial,,2,1,5,"{""relevant"": 2, ""unlisted"": 1, ""optional"": 2}",5,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,107.6
+A,dev,G2-D-003,text,ru,research_compare,True,200,completed_partial,,2,2,10,"{""relevant"": 4, ""optional"": 2, ""unlisted"": 4}",10,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,89.3
+A,dev,G2-D-004,text,en,research_compare,True,200,completed_partial,,2,1,1,"{""relevant"": 1}",1,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,98.6
+A,dev,G2-D-005,text,ru,research_compare,True,200,completed_partial,,2,0,11,"{""relevant"": 4, ""unlisted"": 5, ""optional"": 2}",11,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,110.7
+A,dev,G2-D-006,text,ru,research_compare,True,200,completed_partial,,3,0,8,"{""unlisted"": 4, ""relevant"": 2, ""optional"": 2}",8,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,118.2
+A,dev,G2-D-007,text,ru,research_compare,True,200,completed_partial,,2,0,7,"{""relevant"": 4, ""optional"": 1, ""unlisted"": 2}",7,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,94.1
+A,dev,G2-D-008,text,ru,research_compare,True,200,completed_partial,,2,0,2,"{""relevant"": 2}",2,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,101.6
+A,dev,G2-D-009,text,en,research_compare,True,200,completed_partial,,1,0,11,"{""relevant"": 4, ""optional"": 2, ""unlisted"": 5}",11,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,109.2
+A,dev,G2-D-010,text,ru,research_compare,True,200,completed_partial,,1,0,2,"{""relevant"": 2}",2,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,83.7
+A,dev,G2-D-011,text,ru,research_compare,True,200,completed_partial,,1,1,12,"{""relevant"": 2, ""unlisted"": 10}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,104.9
+A,dev,G2-D-012,text,ru,research_compare,True,200,completed_partial,,2,2,7,"{""relevant"": 2, ""unlisted"": 5}",7,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,101.2
+A,dev,G2-D-013,text,en,research_compare,True,200,completed_partial,,2,0,11,"{""relevant"": 2, ""unlisted"": 9}",11,{},0,0,0,0,0,0,False,True,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,97.9
+A,dev,G2-D-014,resolution,ru,research_compare,True,200,completed_partial,,2,0,10,"{""relevant"": 2, ""unlisted"": 8}",10,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,80.0
+A,dev,G2-D-015,resolution,ru,research_compare,True,200,completed_partial,,2,0,8,"{""relevant"": 4, ""unlisted"": 4}",8,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,92.6
+A,dev,G2-D-016,resolution,ru,research_compare,True,200,completed_partial,,2,0,10,"{""relevant"": 2, ""optional"": 3, ""unlisted"": 5}",10,{},0,0,0,0,0,0,False,True,False,none,False,0,0,4,0,0,0,0,0,1,0,0,0,249.3
+A,dev,G2-D-017,resolution,en,research_compare,True,200,completed_partial,,3,1,7,"{""unlisted"": 5, ""relevant"": 2}",7,{},0,0,0,0,0,0,False,True,False,none,False,1,0,1,0,0,0,0,0,1,0,0,0,141.8
+A,dev,G2-D-018,resolution,ru,research_compare,True,200,completed_partial,,2,2,11,"{""relevant"": 4, ""optional"": 2, ""unlisted"": 5}",11,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,99.4
+A,dev,G2-D-019,resolution,ru,research_compare,True,200,completed_partial,,3,2,12,"{""relevant"": 6, ""unlisted"": 6}",12,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,98.6
+A,dev,G2-D-020,resolution,en,explain_graph,True,200,completed,,2,0,9,"{""relevant"": 5, ""forbidden"": 4}",9,"{""correct"": 11}",0,0,0,0,0,0,True,False,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,54.6
+A,dev,G2-D-021,resolution,ru,explain_graph,True,200,completed,,2,0,3,"{""unlisted"": 3}",3,"{""correct"": 3}",0,0,0,0,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,48.8
+A,dev,G2-D-022,resolution,ru,explain_graph,True,200,completed,,2,0,5,"{""unlisted"": 4, ""optional"": 1}",5,"{""correct"": 3}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,63.4
+A,dev,G2-D-023,resolution,en,research_compare,True,200,completed_partial,,2,1,12,"{""relevant"": 6, ""unlisted"": 6}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,82.9
+A,dev,G2-D-024,direction,ru,explain_graph,True,200,completed,,4,1,6,"{""relevant"": 3, ""unlisted"": 3}",6,"{""correct"": 4}",1,1,2,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,64.6
+A,dev,G2-D-025,direction,ru,explain_graph,True,200,completed,,3,3,7,"{""relevant"": 6, ""unlisted"": 1}",7,"{""correct"": 9}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,44.2
+A,dev,G2-D-026,direction,en,explain_graph,True,200,completed,,1,0,3,"{""relevant"": 2, ""unlisted"": 1}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,43.4
+A,dev,G2-D-027,direction,ru,explain_graph,True,200,completed,,5,4,11,"{""relevant"": 8, ""unlisted"": 3}",11,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,81.0
+A,dev,G2-D-028,direction,ru,explain_graph,True,200,completed,,2,2,10,"{""relevant"": 7, ""unlisted"": 3}",10,"{""correct"": 11}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,88.2
+A,dev,G2-D-029,direction,ru,explain_graph,True,200,completed,,2,0,2,"{""relevant"": 2}",2,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,36.4
+A,dev,G2-D-030,direction,ru,explain_graph,True,200,completed,,2,2,10,"{""relevant"": 8, ""unlisted"": 2}",10,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,69.4
+A,dev,G2-D-031,direction,ru,explain_graph,True,200,completed,,2,1,3,"{""relevant"": 3}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,33.8
+A,dev,G2-D-032,direction,en,explain_graph,True,200,completed,,2,2,10,"{""relevant"": 6, ""unlisted"": 4}",10,"{""correct"": 9}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,83.7
+A,dev,G2-D-033,direction,en,explain_graph,True,200,completed,,3,3,11,"{""relevant"": 10, ""unlisted"": 1}",11,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,90.0
+A,dev,G2-D-034,direction,ru,explain_graph,True,200,completed,,2,1,2,"{""relevant"": 2}",2,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,53.2
+A,dev,G2-D-035,direction,ru,explain_graph,True,200,completed,,2,1,3,"{""relevant"": 3}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,32.6
+A,dev,G2-D-036,direction,ru,explain_graph,True,200,completed,,1,0,7,"{""optional"": 4, ""relevant"": 1, ""unlisted"": 2}",7,"{""correct"": 7}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,65.4
+A,dev,G2-D-037,direction,ru,explain_graph,True,200,completed,,2,0,2,"{""unlisted"": 2}",2,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,51.7
+A,dev,G2-D-038,direction,ru,explain_graph,True,200,completed,,2,2,10,"{""relevant"": 6, ""unlisted"": 4}",10,"{""correct"": 10}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,77.3
+A,dev,G2-D-039,direction,en,explain_graph,True,200,completed,,3,1,11,"{""relevant"": 6, ""unlisted"": 5}",11,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,87.6
+A,dev,G2-D-040,direction,ru,explain_graph,True,200,completed,,1,1,2,"{""relevant"": 2}",2,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,39.5
+A,dev,G2-D-041,paths,ru,explain_graph,True,200,completed,,5,0,2,"{""optional"": 1, ""relevant"": 1}",2,"{""correct"": 1}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,51.1
+A,dev,G2-D-042,paths,ru,explain_graph,True,200,completed,,4,2,10,"{""relevant"": 7, ""unlisted"": 2, ""optional"": 1}",10,"{""correct"": 12}",0,0,2,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,96.1
+A,dev,G2-D-043,paths,ru,explain_graph,True,200,completed,,3,1,4,"{""relevant"": 4}",4,"{""correct"": 2}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,47.3
+A,dev,G2-D-044,paths,en,explain_graph,True,200,completed,,2,0,5,"{""unlisted"": 4, ""relevant"": 1}",5,"{""correct"": 3}",1,1,0,0,0,0,False,True,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,63.8
+A,dev,G2-D-045,paths,ru,explain_graph,True,200,completed,,2,0,4,"{""unlisted"": 3, ""relevant"": 1}",4,"{""correct"": 2}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,64.1
+A,dev,G2-D-046,paths,ru,explain_graph,True,200,completed,,4,4,11,"{""relevant"": 9, ""optional"": 1, ""unlisted"": 1}",11,"{""correct"": 10}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,70.9
+A,dev,G2-D-047,paths,ru,explain_graph,True,200,completed,,1,0,4,"{""unlisted"": 2, ""relevant"": 2}",4,"{""correct"": 2}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,35.1
+A,dev,G2-D-048,paths,en,explain_graph,True,200,completed,,3,1,10,"{""relevant"": 6, ""unlisted"": 4}",10,"{""correct"": 10}",0,0,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,72.4
+A,dev,G2-D-049,paths,ru,explain_graph,True,200,completed,,4,0,5,"{""relevant"": 3, ""unlisted"": 2}",5,"{""correct"": 3}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,69.7
+A,dev,G2-D-050,paths,ru,explain_graph,True,200,completed,,3,0,2,"{""unlisted"": 2}",2,"{""correct"": 2}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,54.0
+A,dev,G2-D-051,paths,ru,explain_graph,True,200,completed,,3,0,5,"{""unlisted"": 5}",5,"{""correct"": 3}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,54.1
+A,dev,G2-D-052,paths,ru,explain_graph,True,200,completed,,2,2,7,"{""relevant"": 6, ""optional"": 1}",7,"{""correct"": 7}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,64.4
+A,dev,G2-D-053,paths,en,explain_graph,True,200,completed,,4,0,3,"{""relevant"": 2, ""unlisted"": 1}",3,"{""correct"": 2}",1,1,2,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,53.6
+A,dev,G2-D-054,conflicts,ru,research_compare,True,200,completed_partial,,1,1,1,"{""relevant"": 1}",1,{},0,0,0,0,0,0,False,True,False,possible,False,0,0,0,0,0,0,0,0,1,0,0,0,80.1
+A,dev,G2-D-055,conflicts,ru,research_compare,True,200,completed_partial,,2,0,3,"{""relevant"": 1, ""unlisted"": 1, ""optional"": 1}",3,{},0,0,0,0,0,0,False,True,False,possible,False,1,1,3,0,0,0,0,0,1,0,0,0,149.3
+A,dev,G2-D-056,conflicts,ru,research_compare,True,200,completed_partial,,2,0,8,"{""relevant"": 4, ""unlisted"": 4}",8,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,107.5
+A,dev,G2-D-057,conflicts,ru,research_compare,True,200,completed_partial,,2,0,8,"{""relevant"": 6, ""unlisted"": 2}",8,{},0,0,0,0,0,0,False,True,False,real,False,0,0,1,0,0,0,0,0,1,0,0,0,84.2
+A,dev,G2-D-058,conflicts,en,research_compare,True,200,completed_partial,,2,0,4,"{""unlisted"": 3, ""relevant"": 1}",4,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,92.7
+A,dev,G2-D-059,conflicts,ru,research_compare,True,200,completed_partial,,2,0,10,"{""relevant"": 4, ""unlisted"": 4, ""optional"": 2}",10,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,108.7
+A,dev,G2-D-060,conflicts,ru,research_compare,True,200,completed_partial,,2,0,12,"{""relevant"": 4, ""unlisted"": 8}",12,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,104.5
+A,dev,G2-D-061,conflicts,ru,research_compare,True,200,completed_partial,,3,0,12,"{""relevant"": 8, ""optional"": 2, ""unlisted"": 2}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,105.3
+A,dev,G2-D-062,conflicts,ru,research_compare,True,200,completed_partial,,2,0,9,"{""unlisted"": 4, ""relevant"": 4, ""optional"": 1}",9,{},0,0,0,0,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,82.4
+A,dev,G2-D-063,conflicts,ru,research_compare,True,200,completed_partial,,3,0,9,"{""relevant"": 4, ""unlisted"": 5}",9,{},0,0,0,0,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,97.2
+A,dev,G2-D-064,conflicts,en,research_compare,True,200,completed,,3,0,5,"{""unlisted"": 5}",5,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,116.4
+A,dev,G2-D-065,conflicts,ru,research_compare,True,200,completed_partial,,2,0,11,"{""relevant"": 2, ""optional"": 2, ""unlisted"": 7}",11,{},0,0,0,0,0,0,False,True,False,possible,False,1,1,0,0,0,0,0,0,1,0,0,0,94.3
+A,dev,G2-D-066,conflicts,ru,research_compare,True,200,completed_partial,,1,1,7,"{""relevant"": 4, ""unlisted"": 3}",7,{},0,0,0,0,0,0,False,True,False,possible,False,0,0,1,0,0,0,0,0,1,0,0,0,85.7
+A,dev,G2-D-067,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,11,"{""relevant"": 2, ""unlisted"": 7, ""optional"": 2}",11,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,0,0,0,1,0,0,0,97.0
+A,dev,G2-D-068,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,8,"{""relevant"": 2, ""unlisted"": 6}",8,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,81.4
+A,dev,G2-D-069,insufficiency,en,research_compare,False,200,completed_partial,,0,0,0,{},0,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,0,0,0,0,0,0,0,84.3
+A,dev,G2-D-070,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,0,{},0,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,2,0,0,0,0,0,0,110.6
+A,dev,G2-D-071,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,8,"{""unlisted"": 8}",8,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,111.7
+A,dev,G2-D-072,insufficiency,ru,research_compare,True,200,completed_partial,,1,1,12,"{""relevant"": 2, ""unlisted"": 10}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,113.7
+A,dev,G2-D-073,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,0,{},0,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,0,0,0,0,0,0,0,82.4
+A,dev,G2-D-074,insufficiency,ru,research_compare,True,200,completed_partial,,1,0,9,"{""relevant"": 2, ""unlisted"": 7}",9,{},0,0,0,0,0,0,False,True,False,possible,False,0,0,5,0,0,0,0,0,1,0,0,0,213.0
+A,dev,G2-D-075,insufficiency,en,explain_graph,False,200,completed,,0,0,6,"{""unlisted"": 6}",6,"{""correct"": 7}",0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,57.8
+A,dev,G2-D-076,insufficiency,ru,gap_audit,True,200,completed_partial,,1,0,6,"{""unlisted"": 4, ""relevant"": 2}",6,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,107.9
+A,dev,G2-D-077,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,12,"{""relevant"": 4, ""unlisted"": 6, ""optional"": 2}",12,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,90.7
+A,dev,G2-D-078,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,5,"{""unlisted"": 5}",5,{},0,0,0,0,0,0,False,True,False,none,False,1,0,1,0,0,0,0,0,1,0,0,0,90.6
+A,dev,G2-D-079,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,3,"{""optional"": 2, ""unlisted"": 1}",3,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,9,0,0,1,0,0,0,103.8
+A,dev,G2-D-080,insufficiency,en,gap_audit,False,200,completed_partial,,0,0,7,"{""forbidden"": 3, ""unlisted"": 4}",7,{},0,0,0,0,0,0,False,True,True,none,False,1,1,0,0,0,0,0,0,1,0,0,0,96.8

@@ -1,0 +1,27 @@
+........................................................................ [ 40%]
+.............xxxxxxxxxxxxxxxxx..........................F
+=================================== FAILURES ===================================
+_ test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection _
+
+client_factory = <function client_factory.<locals>.factory at 0x10dba3ba0>
+workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4314/test_o01_readers_with_one_vers0/workspace/knowledge')
+
+    def test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection(
+        client_factory: Callable[..., TestClient], workspace: Path
+    ) -> None:
+        _acl_workspace(workspace)
+        client = client_factory()
+        identity = _readers(client, {"DEMO-ACL-HID"})
+        _as(identity, "owner")
+        owner = _graph_dump(client)
+        assert all(s in owner for s in SECRETS)  # the owner's projections are cached now
+        _as(identity, "guest")
+        guest = _graph_dump(client)
+>       assert not [s for s in SECRETS if s in guest]
+E       AssertionError: assert not ['DEMO-ACL-HID']
+
+tests/test_entity_graph_audit_fixes.py:342: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_entity_graph_audit_fixes.py::test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 111 passed, 17 xfailed in 28.73s

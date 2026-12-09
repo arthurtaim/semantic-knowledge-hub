@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..bc1730a 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -635,7 +635,7 @@ def metrics(rows: list[CaseRow]) -> dict[str, Any]:
+         "derived_flow_validity": ratio(_sum(ok, "flows_valid"), _sum(ok, "flows")),
+         "scope_compliance": ratio(sum(r.scope_ok for r in scoped), len(scoped)),
+         "abstention": ratio(sum(r.abstained for r in unanswerable), len(unanswerable)),
+-        "false_abstention": ratio(sum(r.abstained for r in answerable), len(answerable)),
++        "false_abstention": ratio(sum(r.abstained for r in unanswerable), len(answerable)),
+         "real_conflict_detection": ratio(sum(r.conflict_real_shown for r in real), len(real)),
+         "false_real_conflict": ratio(sum(r.conflict_real_shown for r in no_conflict), len(no_conflict)),
+         "warning_recall": ratio(_sum(ok, "warnings_met"), _sum(ok, "warnings_required")),

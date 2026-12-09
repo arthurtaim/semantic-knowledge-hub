@@ -1,0 +1,24 @@
+longline explain_graph audit m14false | 8K:0.182 16K:0.305x1.68 32K:0.526x1.72 64K:0.735x1.40 128K:1.597x2.17 256K:2.833x1.77 512K:7.561x2.67
+    largest: state completed resp_bytes 1582216 max_quote_chars 316499 wall 7.582
+longline explain_graph audit m14true | 8K:0.195 16K:0.294x1.51 32K:0.521x1.77 64K:1.042x2.00 128K:1.422x1.36 256K:2.842x2.00 512K:7.526x2.65
+    largest: state completed resp_bytes 1582386 max_quote_chars 316499 wall 7.542
+longline explain_graph base m14true | 8K:0.177 16K:0.292x1.65 32K:0.522x1.79 64K:0.714x1.37 128K:1.448x2.03 256K:2.827x1.95 512K:5.632x1.99
+    largest: state completed resp_bytes 1579538 max_quote_chars 316499 wall 5.645
+longline research_compare audit m14false | 8K:0.227 16K:0.312x1.37 32K:0.497x1.59 64K:0.647x1.30 128K:1.214x1.88 256K:2.509x2.07 512K:4.625x1.84
+    largest: state completed_partial resp_bytes 3141750 max_quote_chars 316499 wall 4.672
+longline research_compare audit m14true | 8K:0.218 16K:0.301x1.38 32K:0.452x1.50 64K:0.824x1.82 128K:1.108x1.34 256K:2.175x1.96 512K:5.742x2.64
+    largest: state completed_partial resp_bytes 1572716 max_quote_chars 316499 wall 5.769
+longline research_compare base m14true | 8K:0.212 16K:0.313x1.48 32K:0.518x1.65 64K:0.693x1.34 128K:1.193x1.72 256K:2.386x2.00 512K:6.059x2.54
+    largest: state completed_partial resp_bytes 3141238 max_quote_chars 316499 wall 6.573
+md explain_graph audit m14false | 8K:0.150 16K:0.284x1.89 32K:0.244x0.86 64K:0.799x3.27 128K:1.142x1.43 256K:2.329x2.04 512K:4.453x1.91
+    largest: state completed resp_bytes 14924 max_quote_chars 64 wall 4.466
+md explain_graph audit m14true | 8K:0.151 16K:0.230x1.52 32K:0.488x2.12 64K:0.618x1.27 128K:1.201x1.94 256K:2.506x2.09 512K:4.545x1.81
+    largest: state completed resp_bytes 15094 max_quote_chars 64 wall 4.559
+md explain_graph base m14true | 8K:0.138 16K:0.346x2.51 32K:0.577x1.67 64K:0.667x1.16 128K:1.524x2.28 256K:2.333x1.53 512K:4.622x1.98
+    largest: state completed resp_bytes 12246 max_quote_chars 64 wall 4.657
+md research_compare audit m14false | 8K:0.155 16K:0.260x1.68 32K:0.129x0.50 64K:0.320x2.48 128K:0.533x1.67 256K:0.633x1.19 512K:1.186x1.87
+    largest: state completed_partial resp_bytes 11000 max_quote_chars 64 wall 1.2
+md research_compare audit m14true | 8K:0.150 16K:0.153x1.02 32K:0.232x1.52 64K:0.287x1.24 128K:0.539x1.88 256K:0.833x1.55 512K:1.138x1.37
+    largest: state completed_partial resp_bytes 7379 max_quote_chars 64 wall 1.139
+md research_compare base m14true | 8K:0.136 16K:0.171x1.26 32K:0.262x1.53 64K:0.222x0.85 128K:0.528x2.38 256K:0.651x1.23 512K:1.112x1.71
+    largest: state completed_partial resp_bytes 10085 max_quote_chars 64 wall 1.149

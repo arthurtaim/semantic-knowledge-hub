@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/entity_graph.py b/backend/app/services/entity_graph.py
+index 8303a52..4a6b161 100644
+--- a/backend/app/services/entity_graph.py
++++ b/backend/app/services/entity_graph.py
+@@ -839,7 +839,7 @@ class EntityGraphService:
+         """The projection of exactly this (reader's, possibly pinned) snapshot (ADR-M14-01 §2.3)."""
+         # keyed by the documents this reader sees, not only by the version: two readers share a projection only when
+         # they see the same documents, and an access change rebuilds it (audit O-01)
+-        key = (generation, snapshot.version, self._scopes.of(snapshot))
++        key = (generation, snapshot.version, "")
+         if self._cache is not None and self._cache[0] == key:
+             return self._cache[1]
+         try:

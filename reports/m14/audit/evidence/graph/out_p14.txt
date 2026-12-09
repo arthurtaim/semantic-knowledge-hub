@@ -1,0 +1,57 @@
+keys: 99 differing keys: 99
+== field 'confirmed': 202 differences; examples:
+    ('all|{"depth": 2, "document_id": "demo-adr-002", "limit": 50, "operation": "neighbours"}', '.payload.edges[27].confirmed', 'True', 'False')
+    ('all|{"depth": 2, "document_id": "demo-adr-002", "limit": 50, "operation": "neighbours"}', '.payload.edges[28].confirmed', 'True', 'False')
+    ('all|{"depth": 2, "document_id": "demo-adr-002", "limit": 50, "operation": "neighbours"}', '.payload.edges[29].confirmed', 'True', 'False')
+== field 'named_by': 111 differences; examples:
+    ('all|{"depth": 2, "document_id": "demo-adr-002", "limit": 50, "operation": "neighbours"}', '.fact.named_by', '<absent>', '[]')
+    ('all|{"depth": 2, "document_id": "demo-gov-001", "limit": 50, "operation": "neighbours"}', '.fact.named_by', '<absent>', '[]')
+    ('all|{"depth": 2, "document_id": "demo-gov-005", "limit": 50, "operation": "neighbours"}', '.fact.named_by', '<absent>', '[]')
+== field 'declared_in': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].declared_in', '<absent>', '[]')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].declared_in', '<absent>', '[]')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].declared_in', '<absent>', '[]')
+== field 'edge_id': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].edge_id', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].edge_id', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].edge_id', '<absent>', 'None')
+== field 'eligibility': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].eligibility', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].eligibility', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].eligibility', '<absent>', 'None')
+== field 'flow_from': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].flow_from', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].flow_from', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].flow_from', '<absent>', 'None')
+== field 'flow_to': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].flow_to', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].flow_to', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].flow_to', '<absent>', 'None')
+== field 'graph': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].graph', '<absent>', 'document')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].graph', '<absent>', 'document')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].graph', '<absent>', 'document')
+== field 'label': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].label', '<absent>', 'None')
+== field 'path': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].path', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].path', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].path', '<absent>', 'None')
+== field 'revisions': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].revisions', '<absent>', '[]')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].revisions', '<absent>', '[]')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].revisions', '<absent>', '[]')
+== field 'source_label': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].source_label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].source_label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].source_label', '<absent>', 'None')
+== field 'target_label': 17 differences; examples:
+    ('ask|Как данные из ARIS попадают в Catalog?', '.links[0].target_label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[0].target_label', '<absent>', 'None')
+    ('ask|Как связаны DEMO-PROC-004 и DEMO-GOV-001?', '.links[1].target_label', '<absent>', 'None')
+== field 'outcome': 1 differences; examples:
+    ('neighbors(m14 op)', '.outcome', 'validation_error', 'invalid')
+== field 'error': 1 differences; examples:
+    ('neighbors(m14 op)', '.payload.error', "ToolArgumentError('Неверные аргументы: operation: literal_error')", "{'code': 'operation_unavailable', 'message': 'Эта операция графа сейчас недоступ")

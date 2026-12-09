@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/proposals.py b/backend/app/services/proposals.py
+index 36214a7..c528c91 100644
+--- a/backend/app/services/proposals.py
++++ b/backend/app/services/proposals.py
+@@ -649,7 +649,7 @@ def base_hidden(row: Any, snapshot: KnowledgeSnapshot | None) -> bool:
+     the source cannot be read — fails closed."""
+     if (row["operation"] or "update") == "create":
+         return False
+-    return snapshot is None or snapshot.get(row["document_id"]) is None
++    return snapshot is not None and snapshot.get(row["document_id"]) is None
+ 
+ 
+ def withheld_draft_error() -> ApiError:

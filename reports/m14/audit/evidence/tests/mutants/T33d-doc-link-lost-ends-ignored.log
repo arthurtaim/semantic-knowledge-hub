@@ -1,0 +1,33 @@
+.....................F
+=================================== FAILURES ===================================
+_ test_the_recheck_keeps_a_link_to_a_template_node_and_drops_only_a_lost_document _
+
+    def test_the_recheck_keeps_a_link_to_a_template_node_and_drops_only_a_lost_document() -> None:
+        from app.domain.workflow import LinkInfo, WorkflowResult
+        from app.orchestration.graph_check import GraphNow, recheck_links
+    
+        def link(source: str, target: str) -> LinkInfo:
+            return LinkInfo(
+                source=source, target=target, relation="uses_template", declared=True, direction="path"
+            )
+    
+        pinned = _Snap("DEMO-SEM-001", "DEMO-SEM-002")
+        current = _Snap("DEMO-SEM-001")  # the reader lost DEMO-SEM-002 during the answer
+        result = WorkflowResult(
+            skill_id="explain_graph",
+            skill_version="1.0",
+            state="completed",
+            links=[link("DEMO-SEM-001", "concept"), link("DEMO-SEM-002", "concept")],
+        )
+        recheck_links(result, GraphNow(pinned=pinned, current=current))  # type: ignore[arg-type]
+>       assert [(x.source, x.target) for x in result.links] == [("DEMO-SEM-001", "concept")]
+E       AssertionError: assert [('DEMO-SEM-0...', 'concept')] == [('DEMO-SEM-001', 'concept')]
+E         
+E         Left contains one more item: ('DEMO-SEM-002', 'concept')
+E         Use -v to get more diff
+
+tests/test_m14_review_fixes.py:80: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_the_recheck_keeps_a_link_to_a_template_node_and_drops_only_a_lost_document
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 21 passed in 8.95s

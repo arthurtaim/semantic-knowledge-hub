@@ -1,0 +1,14 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..018e840 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -636,8 +636,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+         # cannot be filtered out of the text, so it withholds the answer (the classic answer keeps them only in the
+         # structured field, which the read filters)
+         for excluded in response.get("excluded_sources") or []:
+-            if isinstance(excluded, dict) and isinstance(excluded.get("document_id"), str):
+-                ids.add(excluded["document_id"])
++            pass
+     for fact in (
+         response.get("system_facts") or []
+     ):  # M14: the documents that gave the entity names a fact shows

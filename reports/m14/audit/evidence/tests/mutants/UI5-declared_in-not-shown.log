@@ -1,0 +1,208 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90m<audit-evidence>/tests/mut/frontend[39m
+
+ [31m❯[39m src/__tests__/m14GraphLinks.test.tsx [2m([22m[2m5 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 144[2mms[22m[39m
+[31m   [31m×[31m M14 graph links in the assistant result[2m > [22mshows a path as declared links with their declaration, eligibility and data direction — not causality[39m[32m 109[2mms[22m[39m
+[31m     → Unable to find an accessible element with the role "link" and name "DEMO-INT-001"
+
+Here are the accessible roles:
+
+  heading:
+
+  Name "Связи":
+  [36m<h4[31m
+    [33mclass[31m=[32m"workflow__title"[31m
+  [36m/>[31m
+
+  --------------------------------------------------list:
+
+  Name "":
+  [36m<ul[31m
+    [33mclass[31m=[32m"workflow__list"[31m
+  [36m/>[31m
+
+  --------------------------------------------------
+  listitem:
+
+  Name "":
+  [36m<li[31m
+    [33mclass[31m=[32m"workflow__path-heading"[31m
+  [36m/>[31m
+
+  Name "":
+  [36m<li />[31m
+
+  Name "":
+  [36m<li />[31m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<section[31m
+  [33maria-label[31m=[32m"Связи"[31m
+  [33mclass[31m=[32m"workflow__section"[31m
+  [33mrole[31m=[32m"region"[31m
+[36m>[31m
+  [36m<h4[31m
+    [33mclass[31m=[32m"workflow__title"[31m
+  [36m>[31m
+    [0mСвязи[0m
+  [36m</h4>[31m
+  [36m<ul[31m
+    [33mclass[31m=[32m"workflow__list"[31m
+  [36m>[31m
+    [36m<li[31m
+      [33mclass[31m=[32m"workflow__path-heading"[31m
+    [36m>[31m
+      [0mПуть [0m
+      [0m1[0m
+      [0m — цепочка объявленных связей, не причинность[0m
+    [36m</li>[31m
+    [36m<li>[31m
+      [0m«ARIS → Catalog»[0m
+      [0m — [0m
+      [0mчитает из[0m
+      [0m → [0m
+      [0m«ARIS»[0m
+      [36m<span[31m
+        [33mclass[31m=[32m"workflow__eligibility workflow__eligibility--verified"[31m
+      [36m>[31m
+        [0m [0m
+        [0m· [0m
+        [0mподтверждена: объявлена в утверждённом документе[0m
+      [36m</span>[31m
+      [0m · данные: «ARIS» → «ARIS → Catalog»[0m
+    [36m</li>[31m
+    [36m<li>[31m
+      [0m«ARIS → Catalog»[0m
+      [0m — [0m
+      [0mзаписывает в[0m
+      [0m → [0m
+      [0m«Data Catalog»[0m
+      [36m<span[31m
+        [33mclass[31m=[32m"workflow__eligibility workflow__eligibility--declared_unapproved"[31m
+      [36m>[31m
+        [0m [0m
+        [0m· [0m
+        [0mобъявлена в неутверждённом документе — не подтверждённое знание[0m
+      [36m</span>[31m
+      [0m · данные: «ARIS → Catalog» → «Data Catalog»[0m
+    [36m</li>[31m
+  [36m</ul>[31m
+[36m</section>[31m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mshows derived flows as a server conclusion and says how many links were dropped[32m 10[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mcounts the links an exclusive document frame left out, even when none is left[32m 9[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mkeeps an M13 link (no edge id) exactly as before[32m 13[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mnames the entity graph as a system source[32m 1[2mms[22m[39m
+ [32m✓[39m src/__tests__/m14Profiles.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 145[2mms[22m[39m
+ [32m✓[39m src/__tests__/pre05Withheld.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 154[2mms[22m[39m
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m10 passed[39m[22m[90m (11)[39m
+[2m   Start at [22m 21:06:32
+[2m   Duration [22m 1.92s[2m (transform 644ms, setup 2.54s, collect 304ms, tests 442ms, environment 1.09s, prepare 272ms)[22m
+
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/__tests__/m14GraphLinks.test.tsx[2m > [22mM14 graph links in the assistant result[2m > [22mshows a path as declared links with their declaration, eligibility and data direction — not causality
+[31m[1mTestingLibraryElementError[22m: Unable to find an accessible element with the role "link" and name "DEMO-INT-001"
+
+Here are the accessible roles:
+
+  heading:
+
+  Name "Связи":
+  [36m<h4[31m
+    [33mclass[31m=[32m"workflow__title"[31m
+  [36m/>[31m
+
+  --------------------------------------------------list:
+
+  Name "":
+  [36m<ul[31m
+    [33mclass[31m=[32m"workflow__list"[31m
+  [36m/>[31m
+
+  --------------------------------------------------
+  listitem:
+
+  Name "":
+  [36m<li[31m
+    [33mclass[31m=[32m"workflow__path-heading"[31m
+  [36m/>[31m
+
+  Name "":
+  [36m<li />[31m
+
+  Name "":
+  [36m<li />[31m
+
+  --------------------------------------------------
+
+Ignored nodes: comments, script, style
+[36m<section[31m
+  [33maria-label[31m=[32m"Связи"[31m
+  [33mclass[31m=[32m"workflow__section"[31m
+  [33mrole[31m=[32m"region"[31m
+[36m>[31m
+  [36m<h4[31m
+    [33mclass[31m=[32m"workflow__title"[31m
+  [36m>[31m
+    [0mСвязи[0m
+  [36m</h4>[31m
+  [36m<ul[31m
+    [33mclass[31m=[32m"workflow__list"[31m
+  [36m>[31m
+    [36m<li[31m
+      [33mclass[31m=[32m"workflow__path-heading"[31m
+    [36m>[31m
+      [0mПуть [0m
+      [0m1[0m
+      [0m — цепочка объявленных связей, не причинность[0m
+    [36m</li>[31m
+    [36m<li>[31m
+      [0m«ARIS → Catalog»[0m
+      [0m — [0m
+      [0mчитает из[0m
+      [0m → [0m
+      [0m«ARIS»[0m
+      [36m<span[31m
+        [33mclass[31m=[32m"workflow__eligibility workflow__eligibility--verified"[31m
+      [36m>[31m
+        [0m [0m
+        [0m· [0m
+        [0mподтверждена: объявлена в утверждённом документе[0m
+      [36m</span>[31m
+      [0m · данные: «ARIS» → «ARIS → Catalog»[0m
+    [36m</li>[31m
+    [36m<li>[31m
+      [0m«ARIS → Catalog»[0m
+      [0m — [0m
+      [0mзаписывает в[0m
+      [0m → [0m
+      [0m«Data Catalog»[0m
+      [36m<span[31m
+        [33mclass[31m=[32m"workflow__eligibility workflow__eligibility--declared_unapproved"[31m
+      [36m>[31m
+        [0m [0m
+        [0m· [0m
+        [0mобъявлена в неутверждённом документе — не подтверждённое знание[0m
+      [36m</span>[31m
+      [0m · данные: «ARIS → Catalog» → «Data Catalog»[0m
+    [36m</li>[31m
+  [36m</ul>[31m
+[36m</section>[31m[39m
+[90m [2m❯[22m Object.getElementError node_modules/@testing-library/dom/dist/config.js:[2m37:19[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m76:38[22m[39m
+[90m [2m❯[22m node_modules/@testing-library/dom/dist/query-helpers.js:[2m109:15[22m[39m
+[36m [2m❯[22m src/__tests__/m14GraphLinks.test.tsx:[2m72:36[22m[39m
+    [90m 70| [39m    expect(links).toHaveTextContent("объявлена в неутверждённом докуме…
+    [90m 71| [39m    expect(links).toHaveTextContent("данные: «ARIS» → «ARIS → Catalog»…
+    [90m 72| [39m    const declared = within(links).getAllByRole("link", { name: "DEMO-…
+    [90m   | [39m                                   [31m^[39m
+    [90m 73| [39m    expect(declared[0]).toHaveAttribute("href", "/documents/DEMO-INT-0…
+    [90m 74| [39m  })[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+

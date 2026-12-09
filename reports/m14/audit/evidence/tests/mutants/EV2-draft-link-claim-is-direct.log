@@ -1,0 +1,37 @@
+..........F
+=================================== FAILURES ===================================
+___________ test_a_historical_link_is_never_a_confirmed_actual_claim ___________
+
+    def test_a_historical_link_is_never_a_confirmed_actual_claim() -> None:
+        """Review P2-8: an edge only a deprecated document declares is history — like a deprecated quote and a historical
+        flow it is a hypothesis with partial support, never `direct` / `actual` / `supported` (О-4)."""
+        old = LinkInfo(
+            source="ent:integration:N",
+            target="ent:system:S",
+            relation="reads_from",
+            declared=True,
+            graph="entity",
+            edge_id="e-h",
+            eligibility="historical",
+            declared_in=["SYN-INT-009"],
+        )
+        result = _result([], links=[old])
+        map_claims(result, None)
+        (claim,) = result.claims
+>       assert (claim.kind, claim.mapping, claim.modality, claim.support, claim.scope_relation) == (
+            "hypothesis",
+            "hypothesis",
+            "unknown",
+            "partial",
+            "historical_context",
+        )
+E       AssertionError: assert ('direct', 'd...ical_context') == ('hypothesis'...ical_context')
+E         
+E         At index 0 diff: 'direct' != 'hypothesis'
+E         Use -v to get more diff
+
+tests/test_m14_evidence.py:257: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_evidence.py::test_a_historical_link_is_never_a_confirmed_actual_claim
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 10 passed in 0.12s

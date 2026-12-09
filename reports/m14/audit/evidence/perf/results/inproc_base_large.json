@@ -1,0 +1,77 @@
+[
+ {
+  "phase": "warm",
+  "status": 200,
+  "wall_s": 0.698,
+  "cpu_s": 0.685,
+  "state": "completed_partial"
+ },
+ {
+  "phase": "profiled0",
+  "status": 200,
+  "wall_s": 0.914,
+  "process_cpu_s": 0.911,
+  "loop_thread_cpu_s": 0.911,
+  "state": "completed_partial",
+  "trace_steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    876
+   ],
+   [
+    "validate",
+    "ok",
+    6
+   ],
+   [
+    "compose",
+    "ok",
+    0
+   ]
+  ]
+ },
+ {
+  "phase": "profiled1",
+  "status": 200,
+  "wall_s": 0.95,
+  "process_cpu_s": 0.946,
+  "loop_thread_cpu_s": 0.923,
+  "state": "completed_partial",
+  "trace_steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    886
+   ],
+   [
+    "validate",
+    "ok",
+    29
+   ],
+   [
+    "compose",
+    "ok",
+    0
+   ]
+  ]
+ },
+ {
+  "app_file": "<base-tree>/backend/app/__init__.py",
+  "loadavg": [
+   4.08544921875,
+   3.47265625,
+   3.79443359375
+  ]
+ }
+]

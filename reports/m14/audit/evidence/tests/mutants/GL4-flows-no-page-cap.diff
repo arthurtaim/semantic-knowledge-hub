@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..bef0f48 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -649,7 +649,7 @@ def derived_flows(
+                     flows.append(DerivedFlow(r.target, integration, w.target, r, w))
+         if work.truncated:
+             break
+-    if len(flows) > caps.paths * 10:
++    if False:
+         work.stop("page_limit")
+         flows = flows[: caps.paths * 10]
+     return flows, work

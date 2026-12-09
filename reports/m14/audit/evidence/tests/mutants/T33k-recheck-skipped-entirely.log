@@ -1,0 +1,34 @@
+...F
+=================================== FAILURES ===================================
+_ test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts _
+
+m14_client = <starlette.testclient.TestClient object at 0x109c7a540>
+
+    def test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts(
+        m14_client: TestClient,
+    ) -> None:
+        container = _container(m14_client)
+        original = container.orchestrator.specialists["graph_analysis"]
+    
+        async def revoke_after(ctx: Any, step: Any) -> StepOutput:
+            output = await original(ctx, step)
+            container.knowledge._repository.hidden.add(
+                "DEMO-INT-001"
+            )  # the reader loses the ARIS flow's declaration
+            return output
+    
+        container.orchestrator.specialists = {
+            **container.orchestrator.specialists,
+            "graph_analysis": revoke_after,
+        }
+        body = _ask(m14_client, "Кто отправляет данные в Data Catalog?")
+        workflow = body["workflow"]
+>       assert all("DEMO-INT-001" not in link["declared_in"] for link in workflow["links"])
+E       assert False
+E        +  where False = all(<generator object test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts.<locals>.<genexpr> at 0x109a9dff0>)
+
+tests/test_m14_graph_specialist.py:154: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_specialist.py::test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 3 passed in 2.79s

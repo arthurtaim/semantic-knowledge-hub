@@ -1,0 +1,75 @@
+[neighbors] world D: names draft id=True title=True
+   edge PRB-INT-011 -> PRB-DRF-001 depends_on eligibility= verified confirmed= True
+   nodes [{'id': 'PRB-DRF-001', 'title': 'Черновик плана закрытия хранилища Омега', 'status': 'draft'}]
+[neighbors] world N: names draft id=False title=False
+[path] world D: names draft id=True title=True
+   edge PRB-INT-011 -> PRB-DRF-001 depends_on eligibility= verified confirmed= True
+   edge PRB-INT-012 -> PRB-DRF-001 depends_on eligibility= verified confirmed= True
+   path confirmed= True length= 2
+[path] world N: names draft id=False title=False
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"operation": "neighbors", "graph": "document", "document_id": A},
+            {"operation": "path", "graph": "document", "document_id": A, "target_id": B},
+        ],
+        ids=["neighbors", "path"],
+    )
+    def test_sec04_draft_end_in_approved_only_request(tmp_path: Path, args: dict[str, Any]) -> None:
+        out = {}
+        for world, with_draft in (("D", True), ("N", False)):
+            root = tmp_path / world / "kb"
+            _corpus(root, with_draft)
+            h = Harness(root, tmp_path / world / "s.sqlite3", {}, m14=True)
+            try:
+                out[world] = _call(h, args)
+            finally:
+                h.close()
+        for world in ("D", "N"):
+            text = json.dumps(out[world], ensure_ascii=False)
+            print(f"\n[{args['operation']}] world {world}: names draft id={D in text} title={D_TITLE in text}")
+            payload = out[world].get("payload") or {}
+            for e in payload.get("edges") or [e for p in payload.get("paths") or [] for e in p["edges"]]:
+                print("   edge", e["from"], "->", e["to"], e["predicate"], "eligibility=", e["eligibility"], "confirmed=", e["confirmed"])
+            for p in payload.get("paths") or []:
+                print("   path confirmed=", p["confirmed"], "length=", p["length"])
+            if payload.get("nodes"):
+                print("   nodes", payload["nodes"])
+            if out[world].get("error"):
+                print("   error", out[world]["error"])
+E       AssertionError: a draft the reader left out is shown
+<audit-evidence>/security/probes/test_sec04_docgraph_status_ends.py:86: AssertionError
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"operation": "neighbors", "graph": "document", "document_id": A},
+            {"operation": "path", "graph": "document", "document_id": A, "target_id": B},
+        ],
+        ids=["neighbors", "path"],
+    )
+    def test_sec04_draft_end_in_approved_only_request(tmp_path: Path, args: dict[str, Any]) -> None:
+        out = {}
+        for world, with_draft in (("D", True), ("N", False)):
+            root = tmp_path / world / "kb"
+            _corpus(root, with_draft)
+            h = Harness(root, tmp_path / world / "s.sqlite3", {}, m14=True)
+            try:
+                out[world] = _call(h, args)
+            finally:
+                h.close()
+        for world in ("D", "N"):
+            text = json.dumps(out[world], ensure_ascii=False)
+            print(f"\n[{args['operation']}] world {world}: names draft id={D in text} title={D_TITLE in text}")
+            payload = out[world].get("payload") or {}
+            for e in payload.get("edges") or [e for p in payload.get("paths") or [] for e in p["edges"]]:
+                print("   edge", e["from"], "->", e["to"], e["predicate"], "eligibility=", e["eligibility"], "confirmed=", e["confirmed"])
+            for p in payload.get("paths") or []:
+                print("   path confirmed=", p["confirmed"], "length=", p["length"])
+            if payload.get("nodes"):
+                print("   nodes", payload["nodes"])
+            if out[world].get("error"):
+                print("   error", out[world]["error"])
+E       AssertionError: a draft the reader left out is shown
+<audit-evidence>/security/probes/test_sec04_docgraph_status_ends.py:86: AssertionError
+    from starlette.testclient import TestClient as TestClient  # noqa
+2 failed, 1 warning in 0.17s

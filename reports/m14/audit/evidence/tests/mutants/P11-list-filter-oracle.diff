@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..8b148b7 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -967,7 +967,7 @@ class ConversationService:
+             user.user_id, browser, origin=origin, document_id=document_id, limit=limit
+         )
+         snapshot = await self._knowledge.snapshot(user) if rows or document_id else None
+-        if snapshot is None or (document_id and snapshot.get(document_id) is None):
++        if snapshot is None:
+             # PRE-05: a filter by a document the reader cannot see answers nothing (no existence oracle)
+             return ConversationList(items=[], total=0, enabled=True, retention_days=self.retention_days)
+         pages = _PageChecks(self._external, user, self._policy.allows(user, Action.read_corporate))

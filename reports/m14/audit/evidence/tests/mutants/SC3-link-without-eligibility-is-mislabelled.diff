@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..6b4fb39 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -315,7 +315,7 @@ def relation_verdict(
+         if expected is None:
+             return "hidden_source"
+         shown = link.get("eligibility")
+-        if shown is None or shown == expected:
++        if shown == expected:
+             return "correct"
+         return "over_promoted" if shown == "verified" else "mislabelled"
+     if triple not in corpus.doc_links:

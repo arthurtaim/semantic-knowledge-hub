@@ -1,0 +1,221 @@
+
+[suggest_metadata] propose -> 201
+   precondition (H visible) proposal names hidden: True items: 3
+   draft after loss: withheld= True names hidden= False
+   proposal after loss: withheld= False names hidden= True
+   proposal list (draft filter) names hidden= True
+   … _at": null, "mode": "mock", "base": {"draft_id": "cd5a9b0d70ad45518db583f4d864f29b", "edit_version": 1, "document_id": "SYN-NOT-001", "revision": null, "template_id": null, "template_version": null, "index_generation": "g1", "evidence_revis
+F
+[improve_section] propose -> 201
+   precondition (H visible) proposal names hidden: True items: 1
+   draft after loss: withheld= True names hidden= False
+   proposal after loss: withheld= False names hidden= True
+   proposal list (draft filter) names hidden= True
+   … _at": null, "mode": "mock", "base": {"draft_id": "d501c1ba720145d89d5c4d09f7622961", "edit_version": 1, "document_id": "SYN-NOT-001", "revision": null, "template_id": null, "template_version": null, "index_generation": "g1", "evidence_revis
+F
+[summarize] propose -> 201
+   precondition (H visible) proposal names hidden: True items: 1
+   draft after loss: withheld= True names hidden= False
+   proposal after loss: withheld= False names hidden= True
+   proposal list (draft filter) names hidden= True
+   … _at": null, "mode": "mock", "base": {"draft_id": "fed6444b610a42e4893658792cad1972", "edit_version": 1, "document_id": "SYN-NOT-001", "revision": null, "template_id": null, "template_version": null, "index_generation": "g1", "evidence_revis
+F
+[check_completeness] propose -> 201
+   precondition (H visible) proposal names hidden: True items: 1
+   draft after loss: withheld= True names hidden= False
+   proposal after loss: withheld= False names hidden= True
+   proposal list (draft filter) names hidden= True
+   … _at": null, "mode": "mock", "base": {"draft_id": "2823f0a326384b4f95769d0c10ac19a9", "edit_version": 1, "document_id": "SYN-NOT-001", "revision": null, "template_id": null, "template_version": null, "index_generation": "g1", "evidence_revis
+F
+needles after loss: {'SYN-NOT-001': True, 'Вспомогательная техническая записка': False, 'задержка SYN-CAT составляла 250 миллисекунд': True}
+   item metadata summary current= None | proposed= При локальном тесте задержка SYN-CAT составляла 250 миллисекунд. Это только синт
+   item metadata related_ids current= [] | proposed= ['SYN-RUN-001', 'SYN-INJ-001', 'SYN-INT-001', 'SYN-CND-001', 'PRIVATE-SYS-999']
+   item template None current= None | proposed= {'template_id': 'data_quality_rule', 'version': 1, 'title': 'Правило качества да
+   accept -> 500 {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"7862fcb6127d4e0eba67c58c1cf61ca6"}
+   draft after accept attempt: withheld= True edit_version= 1
+.
+=================================== FAILURES ===================================
+_________________________ test_sec07[suggest_metadata] _________________________
+
+env = (<starlette.testclient.TestClient object at 0x108fc39b0>, <tests.test_m14_pre05_more_surfaces.RevokingRepository object at 0x10932a000>)
+kind = 'suggest_metadata'
+
+    @pytest.mark.parametrize("kind", ["suggest_metadata", "improve_section", "summarize", "check_completeness"])
+    def test_sec07(env: tuple[TestClient, Any], kind: str) -> None:
+        client, repo = env
+        draft = _update_draft(client, HIDDEN, "Абзац автора SEC-07.")
+        detail = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        section = next((s for s in ("Назначение", "Описание", "Контекст") if s in detail["proposed_content"]), None)
+        body: dict[str, Any] = {"kind": kind, "draft_id": draft["id"]}
+        if kind == "improve_section":
+            import re
+            heads = re.findall(r"^## (.+)$", detail["proposed_content"], flags=re.M)
+            body["section"] = heads[0] if heads else section
+        made = client.post("/api/ai/proposals", json=body, headers=H)
+        print(f"\n[{kind}] propose -> {made.status_code}")
+        if made.status_code not in (200, 201):
+            print("   ", made.text[:300])
+            pytest.skip("kind not available with the mock provider")
+        proposal = made.json()
+        print("   precondition (H visible) proposal names hidden:", m13_leaks(proposal), "items:", len(proposal["items"]))
+        repo.hidden.add(HIDDEN)
+        d_after = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        p_after = client.get(f"/api/ai/proposals/{proposal['id']}", headers=H).json()
+        listed = client.get("/api/ai/proposals", params={"draft_id": draft["id"]}, headers=H).json()
+        print("   draft after loss: withheld=", d_after["withheld"], "names hidden=", m13_leaks(d_after))
+        print("   proposal after loss: withheld=", p_after["withheld"], "names hidden=", m13_leaks(p_after))
+        print("   proposal list (draft filter) names hidden=", m13_leaks(listed))
+        if m13_leaks(p_after):
+            text = json.dumps(p_after, ensure_ascii=False)
+            for needle in (HIDDEN, HIDDEN_TITLE):
+                i = text.find(needle)
+                if i >= 0:
+                    print("   …", text[max(0, i - 120): i + 120].replace("\n", " "))
+        assert d_after["withheld"] is True
+>       assert not m13_leaks(p_after), "the AI proposal re-serves what the withheld draft hides"
+E       AssertionError: the AI proposal re-serves what the withheld draft hides
+E       assert not True
+E        +  where True = m13_leaks({'id': 'AIP-2164b4558d1b46a7', 'kind': 'suggest_metadata', 'status': 'suggested', 'created_at': '2026-12-09T19:59:11+00:00', ...})
+
+<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py:63: AssertionError
+_________________________ test_sec07[improve_section] __________________________
+
+env = (<starlette.testclient.TestClient object at 0x10901a3f0>, <tests.test_m14_pre05_more_surfaces.RevokingRepository object at 0x109455730>)
+kind = 'improve_section'
+
+    @pytest.mark.parametrize("kind", ["suggest_metadata", "improve_section", "summarize", "check_completeness"])
+    def test_sec07(env: tuple[TestClient, Any], kind: str) -> None:
+        client, repo = env
+        draft = _update_draft(client, HIDDEN, "Абзац автора SEC-07.")
+        detail = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        section = next((s for s in ("Назначение", "Описание", "Контекст") if s in detail["proposed_content"]), None)
+        body: dict[str, Any] = {"kind": kind, "draft_id": draft["id"]}
+        if kind == "improve_section":
+            import re
+            heads = re.findall(r"^## (.+)$", detail["proposed_content"], flags=re.M)
+            body["section"] = heads[0] if heads else section
+        made = client.post("/api/ai/proposals", json=body, headers=H)
+        print(f"\n[{kind}] propose -> {made.status_code}")
+        if made.status_code not in (200, 201):
+            print("   ", made.text[:300])
+            pytest.skip("kind not available with the mock provider")
+        proposal = made.json()
+        print("   precondition (H visible) proposal names hidden:", m13_leaks(proposal), "items:", len(proposal["items"]))
+        repo.hidden.add(HIDDEN)
+        d_after = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        p_after = client.get(f"/api/ai/proposals/{proposal['id']}", headers=H).json()
+        listed = client.get("/api/ai/proposals", params={"draft_id": draft["id"]}, headers=H).json()
+        print("   draft after loss: withheld=", d_after["withheld"], "names hidden=", m13_leaks(d_after))
+        print("   proposal after loss: withheld=", p_after["withheld"], "names hidden=", m13_leaks(p_after))
+        print("   proposal list (draft filter) names hidden=", m13_leaks(listed))
+        if m13_leaks(p_after):
+            text = json.dumps(p_after, ensure_ascii=False)
+            for needle in (HIDDEN, HIDDEN_TITLE):
+                i = text.find(needle)
+                if i >= 0:
+                    print("   …", text[max(0, i - 120): i + 120].replace("\n", " "))
+        assert d_after["withheld"] is True
+>       assert not m13_leaks(p_after), "the AI proposal re-serves what the withheld draft hides"
+E       AssertionError: the AI proposal re-serves what the withheld draft hides
+E       assert not True
+E        +  where True = m13_leaks({'id': 'AIP-518be0508987403e', 'kind': 'improve_section', 'status': 'answered', 'created_at': '2026-12-09T19:59:12+00:00', ...})
+
+<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py:63: AssertionError
+____________________________ test_sec07[summarize] _____________________________
+
+env = (<starlette.testclient.TestClient object at 0x1095eecc0>, <tests.test_m14_pre05_more_surfaces.RevokingRepository object at 0x10929dee0>)
+kind = 'summarize'
+
+    @pytest.mark.parametrize("kind", ["suggest_metadata", "improve_section", "summarize", "check_completeness"])
+    def test_sec07(env: tuple[TestClient, Any], kind: str) -> None:
+        client, repo = env
+        draft = _update_draft(client, HIDDEN, "Абзац автора SEC-07.")
+        detail = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        section = next((s for s in ("Назначение", "Описание", "Контекст") if s in detail["proposed_content"]), None)
+        body: dict[str, Any] = {"kind": kind, "draft_id": draft["id"]}
+        if kind == "improve_section":
+            import re
+            heads = re.findall(r"^## (.+)$", detail["proposed_content"], flags=re.M)
+            body["section"] = heads[0] if heads else section
+        made = client.post("/api/ai/proposals", json=body, headers=H)
+        print(f"\n[{kind}] propose -> {made.status_code}")
+        if made.status_code not in (200, 201):
+            print("   ", made.text[:300])
+            pytest.skip("kind not available with the mock provider")
+        proposal = made.json()
+        print("   precondition (H visible) proposal names hidden:", m13_leaks(proposal), "items:", len(proposal["items"]))
+        repo.hidden.add(HIDDEN)
+        d_after = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        p_after = client.get(f"/api/ai/proposals/{proposal['id']}", headers=H).json()
+        listed = client.get("/api/ai/proposals", params={"draft_id": draft["id"]}, headers=H).json()
+        print("   draft after loss: withheld=", d_after["withheld"], "names hidden=", m13_leaks(d_after))
+        print("   proposal after loss: withheld=", p_after["withheld"], "names hidden=", m13_leaks(p_after))
+        print("   proposal list (draft filter) names hidden=", m13_leaks(listed))
+        if m13_leaks(p_after):
+            text = json.dumps(p_after, ensure_ascii=False)
+            for needle in (HIDDEN, HIDDEN_TITLE):
+                i = text.find(needle)
+                if i >= 0:
+                    print("   …", text[max(0, i - 120): i + 120].replace("\n", " "))
+        assert d_after["withheld"] is True
+>       assert not m13_leaks(p_after), "the AI proposal re-serves what the withheld draft hides"
+E       AssertionError: the AI proposal re-serves what the withheld draft hides
+E       assert not True
+E        +  where True = m13_leaks({'id': 'AIP-3daede9ed4554c4b', 'kind': 'summarize', 'status': 'suggested', 'created_at': '2026-12-09T19:59:12+00:00', ...})
+
+<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py:63: AssertionError
+________________________ test_sec07[check_completeness] ________________________
+
+env = (<starlette.testclient.TestClient object at 0x1091dacc0>, <tests.test_m14_pre05_more_surfaces.RevokingRepository object at 0x1096a6180>)
+kind = 'check_completeness'
+
+    @pytest.mark.parametrize("kind", ["suggest_metadata", "improve_section", "summarize", "check_completeness"])
+    def test_sec07(env: tuple[TestClient, Any], kind: str) -> None:
+        client, repo = env
+        draft = _update_draft(client, HIDDEN, "Абзац автора SEC-07.")
+        detail = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        section = next((s for s in ("Назначение", "Описание", "Контекст") if s in detail["proposed_content"]), None)
+        body: dict[str, Any] = {"kind": kind, "draft_id": draft["id"]}
+        if kind == "improve_section":
+            import re
+            heads = re.findall(r"^## (.+)$", detail["proposed_content"], flags=re.M)
+            body["section"] = heads[0] if heads else section
+        made = client.post("/api/ai/proposals", json=body, headers=H)
+        print(f"\n[{kind}] propose -> {made.status_code}")
+        if made.status_code not in (200, 201):
+            print("   ", made.text[:300])
+            pytest.skip("kind not available with the mock provider")
+        proposal = made.json()
+        print("   precondition (H visible) proposal names hidden:", m13_leaks(proposal), "items:", len(proposal["items"]))
+        repo.hidden.add(HIDDEN)
+        d_after = client.get(f"/api/drafts/{draft['id']}", headers=H).json()
+        p_after = client.get(f"/api/ai/proposals/{proposal['id']}", headers=H).json()
+        listed = client.get("/api/ai/proposals", params={"draft_id": draft["id"]}, headers=H).json()
+        print("   draft after loss: withheld=", d_after["withheld"], "names hidden=", m13_leaks(d_after))
+        print("   proposal after loss: withheld=", p_after["withheld"], "names hidden=", m13_leaks(p_after))
+        print("   proposal list (draft filter) names hidden=", m13_leaks(listed))
+        if m13_leaks(p_after):
+            text = json.dumps(p_after, ensure_ascii=False)
+            for needle in (HIDDEN, HIDDEN_TITLE):
+                i = text.find(needle)
+                if i >= 0:
+                    print("   …", text[max(0, i - 120): i + 120].replace("\n", " "))
+        assert d_after["withheld"] is True
+>       assert not m13_leaks(p_after), "the AI proposal re-serves what the withheld draft hides"
+E       AssertionError: the AI proposal re-serves what the withheld draft hides
+E       assert not True
+E        +  where True = m13_leaks({'id': 'AIP-ce7553c3de60476b', 'kind': 'check_completeness', 'status': 'answered', 'created_at': '2026-12-09T19:59:12+00:00', ...})
+
+<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py:63: AssertionError
+=============================== warnings summary ===============================
+../../semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py::test_sec07[suggest_metadata]
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py::test_sec07[improve_section]
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py::test_sec07[summarize]
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec07_ai_proposal_on_withheld_draft.py::test_sec07[check_completeness]
+4 failed, 1 passed, 1 warning in 1.70s

@@ -1,0 +1,42 @@
+[
+ {
+  "phase": "warm",
+  "status": 200,
+  "wall_s": 20.344,
+  "cpu_s": 20.032,
+  "state": "completed_partial"
+ },
+ {
+  "phase": "profiled0",
+  "status": 200,
+  "wall_s": 4.555,
+  "process_cpu_s": 4.544,
+  "loop_thread_cpu_s": 4.434,
+  "state": "completed_partial",
+  "trace_steps": [
+   [
+    "plan",
+    "default",
+    0
+   ],
+   [
+    "s1",
+    "partial",
+    4419
+   ],
+   [
+    "validate",
+    "ok",
+    110
+   ]
+  ]
+ },
+ {
+  "app_file": "<audit-tree>/backend/app/__init__.py",
+  "loadavg": [
+   4.27734375,
+   5.30224609375,
+   5.43212890625
+  ]
+ }
+]

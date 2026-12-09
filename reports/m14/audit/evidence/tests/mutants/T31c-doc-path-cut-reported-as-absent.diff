@@ -1,0 +1,15 @@
+diff --git a/backend/app/orchestration/specialists/graph.py b/backend/app/orchestration/specialists/graph.py
+index cb3e237..6ec499a 100644
+--- a/backend/app/orchestration/specialists/graph.py
++++ b/backend/app/orchestration/specialists/graph.py
+@@ -432,9 +432,7 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
+                 out.facts.append(result.fact)
+             if result.payload.get("path_found"):
+                 links += _path_links(result.payload, m14)
+-            elif result.payload.get("search_truncated") or result.payload.get("status") == (
+-                "not_found_within_bounds"
+-            ):  # T31: a cut search is not «no link»
++            elif False:  # T31: a cut search is not «no link»
+                 out.partial = True
+                 out.unknowns.append(
+                     f"Поиск пути между {a.id} и {b.id} остановлен на пределе обхода: связь не найдена в пределах "

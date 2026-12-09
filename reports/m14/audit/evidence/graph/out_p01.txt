@@ -1,0 +1,85 @@
+--- entities
+['ent:constraint:RULE-X', 'ent:dataset:DS-Q', 'ent:integration:INT-1', 'ent:integration:INT-2', 'ent:integration:INT-3', 'ent:system:SYS-S', 'ent:system:SYS-T']
+--- relations
+['rel:ent:constraint:RULE-X>applies_to>ent:integration:INT-1', 'rel:ent:constraint:RULE-X>applies_to>ent:integration:INT-2', 'rel:ent:integration:INT-1>reads_from>ent:system:SYS-S', 'rel:ent:integration:INT-2>writes_to>ent:system:SYS-T', 'rel:ent:integration:INT-3>reads_from>ent:system:SYS-S', 'rel:ent:integration:INT-3>writes_to>ent:dataset:DS-Q']
+--- diagnostics
+[]
+--- derived flows around ent:system:SYS-S
+[('ent:system:SYS-S', 'ent:integration:INT-3', 'ent:dataset:DS-Q')]
+--- derived flows around ent:system:SYS-T
+[]
+--- derived flows around ent:dataset:DS-Q
+[('ent:system:SYS-S', 'ent:integration:INT-3', 'ent:dataset:DS-Q')]
+--- path S->T mode=flow
+{
+ "status": "not_found",
+ "paths": [],
+ "truncation": {
+  "truncated": false,
+  "reasons": [],
+  "visited": 4,
+  "examined_edges": 3,
+  "beyond_depth": false
+ }
+}
+--- fact
+('Путь Источник Альфа → Приёмник Бета', 0, False, [])
+--- path S->T mode=connected
+{
+ "status": "found",
+ "paths": [
+  {
+   "meaning": "connected",
+   "confirmed": true,
+   "edges": [
+    [
+     "ent:integration:INT-1",
+     "reads_from",
+     "ent:system:SYS-S",
+     "in",
+     {
+      "from": "ent:system:SYS-S",
+      "to": "ent:integration:INT-1"
+     }
+    ],
+    [
+     "ent:constraint:RULE-X",
+     "applies_to",
+     "ent:integration:INT-1",
+     "in",
+     null
+    ],
+    [
+     "ent:constraint:RULE-X",
+     "applies_to",
+     "ent:integration:INT-2",
+     "out",
+     null
+    ],
+    [
+     "ent:integration:INT-2",
+     "writes_to",
+     "ent:system:SYS-T",
+     "out",
+     {
+      "from": "ent:integration:INT-2",
+      "to": "ent:system:SYS-T"
+     }
+    ]
+   ]
+  }
+ ],
+ "truncation": {
+  "truncated": false,
+  "reasons": [],
+  "visited": 7,
+  "examined_edges": 11,
+  "beyond_depth": false
+ }
+}
+--- fact
+('Путь Источник Альфа → Приёмник Бета', 1, False, ['Поток Один → Источник Альфа', 'Правило Икс → Поток Один', 'Правило Икс → Поток Два', 'Поток Два → Приёмник Бета'])
+--- flow path S->Q
+[('ent:integration:INT-3', 'reads_from', 'ent:system:SYS-S', 'in', {'from': 'ent:system:SYS-S', 'to': 'ent:integration:INT-3'}), ('ent:integration:INT-3', 'writes_to', 'ent:dataset:DS-Q', 'out', {'from': 'ent:integration:INT-3', 'to': 'ent:dataset:DS-Q'})]
+--- flow path Q->S (reverse must not be found)
+not_found

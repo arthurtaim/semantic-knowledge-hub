@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/specialists/graph.py b/backend/app/orchestration/specialists/graph.py
+index cb3e237..92218b2 100644
+--- a/backend/app/orchestration/specialists/graph.py
++++ b/backend/app/orchestration/specialists/graph.py
+@@ -245,7 +245,7 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
+                     if isinstance(edge, dict):
+                         out.links.append(_m14_link(edge, "path", labels, path=number))
+             return
+-        if status == "not_found_within_bounds":  # T31: a cut search is not «no link»
++        if False:  # T31: a cut search is not «no link»
+             out.partial = True
+             out.unknowns.append(
+                 f"Поиск пути между «{name_a}» и «{name_b}» остановлен на пределе обхода: связь в пределах обхода "

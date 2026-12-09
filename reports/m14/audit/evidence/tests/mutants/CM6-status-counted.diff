@@ -1,0 +1,13 @@
+diff --git a/backend/app/adapters/ai/metering.py b/backend/app/adapters/ai/metering.py
+index be5b588..06d76fd 100644
+--- a/backend/app/adapters/ai/metering.py
++++ b/backend/app/adapters/ai/metering.py
+@@ -28,7 +28,7 @@ from typing import Any
+ 
+ from app.adapters.ai.base import AIProviderError
+ 
+-NON_MODEL_METHODS = frozenset({"status"})
++NON_MODEL_METHODS = frozenset()
+ 
+ 
+ @dataclass

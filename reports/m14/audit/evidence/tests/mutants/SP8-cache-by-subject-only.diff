@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..d0bd849 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -367,7 +367,7 @@ class ProfileStore:
+     def get(
+         self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+     ) -> ProfileInfo | None:
+-        key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed), ALGORITHM)
++        key = (subject.profile_id, "", ALGORITHM)
+         if key in self._cache:
+             self._cache.move_to_end(key)
+             return self._cache[key]

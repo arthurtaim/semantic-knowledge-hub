@@ -1,0 +1,5 @@
+citation_classes: {'relevant': 2}
+citation_relevance: {'num': 2, 'den': 2, 'value': 1.0, 'ci95': [0.3424, 1.0]}
+citation_relevance_required_only: {'num': 2, 'den': 2, 'value': 1.0, 'ci95': [0.3424, 1.0]}
+irrelevant_citation_rate: {'num': 0, 'den': 2, 'value': 0.0, 'ci95': [0.0, 0.6576]}
+required_fact_recall (neither fact supported): {'num': 0, 'den': 2, 'value': 0.0, 'ci95': [0.0, 0.6576]}

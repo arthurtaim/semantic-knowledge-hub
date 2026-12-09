@@ -1,0 +1,98 @@
+[
+ {
+  "id": "T31a-entity-path-cut-reported-as-absent",
+  "area": "T31",
+  "status": "SURVIVED",
+  "rc": 0,
+  "secs": 30.3,
+  "first_fail": [],
+  "tail": [
+   "85 passed, 17 xfailed in 29.14s"
+  ]
+ },
+ {
+  "id": "T31b-truncated-neighbours-note-removed",
+  "area": "T31",
+  "status": "SURVIVED",
+  "rc": 0,
+  "secs": 29.3,
+  "first_fail": [],
+  "tail": [
+   "85 passed, 17 xfailed in 27.90s"
+  ]
+ },
+ {
+  "id": "T31c-doc-path-cut-reported-as-absent",
+  "area": "T31",
+  "status": "SURVIVED",
+  "rc": 0,
+  "secs": 26.0,
+  "first_fail": [],
+  "tail": [
+   "85 passed, 17 xfailed in 24.92s"
+  ]
+ },
+ {
+  "id": "SA6+SA7-two-layer-status-widening",
+  "area": "status",
+  "status": "KILLED",
+  "rc": 1,
+  "secs": 5.6,
+  "first_fail": [
+   "FAILED tests/test_m14_review_fixes.py::test_graph_inspect_never_widens_the_statuses_the_reader_included"
+  ],
+  "tail": [
+   "1 failed, 37 passed in 4.50s"
+  ]
+ },
+ {
+  "id": "SA1+SA4-doc-graph-partial-inclusion",
+  "area": "status",
+  "status": "SURVIVED",
+  "rc": 0,
+  "secs": 25.9,
+  "first_fail": [],
+  "tail": [
+   "85 passed, 17 xfailed in 24.89s"
+  ]
+ },
+ {
+  "id": "T33k-recheck-skipped-entirely",
+  "area": "T33",
+  "status": "KILLED",
+  "rc": 1,
+  "secs": 4.0,
+  "first_fail": [
+   "FAILED tests/test_m14_graph_specialist.py::test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts"
+  ],
+  "tail": [
+   "1 failed, 3 passed in 2.79s"
+  ]
+ },
+ {
+  "id": "CK1-doc-graph-cache-key-without-reader-scope",
+  "area": "visibility",
+  "status": "KILLED",
+  "rc": 1,
+  "secs": 29.8,
+  "first_fail": [
+   "FAILED tests/test_entity_graph_audit_fixes.py::test_o01_readers_with_one_version_but_different_visibility_never_share_a_projection"
+  ],
+  "tail": [
+   "1 failed, 111 passed, 17 xfailed in 28.73s"
+  ]
+ },
+ {
+  "id": "CK2-entity-graph-cache-key-without-reader-scope",
+  "area": "visibility",
+  "status": "KILLED",
+  "rc": 1,
+  "secs": 24.9,
+  "first_fail": [
+   "FAILED tests/test_m14_0_baseline_controls.py::test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow"
+  ],
+  "tail": [
+   "1 failed, 75 passed in 23.79s"
+  ]
+ }
+]

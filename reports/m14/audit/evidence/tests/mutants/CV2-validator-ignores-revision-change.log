@@ -1,0 +1,36 @@
+....................................F
+=================================== FAILURES ===================================
+______________ test_m13_document_changed_during_workflow_is_stale ______________
+
+m13_client = <starlette.testclient.TestClient object at 0x10a3eb7d0>
+tmp_path = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4284/test_m13_document_changed_duri0')
+
+    def test_m13_document_changed_during_workflow_is_stale(m13_client: TestClient, tmp_path: Path) -> None:
+        container = _container(m13_client)
+        kb = tmp_path / "m13-kb"
+        original = container.orchestrator.specialists["research"]
+    
+        async def change_then_research(ctx: Any, step: Any) -> StepOutput:
+            output = await original(ctx, step)
+            path = kb / "SYN-INT-001.md"
+            path.write_text(path.read_text(encoding="utf-8").replace("06:00 UTC", "09:00 UTC"), encoding="utf-8")
+            await container.knowledge.refresh(full=True)
+            return output
+    
+        container.orchestrator.specialists = {
+            **container.orchestrator.specialists,
+            "research": change_then_research,
+        }
+        body = _ask(m13_client, "research_compare", "Процитируй точную частоту из SYN-INT-001.")
+        workflow = body["workflow"]
+>       assert workflow["state"] == "stale_snapshot"
+E       AssertionError: assert 'completed' == 'stale_snapshot'
+E         
+E         - stale_snapshot
+E         + completed
+
+tests/test_m13_orchestration.py:319: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m13_orchestration.py::test_m13_document_changed_during_workflow_is_stale
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 36 passed in 3.82s

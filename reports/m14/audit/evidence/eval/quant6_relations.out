@@ -1,0 +1,4 @@
+dev: forbidden triples 73, of them declared anywhere (emit-able): 3 [('G2-D-024', ('INT-ARIS-NIGHTLY', 'writes_to', 'SYS-CAT')), ('G2-D-054', ('RULE-ARIS-HOURLY', 'applies_to', 'INT-ARIS-CAT')), ('G2-D-074', ('RULE-ARIS-HOURLY', 'applies_to', 'INT-ARIS-CAT'))]
+dev: gold fields never read by the scorer — relations.allowed items 87, typed claims 22, conflict=possible cases 5, rationale
+holdout: forbidden triples 30, of them declared anywhere (emit-able): 1 [('G2-H-008', ('INT-ARIS-NIGHTLY', 'writes_to', 'SYS-CAT'))]
+holdout: gold fields never read by the scorer — relations.allowed items 33, typed claims 6, conflict=possible cases 3, rationale

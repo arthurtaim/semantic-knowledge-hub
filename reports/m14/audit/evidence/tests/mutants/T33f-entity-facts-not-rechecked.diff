@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/graph_check.py b/backend/app/orchestration/graph_check.py
+index f8971ae..1aaeacc 100644
+--- a/backend/app/orchestration/graph_check.py
++++ b/backend/app/orchestration/graph_check.py
+@@ -170,7 +170,7 @@ def recheck_facts(facts: list[SystemFact], now: GraphNow) -> list[SystemFact]:
+             continue
+         if _names_lost_document(fact, now) or not now.names_hold(fact.named_by):
+             continue
+-        if fact.source == "skh_entity_graph" and not _entity_fact_ok(fact, now):
++        if False:
+             continue
+         kept.append(fact)
+     return kept

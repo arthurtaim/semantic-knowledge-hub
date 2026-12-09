@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph.py b/backend/app/services/graph.py
+index 958c9fd..a9fbe7e 100644
+--- a/backend/app/services/graph.py
++++ b/backend/app/services/graph.py
+@@ -513,7 +513,7 @@ class GraphService:
+         # The reader's snapshot version AND the set of documents this reader sees are part of the key: a graph built
+         # from another reader's (larger) snapshot is never served (M5.7 — no hidden node, edge or path through the
+         # cache), not even under the same version, and an access change rebuilds it (audit O-01).
+-        key = (generation, snapshot.version, self._scopes.of(snapshot), repr(sorted(templates.items())))
++        key = (generation, snapshot.version, "", repr(sorted(templates.items())))
+         if self._cache is not None and self._cache[0] == key:
+             return self._cache[1]
+         pending = self._building.get(key)

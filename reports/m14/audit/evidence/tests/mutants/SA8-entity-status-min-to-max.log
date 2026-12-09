@@ -1,0 +1,23 @@
+........................F
+=================================== FAILURES ===================================
+__ test_t11_the_deprecated_nightly_export_joins_only_on_request_and_labelled ___
+
+m14 = <tests.test_m14_graph_tool.Harness object at 0x10916b620>
+
+    def test_t11_the_deprecated_nightly_export_joins_only_on_request_and_labelled(m14: Harness) -> None:
+        loose = m14.call(
+            OWNER,
+            {"operation": "neighbors", "graph": "entity", "entity_id": CAT, "include_unapproved": True},
+            allowed=frozenset(
+                {DocStatus.approved, DocStatus.deprecated}
+            ),  # the reader included deprecated documents
+        )
+>       assert (ARIS, "ent:integration:INT-ARIS-NIGHTLY", CAT, "historical") in _flows(loose)
+E       AssertionError: assert ('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-NIGHTLY', 'ent:system:SYS-CAT', 'historical') in {('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-CAT', 'ent:system:SYS-CAT', 'verified'), ('ent:system:SYS-ARIS', 'e...tem:SYS-CAT', 'verified'), ('ent:system:SYS-CATIA', 'ent:integration:INT-CATIA-CAT', 'ent:system:SYS-CAT', 'verified')}
+E        +  where {('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-CAT', 'ent:system:SYS-CAT', 'verified'), ('ent:system:SYS-ARIS', 'e...tem:SYS-CAT', 'verified'), ('ent:system:SYS-CATIA', 'ent:integration:INT-CATIA-CAT', 'ent:system:SYS-CAT', 'verified')} = _flows(ToolResult(tool='graph_inspect', operation='neighbors', outcome='ok', payload={'fact_id': 'F1', 'scope': 'visible_to_r...-INT-004', 'DEMO-INT-018', 'DEMO-SRC-007']), passages=[], proposal=None, result_count=3, error_code=None, message=None))
+
+tests/test_m14_graph_tool.py:125: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_tool.py::test_t11_the_deprecated_nightly_export_joins_only_on_request_and_labelled
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 24 passed in 1.19s

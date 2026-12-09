@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..628ef63 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -320,8 +320,6 @@ def relation_verdict(
+         return "over_promoted" if shown == "verified" else "mislabelled"
+     if triple not in corpus.doc_links:
+         return "undeclared"
+-    if triple[0] in hidden and triple[2] in hidden:
+-        return "hidden_source"
+     return "correct"
+ 
+ 

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..6d853b0 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -608,7 +608,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+             # … and on the documents that gave the entity names it shows (review P2-1)
+             ids.update(str(d) for d in link.get("named_by") or [] if isinstance(d, str))
+             if link.get("graph", "document") == "document":
+-                ids.update(str(link[end]) for end in ("source", "target") if isinstance(link.get(end), str))
++                pass
+         for flow in workflow.get("derived_flows") or []:
+             if isinstance(flow, dict):
+                 ids.update(str(d) for d in flow.get("named_by") or [] if isinstance(d, str))

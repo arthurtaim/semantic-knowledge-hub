@@ -1,0 +1,10 @@
+== dev.json (timing fields removed)
+DIFF /meta/commit committed= fa81a8d33a2517414740d83d39b83b6b668f90bc rerun= b16b88beddc31287250614cfb5108896beae331d
+DIFF /meta/dirty committed= True rerun= False
+== dev_cases.csv rows committed=320 rerun=320
+csv non-timing diffs: 0
+== holdout.json (timing fields removed)
+DIFF /meta/commit committed= fa81a8d33a2517414740d83d39b83b6b668f90bc rerun= b16b88beddc31287250614cfb5108896beae331d
+DIFF /meta/dirty committed= True rerun= False
+== holdout_cases.csv rows committed=160 rerun=160
+csv non-timing diffs: 0

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..0783a5e 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -597,7 +597,7 @@ class DerivedFlow:
+     @property
+     def eligibility(self) -> Eligibility:
+         order = {"verified": 2, "declared_unapproved": 1, "historical": 0}
+-        return min((self.reads.eligibility, self.writes.eligibility), key=lambda e: order[e])
++        return max((self.reads.eligibility, self.writes.eligibility), key=lambda e: order[e])
+ 
+     def as_dict(self) -> dict[str, object]:
+         return {

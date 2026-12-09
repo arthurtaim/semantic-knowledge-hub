@@ -1,0 +1,3 @@
+app from: <base-tree>/backend/app/__init__.py
+Какие документы, кроме SYNA-INT-801, указывают частоту обновления SYN-FEEDX? -> ['SYNA-INT-801', 'SYNA-INT-802', 'SYNA-INT-803']
+Не используя SYNA-INT-801, скажи: как часто обновляется SYN-FEEDX? -> ['SYNA-INT-801', 'SYNA-INT-802', 'SYNA-INT-803']

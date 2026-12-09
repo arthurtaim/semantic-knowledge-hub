@@ -1,0 +1,19 @@
+--- (a) neighbors of AUD-A-001, allowed={approved}
+[["AUD-A-001", "depends_on", "AUD-B-001", "verified", true], ["AUD-A-001", "depends_on", "AUD-D-001", "verified", true]]
+--- (a) nodes
+[('AUD-B-001', 'draft'), ('AUD-D-001', 'deprecated')]
+--- (a) flow path A→D (D deprecated, reader approved only)
+[[true, [["AUD-A-001", "depends_on", "AUD-D-001", "verified"]]]]
+--- (b0) tool path A→C, drafts included, include_unapproved default False
+('found', [{'length': 2, 'meaning': 'connected', 'confirmed': True, 'edges': [{'edge_id': 'edge:AUD-A-001:depends_on:AUD-D-001', 'graph': 'document', 'from': 'AUD-A-001', 'to': 'AUD-D-001', 'predicate': 'depends_on', 'label': 'зависит от', 'kind': 'dependency', 'flow': {'from': 'AUD-A-001', 'to': 'AUD-D-001'}, 'eligibility': 'verified', 'confirmed': True, 'declared_in': ['AUD-A-001'], 'revisions': ['sha256:89c61819fe0d2e01'], 'fields': ['relations.depends_on'], 'traversal': 'out', 'walk': {'from': 'AUD-A-001', 'to': 'AUD-D-001'}}, {'edge_id': 'edge:AUD-C-001:consumes:AUD-D-001', 'graph': 'document', 'from': 'AUD-C-001', 'to': 'AUD-D-001', 'predicate': 'consumes', 'label': 'потребляет', 'kind': 'data_flow', 'flow': {'from': 'AUD-D-001', 'to': 'AUD-C-001'}, 'eligibility': 'verified', 'confirmed': True, 'declared_in': ['AUD-C-001'], 'revisions': ['sha256:d55f025dedfc613d'], 'fields': ['relations.consumes'], 'traversal': 'in', 'walk': {'from': 'AUD-D-001', 'to': 'AUD-C-001'}}]}])
+--- (b) answer, drafts included, M14=True
+Проверенные факты (дословно из документов):
+[1] «Архитектура AUD-C-001 получает данные из AUD-D-001.» — Синтетический документ AUD-C-001 (AUD-C-001), раздел «Назначение».
+[2] «Синтетический документ аудита.» — Синтетический документ AUD-A-001 (AUD-A-001), раздел «Синтетический документ AUD-A-001».
+
+Связи (граф знаний по вашему снимку базы):
+Путь 1 — цепочка объявленных связей; путь не означает причинность и не является новой связью:
+— «AUD-A-001» —зависит от→ «AUD-D-001» · подтверждена: объявлена в утверждённом документе (AUD-A-001) · данные идут: «AUD-A-001» → «AUD-D-001».
+— «AUD-C-001» —потребляет→ «AUD-D-001» · подтверждена: объявлена в утверждённом документе (AUD-C-001) · данные идут: «AUD-D-001» → «AUD-C-001» [1].
+
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён», «черновик», «на рассмотрении» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).

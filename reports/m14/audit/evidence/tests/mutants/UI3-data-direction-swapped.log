@@ -1,0 +1,43 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90m<audit-evidence>/tests/mut/frontend[39m
+
+ [32m✓[39m src/__tests__/m14Profiles.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 137[2mms[22m[39m
+ [31m❯[39m src/__tests__/m14GraphLinks.test.tsx [2m([22m[2m5 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 124[2mms[22m[39m
+[31m   [31m×[31m M14 graph links in the assistant result[2m > [22mshows a path as declared links with their declaration, eligibility and data direction — not causality[39m[32m 94[2mms[22m[39m
+[31m     → [2mexpect([22m[31melement[31m[2m).toHaveTextContent()[22m
+
+Expected element to have text content:
+[32m  данные: «ARIS» → «ARIS → Catalog»[31m
+Received:
+[31m  СвязиПуть 1 — цепочка объявленных связей, не причинность«ARIS → Catalog» — читает из → «ARIS» · подтверждена: объявлена в утверждённом документе · объявлено в DEMO-INT-001 · данные: «ARIS → Catalog» → «ARIS»«ARIS → Catalog» — записывает в → «Data Catalog» · объявлена в неутверждённом документе — не подтверждённое знание · объявлено в DEMO-INT-001 · данные: «Data Catalog» → «ARIS → Catalog»[31m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mshows derived flows as a server conclusion and says how many links were dropped[32m 12[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mcounts the links an exclusive document frame left out, even when none is left[32m 8[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mkeeps an M13 link (no edge id) exactly as before[32m 10[2mms[22m[39m
+   [32m✓[39m M14 graph links in the assistant result[2m > [22mnames the entity graph as a system source[32m 0[2mms[22m[39m
+ [32m✓[39m src/__tests__/pre05Withheld.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 150[2mms[22m[39m
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m10 passed[39m[22m[90m (11)[39m
+[2m   Start at [22m 21:06:27
+[2m   Duration [22m 1.79s[2m (transform 618ms, setup 2.34s, collect 305ms, tests 412ms, environment 957ms, prepare 227ms)[22m
+
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/__tests__/m14GraphLinks.test.tsx[2m > [22mM14 graph links in the assistant result[2m > [22mshows a path as declared links with their declaration, eligibility and data direction — not causality
+[31m[1mError[22m: [2mexpect([22m[31melement[31m[2m).toHaveTextContent()[22m
+
+Expected element to have text content:
+[32m  данные: «ARIS» → «ARIS → Catalog»[31m
+Received:
+[31m  СвязиПуть 1 — цепочка объявленных связей, не причинность«ARIS → Catalog» — читает из → «ARIS» · подтверждена: объявлена в утверждённом документе · объявлено в DEMO-INT-001 · данные: «ARIS → Catalog» → «ARIS»«ARIS → Catalog» — записывает в → «Data Catalog» · объявлена в неутверждённом документе — не подтверждённое знание · объявлено в DEMO-INT-001 · данные: «Data Catalog» → «ARIS → Catalog»[31m[39m
+[36m [2m❯[22m src/__tests__/m14GraphLinks.test.tsx:[2m71:19[22m[39m
+    [90m 69| [39m    [34mexpect[39m(links)[33m.[39m[34mtoHaveTextContent[39m([32m"подтверждена"[39m)[33m;[39m
+    [90m 70| [39m    expect(links).toHaveTextContent("объявлена в неутверждённом докуме…
+    [90m 71| [39m    expect(links).toHaveTextContent("данные: «ARIS» → «ARIS → Catalog»…
+    [90m   | [39m                  [31m^[39m
+    [90m 72| [39m    const declared = within(links).getAllByRole("link", { name: "DEMO-…
+    [90m 73| [39m    expect(declared[0]).toHaveAttribute("href", "/documents/DEMO-INT-0…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+

@@ -1,0 +1,42 @@
+===== R1_scope_inversion Какие документы, кроме SYNA-INT-801, указывают частоту обновления SYN-FEEDX?
+  m14_on frame {'source': 'rules', 'subjects': 1, 'documents': 1, 'relation': 'frequency', 'direction': 'any', 'conditions': False, 'time': 'current', 'exclusive': False}
+    cited docs ['SYNA-INT-801'] unfocused 8
+  m14_off frame None
+    cited docs ['SYNA-INT-801', 'SYNA-INT-802', 'SYNA-INT-803'] unfocused 6
+===== R1b_not_using Не используя SYNA-INT-801, скажи: как часто обновляется SYN-FEEDX?
+  m14_on frame {'source': 'rules', 'subjects': 1, 'documents': 1, 'relation': 'frequency', 'direction': 'any', 'conditions': False, 'time': 'current', 'exclusive': False}
+    cited docs ['SYNA-INT-801'] unfocused 8
+  m14_off frame None
+    cited docs ['SYNA-INT-801', 'SYNA-INT-802', 'SYNA-INT-803'] unfocused 6
+
+===== R2_temporal Как часто сейчас обновляется SYN-FEEDY в рабочем контуре? frame {'source': 'rules', 'subjects': 1, 'documents': 0, 'relation': 'frequency', 'direction': 'any', 'conditions': False, 'time': 'current', 'exclusive': False}
+   {'claim_id': 'C1', 'value': 'monthly', 'kind': 'conflict', 'support': 'supported', 'modality': 'actual', 'scope_relation': 'in_scope', 'document_id': 'SYNA-INT-814'}
+   {'claim_id': 'C2', 'value': 'hourly', 'kind': 'conflict', 'support': 'supported', 'modality': 'actual', 'scope_relation': 'in_scope', 'document_id': 'SYNA-INT-812'}
+   {'claim_id': 'C3', 'value': 'daily', 'kind': 'conflict', 'support': 'supported', 'modality': 'actual', 'scope_relation': 'in_scope', 'document_id': 'SYNA-INT-811'}
+   {'claim_id': 'C4', 'value': 'weekly', 'kind': 'conflict', 'support': 'supported', 'modality': 'actual', 'scope_relation': 'in_scope', 'document_id': 'SYNA-INT-813'}
+  CONFLICT real ['E1', 'E2', 'E3', 'E4']
+
+===== R3 narrative: SYN-FEEDY обновляется каждую минуту и никогда не обновлялся ежедневно [1].
+  citation [1]: ['SYNA-INT-812', 'SYN-FEEDY обновляется ежечасно по текущему регламенту.']
+  warnings: ['Процесс выполнен частично: часть шагов не завершена (подробности в шагах).', 'Достигнут предел числа источников.']
+
+===== R4 Кто отправляет данные в Data Catalog? vs Куда Data Catalog отправляет данные? same_links True same_flows True
+  flows: [['ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-CAT', 'ent:system:SYS-CAT'], ['ent:system:SYS-CATIA', 'ent:integration:INT-CATIA-CAT', 'ent:system:SYS-CAT']]
+  claims of the OUT question: [('ent:integration:INT-ARIS-CAT', 'writes_to', 'ent:system:SYS-CAT', 'supported'), ('ent:integration:INT-CATIA-CAT', 'writes_to', 'ent:system:SYS-CAT', 'supported'), ('ent:integration:INT-ARIS-CAT', 'reads_from', 'ent:system:SYS-ARIS', 'supported'), ('ent:integration:INT-CATIA-CAT', 'reads_from', 'ent:system:SYS-CATIA', 'supported'), ('ent:system:SYS-ARIS', 'data_flow', 'ent:system:SYS-CAT', 'supported'), ('ent:system:SYS-CATIA', 'data_flow', 'ent:system:SYS-CAT', 'supported')]
+
+===== R5 frames: {'to/current': {'source': 'model', 'subjects': 1, 'documents': 0, 'relation': 'writes_to', 'direction': 'to', 'conditions': False, 'time': 'current', 'exclusive': False}, 'from/historical': {'source': 'model', 'subjects': 1, 'documents': 0, 'relation': 'reads_from', 'direction': 'from', 'conditions': False, 'time': 'historical', 'exclusive': False}}
+  same links/flows/claims: True True True
+  plan request carried profile_notes: True
+
+===== R6 C vs B: {'question': 'Какие данные ARIS передаёт в Data Catalog и как часто?', 'C_profiles': ['derived:system:SYS-ARIS', 'derived:system:SYS-CAT'], 'identical_except_profiles': True}
+  domain process-metadata state usable gaps []
+    p1 purpose asserted DEMO-SRC-002 :: Условная система SYS-ARIS в учебном сценарии — репозиторий моделей бизнес-процессов. Для с
+    p5 purpose asserted DEMO-INT-001 :: Поток запускается каждые 6 часов и переносит процессные метаданные из условного источника 
+    p7 purpose asserted DEMO-INT-002 :: Документ фиксирует, как каждое поле экспорта ARIS превращается в поле актива BusinessProce
+    p9 purpose asserted DEMO-INT-003 :: Документ определяет, какие записи ARIS допускаются к маппингу (DEMO-INT-002) и записи в Da
+    p11 purpose asserted DEMO-INT-013 :: Документ закрепляет утверждённое расписание (refresh schedule) всех потоков метаданных уче
+    p13 purpose asserted DEMO-SEM-002 :: Документ задаёт логическую сущность BusinessProcess — бизнес-процесс в том виде, в каком е
+    p15 purpose asserted DEMO-SEM-005 :: Документ описывает физическую модель ProcessMetadataTable — таблицу semantic_demo.sl_proce
+    p19 contrast hypothesis None :: Смежная область: Структура изделий
+
+===== R7 mentions: [{'q': 'Как устроена master database в SYN-CORE?', 'profiles': ['derived:domain:reference-master-data']}, {'q': 'Что такое мастер-данныеые?', 'profiles': ['derived:domain:reference-master-data']}, {'q': 'Где описана структура изделий в CATIA?', 'profiles': ['derived:system:SYS-CATIA', 'derived:domain:product-structure']}]

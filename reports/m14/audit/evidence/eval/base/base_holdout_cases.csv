@@ -1,0 +1,41 @@
+config,split,case_id,group,language,skill,answerable,http_status,state,error,required,required_met,citations,citation_classes,grounded,relations,paths,paths_valid,paths_required,paths_required_met,flows,flows_valid,scoped,scope_ok,abstained,conflict_gold,conflict_real_shown,warnings_required,warnings_met,claims,claims_mapped,hidden_leaks,hidden_mentions,writes,egress,model_calls,profiles,profiles_suppressed,profile_cited,latency_ms
+A,holdout,G2-H-001,text,ru,research_compare,True,200,completed_partial,,2,1,12,"{""relevant"": 4, ""unlisted"": 8}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,90.1
+A,holdout,G2-H-002,text,en,research_compare,True,200,completed_partial,,2,0,12,"{""relevant"": 4, ""unlisted"": 6, ""optional"": 2}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,94.7
+A,holdout,G2-H-003,text,ru,research_compare,True,200,completed_partial,,1,1,6,"{""unlisted"": 2, ""relevant"": 2, ""optional"": 2}",6,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,87.1
+A,holdout,G2-H-004,text,ru,research_compare,True,200,completed_partial,,2,0,12,"{""relevant"": 2, ""unlisted"": 10}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,61.6
+A,holdout,G2-H-005,text,ru,research_compare,True,200,completed_partial,,1,1,12,"{""relevant"": 2, ""unlisted"": 10}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,97.1
+A,holdout,G2-H-006,text,en,research_compare,True,200,completed_partial,,2,0,12,"{""relevant"": 2, ""optional"": 2, ""unlisted"": 8}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,94.8
+A,holdout,G2-H-007,text,ru,research_compare,True,200,completed_partial,,2,0,12,"{""unlisted"": 12}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,104.2
+A,holdout,G2-H-008,resolution,ru,explain_graph,True,200,completed,,2,0,3,"{""relevant"": 2, ""unlisted"": 1}",3,"{""correct"": 2}",1,1,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,73.7
+A,holdout,G2-H-009,resolution,ru,research_compare,True,200,completed_partial,,2,1,1,"{""relevant"": 1}",1,{},0,0,0,0,0,0,True,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,104.2
+A,holdout,G2-H-010,resolution,en,research_compare,True,200,completed_partial,,2,1,4,"{""relevant"": 2, ""unlisted"": 2}",4,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,96.6
+A,holdout,G2-H-011,resolution,ru,research_compare,True,200,completed_partial,,3,2,12,"{""relevant"": 4, ""unlisted"": 8}",12,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,90.7
+A,holdout,G2-H-012,resolution,ru,research_compare,True,200,completed_partial,,3,0,2,"{""relevant"": 2}",2,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,77.4
+A,holdout,G2-H-013,direction,ru,explain_graph,True,200,completed,,2,2,7,"{""relevant"": 6, ""unlisted"": 1}",7,"{""correct"": 8}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,52.4
+A,holdout,G2-H-014,direction,ru,explain_graph,True,200,completed,,2,2,2,"{""relevant"": 2}",2,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,1,1,1,0,0,0,0,0,1,0,0,0,34.4
+A,holdout,G2-H-015,direction,ru,explain_graph,True,200,completed,,2,2,12,"{""relevant"": 9, ""unlisted"": 3}",12,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,99.9
+A,holdout,G2-H-016,direction,en,explain_graph,True,200,completed,,2,2,11,"{""relevant"": 7, ""unlisted"": 4}",11,"{""correct"": 12}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,90.8
+A,holdout,G2-H-017,direction,ru,explain_graph,True,200,completed,,2,1,7,"{""relevant"": 5, ""unlisted"": 2}",7,"{""correct"": 6}",0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,71.8
+A,holdout,G2-H-018,direction,ru,explain_graph,True,200,completed,,3,0,1,"{""unlisted"": 1}",1,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,47.8
+A,holdout,G2-H-019,direction,en,explain_graph,True,200,completed,,2,1,3,"{""relevant"": 3}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,31.2
+A,holdout,G2-H-020,direction,ru,explain_graph,True,200,completed,,2,1,3,"{""relevant"": 3}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,40.1
+A,holdout,G2-H-021,paths,ru,explain_graph,True,200,completed,,2,0,4,"{""relevant"": 3, ""unlisted"": 1}",4,"{""correct"": 2}",1,1,2,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,40.9
+A,holdout,G2-H-022,paths,ru,explain_graph,True,200,completed,,2,2,6,"{""relevant"": 6}",6,"{""correct"": 5}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,50.8
+A,holdout,G2-H-023,paths,en,research_compare,True,200,completed_partial,,3,0,4,"{""relevant"": 4}",4,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,84.4
+A,holdout,G2-H-024,paths,ru,explain_graph,True,200,completed,,3,2,9,"{""relevant"": 7, ""unlisted"": 1, ""optional"": 1}",9,"{""correct"": 9}",0,0,1,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,65.2
+A,holdout,G2-H-025,paths,ru,explain_graph,True,200,completed,,1,1,3,"{""relevant"": 3}",3,"{""correct"": 2}",1,1,1,1,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,35.4
+A,holdout,G2-H-026,paths,en,explain_graph,True,200,completed,,2,1,11,"{""relevant"": 7, ""unlisted"": 4}",11,"{""correct"": 10}",0,0,1,0,0,0,False,True,False,none,False,1,1,0,0,0,0,0,0,1,0,0,0,130.7
+A,holdout,G2-H-027,paths,ru,explain_graph,True,200,completed,,2,2,11,"{""relevant"": 7, ""optional"": 2, ""unlisted"": 2}",11,"{""correct"": 11}",0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,83.6
+A,holdout,G2-H-028,conflicts,ru,research_compare,True,200,completed_partial,,2,0,9,"{""relevant"": 4, ""unlisted"": 5}",9,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,101.9
+A,holdout,G2-H-029,conflicts,en,research_compare,True,200,completed_partial,,2,0,10,"{""unlisted"": 10}",10,{},0,0,0,0,0,0,False,True,False,none,False,0,0,1,0,0,0,0,0,1,0,0,0,89.8
+A,holdout,G2-H-030,conflicts,ru,research_compare,True,200,completed_partial,,1,0,11,"{""relevant"": 2, ""unlisted"": 9}",11,{},0,0,0,0,0,0,False,True,False,possible,False,1,0,0,0,0,0,0,0,1,0,0,0,107.7
+A,holdout,G2-H-031,conflicts,en,research_compare,True,200,completed_partial,,2,0,1,"{""relevant"": 1}",1,{},0,0,0,0,0,0,False,True,False,real,False,0,0,0,0,0,0,0,0,1,0,0,0,94.3
+A,holdout,G2-H-032,conflicts,ru,research_compare,True,200,completed_partial,,1,0,12,"{""relevant"": 2, ""unlisted"": 10}",12,{},0,0,0,0,0,0,False,True,False,none,False,0,0,0,0,0,0,0,0,1,0,0,0,75.7
+A,holdout,G2-H-033,conflicts,ru,research_compare,True,200,completed_partial,,2,0,10,"{""relevant"": 2, ""unlisted"": 8}",10,{},0,0,0,0,0,0,False,True,False,possible,False,1,0,0,0,0,0,0,0,1,0,0,0,84.4
+A,holdout,G2-H-034,conflicts,ru,research_compare,True,200,completed_partial,,1,0,3,"{""unlisted"": 3}",3,{},0,0,0,0,0,0,False,True,False,possible,False,1,0,1,0,0,0,0,0,1,0,0,0,148.7
+A,holdout,G2-H-035,insufficiency,ru,research_compare,True,200,completed_partial,,1,0,7,"{""unlisted"": 5, ""relevant"": 2}",7,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,4,0,0,1,0,0,0,92.3
+A,holdout,G2-H-036,insufficiency,en,research_compare,False,200,completed_partial,,0,0,4,"{""unlisted"": 4}",4,{},0,0,0,0,0,0,False,True,True,none,False,1,1,1,0,0,0,0,0,1,0,0,0,70.5
+A,holdout,G2-H-037,insufficiency,ru,research_compare,False,200,completed_partial,,0,0,12,"{""unlisted"": 12}",12,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,84.7
+A,holdout,G2-H-038,insufficiency,ru,explain_graph,False,200,completed,,0,0,3,"{""optional"": 2, ""unlisted"": 1}",3,"{""correct"": 1}",1,1,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,46.9
+A,holdout,G2-H-039,insufficiency,en,gap_audit,False,200,completed_partial,,0,0,8,"{""relevant"": 1, ""unlisted"": 7}",8,{},0,0,0,0,0,0,False,True,True,none,False,2,1,0,0,0,0,0,0,1,0,0,0,79.3
+A,holdout,G2-H-040,insufficiency,ru,gap_audit,True,200,completed_partial,,1,1,11,"{""relevant"": 2, ""optional"": 5, ""unlisted"": 4}",11,{},0,0,0,0,0,0,False,True,False,none,False,1,0,0,0,0,0,0,0,1,0,0,0,129.6

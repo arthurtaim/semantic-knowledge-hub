@@ -1,0 +1,14 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..a7d02ee 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -343,9 +343,6 @@ def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph,
+         rels = [*egraph.out_adj.get(ent.id, []), *egraph.in_adj.get(ent.id, [])]
+         ends = sorted({ent.id, *(r.subject_id for r in rels), *(r.object_id for r in rels)})
+         doc_ids = sorted({e.document_id for r in rels for e in r.evidence})
+-        doc_ids += sorted(
+-            {p.document_id for end in ends if (x := egraph.entities.get(end)) for p in x.provenance}
+-        )
+         rel_parts += sorted(f"{r.id}:{r.status}" for r in rels)
+     else:
+         doc_ids = list(subject.core)

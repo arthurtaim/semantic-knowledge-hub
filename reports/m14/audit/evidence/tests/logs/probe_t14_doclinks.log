@@ -1,0 +1,44 @@
+
+mutant=False relation=('DEMO-INT-001', 'supersedes', 'DEMO-INT-018') still_shown=True dropped=0 state=stale_snapshot evidence_docs=['DEMO-GUIDE-002', 'DEMO-INT-002'] stale_note=False
+F
+=================================== FAILURES ===================================
+______________________________ test_probe[False] _______________________________
+
+client_factory = <function client_factory.<locals>.factory at 0x10a094360>
+full_workspace = PosixPath('<var-folders>/fq/412rgw9937q0_19ryvkd808r0000gn/T/pytest-of-<user>/pytest-4263/test_probe_False_0/full-workspace/knowledge')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x109fd39b0>
+mutant = False
+
+    @pytest.mark.parametrize("mutant", [False, True])
+    def test_probe(client_factory: Any, full_workspace: Any, monkeypatch: pytest.MonkeyPatch, mutant: bool) -> None:
+        client = _client(client_factory, full_workspace, m14=True)
+        path = next(full_workspace.rglob("DEMO-INT-001.md"))
+        text = path.read_text(encoding="utf-8")
+        before = _ask(client, QUESTION)
+        shown = {(l["source"], l["relation"], l["target"]) for l in before["workflow"]["links"]}
+        target = next(t for (s, r, t) in shown if s == "DEMO-INT-001" and r != "references")
+        rel = next(r for (s, r, t) in shown if s == "DEMO-INT-001" and t == target)
+        if mutant:
+            monkeypatch.setattr(engine, "recheck_links", _ignore_declaration_change)
+        container = _container(client)
+        original = container.orchestrator.specialists["graph_analysis"]
+        changed = text.replace(f"{rel}: [{target}]", f"{rel}: []").replace(f"  - {target}\n", "", 1)
+        assert changed != text, "precondition: the probe could edit the declaration"
+    
+        async def change_after(ctx: Any, step: Any) -> StepOutput:
+            out = await original(ctx, step)
+            path.write_text(changed, encoding="utf-8")  # a new revision WITHOUT the relation, still visible
+            return out
+    
+        container.orchestrator.specialists = {**container.orchestrator.specialists, "graph_analysis": change_after}
+        body = _ask(client, QUESTION)
+        still = {(l["source"], l["relation"], l["target"]) for l in body["workflow"]["links"]}
+        print(f"\nmutant={mutant} relation={('DEMO-INT-001', rel, target)} still_shown={('DEMO-INT-001', rel, target) in still} dropped={body['workflow']['dropped_links']} state={body['workflow']['state']} evidence_docs={sorted({e['document_id'] for e in body['workflow']['evidence']})} stale_note={'повторн' in body['answer'] or 'изменил' in body['answer']}")
+        path.write_text(text, encoding="utf-8")
+>       assert ("DEMO-INT-001", rel, target) not in still
+E       AssertionError: assert ('DEMO-INT-001', 'supersedes', 'DEMO-INT-018') not in {('DEMO-GUIDE-002', 'references', 'DEMO-INT-001'), ('DEMO-INT-001', 'consumes', 'DEMO-SRC-002'), ('DEMO-INT-001', 'pro..., 'DEMO-INT-002'), ('DEMO-INT-001', 'references', 'DEMO-INT-003'), ('DEMO-INT-001', 'references', 'DEMO-INT-013'), ...}
+
+tests/test_zz_probe_t14_doclinks.py:59: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_zz_probe_t14_doclinks.py::test_probe[False] - AssertionErro...
+1 failed, 1 deselected in 1.51s

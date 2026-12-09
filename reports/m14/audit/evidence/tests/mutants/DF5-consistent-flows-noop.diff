@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/evidence_map.py b/backend/app/orchestration/evidence_map.py
+index ea5c742..c7379cf 100644
+--- a/backend/app/orchestration/evidence_map.py
++++ b/backend/app/orchestration/evidence_map.py
+@@ -93,7 +93,7 @@ def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
+ def consistent_flows(result: WorkflowResult) -> None:
+     """A derived flow is shown only with BOTH of its edges (focus may have left a link out)."""
+     shown = {link.edge_id for link in result.links if link.edge_id}
+-    result.derived_flows = [f for f in result.derived_flows if f.edge_ids and set(f.edge_ids) <= shown]
++    result.derived_flows = list(result.derived_flows)
+ 
+ 
+ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:

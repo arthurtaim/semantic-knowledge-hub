@@ -1,0 +1,116 @@
+         28845031 function calls (28822529 primitive calls) in 4.532 seconds
+
+   Ordered by: internal time
+   List reduced from 987 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+  5541112    1.120    0.000    2.074    0.000 <audit-tree>/backend/app/adapters/knowledge/base.py:64(get)
+    32988    1.034    0.000    4.200    0.000 <audit-tree>/backend/app/services/graph_ops.py:183(admitted_status)
+  5524902    0.826    0.000    2.893    0.000 <audit-tree>/backend/app/services/graph_tool_m14.py:114(doc_ok)
+  5607844    0.513    0.000    0.513    0.000 {method 'get' of 'dict' objects}
+  5541607    0.449    0.000    0.449    0.000 {method 'lower' of 'str' objects}
+  5544445    0.238    0.000    0.238    0.000 <audit-tree>/backend/app/services/graph_ops.py:177(_entity_status)
+    16486    0.066    0.000    4.345    0.000 <audit-tree>/backend/app/services/graph_ops.py:247(entity_edge)
+    49539    0.048    0.000    0.057    0.000 {built-in method builtins.max}
+    81445    0.023    0.000    0.035    0.000 {built-in method fromkeys}
+        1    0.010    0.010    0.019    0.019 <audit-tree>/backend/app/orchestration/graph_check.py:73(graph_now)
+    16489    0.009    0.000    4.367    0.000 <audit-tree>/backend/app/services/graph_ops.py:334(adjacent)
+       12    0.008    0.001    0.008    0.001 <audit-tree>/backend/app/orchestration/specialists/graph.py:183(_relation_quote)
+    32972    0.008    0.000    0.009    0.000 <audit-tree>/backend/app/services/graph_ops.py:258(<genexpr>)
+     5407    0.008    0.000    0.008    0.000 {built-in method posix.lstat}
+    14143    0.008    0.000    0.012    0.000 <python>/lib/python3.12/pathlib.py:358(__init__)
+    33136    0.007    0.000    0.011    0.000 {built-in method builtins.min}
+     2920    0.007    0.000    0.012    0.000 <python>/lib/python3.12/pathlib.py:387(_parse_path)
+    11630    0.006    0.000    0.041    0.000 <python>/lib/python3.12/pathlib.py:277(__getitem__)
+84568/62140    0.006    0.000    0.009    0.000 {built-in method builtins.len}
+    16425    0.006    0.000    0.030    0.000 <audit-tree>/backend/app/services/graph_ops.py:203(display_name)
+    14134    0.006    0.000    0.026    0.000 <python>/lib/python3.12/pathlib.py:380(with_segments)
+    48163    0.005    0.000    0.005    0.000 {method 'append' of 'list' objects}
+     6238    0.004    0.000    0.008    0.000 <frozen posixpath>:71(join)
+    16486    0.004    0.000    4.350    0.000 <audit-tree>/backend/app/services/graph_ops.py:330(admitted)
+    14143    0.004    0.000    0.016    0.000 <python>/lib/python3.12/pathlib.py:1157(__init__)
+      416    0.004    0.000    0.020    0.000 <frozen posixpath>:429(_joinrealpath)
+53640/53638    0.004    0.000    0.004    0.000 {built-in method builtins.isinstance}
+    10798    0.004    0.000    0.027    0.000 <python>/lib/python3.12/pathlib.py:420(_from_parsed_parts)
+    32972    0.004    0.000    0.004    0.000 <audit-tree>/backend/app/services/graph_ops.py:277(<genexpr>)
+    63958    0.003    0.000    0.003    0.000 <audit-tree>/backend/app/orchestration/graph_check.py:94(<genexpr>)
+
+
+         28845031 function calls (28822529 primitive calls) in 4.532 seconds
+
+   Ordered by: cumulative time
+   List reduced from 987 to 70 due to restriction <70>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    49/47    0.000    0.000    4.554    0.097 <python>/lib/python3.12/asyncio/base_events.py:1922(_run_once)
+       88    0.000    0.000    4.443    0.050 <python>/lib/python3.12/asyncio/events.py:86(_run)
+    90/89    0.000    0.000    4.443    0.050 {method 'run' of '_contextvars.Context' objects}
+        1    0.000    0.000    4.419    4.419 <audit-tree>/backend/app/orchestration/engine.py:274(one)
+        1    0.000    0.000    4.419    4.419 <audit-tree>/backend/app/orchestration/specialists/graph.py:408(graph_analysis)
+        1    0.000    0.000    4.419    4.419 <audit-tree>/backend/app/orchestration/specialists/graph.py:338(_entities)
+        2    0.000    0.000    4.375    2.188 <audit-tree>/backend/app/orchestration/specialists/__init__.py:157(call)
+        2    0.000    0.000    4.375    2.188 <python>/lib/python3.12/asyncio/tasks.py:472(wait_for)
+        2    0.000    0.000    4.375    2.188 <audit-tree>/backend/app/services/assistant_tools.py:243(execute)
+        2    0.000    0.000    4.375    2.188 <audit-tree>/backend/app/services/assistant_tools.py:778(_graph_inspect)
+        2    0.002    0.001    4.375    2.188 <audit-tree>/backend/app/services/graph_tool_m14.py:95(run)
+        1    0.000    0.000    4.374    4.374 <audit-tree>/backend/app/orchestration/specialists/graph.py:268(_entity_neighbours)
+    16489    0.009    0.000    4.367    0.000 <audit-tree>/backend/app/services/graph_ops.py:334(adjacent)
+    16486    0.004    0.000    4.350    0.000 <audit-tree>/backend/app/services/graph_ops.py:330(admitted)
+    16486    0.066    0.000    4.345    0.000 <audit-tree>/backend/app/services/graph_ops.py:247(entity_edge)
+        1    0.002    0.002    4.240    4.240 <audit-tree>/backend/app/services/graph_ops.py:440(neighbourhood)
+    32988    1.034    0.000    4.200    0.000 <audit-tree>/backend/app/services/graph_ops.py:183(admitted_status)
+  5524902    0.826    0.000    2.893    0.000 <audit-tree>/backend/app/services/graph_tool_m14.py:114(doc_ok)
+  5541112    1.120    0.000    2.074    0.000 <audit-tree>/backend/app/adapters/knowledge/base.py:64(get)
+  5607844    0.513    0.000    0.513    0.000 {method 'get' of 'dict' objects}
+  5541607    0.449    0.000    0.449    0.000 {method 'lower' of 'str' objects}
+  5544445    0.238    0.000    0.238    0.000 <audit-tree>/backend/app/services/graph_ops.py:177(_entity_status)
+        1    0.000    0.000    0.130    0.130 <audit-tree>/backend/app/services/graph_ops.py:616(derived_flows)
+       47    0.000    0.000    0.111    0.002 <python>/lib/python3.12/selectors.py:558(select)
+        1    0.000    0.000    0.110    0.110 <python>/lib/python3.12/concurrent/futures/thread.py:54(run)
+        1    0.000    0.000    0.110    0.110 <audit-tree>/backend/app/adapters/knowledge/local.py:195(_refresh_sync)
+        1    0.001    0.001    0.071    0.071 <audit-tree>/backend/app/adapters/knowledge/local.py:77(_candidate_files)
+      832    0.003    0.000    0.069    0.000 <python>/lib/python3.12/pathlib.py:663(relative_to)
+    49539    0.048    0.000    0.057    0.000 {built-in method builtins.max}
+    12462    0.002    0.000    0.043    0.000 <frozen _collections_abc>:1022(__iter__)
+    11630    0.006    0.000    0.041    0.000 <python>/lib/python3.12/pathlib.py:277(__getitem__)
+        1    0.000    0.000    0.039    0.039 <audit-tree>/backend/app/adapters/knowledge/local.py:128(_fingerprint_of)
+      416    0.000    0.000    0.037    0.000 <audit-tree>/backend/app/adapters/knowledge/local.py:122(_rel)
+    81445    0.023    0.000    0.035    0.000 {built-in method fromkeys}
+      416    0.000    0.000    0.035    0.000 <audit-tree>/backend/app/adapters/knowledge/local.py:42(_is_within)
+        1    0.002    0.002    0.031    0.031 <audit-tree>/backend/app/orchestration/specialists/graph.py:149(_entity_labels)
+    16425    0.006    0.000    0.030    0.000 <audit-tree>/backend/app/services/graph_ops.py:203(display_name)
+    10798    0.004    0.000    0.027    0.000 <python>/lib/python3.12/pathlib.py:420(_from_parsed_parts)
+      416    0.000    0.000    0.027    0.000 <python>/lib/python3.12/pathlib.py:1228(resolve)
+    14134    0.006    0.000    0.026    0.000 <python>/lib/python3.12/pathlib.py:380(with_segments)
+       45    0.000    0.000    0.023    0.001 <main-checkout>/.venv/lib/python3.12/site-packages/anyio/_core/_tasks.py:322(_run_coro)
+       33    0.000    0.000    0.023    0.001 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/base.py:144(coro)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py:47(__call__)
+    24/12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py:31(wrapped_app)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py:15(__call__)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/starlette/routing.py:679(__call__)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:2908(app)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1913(handle)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:3009(handle)
+        9    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:438(app)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1918(_handle_selected)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:1359(handle)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:151(app)
+       12    0.000    0.000    0.022    0.002 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:154(app)
+        3    0.000    0.000    0.021    0.007 <main-checkout>/.venv/lib/python3.12/site-packages/fastapi/routing.py:372(run_endpoint_function)
+        3    0.000    0.000    0.021    0.007 <audit-tree>/backend/app/api/assistant.py:81(ask)
+        3    0.000    0.000    0.021    0.007 <audit-tree>/backend/app/services/skills.py:635(run)
+        3    0.000    0.000    0.021    0.007 <audit-tree>/backend/app/orchestration/engine.py:311(run)
+       11    0.001    0.000    0.021    0.002 <audit-tree>/backend/app/orchestration/engine.py:322(run_stream)
+      416    0.000    0.000    0.021    0.000 <frozen posixpath>:420(realpath)
+       11    0.000    0.000    0.021    0.002 <audit-tree>/backend/app/orchestration/engine.py:343(_run)
+      416    0.004    0.000    0.020    0.000 <frozen posixpath>:429(_joinrealpath)
+      832    0.001    0.000    0.020    0.000 <python>/lib/python3.12/pathlib.py:690(is_relative_to)
+        1    0.010    0.010    0.019    0.019 <audit-tree>/backend/app/orchestration/graph_check.py:73(graph_now)
+     3752    0.002    0.000    0.017    0.000 <python>/lib/python3.12/pathlib.py:551(drive)
+     5400    0.002    0.000    0.016    0.000 <python>/lib/python3.12/pathlib.py:437(__str__)
+    14143    0.004    0.000    0.016    0.000 <python>/lib/python3.12/pathlib.py:1157(__init__)
+     2920    0.002    0.000    0.016    0.000 <python>/lib/python3.12/pathlib.py:407(_load_parts)
+     2920    0.007    0.000    0.012    0.000 <python>/lib/python3.12/pathlib.py:387(_parse_path)
+    14143    0.008    0.000    0.012    0.000 <python>/lib/python3.12/pathlib.py:358(__init__)
+
+

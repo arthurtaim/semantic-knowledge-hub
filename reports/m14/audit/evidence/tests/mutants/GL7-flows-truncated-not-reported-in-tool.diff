@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_tool_m14.py b/backend/app/services/graph_tool_m14.py
+index bd7f384..7439467 100644
+--- a/backend/app/services/graph_tool_m14.py
++++ b/backend/app/services/graph_tool_m14.py
+@@ -240,7 +240,7 @@ async def run(
+             f"Окрестность {labels.get(start, start)}",
+             len(hood.nodes),
+             _items(hood.steps, labels),
+-            hood.work.truncated,
++            False,
+             set(labels),
+         )
+         body = payload(

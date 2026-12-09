@@ -1,0 +1,179 @@
+2026-12-09 20:50:26,540 INFO skh.knowledge.local seeded 83 synthetic fixture document(s) into workspace
+2026-12-09 20:50:26,546 INFO skh.work.db work db: applied migration v1 work_core
+2026-12-09 20:50:26,546 INFO skh.work.db work db: applied migration v2 task_document_links
+2026-12-09 20:50:26,547 INFO skh.work.db work db: applied migration v3 work_ai_proposals
+2026-12-09 20:50:26,547 INFO skh.work.db work db: applied migration v4 work_task_change_proposals
+2026-12-09 20:50:26,586 INFO skh.templates.registry template registry t14:9c351982ed: +['adr', 'architecture', 'business_entity', 'change_request', 'data_quality_rule', 'dataset_spec', 'external_import', 'integration', 'knowledge_article', 'mapping', 'meeting_decision', 'runbook', 'source_system', 'team_process'] new versions [] -[]
+INFO:     Started server process [75299]
+INFO:     Waiting for application startup.
+2026-12-09 20:50:27,077 INFO skh.search search index generation 1: 83 document(s), +83 ~0 >0 -0, 0 rejected, 117.5 ms
+2026-12-09 20:50:27,077 INFO skh started env=test auth=local_demo knowledge=local ai=mock corporate=disabled documents=83 issues=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18200 (Press CTRL+C to quit)
+2026-12-09 20:50:28,467 INFO skh.access request_id=219cc277b82343859b578cd3b4159a9d method=GET path=/api/health status=200 duration_ms=2.0
+2026-12-09 20:50:28,474 INFO skh.access request_id=08586d6cc79f48e59093d16c0be9f0f4 method=GET path=/api/health status=200 duration_ms=0.4
+2026-12-09 20:50:34,901 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:50:34,948 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:50:34,953 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=58
+2026-12-09 20:50:34,953 INFO skh.access request_id=2eaeb1bf2e5c482f80984cb7b3e38c0d method=POST path=/api/assistant/ask status=200 duration_ms=68.0
+2026-12-09 20:50:34,989 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:50:34,994 INFO skh.assistant ask mode=mock scopes=team passages=1 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:50:34,994 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=1 dropped=0 unfocused=0 ms=5
+2026-12-09 20:50:34,995 INFO skh.access request_id=f9fa65b8e867419d8b514d14a1652429 method=POST path=/api/assistant/ask status=200 duration_ms=6.7
+2026-12-09 20:50:51,829 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:50:51,903 INFO skh.assistant ask mode=mock scopes=team passages=3 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:50:51,903 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=11 dropped=1 unfocused=5 ms=87
+2026-12-09 20:50:51,904 INFO skh.access request_id=9cf74d91b1284e9d8db7b31d64f9cd1e method=POST path=/api/assistant/ask status=200 duration_ms=90.0
+2026-12-09 20:51:17,476 INFO skh.access request_id=57c836212f6d4ba798566fa33f9c977c method=GET path=/api/drafts status=200 duration_ms=94.2
+2026-12-09 20:51:17,476 INFO skh.access request_id=3410f2726ee647219ddc8343656cd1d3 method=GET path=/api/drafts status=200 duration_ms=94.2
+2026-12-09 20:51:17,476 INFO skh.access request_id=dd15ccb1cdc14c04992c29ab8b89cdad method=GET path=/api/session status=200 duration_ms=94.4
+2026-12-09 20:51:17,484 INFO skh.access request_id=45724673a12f43728c915b469fe85d4a method=GET path=/api/drafts status=200 duration_ms=3.3
+2026-12-09 20:51:17,485 INFO skh.access request_id=b4190c70a8af461ba47674b923192056 method=GET path=/api/drafts status=200 duration_ms=3.6
+2026-12-09 20:51:17,486 INFO skh.access request_id=0e19d5c69c4649b6b5f14f5b514ad405 method=GET path=/api/session status=200 duration_ms=3.6
+2026-12-09 20:51:17,500 INFO skh.access request_id=087e6dc563904bf2a2f40f6e6557ed74 method=GET path=/api/knowledge/facets status=200 duration_ms=118.5
+2026-12-09 20:51:17,509 INFO skh.access request_id=4996e5162ce14576af0c5b720b301553 method=GET path=/api/knowledge/facets status=200 duration_ms=5.5
+2026-12-09 20:51:17,512 INFO skh.access request_id=1bd93759476d41d7af03147155f3d663 method=GET path=/api/assistant/skills status=200 duration_ms=6.0
+2026-12-09 20:51:17,529 INFO skh.access request_id=ce058c8510744d35966a9f926b5003bb method=GET path=/api/projects status=200 duration_ms=147.2
+2026-12-09 20:51:17,535 INFO skh.access request_id=962b147345ae418fb71592f4e836d1e9 method=GET path=/api/projects status=200 duration_ms=3.6
+2026-12-09 20:51:17,928 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:17,929 INFO skh.access request_id=e99b496be3f048b39bfad85e38e20793 method=POST path=/api/assistant/ask/stream status=200 duration_ms=7.2
+2026-12-09 20:51:17,944 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:17,945 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=21
+2026-12-09 20:51:17,947 INFO skh.history history turn seq=1 done stored=True chars=19598
+2026-12-09 20:51:18,317 INFO skh.access request_id=2bd4de38d513456c921e3e522a2753c8 method=GET path=/api/documents/DEMO-INT-001 status=200 duration_ms=12.1
+2026-12-09 20:51:18,320 INFO skh.access request_id=115b824de3d0418494ab4cd0344eca5f method=GET path=/api/drafts status=200 duration_ms=13.9
+2026-12-09 20:51:18,320 INFO skh.access request_id=c3ddd8ccb7964046bb2c57e379979be8 method=GET path=/api/documents/DEMO-INT-001/publication status=200 duration_ms=14.1
+2026-12-09 20:51:18,321 INFO skh.access request_id=115fde9b340848cfb8d8c7985fec7e52 method=GET path=/api/knowledge/facets status=200 duration_ms=13.4
+2026-12-09 20:51:18,321 INFO skh.access request_id=26d774c88fe7487aac8e7a824bf29328 method=GET path=/api/drafts status=200 duration_ms=13.5
+2026-12-09 20:51:18,321 INFO skh.access request_id=e66e5d8eeb16468a9e8f060fe5b0a00f method=GET path=/api/documents/DEMO-INT-001/links status=200 duration_ms=14.1
+2026-12-09 20:51:18,328 INFO skh.access request_id=d6bc82a6be60428fbc03147cb9534891 method=GET path=/api/drafts status=200 duration_ms=5.1
+2026-12-09 20:51:18,335 INFO skh.access request_id=f6bca08e586946d6a02bcdbdd0387528 method=GET path=/api/documents/DEMO-INT-001 status=200 duration_ms=9.6
+2026-12-09 20:51:18,335 INFO skh.access request_id=db6460b24840408fa64de6687701e436 method=GET path=/api/drafts status=200 duration_ms=9.8
+2026-12-09 20:51:18,336 INFO skh.access request_id=9ef0412a101f4265a324df78a13cc814 method=GET path=/api/documents/DEMO-INT-001/publication status=200 duration_ms=9.4
+2026-12-09 20:51:18,336 INFO skh.access request_id=42fd4c9fb45246dc96dceed90d04ca40 method=GET path=/api/documents/DEMO-INT-001/links status=200 duration_ms=9.4
+2026-12-09 20:51:18,338 INFO skh.access request_id=ab2b72fba8da453b8e5eae94e998d917 method=GET path=/api/projects status=200 duration_ms=13.5
+2026-12-09 20:51:18,384 INFO skh.access request_id=f4f56c9afb574c40be3ac8cfec6611db method=GET path=/api/assistant/skills status=200 duration_ms=5.7
+2026-12-09 20:51:18,384 INFO skh.access request_id=693ade0f872242ddad272618d96f4102 method=GET path=/api/documents/tree status=200 duration_ms=5.2
+2026-12-09 20:51:18,387 INFO skh.access request_id=d74f9d8892044c0b9e69318bb3f2fde3 method=GET path=/api/assistant/skills status=200 duration_ms=1.4
+2026-12-09 20:51:18,532 INFO skh.access request_id=fcb6a5ecb69148239b23c77d8690ece7 method=GET path=/api/knowledge/facets status=200 duration_ms=5.7
+2026-12-09 20:51:18,533 INFO skh.access request_id=d005a37a834548b38d20b6a8bcc27318 method=GET path=/api/drafts status=200 duration_ms=5.2
+2026-12-09 20:51:18,533 INFO skh.access request_id=44655c6e37a4436a8f44c0bc57976547 method=GET path=/api/drafts status=200 duration_ms=5.7
+2026-12-09 20:51:18,534 INFO skh.access request_id=f3e3b3b7f4e148858df924b1a39c87ba method=GET path=/api/session status=200 duration_ms=4.8
+2026-12-09 20:51:18,540 INFO skh.access request_id=a5de26fd56a94f9ea52e1ba049e19c7c method=GET path=/api/knowledge/facets status=200 duration_ms=5.2
+2026-12-09 20:51:18,541 INFO skh.access request_id=8d2aa0fc7f8145e48f7651ae5db41e8e method=GET path=/api/projects status=200 duration_ms=11.8
+2026-12-09 20:51:18,542 INFO skh.access request_id=99c7e7f746a34a24b95d368aa8029c64 method=GET path=/api/drafts status=200 duration_ms=5.1
+2026-12-09 20:51:18,542 INFO skh.access request_id=d04d6b896fb8441c96170dc355e05090 method=GET path=/api/drafts status=200 duration_ms=4.9
+2026-12-09 20:51:18,543 INFO skh.access request_id=e7ea4071c2004db0a7b5e6ff189a5d86 method=GET path=/api/session status=200 duration_ms=3.7
+2026-12-09 20:51:18,548 INFO skh.access request_id=040f1583f8e24051894b8ec9516fdfe4 method=GET path=/api/projects status=200 duration_ms=3.0
+2026-12-09 20:51:18,585 INFO skh.access request_id=3dc5f8b7737f4947aea6f999282b00a5 method=GET path=/api/assistant/skills status=200 duration_ms=1.5
+2026-12-09 20:51:18,894 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:18,897 INFO skh.access request_id=4909505880e1448cbe903cb6626babe8 method=POST path=/api/assistant/ask/stream status=200 duration_ms=5.1
+2026-12-09 20:51:18,904 INFO skh.assistant ask mode=mock scopes=team passages=1 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:18,904 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=1 dropped=0 unfocused=0 ms=10
+2026-12-09 20:51:18,906 INFO skh.history history turn seq=1 done stored=True chars=17759
+2026-12-09 20:51:19,231 INFO skh.access request_id=abbb5f0b3c544da5aaee97446afd9ded method=GET path=/api/knowledge/facets status=200 duration_ms=6.4
+2026-12-09 20:51:19,232 INFO skh.access request_id=deb8c83caf11405d9035efd6a71dd074 method=GET path=/api/drafts status=200 duration_ms=6.2
+2026-12-09 20:51:19,232 INFO skh.access request_id=24e81560e710406ea9f0df54581cbde2 method=GET path=/api/drafts status=200 duration_ms=6.3
+2026-12-09 20:51:19,233 INFO skh.access request_id=4124140cb45443a98bbc46ef21941316 method=GET path=/api/session status=200 duration_ms=5.1
+2026-12-09 20:51:19,239 INFO skh.access request_id=dd52e41e2c8d489aa291313627fdef1c method=GET path=/api/projects status=200 duration_ms=12.2
+2026-12-09 20:51:19,240 INFO skh.access request_id=a866088a57764163bd59ae77a76d3f3a method=GET path=/api/knowledge/facets status=200 duration_ms=5.9
+2026-12-09 20:51:19,241 INFO skh.access request_id=cd214e3ac58b414282eb5aea9890a4be method=GET path=/api/drafts status=200 duration_ms=5.7
+2026-12-09 20:51:19,242 INFO skh.access request_id=943134e45aec4b5fa58888765021125f method=GET path=/api/drafts status=200 duration_ms=6.6
+2026-12-09 20:51:19,243 INFO skh.access request_id=c467d4d38fdc428ea96ed2735eae92f6 method=GET path=/api/session status=200 duration_ms=4.5
+2026-12-09 20:51:19,247 INFO skh.access request_id=c3366972eff543f2b5fa2069acc028c9 method=GET path=/api/projects status=200 duration_ms=5.0
+2026-12-09 20:51:19,280 INFO skh.access request_id=9f7068ca44ef4ae7b2e5e92788dd5a15 method=GET path=/api/assistant/skills status=200 duration_ms=1.8
+2026-12-09 20:51:19,610 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:19,611 INFO skh.access request_id=32df76b7a26f4d1e97e3d90687432c88 method=POST path=/api/assistant/ask/stream status=200 duration_ms=18.9
+2026-12-09 20:51:19,694 INFO skh.assistant ask mode=mock scopes=team passages=3 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:19,695 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=11 dropped=1 unfocused=5 ms=100
+2026-12-09 20:51:19,697 INFO skh.history history turn seq=1 done stored=True chars=29880
+2026-12-09 20:51:20,228 INFO skh.access request_id=de51f0de4bd84b428d20a702f8fe3a08 method=GET path=/api/knowledge/facets status=200 duration_ms=6.6
+2026-12-09 20:51:20,229 INFO skh.access request_id=e080a081dba34608ba197f62a94a329a method=GET path=/api/drafts status=200 duration_ms=6.5
+2026-12-09 20:51:20,229 INFO skh.access request_id=a8b84fc84bb84d88a869814c0d03f335 method=GET path=/api/drafts status=200 duration_ms=5.3
+2026-12-09 20:51:20,229 INFO skh.access request_id=0abb3117d3ce412c91df37eaa3a47f21 method=GET path=/api/session status=200 duration_ms=5.4
+2026-12-09 20:51:20,235 INFO skh.access request_id=552a0679752443caa7576ec0f36e5bf5 method=GET path=/api/knowledge/facets status=200 duration_ms=4.7
+2026-12-09 20:51:20,237 INFO skh.access request_id=a3ecd1f4b65f4a18bf9b577dc6218b25 method=GET path=/api/projects status=200 duration_ms=12.9
+2026-12-09 20:51:20,237 INFO skh.access request_id=01e516bb3cbf4d08bbdb5bb3c73e1b50 method=GET path=/api/drafts status=200 duration_ms=5.7
+2026-12-09 20:51:20,238 INFO skh.access request_id=2c5d0b9264f44f04ab4cb65fdb685d0b method=GET path=/api/drafts status=200 duration_ms=5.4
+2026-12-09 20:51:20,238 INFO skh.access request_id=98c6f9d3e375479ba6de9772d223de4f method=GET path=/api/session status=200 duration_ms=4.0
+2026-12-09 20:51:20,245 INFO skh.access request_id=0e29321523c745cd84d7eed745504afe method=GET path=/api/projects status=200 duration_ms=3.4
+2026-12-09 20:51:20,290 INFO skh.access request_id=81256c145c824f47b9fb9bae07385060 method=GET path=/api/assistant/skills status=200 duration_ms=1.9
+2026-12-09 20:51:20,629 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:20,631 INFO skh.access request_id=318d40a61ea54cfeb72c5405d7087d91 method=POST path=/api/assistant/ask/stream status=200 duration_ms=4.1
+2026-12-09 20:51:20,648 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:20,649 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=20
+2026-12-09 20:51:20,650 INFO skh.history history turn seq=1 done stored=True chars=19598
+2026-12-09 20:51:34,008 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:34,020 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:34,020 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=22
+2026-12-09 20:51:34,021 INFO skh.access request_id=ad83fd5c2b744a6d8cd310ca05993b44 method=POST path=/api/assistant/ask status=200 duration_ms=24.1
+2026-12-09 20:51:34,034 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:34,040 INFO skh.assistant ask mode=mock scopes=team passages=1 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:34,040 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=1 dropped=0 unfocused=0 ms=5
+2026-12-09 20:51:34,041 INFO skh.access request_id=5690a568a98844fdaab19b51b6dca3a6 method=POST path=/api/assistant/ask status=200 duration_ms=7.1
+2026-12-09 20:51:34,063 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:51:34,124 INFO skh.assistant ask mode=mock scopes=team passages=3 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:51:34,125 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=3 model_calls=1 evidence=11 dropped=1 unfocused=5 ms=61
+2026-12-09 20:51:34,126 INFO skh.access request_id=303617355a6a412a932b7907554b16d0 method=POST path=/api/assistant/ask status=200 duration_ms=62.9
+2026-12-09 20:51:47,015 INFO skh.access request_id=ab7e9767ec2b4fd5a5aea4544867c771 method=GET path=/api/documents/DEMO-SEM-010 status=200 duration_ms=8.6
+2026-12-09 20:51:47,053 INFO skh.proposals proposal created id=d4b4bf6ed09745ed9d589af28ca3419f document=DEMO-SEM-010 errors=0
+2026-12-09 20:51:47,055 INFO skh.access request_id=bc65cd38f0244ebb9534c032af294f42 method=POST path=/api/drafts status=201 duration_ms=8.3
+2026-12-09 20:51:50,395 INFO skh.access request_id=fb79107c113e47349c27852f6af1bd0f method=GET path=/api/drafts status=200 duration_ms=219.2
+2026-12-09 20:51:50,426 INFO skh.access request_id=2dfc878e5ab545d4a24ec5a5e668e8e0 method=GET path=/api/drafts status=200 duration_ms=0.6
+2026-12-09 20:52:00,810 INFO skh.access request_id=fe56b70257384079a6a87c93d77b08f9 method=GET path=/api/drafts status=200 duration_ms=3.8
+2026-12-09 20:52:00,810 INFO skh.access request_id=c543909bd96148b989838ddac891ca5a method=GET path=/api/session status=200 duration_ms=3.5
+2026-12-09 20:52:00,815 INFO skh.access request_id=1fa0b41837c444ebaaa0eb18c2d25add method=GET path=/api/drafts status=200 duration_ms=2.5
+2026-12-09 20:52:00,815 INFO skh.access request_id=7c6e62bcd5334569a226838dbc8ab234 method=GET path=/api/session status=200 duration_ms=2.6
+2026-12-09 20:52:00,825 INFO skh.access request_id=f497f6c8ff354e61a01e2fa75f8d6d0f method=GET path=/api/drafts status=200 duration_ms=21.0
+2026-12-09 20:52:00,829 INFO skh.access request_id=e6d58a207c964d77ab43c2819f787176 method=GET path=/api/drafts status=200 duration_ms=1.7
+2026-12-09 20:52:00,851 INFO skh.search search index generation 2: 82 document(s), +0 ~0 >0 -1, 0 rejected, 12.1 ms
+2026-12-09 20:52:00,853 INFO skh.access request_id=ba1ebff305be47bb81473b3b0de367da method=GET path=/api/knowledge/facets status=200 duration_ms=48.4
+2026-12-09 20:52:00,857 INFO skh.access request_id=f178f8ca5aa241fead58395706d9975a method=GET path=/api/knowledge/facets status=200 duration_ms=1.7
+2026-12-09 20:52:00,867 INFO skh.access request_id=e885a99eaebd4f1d949795a9cd145984 method=GET path=/api/drafts status=200 duration_ms=62.0
+2026-12-09 20:52:00,871 INFO skh.access request_id=42f1bf4cccc14aab830b3cfe4fffa04d method=GET path=/api/drafts status=200 duration_ms=1.7
+2026-12-09 20:52:00,885 INFO skh.access request_id=c78007fafa544fbaa290ec0ec8f6f5dc method=GET path=/api/projects status=200 duration_ms=79.4
+2026-12-09 20:52:00,889 INFO skh.access request_id=30a725bb3806472da8526338a9294c67 method=GET path=/api/projects status=200 duration_ms=2.1
+2026-12-09 20:52:01,546 INFO skh.access request_id=c2cf8015a41e49ed9af4b8fdf2823b44 method=GET path=/api/drafts/d4b4bf6ed09745ed9d589af28ca3419f status=200 duration_ms=4.6
+2026-12-09 20:52:01,546 INFO skh.access request_id=7660e6be8aea44658eda87494555a99b method=GET path=/api/knowledge/facets status=200 duration_ms=4.5
+2026-12-09 20:52:01,546 INFO skh.access request_id=9810401580ea4a97b65215e0f49dab26 method=GET path=/api/drafts status=200 duration_ms=4.7
+2026-12-09 20:52:01,546 INFO skh.access request_id=d387370073904c76875a519b843e98e5 method=GET path=/api/drafts status=200 duration_ms=4.8
+2026-12-09 20:52:01,547 INFO skh.access request_id=515b48b1d5d5430688bfb91391e938ce method=GET path=/api/session status=200 duration_ms=4.7
+2026-12-09 20:52:01,550 INFO skh.access request_id=87af0ebdfdb74c07a2f158b7664b4f98 method=GET path=/api/projects status=200 duration_ms=8.2
+2026-12-09 20:52:01,556 INFO skh.access request_id=9ce20b8a922542d2a116854f204af4d2 method=GET path=/api/drafts/d4b4bf6ed09745ed9d589af28ca3419f status=200 duration_ms=6.4
+2026-12-09 20:52:01,558 INFO skh.access request_id=4336e8b7e4cf4a3d9130123df928ad05 method=GET path=/api/drafts status=200 duration_ms=6.6
+2026-12-09 20:52:01,558 INFO skh.access request_id=fc0f9f32de1640409f1af791e93234aa method=GET path=/api/knowledge/facets status=200 duration_ms=6.8
+2026-12-09 20:52:01,558 INFO skh.access request_id=d79169b612ff404799e7af88331a2832 method=GET path=/api/drafts status=200 duration_ms=5.2
+2026-12-09 20:52:01,558 INFO skh.access request_id=814139100bf843b59efb691f67d76e81 method=GET path=/api/session status=200 duration_ms=5.3
+2026-12-09 20:52:01,561 INFO skh.access request_id=814d670b319b488a89cc7061505912b9 method=GET path=/api/projects status=200 duration_ms=4.1
+2026-12-09 20:52:08,802 INFO skh.access request_id=f45087fc4477416faa45219f9446533a method=GET path=/api/conversations status=404 duration_ms=29.1
+2026-12-09 20:52:17,494 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:52:17,559 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:52:17,560 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=77
+2026-12-09 20:52:17,560 INFO skh.access request_id=fc739d1c6aed4cc8836dbcb1e0fbcf1f method=POST path=/api/assistant/ask status=200 duration_ms=79.5
+2026-12-09 20:52:17,573 INFO skh.access request_id=ed15c66ead17478cb29b7df6de47f51e method=GET path=/api/conversations status=404 duration_ms=1.0
+2026-12-09 20:52:28,274 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:52:28,290 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:52:28,290 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=28
+2026-12-09 20:52:28,291 INFO skh.access request_id=34c3d640592f427d875a209fbfd4486b method=POST path=/api/assistant/ask status=200 duration_ms=30.2
+2026-12-09 20:52:28,307 INFO skh.access request_id=5c5915bc712c492798b23b49edca58de method=GET path=/api/assistant/conversations status=200 duration_ms=4.7
+2026-12-09 20:52:31,499 INFO skh.access request_id=bd924aa594c540b8b03be43ec82e6a5b method=GET path=/api/assistant/conversations status=200 duration_ms=0.9
+2026-12-09 20:52:31,511 INFO skh.access request_id=9401cb982efe480586a9ad86ed796500 method=GET path=/api/assistant/conversations/ status=307 duration_ms=0.9
+2026-12-09 20:52:39,044 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:52:39,060 INFO skh.assistant ask mode=mock scopes=team passages=2 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:52:39,061 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=2 model_calls=1 evidence=2 dropped=1 unfocused=0 ms=31
+2026-12-09 20:52:39,062 INFO skh.history history turn seq=1 done stored=True chars=19598
+2026-12-09 20:52:39,063 INFO skh.access request_id=084467c6bbe74bda90f2e1c2bb100b08 method=POST path=/api/assistant/ask status=200 duration_ms=34.5
+2026-12-09 20:52:39,079 INFO skh.access request_id=c53e12d7ca2440738fba0be43263c9a9 method=GET path=/api/assistant/conversations status=200 duration_ms=1.2
+2026-12-09 20:52:49,213 INFO skh.search search index generation 3: 81 document(s), +0 ~0 >0 -1, 0 rejected, 11.1 ms
+2026-12-09 20:52:49,213 INFO skh.access request_id=81bbcaf6fe23486bb32dfc8c34dfb864 method=GET path=/api/assistant/conversations status=200 duration_ms=367.9
+2026-12-09 20:52:49,227 INFO skh.access request_id=92bb8f2752064d2c8cb91cb445c5f6ce method=GET path=/api/assistant/conversations/c0ffee00c0ffee00c0ffee00c0ffee01 status=200 duration_ms=1.9
+2026-12-09 20:52:52,673 INFO skh.search search index generation 4: 82 document(s), +1 ~0 >0 -0, 0 rejected, 5.6 ms
+2026-12-09 20:52:52,675 INFO skh.access request_id=88defdedde1b491282407930754b1ee9 method=GET path=/api/assistant/conversations/c0ffee00c0ffee00c0ffee00c0ffee01 status=200 duration_ms=378.1
+2026-12-09 20:57:21,762 INFO skh.skills skill=explain_graph runner=orchestrate attachments=0 documents=0 selection=False
+2026-12-09 20:57:21,890 INFO skh.assistant ask mode=mock scopes=team passages=7 citations=0 confidence=insufficient_evidence history=0
+2026-12-09 20:57:21,895 INFO skh.orchestration workflow done skill=explain_graph state=completed steps=1 tool_calls=1 model_calls=1 evidence=10 dropped=0 unfocused=1 ms=143
+2026-12-09 20:57:21,896 INFO skh.access request_id=30e0ca3c11d14d34b8b6a795d8ed3ee9 method=POST path=/api/assistant/ask status=200 duration_ms=147.5
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [75299]

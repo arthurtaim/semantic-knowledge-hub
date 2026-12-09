@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..9afe5ca 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -256,7 +256,7 @@ def entity_edge(
+         if not evidence:
+             return None
+         ranks = [STATUS_RANK[rel.status], max(STATUS_RANK[_entity_status(e.status)] for e in evidence)]
+-        if graph is not None:
++        if False:
+             for end in (rel.subject_id, rel.object_id):
+                 end_status = admitted_status(graph, end, declared_ok)
+                 if end_status is None:

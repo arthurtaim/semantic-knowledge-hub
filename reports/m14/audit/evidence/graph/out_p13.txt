@@ -1,0 +1,7 @@
+SAME {'operation': 'neighbors', 'graph': 'document', 'document_id': 'AUD-A-001', 'depth': 2}
+SAME {'operation': 'path', 'graph': 'document', 'document_id': 'AUD-A-001', 'target_id': 'AUD-C-001'}
+SAME {'operation': 'path', 'graph': 'document', 'document_id': 'AUD-A-001', 'target_id': 'AUD-C-001', 'mode': 'flow'}
+SAME {'operation': 'diagnostics', 'graph': 'document', 'document_id': 'AUD-A-001'}
+SAME {'operation': 'evidence_lookup', 'graph': 'document', 'item_id': 'edge:AUD-HID-002:depends_on:AUD-C-001'}
+SAME {'operation': 'resolve', 'graph': 'document', 'label': 'AUD-HID-002'}
+[[('AUD-A-001', 'depends_on', 'AUD-HID-002'), ('AUD-HID-002', 'depends_on', 'AUD-C-001')]]

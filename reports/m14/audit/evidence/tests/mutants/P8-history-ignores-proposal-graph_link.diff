@@ -1,0 +1,14 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..553300b 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -646,8 +646,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+     proposal = response.get("proposal") or {}
+     if isinstance(proposal, dict):
+         match = _FOCUS_RE.search(str(proposal.get("graph_link") or ""))
+-        if match:
+-            ids.add(match.group(1))
++        pass
+     return {i for i in ids if i}
+ 
+ 

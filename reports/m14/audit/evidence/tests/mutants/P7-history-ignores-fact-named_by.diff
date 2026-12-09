@@ -1,0 +1,14 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..d139a46 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -641,8 +641,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+     for fact in (
+         response.get("system_facts") or []
+     ):  # M14: the documents that gave the entity names a fact shows
+-        if isinstance(fact, dict):
+-            ids.update(str(d) for d in fact.get("named_by") or [] if isinstance(d, str))
++        pass
+     proposal = response.get("proposal") or {}
+     if isinstance(proposal, dict):
+         match = _FOCUS_RE.search(str(proposal.get("graph_link") or ""))

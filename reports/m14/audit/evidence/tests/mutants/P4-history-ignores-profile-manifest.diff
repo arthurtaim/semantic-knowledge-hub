@@ -1,0 +1,14 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..f41a3c6 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -617,8 +617,7 @@ def answer_documents(response: dict[str, Any]) -> set[str]:
+             if not isinstance(profile, dict):
+                 continue
+             for entry in profile.get("manifest") or []:
+-                if isinstance(entry, dict) and isinstance(entry.get("document_id"), str):
+-                    ids.add(entry["document_id"])
++                pass
+             for claim in profile.get("claims") or []:
+                 source = claim.get("source") if isinstance(claim, dict) else None
+                 if isinstance(source, dict):

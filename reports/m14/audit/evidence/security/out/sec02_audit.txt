@@ -1,0 +1,94 @@
+=== Кто отправляет данные в Data Catalog?
+R event types: ['status', 'workflow_started', 'step_started', 'step_completed', 'evidence_checked', 'workflow_completed', 'status', 'final']
+N event types: ['status', 'workflow_started', 'step_started', 'step_completed', 'evidence_checked', 'workflow_completed', 'status', 'final']
+R answer:
+Проверенные факты (дословно из документов):
+[1] «Поток только читает CATIA и ничего не передаёт обратно в источник» — CATIA → Catalog: обзор потока (демо) (DEMO-INT-004), раздел «Источник и получатель».
+Связи (граф знаний по вашему снимку базы):
+— «CATIA → Catalog» —записывает в→ «Data Catalog» · подтверждена: объявлена в утверждённом документе (DEMO-INT-004) · данные идут: «CATIA → Catalog» → «Data Catalog».
+— «CATIA → Catalog» —читает из→ «CATIA» · подтверждена: объявлена в утверждённом документе (DEMO-INT-004) · данные идут: «CATIA» → «CATIA → Catalog» [1].
+Потоки данных — вывод сервера из двух объявленных связей (читает из + записывает в), а не отдельная связь графа:
+— «CATIA» → «CATIA → Catalog» → «Data Catalog».
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+N answer:
+Проверенные факты (дословно из документов):
+[1] «Поток только читает CATIA и ничего не передаёт обратно в источник» — CATIA → Catalog: обзор потока (демо) (DEMO-INT-004), раздел «Источник и получатель».
+Связи (граф знаний по вашему снимку базы):
+— «CATIA → Catalog» —записывает в→ «Data Catalog» · подтверждена: объявлена в утверждённом документе (DEMO-INT-004) · данные идут: «CATIA → Catalog» → «Data Catalog».
+— «CATIA → Catalog» —читает из→ «CATIA» · подтверждена: объявлена в утверждённом документе (DEMO-INT-004) · данные идут: «CATIA» → «CATIA → Catalog» [1].
+Потоки данных — вывод сервера из двух объявленных связей (читает из + записывает в), а не отдельная связь графа:
+— «CATIA» → «CATIA → Catalog» → «Data Catalog».
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g4). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+DIFF events[3].step.sources: R=2 | N=1
+DIFF events[4].dropped: R=2 | N=1
+DIFF events[4].stale: R=1 | N=0
+DIFF events[5].state: R="stale_snapshot" | N="completed"
+DIFF final.answer: R="Проверенные факты (дословно из документов):\n[1] «Поток только читает CATIA и ничего не передаёт обратно в источник» — CATIA → Catalog: обзор потока (демо) (DEMO-INT-004), раздел «Источник и получатель».\n\nСвязи (граф знаний по вашему снимку базы):\n— «CATIA → Catalog» —записывает в→ «Data Catalog | N="Проверенные факты (дословно из документов):\n[1] «Поток только читает CATIA и ничего не передаёт обратно в источник» — CATIA → Catalog: обзор потока (демо) (DEMO-INT-004), раздел «Источник и получатель».\n\nСвязи (граф знаний по вашему снимку базы):\n— «CATIA → Catalog» —записывает в→ «Data Catalog
+DIFF final.citations[0].retrieved_at: R="2026-12-09T19:44:10.566359Z" | N="2026-12-09T19:44:10.797880Z"
+DIFF final.index_generation: R="g1" | N="g4"
+DIFF final.system_facts: R=[{"ref": "F1", "tool": "graph_inspect", "operation": "resolve", "label": "Разрешение «data catalog»", "value": 1, "unit": "items", "effective_filters": {"graph": "entity", "include_unapproved": false, "eligibility": ["verified"], "label": "data catalog"}, "definition": "Путь — цепочка объявленных св | N=[{"ref": "F1", "tool": "graph_inspect", "operation": "resolve", "label": "Разрешение «data catalog»", "value": 1, "unit": "items", "effective_filters": {"graph": "entity", "include_unapproved": false, "eligibility": ["verified"], "label": "data catalog"}, "definition": "Путь — цепочка объявленных св
+DIFF final.warnings: R=["Документ изменился во время проверки: цитаты старой ревизии не показаны как факты."] | N=[]
+DIFF final.workflow.dropped_evidence: R=2 | N=1
+DIFF final.workflow.dropped_links: R=3 | N=0
+DIFF final.workflow.scope.checked: R="документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1)" | N="документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g4)"
+DIFF final.workflow.scope.generation: R="g1" | N="g4"
+DIFF final.workflow.state: R="stale_snapshot" | N="completed"
+DIFF final.workflow.steps[0].sources: R=2 | N=1
+DIFF final.workflow.trace.generation: R="g1" | N="g4"
+DIFF final.workflow.trace.model_calls: R=0 | N=1
+DIFF final.workflow.trace.steps: R=[{"code": "plan", "state": "default", "tool_calls": 0, "tools": [], "model_calls": 0, "sources": 0}, {"code": "s1", "state": "completed", "tool_calls": 2, "tools": ["graph_inspect"], "model_calls": 0, "sources": 2}, {"code": "validate", "state": "stale", "tool_calls": 0, "tools": [], "model_calls":  | N=[{"code": "plan", "state": "default", "tool_calls": 0, "tools": [], "model_calls": 0, "sources": 0}, {"code": "s1", "state": "completed", "tool_calls": 2, "tools": ["graph_inspect"], "model_calls": 0, "sources": 1}, {"code": "validate", "state": "ok", "tool_calls": 0, "tools": [], "model_calls": 0, 
+R names the lost document anywhere in the stream: False
+F
+=== Как данные из ARIS попадают в Catalog?
+R event types: ['status', 'workflow_started', 'step_started', 'step_completed', 'evidence_checked', 'workflow_completed', 'status', 'final']
+N event types: ['status', 'workflow_started', 'step_started', 'step_completed', 'evidence_checked', 'workflow_completed', 'status', 'final']
+R answer:
+Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+N answer:
+Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.
+Не найдено:
+— В доступном вам графе сущностей пути между «ARIS» и «Data Catalog» не найдено (до 6 шагов). Это не значит, что связи нет вне базы SKH.
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g4). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+DIFF events[3].step.sources: R=1 | N=0
+DIFF events[3].step.tool_calls: R=3 | N=5
+DIFF events[4].dropped: R=1 | N=0
+DIFF events[4].stale: R=1 | N=0
+DIFF events[5].state: R="stale_snapshot" | N="insufficient_evidence"
+DIFF final.answer: R="Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.\n\n\nОбласть проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы  | N="Недостаточно данных: проверенных утверждений по вопросу в доступных документах нет.\n\n\nНе найдено:\n— В доступном вам графе сущностей пути между «ARIS» и «Data Catalog» не найдено (до 6 шагов). Это не значит, что связи нет вне базы SKH.\n\nОбласть проверки: документы базы SKH, доступные вам, в ст
+DIFF final.index_generation: R="g1" | N="g4"
+DIFF final.system_facts: R=[{"ref": "F1", "tool": "graph_inspect", "operation": "resolve", "label": "Разрешение «aris»", "value": 1, "unit": "items", "effective_filters": {"graph": "entity", "include_unapproved": false, "eligibility": ["verified"], "label": "aris"}, "definition": "Путь — цепочка объявленных связей, не причинн | N=[{"ref": "F1", "tool": "graph_inspect", "operation": "resolve", "label": "Разрешение «aris»", "value": 1, "unit": "items", "effective_filters": {"graph": "entity", "include_unapproved": false, "eligibility": ["verified"], "label": "aris"}, "definition": "Путь — цепочка объявленных связей, не причинн
+DIFF final.warnings: R=["Документ изменился во время проверки: цитаты старой ревизии не показаны как факты."] | N=[]
+DIFF final.workflow.dropped_evidence: R=1 | N=0
+DIFF final.workflow.dropped_links: R=2 | N=0
+DIFF final.workflow.scope.checked: R="документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1)" | N="документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g4)"
+DIFF final.workflow.scope.generation: R="g1" | N="g4"
+DIFF final.workflow.state: R="stale_snapshot" | N="insufficient_evidence"
+DIFF final.workflow.steps[0].sources: R=1 | N=0
+DIFF final.workflow.steps[0].tool_calls: R=3 | N=5
+DIFF final.workflow.tool_calls: R=3 | N=5
+DIFF final.workflow.trace.generation: R="g1" | N="g4"
+DIFF final.workflow.trace.steps[1].sources: R=1 | N=0
+DIFF final.workflow.trace.steps[1].tool_calls: R=3 | N=5
+DIFF final.workflow.trace.steps[2].state: R="stale" | N="ok"
+DIFF final.workflow.trace.tool_calls: R=3 | N=5
+R names the lost document anywhere in the stream: False
+F
+=================================== FAILURES ===================================
+_ test_sec02_t33_world_r_equals_world_n[\u041a\u0442\u043e \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0435 \u0432 Data Catalog?] _
+client_factory = <function client_factory.<locals>.factory at 0x109e5e840>
+full_workspace = PosixPath('<tmp>/d2ec44dd-0004-4a1b-870e-35058f1c6232...14audit/security/tmp/test_sec02_t33_two_worlds-skh-m14-audit/test_sec02_t33_world_r_equals_0/full-workspace/knowledge')
+question = 'Кто отправляет данные в Data Catalog?'
+<audit-evidence>/security/probes/test_sec02_t33_two_worlds.py:107: AssertionError
+_ test_sec02_t33_world_r_equals_world_n[\u041a\u0430\u043a \u0434\u0430\u043d\u043d\u044b\u0435 \u0438\u0437 ARIS \u043f\u043e\u043f\u0430\u0434\u0430\u044e\u0442 \u0432 Catalog?] _
+client_factory = <function client_factory.<locals>.factory at 0x109f3b9c0>
+full_workspace = PosixPath('<tmp>/d2ec44dd-0004-4a1b-870e-35058f1c6232...14audit/security/tmp/test_sec02_t33_two_worlds-skh-m14-audit/test_sec02_t33_world_r_equals_1/full-workspace/knowledge')
+question = 'Как данные из ARIS попадают в Catalog?'
+<audit-evidence>/security/probes/test_sec02_t33_two_worlds.py:107: AssertionError
+=============================== warnings summary ===============================
+../../semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec02_t33_two_worlds.py::test_sec02_t33_world_r_equals_world_n[\u041a\u0442\u043e \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0435 \u0432 Data Catalog?]
+FAILED ../../../../..<audit-evidence>/security/probes/test_sec02_t33_two_worlds.py::test_sec02_t33_world_r_equals_world_n[\u041a\u0430\u043a \u0434\u0430\u043d\u043d\u044b\u0435 \u0438\u0437 ARIS \u043f\u043e\u043f\u0430\u0434\u0430\u044e\u0442 \u0432 Catalog?]
+2 failed, 1 warning in 1.24s

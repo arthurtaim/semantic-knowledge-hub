@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..6ea1571 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -164,7 +164,7 @@ def admitted_eligibilities(statuses: Iterable[str]) -> frozenset[str]:
+     declarations with drafts; deprecated ones («historical») with deprecated documents (О-4, review P2-5)."""
+     included = {str(s) for s in statuses}
+     admitted = {"verified"}
+-    if included & {"draft", "in_review"}:
++    if True:
+         admitted.add("declared_unapproved")
+     if "deprecated" in included:
+         admitted.add("historical")

@@ -1,0 +1,20 @@
+....F
+=================================== FAILURES ===================================
+_____ test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges _____
+
+    def test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges() -> None:
+        graph = _flow_graph()
+        for start in (DST, INT, SRC):
+            flows, work = ops.derived_flows(graph, start)
+>           assert [(f.source, f.via, f.target) for f in flows] == [(SRC, INT, DST)], start
+E           AssertionError: ent:dataset:DST-A
+E           assert [('ent:datase...ystem:SRC-A')] == [('ent:system...taset:DST-A')]
+E             
+E             At index 0 diff: ('ent:dataset:DST-A', 'ent:integration:INT-A', 'ent:system:SRC-A') != ('ent:system:SRC-A', 'ent:integration:INT-A', 'ent:dataset:DST-A')
+E             Use -v to get more diff
+
+tests/test_m14_graph_ops.py:156: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_graph_ops.py::test_t06_reads_from_plus_writes_to_is_a_derived_flow_with_both_edges
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 4 passed in 0.31s

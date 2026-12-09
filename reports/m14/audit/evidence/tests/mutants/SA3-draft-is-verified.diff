@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..a665ad6 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -221,6 +221,8 @@ def entity_admitted(graph: EntityGraph, entity_id: str, declared_ok: DocOk | Non
+ _ELIGIBILITY_OF_STATUS: dict[str, Eligibility] = {
+     "approved": "verified",
+     "verified": "verified",
++    "draft": "verified",
++    "in_review": "verified",
+     "deprecated": "historical",
+ }
+ 

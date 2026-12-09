@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..a3df9bb 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -646,7 +646,7 @@ def derived_flows(
+         for r in reads:
+             for w in writes:
+                 if entity in (r.target, integration, w.target):
+-                    flows.append(DerivedFlow(r.target, integration, w.target, r, w))
++                    flows.append(DerivedFlow(w.target, integration, r.target, r, w))
+         if work.truncated:
+             break
+     if len(flows) > caps.paths * 10:

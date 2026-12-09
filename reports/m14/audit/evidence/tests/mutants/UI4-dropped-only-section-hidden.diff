@@ -1,0 +1,12 @@
+diff --git a/frontend/src/components/WorkflowPanel.tsx b/frontend/src/components/WorkflowPanel.tsx
+index 995e005..17be64f 100644
+--- a/frontend/src/components/WorkflowPanel.tsx
++++ b/frontend/src/components/WorkflowPanel.tsx
+@@ -513,7 +513,6 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
+ 
+       {result.links.length > 0 ||
+       (result.derived_flows ?? []).length > 0 ||
+-      (result.dropped_links ?? 0) > 0 ||
+       (result.out_of_scope_links ?? 0) > 0 ? (
+         <GraphLinks result={result} />
+       ) : null}

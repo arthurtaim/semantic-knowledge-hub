@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/evidence_map.py b/backend/app/orchestration/evidence_map.py
+index ea5c742..2f10d39 100644
+--- a/backend/app/orchestration/evidence_map.py
++++ b/backend/app/orchestration/evidence_map.py
+@@ -138,7 +138,7 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
+         n += 1
+         quoted = bool(link.evidence_id)
+         # a draft's declaration and a deprecated (historical) one are never a confirmed current fact (О-4, review P2-8)
+-        unapproved = link.eligibility in ("declared_unapproved", "historical")
++        unapproved = False
+         result.claims.append(
+             ClaimInfo(
+                 subject=link.source,

@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/graph_check.py b/backend/app/orchestration/graph_check.py
+index f8971ae..78208d0 100644
+--- a/backend/app/orchestration/graph_check.py
++++ b/backend/app/orchestration/graph_check.py
+@@ -137,7 +137,7 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
+         and {flow.source, flow.via, flow.target} <= now.entities
+         and now.names_hold(flow.named_by)
+     ]
+-    result.dropped_links += (len(result.links) - len(kept)) + (len(result.derived_flows) - len(flows))
++    result.dropped_links += (len(result.links) - len(kept))
+     result.links, result.derived_flows = kept, flows
+ 
+ 

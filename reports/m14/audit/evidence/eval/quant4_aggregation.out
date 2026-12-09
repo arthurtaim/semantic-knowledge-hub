@@ -1,0 +1,14 @@
+wilson 0/14: module [0.0, 0.2153] independent(z=1.95996) [0.0, 0.2153]
+wilson 6/14: module [0.2138, 0.6741] independent(z=1.95996) [0.2138, 0.6741]
+wilson 64/156: module [0.3361, 0.4887] independent(z=1.95996) [0.3361, 0.4887]
+wilson 1/1: module [0.2065, 1.0] independent(z=1.95996) [0.2065, 1.0]
+wilson 94/94: module [0.9607, 1.0] independent(z=1.95996) [0.9607, 1.0]
+wilson 231/524: module [0.3989, 0.4836] independent(z=1.95996) [0.3989, 0.4836]
+dev A: required-fact recall micro 0.3205  macro-over-cases 0.3268  (n cases 69)
+dev B: required-fact recall micro 0.4103  macro-over-cases 0.4222  (n cases 69)
+dev A: citation relevance per unique (doc,excerpt) 283/554=0.5108; per unique document per case 146/323=0.4520
+dev B: citation relevance per unique (doc,excerpt) 293/524=0.5592; per unique document per case 149/303=0.4917
+holdout A: required-fact recall micro 0.3913  macro-over-cases 0.4120  (n cases 36)
+holdout B: required-fact recall micro 0.4348  macro-over-cases 0.4537  (n cases 36)
+holdout A: citation relevance per unique (doc,excerpt) 131/295=0.4441; per unique document per case 67/167=0.4012
+holdout B: citation relevance per unique (doc,excerpt) 132/297=0.4444; per unique document per case 66/166=0.3976

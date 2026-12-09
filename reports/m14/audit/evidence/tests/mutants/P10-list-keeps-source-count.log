@@ -1,0 +1,21 @@
+.......F
+=================================== FAILURES ===================================
+_______ test_the_list_withholds_the_source_count_of_a_hidden_last_answer _______
+
+scoped_client = <starlette.testclient.TestClient object at 0x10c5b8d10>
+
+    def test_the_list_withholds_the_source_count_of_a_hidden_last_answer(scoped_client: TestClient) -> None:
+        sent = ask(scoped_client, "Какой закрытый план переноса ARIS?")
+        assert SECRET in {c["document_id"] for c in sent["citations"]}
+        owner_view = listing(scoped_client)["items"][0]
+        assert owner_view["last_sources"] == len(sent["citations"]) and owner_view["last_sources"] > 0
+        _as_guest(scoped_client)
+        guest_view = listing(scoped_client)["items"][0]
+>       assert guest_view["last_sources"] is None and not _leaks(guest_view)
+E       assert (1 is None)
+
+tests/test_m14_pre05_history.py:182: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_the_list_withholds_the_source_count_of_a_hidden_last_answer
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 7 passed in 1.28s

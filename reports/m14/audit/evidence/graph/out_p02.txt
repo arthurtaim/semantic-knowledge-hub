@@ -1,0 +1,86 @@
+<main-checkout>/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+--- Q1 answer
+Связи (граф знаний по вашему снимку базы):
+Путь 1 — цепочка объявленных связей; путь не означает причинность и не является новой связью:
+— «Поток Один» —читает из→ «Источник Альфа» · подтверждена: объявлена в утверждённом документе (AUD-INT-001) · данные идут: «Источник Альфа» → «Поток Один».
+— «Правило Икс» —применяется к→ «Поток Один» · подтверждена: объявлена в утверждённом документе (AUD-STD-001).
+— «Правило Икс» —применяется к→ «Поток Два» · подтверждена: объявлена в утверждённом документе (AUD-STD-001).
+— «Поток Два» —записывает в→ «Приёмник Бета» · подтверждена: объявлена в утверждённом документе (AUD-INT-002) · данные идут: «Поток Два» → «Приёмник Бета».
+
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+--- Q1 links
+[
+{
+"source": "ent:integration:INT-1",
+"relation": "reads_from",
+"target": "ent:system:SYS-S",
+"direction": "path",
+"path": 1,
+"flow_from": "ent:system:SYS-S",
+"flow_to": "ent:integration:INT-1",
+"eligibility": "verified"
+},
+{
+"source": "ent:constraint:RULE-X",
+"relation": "applies_to",
+"target": "ent:integration:INT-1",
+"direction": "path",
+"path": 1,
+"flow_from": null,
+"flow_to": null,
+"eligibility": "verified"
+},
+{
+"source": "ent:constraint:RULE-X",
+"relation": "applies_to",
+"target": "ent:integration:INT-2",
+"direction": "path",
+"path": 1,
+"flow_from": null,
+"flow_to": null,
+"eligibility": "verified"
+},
+{
+"source": "ent:integration:INT-2",
+"relation": "writes_to",
+"target": "ent:system:SYS-T",
+"direction": "path",
+"path": 1,
+"flow_from": "ent:integration:INT-2",
+"flow_to": "ent:system:SYS-T",
+"eligibility": "verified"
+}
+]
+--- Q1 flows
+[]
+--- Q2 answer
+Связи (граф знаний по вашему снимку базы):
+Путь 1 — цепочка объявленных связей; путь не означает причинность и не является новой связью:
+— «Поток Три» —читает из→ «Источник Альфа» · подтверждена: объявлена в утверждённом документе (AUD-INT-003) · данные идут: «Источник Альфа» → «Поток Три».
+— «Поток Три» —записывает в→ «Приёмник Бета» · подтверждена: объявлена в утверждённом документе (AUD-INT-003) · данные идут: «Поток Три» → «Приёмник Бета».
+
+Область проверки: документы базы SKH, доступные вам, в статусе «утверждён» (поколение индекса g1). Не проверялось: Confluence, GitLab вне опубликованного снимка базы, документы, недоступные вам, другие системы банка, связи задач с документами (модуль задач).
+--- Q2 links
+[
+{
+"source": "ent:integration:INT-3",
+"relation": "reads_from",
+"target": "ent:system:SYS-S",
+"direction": "path",
+"path": 1,
+"flow_from": "ent:system:SYS-S",
+"flow_to": "ent:integration:INT-3"
+},
+{
+"source": "ent:integration:INT-3",
+"relation": "writes_to",
+"target": "ent:system:SYS-T",
+"direction": "path",
+"path": 1,
+"flow_from": "ent:integration:INT-3",
+"flow_to": "ent:system:SYS-T"
+}
+]
+--- Q2 facts
+[('resolve', 'Разрешение «приемник бета»'), ('resolve', 'Разрешение «источник альфа»'), ('path', 'Путь Источник Альфа → Приёмник Бета')]

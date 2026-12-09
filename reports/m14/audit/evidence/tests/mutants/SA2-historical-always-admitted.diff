@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..647a04c 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -166,7 +166,7 @@ def admitted_eligibilities(statuses: Iterable[str]) -> frozenset[str]:
+     admitted = {"verified"}
+     if included & {"draft", "in_review"}:
+         admitted.add("declared_unapproved")
+-    if "deprecated" in included:
++    if True:
+         admitted.add("historical")
+     return frozenset(admitted)
+ 

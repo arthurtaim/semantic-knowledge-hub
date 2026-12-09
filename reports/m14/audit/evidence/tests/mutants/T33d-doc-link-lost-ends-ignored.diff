@@ -1,0 +1,13 @@
+diff --git a/backend/app/orchestration/graph_check.py b/backend/app/orchestration/graph_check.py
+index f8971ae..91991d1 100644
+--- a/backend/app/orchestration/graph_check.py
++++ b/backend/app/orchestration/graph_check.py
+@@ -120,8 +120,6 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
+             # path) cannot name a hidden document and stays (review P2-3a)
+             ok = (
+                 now.current is not None
+-                and not now.lost(link.source)
+-                and not now.lost(link.target)
+                 and (not link.declared_in or any(now.unchanged(d) for d in link.declared_in))
+             )
+             if ok:

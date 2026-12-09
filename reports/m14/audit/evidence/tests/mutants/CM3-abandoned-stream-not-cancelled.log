@@ -1,0 +1,28 @@
+.....F
+=================================== FAILURES ===================================
+________ test_a_stream_abandoned_by_its_reader_is_counted_as_cancelled _________
+
+    def test_a_stream_abandoned_by_its_reader_is_counted_as_cancelled() -> None:
+        runs: list[str] = []
+        provider = _cli(runs, deltas=5)
+        calls = _ModelCalls(provider)
+    
+        async def first_delta_only() -> None:
+            stream = provider.stream_answer(QUESTION, [], AnswerOptions(terms=[]))
+            async for _ in stream:
+                break
+            await stream.aclose()  # type: ignore[attr-defined]
+    
+        asyncio.run(first_delta_only())
+        m = calls.meter
+>       assert (m.logical, m.physical, m.cancelled, m.failed) == (1, 1, 1, 0)
+E       assert (1, 1, 0, 0) == (1, 1, 1, 0)
+E         
+E         At index 2 diff: 0 != 1
+E         Use -v to get more diff
+
+tests/test_m14_aud03_call_meter.py:140: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_aud03_call_meter.py::test_a_stream_abandoned_by_its_reader_is_counted_as_cancelled
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 5 passed in 0.11s

@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..ffd8bdc 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -262,7 +262,7 @@ def entity_edge(
+                 if end_status is None:
+                     return None
+                 ranks.append(STATUS_RANK[end_status])
+-        status = _RANK_STATUS[min(ranks)]
++        status = _RANK_STATUS[max(ranks)]
+     docs = tuple(dict.fromkeys(e.document_id for e in evidence))
+     revisions = tuple(dict.fromkeys(e.revision for e in evidence))
+     return Edge(

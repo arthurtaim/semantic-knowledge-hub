@@ -1,0 +1,13 @@
+diff --git a/backend/app/evaluation/m14_eval.py b/backend/app/evaluation/m14_eval.py
+index c1c2416..4c090cd 100644
+--- a/backend/app/evaluation/m14_eval.py
++++ b/backend/app/evaluation/m14_eval.py
+@@ -504,7 +504,7 @@ def score_case(
+         cls = citation_class(doc, case, corpus)
+         classes[cls] = classes.get(cls, 0) + 1
+     row.citation_classes = classes
+-    row.grounded = sum(_grounded(doc, raw, corpus) for (doc, _), raw in unique.items())
++    row.grounded = len(unique)
+     forbidden = [list(r) for r in (case.get("relations") or {}).get("forbidden") or []]
+     verdicts: dict[str, int] = {}
+     paths: dict[Any, list[str]] = {}

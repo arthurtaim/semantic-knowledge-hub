@@ -1,0 +1,17 @@
+SAME leak=[] resolve {"graph": "entity", "label": "Ядро"}
+SAME leak=[] resolve {"graph": "entity", "label": "Секрет"}
+SAME leak=[] resolve {"graph": "entity", "label": "core banking"}
+SAME leak=[] neighbors {"graph": "entity", "entity_id": "ent:system:SYS-CORE"}
+SAME leak=[] neighbors {"graph": "entity", "entity_id": "ent:integration:INT-1", "depth": 2}
+SAME leak=[] path {"graph": "entity", "entity_id": "ent:system:SYS-CORE", "target_entity_id": "ent:dataset:DS-OUT", "mode": "flow"}
+SAME leak=[] entity_documents {"graph": "entity", "entity_id": "ent:system:SYS-CORE"}
+SAME leak=[] evidence_lookup {"graph": "entity", "item_id": "rel:ent:integration:INT-1>reads_from>ent:system:SYS-CORE"}
+SAME leak=[] evidence_lookup {"graph": "entity", "item_id": "ent:system:SYS-H2"}
+SAME leak=[] diagnostics {"graph": "entity", "entity_id": "ent:system:SYS-CORE"}
+SAME leak=[] diagnostics {"graph": "entity", "item_id": "AUD-HID-001"}
+SAME leak=[] diagnostics {"graph": "entity", "item_id": "SYS-NOWHERE"}
+SAME leak=[] neighbors {"graph": "entity", "entity_id": "ent:system:SYS-H2"}
+--- calls differing from the hidden-free world
+0
+--- T13 owner: declarations of reads_from
+[('AUD-HID-001', 'verbatim', 'Поток Один читает из Core Banking ежедневно'), ('AUD-INT-001', 'structured_declaration', None)]

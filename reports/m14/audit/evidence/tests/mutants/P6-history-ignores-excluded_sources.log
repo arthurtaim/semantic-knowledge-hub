@@ -1,0 +1,26 @@
+...F
+=================================== FAILURES ===================================
+______ test_an_m13_answer_withholds_for_an_excluded_source_its_text_names ______
+
+scoped_client = <starlette.testclient.TestClient object at 0x109729280>
+
+    def test_an_m13_answer_withholds_for_an_excluded_source_its_text_names(scoped_client: TestClient) -> None:
+        """The M13 answer text lists the sources it did not use by title and id; the classic answer does not."""
+        excluded = [{"document_id": SECRET, "title": SECRET_TITLE, "status": "draft", "reason": "черновик"}]
+        base = _base(scoped_client)
+        m13 = _workflow_answer(base, next_actions=[])
+        m13["excluded_sources"] = excluded
+        m13["answer"] = f"Ответ.\n\nНе использовано как подтверждение:\n— {SECRET_TITLE} ({SECRET}): черновик."
+        _store(scoped_client, m13)
+        classic = {**base, "excluded_sources": excluded}
+        _store(scoped_client, classic, "conv-pre05-classic")
+        _as_guest(scoped_client)
+        [turn] = conversation(scoped_client, CONV_ID)["turns"]
+>       assert turn["withheld"] == "sources_unavailable" and not _leaks(turn)
+E       AssertionError: assert (None == 'sources_unavailable')
+
+tests/test_m14_pre05_history.py:128: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_pre05_history.py::test_an_m13_answer_withholds_for_an_excluded_source_its_text_names
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 3 passed in 0.97s

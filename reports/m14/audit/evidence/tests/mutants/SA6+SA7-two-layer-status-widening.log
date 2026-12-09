@@ -1,0 +1,23 @@
+.....................................F
+=================================== FAILURES ===================================
+_______ test_graph_inspect_never_widens_the_statuses_the_reader_included _______
+
+m14 = <tests.test_m14_graph_tool.Harness object at 0x10dd0b5c0>
+
+    def test_graph_inspect_never_widens_the_statuses_the_reader_included(m14: Any) -> None:  # noqa: F811
+        from tests.test_m14_graph_tool import ARIS, CAT, OWNER, _flows
+    
+        nightly = (ARIS, "ent:integration:INT-ARIS-NIGHTLY", CAT, "historical")
+        args = {"operation": "neighbors", "graph": "entity", "entity_id": CAT, "include_unapproved": True}
+        approved_only = m14.call(
+            OWNER, args
+        )  # the model asked for unapproved edges; the reader did not include them
+>       assert nightly not in _flows(approved_only)
+E       AssertionError: assert ('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-NIGHTLY', 'ent:system:SYS-CAT', 'historical') not in {('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-CAT', 'ent:system:SYS-CAT', 'verified'), ('ent:system:SYS-ARIS', 'e...m:SYS-CAT', 'historical'), ('ent:system:SYS-CATIA', 'ent:integration:INT-CATIA-CAT', 'ent:system:SYS-CAT', 'verified')}
+E        +  where {('ent:system:SYS-ARIS', 'ent:integration:INT-ARIS-CAT', 'ent:system:SYS-CAT', 'verified'), ('ent:system:SYS-ARIS', 'e...m:SYS-CAT', 'historical'), ('ent:system:SYS-CATIA', 'ent:integration:INT-CATIA-CAT', 'ent:system:SYS-CAT', 'verified')} = <function _flows at 0x10d734d60>(ToolResult(tool='graph_inspect', operation='neighbors', outcome='ok', payload={'fact_id': 'F1', 'scope': 'visible_to_r...-INT-004', 'DEMO-INT-018', 'DEMO-SRC-007']), passages=[], proposal=None, result_count=3, error_code=None, message=None))
+
+tests/test_m14_review_fixes.py:137: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_m14_review_fixes.py::test_graph_inspect_never_widens_the_statuses_the_reader_included
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 37 passed in 4.50s

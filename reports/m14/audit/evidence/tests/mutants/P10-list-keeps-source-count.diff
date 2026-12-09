@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..7018730 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -938,7 +938,7 @@ class ConversationService:
+             updated_at=_iso(row.updated_ts) or datetime.now(UTC),
+             last_status=self._status(row.last_status, row.updated_ts),
+             last_skill=last.skill if last else None,
+-            last_sources=None if hidden else row.last_sources,
++            last_sources=row.last_sources,
+             context=context,
+         )
+ 

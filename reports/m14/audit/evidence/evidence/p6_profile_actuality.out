@@ -1,0 +1,7 @@
+PUT actuality: 200 {"status":"outdated","comment":"Синтетика: описание ARIS устарело, назначение изменилось.","author":"local-demo-user","author_name":"Демо-пользователь (localhost)","updated_at":"2026-12-09T19:44:51.20
+profile artifact_revision before/after: 5182f3a20e74a926 5182f3a20e74a926 state usable
+purpose claim after: [('purpose', 'asserted', 'DEMO-SRC-002'), ('boundary', 'asserted', 'DEMO-SRC-002')]
+any 'actuality'/'outdated'/'Неактуален' in profile JSON: False
+answer warnings (control: citations carry actuality): ['Источник [6] «ARIS: условная модель процессных метаданных» аналитик отметил как «Неактуален». Комментарий аналитика: «Синтетика: описание ARIS устарело, назначение изменилось.»', 'Процесс выполнен частично: часть шагов не завершена (подробности в шагах).', 'Достигнут предел числа источников.']
+profiles in answer: [('derived:system:SYS-ARIS', [('purpose', 'asserted')])]
+citations actuality: [('DEMO-INT-001', None), ('DEMO-INT-001', None), ('DEMO-INT-002', None), ('DEMO-INT-002', None), ('DEMO-INT-003', None), ('DEMO-SRC-002', 'outdated'), ('DEMO-INT-013', None), ('DEMO-INT-013', None), ('DEMO-INT-014', None), ('DEMO-INT-014', None)]

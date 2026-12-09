@@ -1,0 +1,13 @@
+diff --git a/backend/app/services/graph_ops.py b/backend/app/services/graph_ops.py
+index 3df7f81..8c8428d 100644
+--- a/backend/app/services/graph_ops.py
++++ b/backend/app/services/graph_ops.py
+@@ -499,7 +499,7 @@ def _passes(step: Step, mode: PathMode) -> bool:
+     if mode == "connected":
+         return True
+     ends = flow_ends(step.edge.graph, step.edge.predicate, step.edge.source, step.edge.target)
+-    return ends is not None and ends == (step.start, step.end)  # walk WITH the data / dependency
++    return ends is not None  # walk WITH the data / dependency
+ 
+ 
+ def paths_between(

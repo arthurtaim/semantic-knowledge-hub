@@ -1,0 +1,12 @@
+diff --git a/backend/app/services/semantic_profiles.py b/backend/app/services/semantic_profiles.py
+index c46971f..2e7bbdb 100644
+--- a/backend/app/services/semantic_profiles.py
++++ b/backend/app/services/semantic_profiles.py
+@@ -406,7 +406,6 @@ def mentioned(question: str, egraph: EntityGraph) -> list[Subject]:
+             if (
+                 subject is not None
+                 and subject not in found
+-                and len(egraph.by_label[normalize_label(label)]) == 1
+             ):
+                 found.append(subject)
+     text = normalize_label(question)

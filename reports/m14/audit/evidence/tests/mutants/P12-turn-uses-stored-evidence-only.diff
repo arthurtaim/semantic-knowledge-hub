@@ -1,0 +1,15 @@
+diff --git a/backend/app/services/conversations.py b/backend/app/services/conversations.py
+index bdb3c10..1f1e2dd 100644
+--- a/backend/app/services/conversations.py
++++ b/backend/app/services/conversations.py
+@@ -1060,9 +1060,7 @@ class ConversationService:
+             return self._withhold(turn, "too_large")
+         evidence = row.evidence
+         # the stored evidence, plus what the stored answer itself names (turns saved before PRE-05 lack the workflow)
+-        documents = {str(d) for d in evidence.get("documents") or []} | answer_documents(
+-            _loads(row.response_json)
+-        )
++        documents = {str(d) for d in evidence.get("documents") or []}
+         hidden = any(snapshot.get(d) is None for d in documents)
+         for page in evidence.get("pages") or []:
+             if hidden:
