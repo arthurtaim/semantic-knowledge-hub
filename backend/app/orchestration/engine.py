@@ -418,7 +418,7 @@ class WorkflowOrchestrator:
             )
         )
         result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
-        result.state = state or self._state(infos, verified, outputs)
+        result.state = state or self._state(infos, verified, outputs, declarations_answer=self.m14)
         step_facts = [f for s in steps if s.id in outputs for f in outputs[s.id].facts]
         # M14 T33: links, derived flows and graph facts are re-checked against what the reader sees NOW
         graph_seen = await graph_now(
@@ -448,7 +448,7 @@ class WorkflowOrchestrator:
             result.frame = frame.describe()
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
-            verified.items
+            (verified.items or self.m14)  # M14: links answered alone, then the re-check / frame took them all
             and not focused
             and not result.gaps
             and not result.links
@@ -540,14 +540,22 @@ class WorkflowOrchestrator:
     # --- assembly --------------------------------------------------------------------------------------------------
     @staticmethod
     def _state(
-        infos: dict[str, WorkflowStepInfo], verified: Verified, outputs: dict[str, StepOutput]
+        infos: dict[str, WorkflowStepInfo],
+        verified: Verified,
+        outputs: dict[str, StepOutput],
+        *,
+        declarations_answer: bool = False,
     ) -> WorkflowState:
+        """`declarations_answer` (M14): a shown declared link answers like a quote does — a graph claim is a claim of
+        its declaration (ADR-M14-01 §2.7), and `quote:` is optional in `entity_relations`."""
         if verified.stale:
             return "stale_snapshot"
         states = {i.state for i in infos.values()}
         if "failed" in states and not verified.items:
             return "tool_error"
-        if not verified.items and not any(o.gaps or o.outline for o in outputs.values()):
+        if not verified.items and not any(
+            o.gaps or o.outline or (declarations_answer and o.links) for o in outputs.values()
+        ):
             # M13.1: a step cut by the budget or the deadline (the draft did not make it in time) — the reason is the
             # cut, said as such, not «no sources»
             return "completed_partial" if states & {"partial", "cancelled"} else "insufficient_evidence"

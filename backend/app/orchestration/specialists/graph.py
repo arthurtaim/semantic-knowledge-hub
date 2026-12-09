@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.domain.models import DocumentRecord
+from app.domain.models import DocStatus, DocumentRecord
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
@@ -154,13 +154,46 @@ def _relation_quote(ctx: StepContext, egraph: Any, link: LinkDraft) -> tuple[str
     return None
 
 
+def _admitted(ctx: StepContext) -> frozenset[str]:
+    """The edge eligibilities the reader's own request admits: verified always; draft / in-review declarations when
+    the reader included drafts; deprecated ones («historical») when they included deprecated documents."""
+    allowed = ctx.tool_context.allowed_statuses
+    admitted = {"verified"}
+    if DocStatus.draft in allowed or DocStatus.in_review in allowed:
+        admitted.add("declared_unapproved")
+    if DocStatus.deprecated in allowed:
+        admitted.add("historical")
+    return frozenset(admitted)
+
+
+def _admit(ctx: StepContext, edge: object, admitted: frozenset[str]) -> dict[str, Any] | None:
+    """The edge as this reader's request admits it: its label admitted AND declared by at least one document in a status
+    the reader included (an edge a draft declares about a deprecated entity is labelled «historical», yet a reader who
+    included deprecated documents but not drafts never sees it); `declared_in` keeps only those documents."""
+    if not isinstance(edge, dict) or str(edge.get("eligibility") or "verified") not in admitted:
+        return None
+    declared = [str(d) for d in edge.get("declared_in") or [] if ctx.doc(str(d)) is not None]
+    if not declared:
+        return None
+    return {**edge, "declared_in": declared}
+
+
 async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str], a: str, b: str) -> None:
     name_a, name_b = labels.get(a, a), labels.get(b, b)
     attempts = ((a, b, "flow"), (b, a, "flow"), (a, b, "connected"))
+    # a path is one search: unapproved edges join it only when the reader admitted all of them (drafts AND deprecated)
+    every = _admitted(ctx) == ops.ELIGIBLE_ALL
     for n, (x, y, mode) in enumerate(attempts, 1):
         result = await ctx.call(
             "graph_inspect",
-            {"operation": "path", "graph": "entity", "entity_id": x, "target_entity_id": y, "mode": mode},
+            {
+                "operation": "path",
+                "graph": "entity",
+                "entity_id": x,
+                "target_entity_id": y,
+                "mode": mode,
+                "include_unapproved": every,
+            },
         )
         if result is None:
             out.partial = True
@@ -201,6 +234,7 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
             "direction": "both",
             "depth": 1,
             "limit": MAX_LINKS,
+            "include_unapproved": not ctx.approved_only,  # labelled; narrowed to what the reader admitted below
         },
     )
     if result is None:
@@ -209,18 +243,31 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
         return
     if result.outcome != "ok":
         return
-    if result.fact is not None:
+    admitted = _admitted(ctx)
+    returned = list(result.payload.get("edges") or [])
+    returned += [
+        e
+        for f in result.payload.get("derived_flows") or []
+        if isinstance(f, dict)
+        for e in f.get("edges") or []
+    ]
+    # the server fact lists every edge it read: with a partial inclusion it would name what the reader left out — the
+    # links below carry their own provenance (edge id, declaring documents, revisions)
+    if result.fact is not None and all(_admit(ctx, e, admitted) == e for e in returned):
         out.facts.append(result.fact)
     seen: set[str] = set()
-    for edge in result.payload.get("edges") or []:
-        if isinstance(edge, dict):
+    for raw in result.payload.get("edges") or []:
+        if (edge := _admit(ctx, raw, admitted)) is not None:
             link = _m14_link(edge, "out" if edge.get("traversal") == "out" else "in", labels)
             seen.add(link.edge_id or "")
             out.links.append(link)
     for flow in (result.payload.get("derived_flows") or [])[:MAX_FLOWS]:
         if not isinstance(flow, dict):
             continue
-        edges = [e for e in flow.get("edges") or [] if isinstance(e, dict)]
+        checked = [_admit(ctx, e, admitted) for e in flow.get("edges") or []]
+        edges = [e for e in checked if e is not None]
+        if not edges or len(edges) != len(checked):
+            continue
         for edge in edges:  # a derived flow is shown with BOTH of its edges
             if str(edge.get("edge_id")) not in seen:
                 seen.add(str(edge.get("edge_id")))

@@ -116,8 +116,9 @@ def response_hash(response: httpx.Response) -> str:
 
 # --- the server under test ---------------------------------------------------------------------------------------------
 class Server:
-    def __init__(self, tree: Path, port: int) -> None:
+    def __init__(self, tree: Path, port: int, env: dict[str, str] | None = None) -> None:
         self.tree, self.port = tree, port
+        self.extra_env = dict(env or {})  # overrides last (m14_bench: its own corpus and the M13 / M14 flags)
         self.state = Path(tempfile.mkdtemp(prefix="skh-loop-bench-"))
         self.proc: subprocess.Popen[bytes] | None = None
 
@@ -149,6 +150,7 @@ class Server:
                 "PYTHONPATH": str(self.tree / "backend"),  # the tree under test, never another checkout
             }
         )
+        env.update(self.extra_env)
         log = open(s / "server.log", "ab")  # noqa: SIM115 - the child process owns it
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "app"],

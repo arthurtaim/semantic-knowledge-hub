@@ -8,6 +8,7 @@ Synthetic base only (fixtures/knowledge, 83 documents); mock provider, no networ
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -372,8 +373,115 @@ def test_an_unknown_identifier_is_said_and_never_swapped_for_a_title_match(m14_c
 
 
 def test_a_named_code_still_anchors_a_document_that_names_it(m14_client: TestClient) -> None:
-    body = _ask(m14_client, "Какие связи у детали CP-104233?")  # a part number: neither a document nor an entity
+    body = _ask(
+        m14_client, "Какие связи у детали CP-104233?"
+    )  # a part number: neither a document nor an entity
     links = body["workflow"]["links"]
     assert links
     anchored = {link["source"] for link in links} | {link["target"] for link in links}
     assert anchored & {"DEMO-SRC-003", "DEMO-SEM-010", "DEMO-INT-004", "DEMO-SEM-003", "DEMO-INT-005"}
+
+
+# --- the reader's own inclusion of unapproved documents reaches the entity graph, labelled -------------------------------
+def test_entity_links_of_a_deprecated_declaration_show_only_when_the_reader_includes_deprecated(
+    m14_client: TestClient,
+) -> None:
+    def ask(**flags: bool) -> dict[str, Any]:
+        response = m14_client.post(
+            "/api/assistant/ask",
+            json={
+                "question": "Что за сущность INT-ARIS-NIGHTLY в графе сущностей?",
+                "skill_id": "explain_graph",
+                **flags,
+            },
+            headers=H,
+        )
+        assert response.status_code == 200, response.text
+        return dict(response.json()["workflow"])
+
+    historical = ask(include_deprecated=True)
+    edges = {
+        (link["source"], link["relation"], link["target"], link["eligibility"])
+        for link in historical["links"]
+    }
+    assert ("ent:integration:INT-ARIS-NIGHTLY", "reads_from", "ent:system:SYS-ARIS", "historical") in edges
+    assert all(
+        link["eligibility"] == "historical" for link in historical["links"]
+    )  # labelled, never «verified»
+    assert ask()["links"] == []  # approved only: the deprecated declaration does not answer
+    assert (
+        ask(include_drafts=True)["links"] == []
+    )  # drafts included, deprecated not: still nothing historical
+
+
+DRAFT_STORE = """---
+id: DEMO-INT-777
+title: "Черновик: ночная выгрузка в промежуточное хранилище"
+type: integration
+status: draft
+owner: demo-integration-team
+version: "0.1"
+synthetic: true
+updated_at: 2026-12-09
+tags: [aris, черновик]
+entities:
+  - key: SYS-DRAFTSTORE
+    kind: system
+    name: Черновое хранилище
+entity_relations:
+  - subject: INT-ARIS-NIGHTLY
+    predicate: writes_to
+    object: SYS-DRAFTSTORE
+    quote: "Ночная выгрузка также пишет копию в черновое хранилище"
+---
+## Назначение
+
+Ночная выгрузка также пишет копию в черновое хранилище (синтетический пример).
+"""
+
+
+def test_a_partial_inclusion_never_shows_the_kind_the_reader_left_out_not_even_in_the_server_fact(
+    client_factory: Callable[..., TestClient], full_workspace: Path
+) -> None:
+    (full_workspace / "integrations" / "DEMO-INT-777.md").write_text(DRAFT_STORE, encoding="utf-8")
+    client = _client(client_factory, full_workspace, m14=True)
+
+    def ask(**flags: bool) -> dict[str, Any]:
+        response = client.post(
+            "/api/assistant/ask",
+            json={
+                "question": "Что за сущность INT-ARIS-NIGHTLY в графе сущностей?",
+                "skill_id": "explain_graph",
+                **flags,
+            },
+            headers=H,
+        )
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    deprecated_only = ask(include_deprecated=True)
+    assert {link["eligibility"] for link in deprecated_only["workflow"]["links"]} == {"historical"}
+    assert "Черновое хранилище" not in json.dumps(deprecated_only, ensure_ascii=False)
+    both = ask(include_deprecated=True, include_drafts=True)
+    drafted = [link for link in both["workflow"]["links"] if link["target"] == "ent:system:SYS-DRAFTSTORE"]
+    assert drafted and all(link["declared_in"] == ["DEMO-INT-777"] for link in drafted)
+    assert all(link["eligibility"] != "verified" for link in drafted)  # labelled, never confirmed
+
+
+def test_declared_entity_links_without_a_quote_answer_the_question(
+    client_factory: Callable[..., TestClient], full_workspace: Path
+) -> None:
+    from app.evaluation.m14_bench import cycle_documents
+
+    for (
+        doc_id,
+        text,
+    ) in cycle_documents().items():  # entity_relations without `quote:` (the field is optional)
+        (full_workspace / "integrations" / f"{doc_id}.md").write_text(text, encoding="utf-8")
+    client = _client(client_factory, full_workspace, m14=True)
+    body = _ask(client, "Как данные из DS-BENCH-A попадают в DS-BENCH-B?")
+    workflow = body["workflow"]
+    assert workflow["links"] and all(link["declared_in"] for link in workflow["links"])
+    graph_claims = [c for c in workflow["claims"] if c["derivation_edge_ids"]]
+    assert graph_claims and all(c["mapping"] == "declaration" for c in graph_claims)
+    assert workflow["state"] == "completed"  # a shown declaration answers; not «insufficient evidence»
