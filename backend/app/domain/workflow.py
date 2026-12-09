@@ -105,15 +105,22 @@ class EvidenceItem(BaseModel):
 
 
 class ClaimInfo(BaseModel):
-    """A typed claim the server read from a verified quote (predicate «frequency» etc.)."""
+    """A typed claim the server read from a verified quote (predicate «frequency» etc.).
 
-    subject: str
+    `document_id` is where the quote comes from, `subject` what the claim is about — never derived from the source
+    document alone. `subject` is None when the quote does not say unambiguously what the value is about: `candidates`
+    lists the identifiers it could be about and the claim is never a side of a conflict. `mentions` are identifiers the
+    clause names only as the object of a relation word («вместо», «противоречит», «согласно» …) — never the subject."""
+
+    subject: str | None
     predicate: str
     value: str | None = None
     negated: bool = False
     conditional: bool = False
     evidence_id: str
     document_id: str
+    candidates: list[str] = Field(default_factory=list)
+    mentions: list[str] = Field(default_factory=list)
 
 
 class ConflictItem(BaseModel):

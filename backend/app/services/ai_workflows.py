@@ -233,6 +233,9 @@ class DraftedTemplate:
 TemplateDrafter = Callable[[UserContext, str], Awaitable[DraftedTemplate]]
 
 
+OPEN_STATUSES = ("suggested", "partially_applied")  # a repeat of the same M13 request shows such a proposal
+
+
 class AiProposalStore:
     """Audit and state of AI proposals (no prompts, no tokens; the prompt is kept only as a hash)."""
 
@@ -247,23 +250,72 @@ class AiProposalStore:
                 "status TEXT NOT NULL, prompt_hash TEXT, created_at TEXT NOT NULL, decided_at TEXT, "
                 "proposal_json TEXT NOT NULL)"
             )
+            # M13.1 R1 (additive): the server-derived idempotency key of an M13 draft proposal, written in the same
+            # insert as the proposal; at most one OPEN proposal per (actor, key). Rows without a key are not indexed.
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(ai_proposals)")}
+            if "request_key" not in columns:
+                self._conn.execute("ALTER TABLE ai_proposals ADD COLUMN request_key TEXT")
+            self._conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ai_proposals_open_request_key ON ai_proposals (actor, request_key) "
+                "WHERE request_key IS NOT NULL AND status IN ('suggested', 'partially_applied')"  # = OPEN_STATUSES
+            )
+
+    @staticmethod
+    def _row(actor: str, proposal: AiProposal, prompt_hash: str | None) -> tuple[Any, ...]:
+        return (
+            proposal.id,
+            actor,
+            proposal.kind,
+            proposal.status,
+            prompt_hash,
+            proposal.created_at,
+            proposal.decided_at,
+            proposal.model_dump_json(),
+        )
 
     def save(self, actor: str, proposal: AiProposal, prompt_hash: str | None = None) -> None:
+        """Insert or update; an update keeps the row's request key (the key is written once, by `insert_keyed`)."""
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT OR REPLACE INTO ai_proposals (id, actor, kind, status, prompt_hash, created_at, decided_at, "
-                "proposal_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    proposal.id,
-                    actor,
-                    proposal.kind,
-                    proposal.status,
-                    prompt_hash,
-                    proposal.created_at,
-                    proposal.decided_at,
-                    proposal.model_dump_json(),
-                ),
+                "INSERT INTO ai_proposals (id, actor, kind, status, prompt_hash, created_at, decided_at, "
+                "proposal_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET actor = excluded.actor, "
+                "kind = excluded.kind, status = excluded.status, prompt_hash = excluded.prompt_hash, "
+                "created_at = excluded.created_at, decided_at = excluded.decided_at, "
+                "proposal_json = excluded.proposal_json",
+                self._row(actor, proposal, prompt_hash),
             )
+
+    def insert_keyed(
+        self, actor: str, proposal: AiProposal, prompt_hash: str | None, request_key: str
+    ) -> AiProposal:
+        """Saves a NEW proposal together with its idempotency key, atomically. When an open proposal of the same key
+        already exists (a parallel twin got there first), nothing is written and that proposal is returned."""
+        with self._lock:
+            try:
+                with self._conn:
+                    self._conn.execute(
+                        "INSERT INTO ai_proposals (id, actor, kind, status, prompt_hash, created_at, decided_at, "
+                        "proposal_json, request_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (*self._row(actor, proposal, prompt_hash), request_key),
+                    )
+                return proposal
+            except sqlite3.IntegrityError:
+                row = self._open_by_key(actor, request_key)
+                if row is None:
+                    raise
+                return row
+
+    def _open_by_key(self, actor: str, request_key: str) -> AiProposal | None:
+        row = self._conn.execute(
+            "SELECT proposal_json FROM ai_proposals WHERE actor = ? AND request_key = ? "
+            "AND status IN ('suggested', 'partially_applied') ORDER BY created_at DESC LIMIT 1",  # = OPEN_STATUSES
+            (actor, request_key),
+        ).fetchone()
+        return AiProposal.model_validate_json(row[0]) if row else None
+
+    def find_open_by_key(self, actor: str, request_key: str) -> AiProposal | None:
+        with self._lock:
+            return self._open_by_key(actor, request_key)
 
     def get(self, actor: str, proposal_id: str) -> AiProposal | None:
         with self._lock:
@@ -414,11 +466,17 @@ class AiWorkflowService:
 
     # --- creating proposals ---------------------------------------------------------------------------
     async def propose(
-        self, user: UserContext, req: ProposalRequest, *, pin_sources: bool = False
+        self,
+        user: UserContext,
+        req: ProposalRequest,
+        *,
+        pin_sources: bool = False,
+        request_key: str | None = None,
     ) -> AiProposal:
         """`pin_sources` (M13-A3): the proposal records the revision of every document its evidence quotes or it relies
         on (`related_ids`), and an Accept after any of them changed is refused as stale (409) instead of drafting from
-        outdated sources."""
+        outdated sources. `request_key` (M13.1 R1): the server-derived idempotency key, saved in the same insert; when
+        an open proposal of that key already exists, it is returned and nothing new is saved."""
         snapshot = await self._knowledge.snapshot(user)
         builder = {
             "draft_from_prompt": self._draft_from_prompt,
@@ -441,7 +499,13 @@ class AiWorkflowService:
             quoted = {e.document_id: e.revision for i in proposal.items for e in i.evidence if e.revision}
             proposal.base.evidence_revisions = {**relied_on, **quoted}
         prompt_hash = hashlib.sha256(req.prompt.encode()).hexdigest()[:16] if req.prompt else None
-        self._store.save(user.user_id, proposal, prompt_hash)
+        if request_key is not None:
+            kept = self._store.insert_keyed(user.user_id, proposal, prompt_hash, request_key)
+            if kept.id != proposal.id:
+                logger.info("ai proposal kind=%s reused id=%s (same request key)", proposal.kind, kept.id)
+                return kept
+        else:
+            self._store.save(user.user_id, proposal, prompt_hash)
         logger.info(
             "ai proposal kind=%s id=%s items=%d mode=%s",
             proposal.kind,
@@ -1038,6 +1102,10 @@ class AiWorkflowService:
         if proposal is None:
             raise ApiError(404, "ai_proposal_not_found", "Предложение не найдено.")
         return proposal
+
+    def find_open(self, user: UserContext, request_key: str) -> AiProposal | None:
+        """The open proposal saved for this server-derived request key (M13.1 R1), if any."""
+        return self._store.find_open_by_key(user.user_id, request_key)
 
     def list_proposals(
         self, user: UserContext, draft_id: str | None, document_id: str | None

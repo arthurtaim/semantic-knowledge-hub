@@ -175,7 +175,9 @@
 
 `M13_ORCHESTRATION_ENABLED=false` — навыки исчезают из каталога, старые API и поток NDJSON работают без изменений.
 Код M13 откатывается revert'ом merge-коммитов фаз. Хранимые данные M13: таблица ключей идемпотентности
-предложений (A3) в `app_state.sqlite3` (`CREATE TABLE IF NOT EXISTS`), при откате просто не читается.
+предложений (A3) в `app_state.sqlite3` (`CREATE TABLE IF NOT EXISTS`), при откате просто не читается. M13.1 R1
+добавляет аддитивно колонки `m13_proposal_keys.owner`, `ai_proposals.request_key` и частичный уникальный индекс
+`ai_proposals_open_request_key`; код M13 их не читает, а его новые строки (`request_key IS NULL`) в индекс не попадают.
 
 ## 6. Действия
 

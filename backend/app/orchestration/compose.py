@@ -186,7 +186,17 @@ def compose(
                 mark = f"«{value}» — условие, гипотеза, а не установленный факт"
             else:
                 mark = f"«{value}»"
-            lines.append(f"— {claim.subject} · {label}: {mark} ({source}){refs}.")
+            if claim.subject is None:
+                about = ", ".join(claim.candidates)
+                subject = f"субъект не определён однозначно{f' ({about})' if about else ''}"
+            else:
+                subject = claim.subject
+            mentioned = (
+                f"; {', '.join(claim.mentions)} — упоминание, а не субъект утверждения"
+                if claim.mentions
+                else ""
+            )
+            lines.append(f"— {subject} · {label}: {mark} ({source}){refs}{mentioned}.")
     if result.links:
         lines += ["", "Связи (граф знаний по вашему снимку базы):"]
         via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}

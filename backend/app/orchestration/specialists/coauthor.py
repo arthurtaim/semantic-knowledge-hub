@@ -6,7 +6,8 @@ verified), sections without evidence stay «Требует уточнения».
 
 - the approved sources found by the research step go into the draft as `related_ids` (the proposal relies on them);
 - `pin_sources=True`: an Accept after any source document changed is refused as stale (409);
-- a server-derived idempotency key (`keys.py`): the same request twice shows the open proposal instead of a second one.
+- a server-derived idempotency key (`keys.py`): the same request twice shows the open proposal instead of a second one
+  (M13.1 R1: also after a cancelled request, a crash or a lost HTTP response; parallel twins make one proposal).
 
 The proposal only SUGGESTS: owner, status, importance (T1–T4), typed relations and the GitLab destination are never set
 by it; a person accepts the items they want, and the draft then goes through the usual review and MR.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from typing import Any
 
 from app.domain.models import DocStatus
@@ -26,7 +28,13 @@ from app.orchestration.keys import PENDING, ProposalKeyStore, request_key
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, StepContext, StepOutput
 from app.orchestration.specialists.research import DOC_ID_RE
-from app.services.ai_workflows import AiProposal, AiWorkflowService, ProposalRequest, section_text
+from app.services.ai_workflows import (
+    OPEN_STATUSES,
+    AiProposal,
+    AiWorkflowService,
+    ProposalRequest,
+    section_text,
+)
 from app.services.assistant import MIN_QUOTE_CHARS, quote_is_verbatim
 from app.services.authoring import template_hints
 
@@ -35,7 +43,8 @@ MAX_SOURCES = 10
 DRAFT_MARGIN_SECONDS = (
     3.0  # left for validation and the answer after the draft (at most 20 % of what remains)
 )
-OPEN_STATES = ("suggested", "partially_applied")
+OPEN_STATES = OPEN_STATUSES
+REPEAT_NOTE = "Повтор того же запроса: показано уже подготовленное предложение, новое не создано."
 
 
 def _sources(ctx: StepContext) -> list[str]:
@@ -58,37 +67,52 @@ async def _open_proposal(
     sources: list[str],
     out: StepOutput,
 ) -> AiProposal | None:
+    """The open proposal of this request, or a new one (M13.1 R1: safe at every cancellation point, see `keys.py`).
+
+    1. A proposal saved under this key (by an earlier attempt whose answer was lost or cancelled) is returned.
+    2. Otherwise the request takes the lease; a parallel twin holding it is told the proposal is being prepared.
+    3. The proposal is saved with its key in one insert; binding the lease afterwards is best effort, never awaited.
+    """
     actor = ctx.user.user_id
-    existing = await asyncio.to_thread(keys.reserve, actor, key)
-    if existing == PENDING:
+    found = await asyncio.to_thread(workflows.find_open, ctx.user, key)
+    if found is not None:
+        out.notes.append(REPEAT_NOTE)
+        return found
+    owner = uuid.uuid4().hex
+    state = await keys.reserve_async(actor, key, owner)
+    if state is not None and state != PENDING:  # a key bound to a proposal (M13 rows, or a bound lease)
+        try:
+            bound: AiProposal | None = workflows.get(ctx.user, state)
+        except ApiError:
+            bound = None
+        if bound is not None and bound.status in OPEN_STATES:
+            out.notes.append(REPEAT_NOTE)
+            return bound
+        state = await keys.reserve_async(actor, key, owner, replace=state)  # only if still bound to THAT one
+    if state is not None:
+        found = await asyncio.to_thread(
+            workflows.find_open, ctx.user, key
+        )  # the twin may have finished meanwhile
+        if found is not None:
+            out.notes.append(REPEAT_NOTE)
+            return found
         out.partial = True
         out.notes.append("Такое же предложение уже готовится: повторите запрос немного позже.")
         return None
-    if existing is not None:
-        try:
-            proposal: AiProposal | None = workflows.get(ctx.user, existing)
-        except ApiError:
-            proposal = None
-        if proposal is not None and proposal.status in OPEN_STATES:
-            out.notes.append(
-                "Повтор того же запроса: показано уже подготовленное предложение, новое не создано."
-            )
-            return proposal
-        await asyncio.to_thread(keys.take_over, actor, key)
     request = ProposalRequest(kind="draft_from_prompt", prompt=ctx.question[:2000], related_ids=sources)
     try:
-        proposal = await workflows.propose(ctx.user, request, pin_sources=True)
+        proposal = await workflows.propose(ctx.user, request, pin_sources=True, request_key=key)
     except ApiError as exc:
-        await asyncio.to_thread(keys.release, actor, key)
+        keys.release_later(actor, key, owner)
         out.partial = True
         out.notes.append(f"Предложение черновика не подготовлено: {exc.message}")
         return None
-    except (
-        BaseException
-    ):  # cancelled or failed: nothing bound, the key is free again. One short local write, not
-        keys.release(actor, key)  # awaited: an await here could itself be cancelled and leave the reservation
+    except BaseException:
+        # cancelled or failed before or after the save: the lease is freed in the background (an await here could
+        # itself be cancelled); a proposal already saved keeps its key and is found by the next identical request
+        keys.release_later(actor, key, owner)
         raise
-    await asyncio.to_thread(keys.bind, actor, key, proposal.id)
+    keys.bind_later(actor, key, owner, proposal.id)
     return proposal
 
 

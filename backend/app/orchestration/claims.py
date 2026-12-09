@@ -1,9 +1,20 @@
 """Typed claims of VERIFIED quotes and their comparison (M13-A2), plus the honest «not found» for named terms.
 
 The detectors are M12's (ADR R8): the frequency patterns, the identifier pattern and the conditional wording of
-`quality_review` (rule frequency_mismatch/1) and the negation of `relationship_discovery.extract`. One sentence that
-names exactly one frequency is one claim per identifier it names. Claims are read only from verified quotes, so every
-side of a comparison is a verbatim citation of the reader's snapshot.
+`quality_review` (rule frequency_mismatch/1) and the negation of `relationship_discovery.extract`. Claims are read only
+from verified quotes, so every side of a comparison is a verbatim citation of the reader's snapshot.
+
+Attribution (M13.1-CLAIM-ATTRIBUTION). The document a quote comes from is never the subject by itself, and an
+identifier is not a subject just because the quote names it:
+- a sentence is cut into clauses («, а …», «, но …», «; …», «, где / который …», «, whereas / while / but …»); a clause
+  that names exactly one frequency is one claim, with the negation and the condition of THAT clause — a leading frame
+  («Неверно, что …», «Если …,», «Возможно, …» before the first identifier) governs every clause of the sentence;
+- an identifier governed by a relation word («вместо», «в отличие от», «противоречит», «заменяет», «согласно», «см.»,
+  «instead of», «unlike», «according to» …; `app/domain/attribution.py`, shared with M10) is a MENTION of the claim,
+  never its subject;
+- the remaining identifier of the clause is the subject; several are subjects only when coordinated («A и B …»);
+  otherwise the claim keeps the uncertainty — no subject, the candidates listed — and is never a side of a conflict.
+A WikiLink is only syntax here: `[[ID]]` and `ID` play the same role, and a claim never creates a link or a relation.
 
 Classes (ADR §2.4):
 - real — plain claims (no negation, no condition) about the same subject and predicate with different values, every
@@ -19,8 +30,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.attribution import governed as governed_names
 from app.domain.models import DocumentRecord
 from app.domain.workflow import QUOTE_KINDS, ClaimInfo, ConflictItem, EvidenceItem
 from app.services.quality_review import _FREQUENCY_RE, _FREQUENCY_RU, _KEY_RE, CONDITIONAL_RE
@@ -37,22 +50,77 @@ MAX_SALIENT = 3
 
 @dataclass(frozen=True)
 class TypedClaim:
-    subject: str
+    subject: str | None  # None: the value is stated, but its subject is not unambiguous (see `candidates`)
     predicate: str
     value: str
     negated: bool
     conditional: bool
+    candidates: tuple[str, ...] = ()  # the identifiers an unattributed value could be about
+    mentions: tuple[str, ...] = ()  # governed by a relation word in the clause: never the subject
+
+
+# A clause boundary: «;», or a comma before a contrastive / relative conjunction («, а также» and «, но и» coordinate).
+_CLAUSE_BREAK_RE = re.compile(
+    r"(?i)\s*;\s*|,\s*(?=(?:а(?!\s+также)|но(?!\s+и(?![\w-]))|однако|тогда\s+как|в\s+то\s+время\s+как|где|"
+    r"котор\w+|whereas|while|but|which|where)(?![\w-]))"
+)
+_COORDINATION_RE = re.compile(r"(?i)\s*(?:,\s*)?(?:(?:и|and|&)\s+)?")
+
+
+def _clauses(text: str) -> list[str]:
+    return [c for c in _CLAUSE_BREAK_RE.split(text) if c.strip()]
+
+
+def _frame(clause: str) -> tuple[bool, bool]:
+    """A negation / condition of the first clause BEFORE its first identifier frames the whole sentence."""
+    first = _KEY_RE.search(clause)
+    head = clause[: first.start()] if first else clause
+    return NEGATION_RE.search(head) is not None, CONDITIONAL_RE.search(head) is not None
+
+
+def _coordinated(clause: str, keys: list[re.Match[str]]) -> bool:
+    return all(_COORDINATION_RE.fullmatch(clause[a.end() : b.start()]) for a, b in pairwise(keys))
 
 
 def claims_of(text: str) -> list[TypedClaim]:
-    values = {canon for canon, _label, pattern in _FREQUENCY_RE if pattern.search(text)}
-    if len(values) != 1:
-        return []  # none, or several in one sentence: no single claim
-    subjects = sorted({m.group(0) for m in _KEY_RE.finditer(text)})
-    negated = NEGATION_RE.search(text) is not None
-    conditional = CONDITIONAL_RE.search(text) is not None
-    value = next(iter(values))
-    return [TypedClaim(s, "frequency", value, negated, conditional) for s in subjects]
+    if _KEY_RE.search(text) is None:
+        return []  # no identifier: nothing a value could be mis-attributed to, no claim (as in M12)
+    clauses = _clauses(text)
+    frame_negated, frame_conditional = _frame(clauses[0])
+    parsed: list[tuple[str, set[str], list[re.Match[str]], tuple[str, ...]]] = []
+    for clause in clauses:
+        values = {canon for canon, _label, pattern in _FREQUENCY_RE if pattern.search(clause)}
+        governed = governed_names(clause, [m.span() for m in _KEY_RE.finditer(clause)])
+        keys = [m for m in _KEY_RE.finditer(clause) if m.start() not in governed]
+        free: list[re.Match[str]] = []
+        for key in keys:
+            if all(k.group(0) != key.group(0) for k in free):
+                free.append(key)
+        mentions = tuple(dict.fromkeys(m.group(0) for m in _KEY_RE.finditer(clause) if m.start() in governed))
+        parsed.append((clause, values, free, mentions))
+    # identifiers of clauses that state no value: what an unattributed value elsewhere in the sentence could be about
+    idle = tuple(dict.fromkeys(k.group(0) for _c, values, free, _m in parsed if not values for k in free))
+    claims: list[TypedClaim] = []
+    for clause, values, free, mentions in parsed:
+        if len(values) != 1:
+            continue  # none, or several in one clause: no single claim
+        value = next(iter(values))
+        negated = frame_negated or NEGATION_RE.search(clause) is not None
+        conditional = frame_conditional or CONDITIONAL_RE.search(clause) is not None
+        if len(free) == 1 or (free and _coordinated(clause, free)):
+            claims += [
+                TypedClaim(k.group(0), "frequency", value, negated, conditional, mentions=mentions)
+                for k in free
+            ]
+            continue
+        candidates = tuple(k.group(0) for k in free) or idle
+        if candidates or mentions:
+            claims.append(
+                TypedClaim(
+                    None, "frequency", value, negated, conditional, candidates=candidates, mentions=mentions
+                )
+            )
+    return claims
 
 
 def value_label(predicate: str, value: str | None) -> str:
@@ -83,15 +151,19 @@ def analyse(
                 conditional=claim.conditional,
                 evidence_id=item.id,
                 document_id=item.document_id,
+                candidates=list(claim.candidates),
+                mentions=list(claim.mentions),
             )
             claims.append(info)
+            if claim.subject is None:
+                continue  # an unattributed value is shown with its uncertainty, never compared
             groups.setdefault((claim.subject.casefold(), claim.predicate), []).append(
                 (info, item.status or "")
             )
     conflicts: list[ConflictItem] = []
     inferences: list[tuple[str, list[str]]] = []
     for (_subject, predicate), group in groups.items():
-        subject = group[0][0].subject
+        subject = group[0][0].subject or ""
         label = PREDICATE_LABEL.get(predicate, predicate)
         stated: dict[str, ClaimInfo] = {}  # value -> first plain approved claim
         for info, status in group:

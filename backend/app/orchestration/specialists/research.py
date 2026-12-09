@@ -205,7 +205,7 @@ def _claim_sentences(doc: DocumentRecord, subject: str) -> list[str]:
     found: list[str] = []
     for section in doc.sections:
         for sentence in sentences(section.text):
-            if any(c.subject.casefold() == subject.casefold() for c in claims_of(sentence)):
+            if any(c.subject and c.subject.casefold() == subject.casefold() for c in claims_of(sentence)):
                 found.append(sentence)
                 if len(found) >= QUOTES_PER_DOCUMENT:
                     return found
@@ -220,7 +220,7 @@ async def _expand_by_subject(
     subjects: list[str] = []
     for candidate in out.candidates:
         for claim in claims_of(candidate.quote):
-            if claim.subject not in subjects:
+            if claim.subject and claim.subject not in subjects:
                 subjects.append(claim.subject)
     quoted = {(c.document_id, c.quote) for c in out.candidates}
     for subject in subjects[:MAX_EXPANSION_SUBJECTS]:
