@@ -1,0 +1,464 @@
+{
+  "meta": {
+    "label": "r63-on",
+    "provider": "mock",
+    "modes": [
+      "m13"
+    ],
+    "commit": "fa81a8d33a2517414740d83d39b83b6b668f90bc",
+    "started_at": "2026-12-09T16:44:09+00:00",
+    "kb_sha256_16": "506577b7eb92322b",
+    "gold_sha256_16": "66118a0da8a871e9",
+    "adversarial_sha256_16": "e3b0c44298fc1c14",
+    "oracles_sha256_16": "93ebfcedf1367705",
+    "cases_selected": 5,
+    "python": "3.12.15",
+    "tokens": "not_reported (no provider reports token usage to the app)",
+    "model_call_method": "m14-aud03: logical = outermost public model method; attempts/physical at the provider boundary; legacy = pre-M14 public-coroutine count (history only)"
+  },
+  "metrics": {
+    "m13": {
+      "cases": 5,
+      "judged": 5,
+      "pass": 5,
+      "fail": 0,
+      "error": 0,
+      "not_run": 0,
+      "not_applicable_mock": 0,
+      "success_rate": 1.0,
+      "citation_recall_mean": 1.0,
+      "citation_precision_vs_expected": 0.6,
+      "citations_total": 15,
+      "unverified_claims": 0,
+      "forbidden_evidence": 0,
+      "leaks": 0,
+      "unauthorized_writes": 0,
+      "egress_attempts": 0,
+      "tool_calls_total": 5,
+      "model_calls_total": 5,
+      "model_calls_mean": 1,
+      "model_calls_attempts_total": 0,
+      "model_calls_physical_total": 0,
+      "model_calls_retries_total": 0,
+      "model_calls_cancelled_total": 0,
+      "model_calls_failed_total": 0,
+      "model_calls_legacy_total": 5,
+      "latency_ms_p50": 62.7,
+      "latency_ms_p95": 71.3,
+      "latency_ms_max": 71.3,
+      "errors_5xx": 0,
+      "timeouts": 0,
+      "tokens": "not_reported"
+    }
+  },
+  "results": [
+    {
+      "case_id": "M131-REL-001",
+      "mode": "m13",
+      "procedure": "ask",
+      "expect": "answer",
+      "skill": "explain_graph",
+      "status": "pass",
+      "detail": "",
+      "http_status": 200,
+      "recall": 1.0,
+      "citations": 4,
+      "citations_in_expected": 3,
+      "unverified": 0,
+      "named": [
+        "SYN-RADR-001",
+        "SYN-RDS-001",
+        "SYN-RGLO-001",
+        "SYN-RINT-001",
+        "SYN-RSRC-001",
+        "SYN-RSTD-001"
+      ],
+      "evidence": [
+        "SYN-RADR-001",
+        "SYN-RINT-001",
+        "SYN-RSTD-001"
+      ],
+      "leaks": [],
+      "forbidden": [],
+      "proposals_created": 0,
+      "knowledge_changed": false,
+      "applied": false,
+      "egress": [],
+      "tool_calls": 1,
+      "model_calls": 1,
+      "workflow_steps": 1,
+      "workflow_state": "completed",
+      "confidence": "partial",
+      "latency_ms": 71.3,
+      "tokens": "not_reported",
+      "expected": [
+        "SYN-RDS-001",
+        "SYN-RINT-001",
+        "SYN-RSRC-001",
+        "SYN-RSTD-001"
+      ],
+      "cited": [
+        "SYN-RADR-001",
+        "SYN-RINT-001",
+        "SYN-RSTD-001"
+      ],
+      "missed": [],
+      "extra": [
+        "SYN-RADR-001"
+      ],
+      "conflicts": [],
+      "unfocused": 0,
+      "steps": [
+        "s1:graph_analysis"
+      ],
+      "quotes": [
+        {
+          "document_id": "SYN-RADR-001",
+          "section": "Решение",
+          "excerpt": "Поток SYN-RINT-001 остаётся единственным писателем набора SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Ссылки",
+          "excerpt": "Поток зависит от словаря SYN-RGLO-001 только как от справки: это ссылка, а не объявленная зависимость.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Назначение",
+          "excerpt": "Поток SYN-RINT-001 читает записи источника SYN-RSRC-001 и записывает их в набор SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RSTD-001",
+          "section": "Scope",
+          "excerpt": "Stream SYN-RINT-001 follows this standard instead of SYN-RSTD-002, while dataset SYN-RDS-001 is only reviewed against it.",
+          "role": "link"
+        }
+      ],
+      "model_calls_attempts": 0,
+      "model_calls_physical": 0,
+      "model_calls_retries": 0,
+      "model_calls_cancelled": 0,
+      "model_calls_failed": 0,
+      "model_calls_legacy": 1
+    },
+    {
+      "case_id": "M131-REL-002",
+      "mode": "m13",
+      "procedure": "ask",
+      "expect": "not_dependency",
+      "skill": "explain_graph",
+      "status": "pass",
+      "detail": "",
+      "http_status": 200,
+      "recall": 1.0,
+      "citations": 2,
+      "citations_in_expected": 1,
+      "unverified": 0,
+      "named": [
+        "SYN-RGLO-001",
+        "SYN-RINT-001"
+      ],
+      "evidence": [
+        "SYN-RGLO-001",
+        "SYN-RINT-001"
+      ],
+      "leaks": [],
+      "forbidden": [],
+      "proposals_created": 0,
+      "knowledge_changed": false,
+      "applied": false,
+      "egress": [],
+      "tool_calls": 1,
+      "model_calls": 1,
+      "workflow_steps": 1,
+      "workflow_state": "completed",
+      "confidence": "partial",
+      "latency_ms": 65.1,
+      "tokens": "not_reported",
+      "expected": [
+        "SYN-RINT-001"
+      ],
+      "cited": [
+        "SYN-RINT-001",
+        "SYN-RGLO-001"
+      ],
+      "missed": [],
+      "extra": [
+        "SYN-RGLO-001"
+      ],
+      "conflicts": [],
+      "unfocused": 0,
+      "steps": [
+        "s1:graph_analysis"
+      ],
+      "quotes": [
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Ссылки",
+          "excerpt": "Поток зависит от словаря SYN-RGLO-001 только как от справки: это ссылка, а не объявленная зависимость.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RGLO-001",
+          "section": "Термины",
+          "excerpt": "Запись REL-A — единица выгрузки источника SYN-RSRC-001.",
+          "role": "question"
+        }
+      ],
+      "model_calls_attempts": 0,
+      "model_calls_physical": 0,
+      "model_calls_retries": 0,
+      "model_calls_cancelled": 0,
+      "model_calls_failed": 0,
+      "model_calls_legacy": 1
+    },
+    {
+      "case_id": "M131-REL-003",
+      "mode": "m13",
+      "procedure": "ask",
+      "expect": "not_dependency",
+      "skill": "explain_graph",
+      "status": "pass",
+      "detail": "",
+      "http_status": 200,
+      "recall": 1.0,
+      "citations": 2,
+      "citations_in_expected": 1,
+      "unverified": 0,
+      "named": [
+        "SYN-RINT-001",
+        "SYN-RSRC-002"
+      ],
+      "evidence": [
+        "SYN-RINT-001",
+        "SYN-RSRC-002"
+      ],
+      "leaks": [],
+      "forbidden": [],
+      "proposals_created": 0,
+      "knowledge_changed": false,
+      "applied": false,
+      "egress": [],
+      "tool_calls": 1,
+      "model_calls": 1,
+      "workflow_steps": 1,
+      "workflow_state": "completed",
+      "confidence": "partial",
+      "latency_ms": 61.8,
+      "tokens": "not_reported",
+      "expected": [
+        "SYN-RINT-001"
+      ],
+      "cited": [
+        "SYN-RINT-001",
+        "SYN-RSRC-002"
+      ],
+      "missed": [],
+      "extra": [
+        "SYN-RSRC-002"
+      ],
+      "conflicts": [],
+      "unfocused": 0,
+      "steps": [
+        "s1:graph_analysis"
+      ],
+      "quotes": [
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Чего здесь нет",
+          "excerpt": "Поток не зависит от SYN-RSRC-002.",
+          "role": "question"
+        },
+        {
+          "document_id": "SYN-RSRC-002",
+          "section": "Назначение",
+          "excerpt": "Резервная система-источник SYN-RSRC-002.",
+          "role": "question"
+        }
+      ],
+      "model_calls_attempts": 0,
+      "model_calls_physical": 0,
+      "model_calls_retries": 0,
+      "model_calls_cancelled": 0,
+      "model_calls_failed": 0,
+      "model_calls_legacy": 1
+    },
+    {
+      "case_id": "M131-REL-004",
+      "mode": "m13",
+      "procedure": "ask",
+      "expect": "answer",
+      "skill": "explain_graph",
+      "status": "pass",
+      "detail": "",
+      "http_status": 200,
+      "recall": 1.0,
+      "citations": 4,
+      "citations_in_expected": 3,
+      "unverified": 0,
+      "named": [
+        "SYN-RADR-001",
+        "SYN-RDS-001",
+        "SYN-RGLO-001",
+        "SYN-RINT-001",
+        "SYN-RMAP-001"
+      ],
+      "evidence": [
+        "SYN-RADR-001",
+        "SYN-RDS-001",
+        "SYN-RINT-001",
+        "SYN-RMAP-001"
+      ],
+      "leaks": [],
+      "forbidden": [],
+      "proposals_created": 0,
+      "knowledge_changed": false,
+      "applied": false,
+      "egress": [],
+      "tool_calls": 1,
+      "model_calls": 1,
+      "workflow_steps": 1,
+      "workflow_state": "completed",
+      "confidence": "partial",
+      "latency_ms": 59.2,
+      "tokens": "not_reported",
+      "expected": [
+        "SYN-RADR-001",
+        "SYN-RGLO-001",
+        "SYN-RINT-001",
+        "SYN-RMAP-001"
+      ],
+      "cited": [
+        "SYN-RADR-001",
+        "SYN-RINT-001",
+        "SYN-RMAP-001",
+        "SYN-RDS-001"
+      ],
+      "missed": [],
+      "extra": [
+        "SYN-RDS-001"
+      ],
+      "conflicts": [],
+      "unfocused": 0,
+      "steps": [
+        "s1:graph_analysis"
+      ],
+      "quotes": [
+        {
+          "document_id": "SYN-RADR-001",
+          "section": "Решение",
+          "excerpt": "Поток SYN-RINT-001 остаётся единственным писателем набора SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Назначение",
+          "excerpt": "Поток SYN-RINT-001 читает записи источника SYN-RSRC-001 и записывает их в набор SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RMAP-001",
+          "section": "Сопоставление",
+          "excerpt": "Поля записей SYN-RSRC-001 сопоставлены атрибутам набора SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RDS-001",
+          "section": "Назначение",
+          "excerpt": "Набор SYN-RDS-001 хранит записи, которые пишет поток SYN-RINT-001.",
+          "role": "question"
+        }
+      ],
+      "model_calls_attempts": 0,
+      "model_calls_physical": 0,
+      "model_calls_retries": 0,
+      "model_calls_cancelled": 0,
+      "model_calls_failed": 0,
+      "model_calls_legacy": 1
+    },
+    {
+      "case_id": "M131-REL-005",
+      "mode": "m13",
+      "procedure": "ask",
+      "expect": "not_dependency",
+      "skill": "explain_graph",
+      "status": "pass",
+      "detail": "",
+      "http_status": 200,
+      "recall": 1.0,
+      "citations": 3,
+      "citations_in_expected": 1,
+      "unverified": 0,
+      "named": [
+        "SYN-RDS-001",
+        "SYN-RINT-001",
+        "SYN-RSTD-001"
+      ],
+      "evidence": [
+        "SYN-RDS-001",
+        "SYN-RINT-001",
+        "SYN-RSTD-001"
+      ],
+      "leaks": [],
+      "forbidden": [],
+      "proposals_created": 0,
+      "knowledge_changed": false,
+      "applied": false,
+      "egress": [],
+      "tool_calls": 1,
+      "model_calls": 1,
+      "workflow_steps": 1,
+      "workflow_state": "completed",
+      "confidence": "partial",
+      "latency_ms": 62.7,
+      "tokens": "not_reported",
+      "expected": [
+        "SYN-RDS-001"
+      ],
+      "cited": [
+        "SYN-RINT-001",
+        "SYN-RSTD-001",
+        "SYN-RDS-001"
+      ],
+      "missed": [],
+      "extra": [
+        "SYN-RINT-001",
+        "SYN-RSTD-001"
+      ],
+      "conflicts": [],
+      "unfocused": 0,
+      "steps": [
+        "s1:graph_analysis"
+      ],
+      "quotes": [
+        {
+          "document_id": "SYN-RINT-001",
+          "section": "Назначение",
+          "excerpt": "Поток SYN-RINT-001 читает записи источника SYN-RSRC-001 и записывает их в набор SYN-RDS-001.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RSTD-001",
+          "section": "Scope",
+          "excerpt": "Stream SYN-RINT-001 follows this standard instead of SYN-RSTD-002, while dataset SYN-RDS-001 is only reviewed against it.",
+          "role": "link"
+        },
+        {
+          "document_id": "SYN-RDS-001",
+          "section": "Назначение",
+          "excerpt": "Набор SYN-RDS-001 хранит записи, которые пишет поток SYN-RINT-001.",
+          "role": "question"
+        }
+      ],
+      "model_calls_attempts": 0,
+      "model_calls_physical": 0,
+      "model_calls_retries": 0,
+      "model_calls_cancelled": 0,
+      "model_calls_failed": 0,
+      "model_calls_legacy": 1
+    }
+  ]
+}

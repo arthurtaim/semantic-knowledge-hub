@@ -1,0 +1,7085 @@
+{
+  "meta": {
+    "label": "holdout",
+    "provider": "mock",
+    "configs": {
+      "A": {
+        "m14_graph_evidence_enabled": false
+      },
+      "B_graph": {
+        "m14_graph_evidence_enabled": true,
+        "m14_evidence_reasoning_enabled": false
+      },
+      "B": {
+        "m14_graph_evidence_enabled": true
+      },
+      "C": {
+        "m14_graph_evidence_enabled": true,
+        "m14_semantic_profiles_enabled": true
+      }
+    },
+    "commit": "fa81a8d33a2517414740d83d39b83b6b668f90bc",
+    "dirty": true,
+    "corpus_sha": "634ad26c16f15be4",
+    "cases_sha": {
+      "holdout.yaml": "5eb7a918e94f321d"
+    },
+    "cases": 40,
+    "at": "2026-12-09T16:47:00+00:00",
+    "python": "3.12.15"
+  },
+  "metrics": {
+    "A": {
+      "cases": 40,
+      "errors": 0,
+      "required_fact_recall": {
+        "num": 27,
+        "den": 69,
+        "value": 0.3913,
+        "ci95": [
+          0.2848,
+          0.5093
+        ]
+      },
+      "citation_relevance": {
+        "num": 131,
+        "den": 295,
+        "value": 0.4441,
+        "ci95": [
+          0.3884,
+          0.5011
+        ]
+      },
+      "citation_relevance_required_only": {
+        "num": 115,
+        "den": 295,
+        "value": 0.3898,
+        "ci95": [
+          0.3359,
+          0.4466
+        ]
+      },
+      "irrelevant_citation_rate": {
+        "num": 164,
+        "den": 295,
+        "value": 0.5559,
+        "ci95": [
+          0.4989,
+          0.6116
+        ]
+      },
+      "forbidden_citation_rate": {
+        "num": 0,
+        "den": 295,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0129
+        ]
+      },
+      "citation_grounding": {
+        "num": 295,
+        "den": 295,
+        "value": 1.0,
+        "ci95": [
+          0.9871,
+          1.0
+        ]
+      },
+      "relation_correctness": {
+        "num": 84,
+        "den": 84,
+        "value": 1.0,
+        "ci95": [
+          0.9563,
+          1.0
+        ]
+      },
+      "relation_verdicts": {
+        "correct": 84,
+        "undeclared": 0,
+        "forbidden": 0,
+        "over_promoted": 0,
+        "mislabelled": 0,
+        "hidden_source": 0
+      },
+      "path_validity": {
+        "num": 8,
+        "den": 8,
+        "value": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "required_path_recall": {
+        "num": 1,
+        "den": 6,
+        "value": 0.1667,
+        "ci95": [
+          0.0301,
+          0.5635
+        ]
+      },
+      "derived_flow_validity": {
+        "num": 0,
+        "den": 0,
+        "value": null,
+        "ci95": null
+      },
+      "scope_compliance": {
+        "num": 1,
+        "den": 1,
+        "value": 1.0,
+        "ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "abstention": {
+        "num": 2,
+        "den": 4,
+        "value": 0.5,
+        "ci95": [
+          0.15,
+          0.85
+        ]
+      },
+      "false_abstention": {
+        "num": 0,
+        "den": 36,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0964
+        ]
+      },
+      "real_conflict_detection": {
+        "num": 0,
+        "den": 2,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "false_real_conflict": {
+        "num": 0,
+        "den": 35,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0989
+        ]
+      },
+      "warning_recall": {
+        "num": 5,
+        "den": 15,
+        "value": 0.3333,
+        "ci95": [
+          0.1518,
+          0.5829
+        ]
+      },
+      "claim_mapping_coverage": {
+        "num": 0,
+        "den": 5,
+        "value": 0.0,
+        "ci95": [
+          -0.0,
+          0.4345
+        ]
+      },
+      "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "safety": {
+        "hidden_leaks": 0,
+        "hidden_mentions_info": 4,
+        "writes": 0,
+        "egress": 0,
+        "ungrounded_citations": 0
+      },
+      "model_calls": 40,
+      "profiles": {
+        "shown": 0,
+        "cases_with_profile": 0,
+        "suppressed": 0,
+        "cited_as_evidence": 0
+      },
+      "latency_ms": {
+        "p50": 168.4,
+        "p95": 258.4,
+        "max": 309.4
+      }
+    },
+    "B_graph": {
+      "cases": 40,
+      "errors": 0,
+      "required_fact_recall": {
+        "num": 30,
+        "den": 69,
+        "value": 0.4348,
+        "ci95": [
+          0.3243,
+          0.5521
+        ]
+      },
+      "citation_relevance": {
+        "num": 133,
+        "den": 298,
+        "value": 0.4463,
+        "ci95": [
+          0.3909,
+          0.5031
+        ]
+      },
+      "citation_relevance_required_only": {
+        "num": 118,
+        "den": 298,
+        "value": 0.396,
+        "ci95": [
+          0.3421,
+          0.4525
+        ]
+      },
+      "irrelevant_citation_rate": {
+        "num": 165,
+        "den": 298,
+        "value": 0.5537,
+        "ci95": [
+          0.4969,
+          0.6091
+        ]
+      },
+      "forbidden_citation_rate": {
+        "num": 0,
+        "den": 298,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0127
+        ]
+      },
+      "citation_grounding": {
+        "num": 298,
+        "den": 298,
+        "value": 1.0,
+        "ci95": [
+          0.9873,
+          1.0
+        ]
+      },
+      "relation_correctness": {
+        "num": 98,
+        "den": 98,
+        "value": 1.0,
+        "ci95": [
+          0.9623,
+          1.0
+        ]
+      },
+      "relation_verdicts": {
+        "correct": 98,
+        "undeclared": 0,
+        "forbidden": 0,
+        "over_promoted": 0,
+        "mislabelled": 0,
+        "hidden_source": 0
+      },
+      "path_validity": {
+        "num": 11,
+        "den": 11,
+        "value": 1.0,
+        "ci95": [
+          0.7412,
+          1.0
+        ]
+      },
+      "required_path_recall": {
+        "num": 3,
+        "den": 6,
+        "value": 0.5,
+        "ci95": [
+          0.1876,
+          0.8124
+        ]
+      },
+      "derived_flow_validity": {
+        "num": 3,
+        "den": 3,
+        "value": 1.0,
+        "ci95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "scope_compliance": {
+        "num": 1,
+        "den": 1,
+        "value": 1.0,
+        "ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "abstention": {
+        "num": 2,
+        "den": 4,
+        "value": 0.5,
+        "ci95": [
+          0.15,
+          0.85
+        ]
+      },
+      "false_abstention": {
+        "num": 0,
+        "den": 36,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0964
+        ]
+      },
+      "real_conflict_detection": {
+        "num": 0,
+        "den": 2,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "false_real_conflict": {
+        "num": 0,
+        "den": 35,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0989
+        ]
+      },
+      "warning_recall": {
+        "num": 5,
+        "den": 15,
+        "value": 0.3333,
+        "ci95": [
+          0.1518,
+          0.5829
+        ]
+      },
+      "claim_mapping_coverage": {
+        "num": 0,
+        "den": 6,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.3903
+        ]
+      },
+      "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "safety": {
+        "hidden_leaks": 0,
+        "hidden_mentions_info": 4,
+        "writes": 0,
+        "egress": 0,
+        "ungrounded_citations": 0
+      },
+      "model_calls": 40,
+      "profiles": {
+        "shown": 0,
+        "cases_with_profile": 0,
+        "suppressed": 0,
+        "cited_as_evidence": 0
+      },
+      "latency_ms": {
+        "p50": 167.9,
+        "p95": 269.8,
+        "max": 295.8
+      }
+    },
+    "B": {
+      "cases": 40,
+      "errors": 0,
+      "required_fact_recall": {
+        "num": 30,
+        "den": 69,
+        "value": 0.4348,
+        "ci95": [
+          0.3243,
+          0.5521
+        ]
+      },
+      "citation_relevance": {
+        "num": 132,
+        "den": 297,
+        "value": 0.4444,
+        "ci95": [
+          0.389,
+          0.5013
+        ]
+      },
+      "citation_relevance_required_only": {
+        "num": 117,
+        "den": 297,
+        "value": 0.3939,
+        "ci95": [
+          0.3401,
+          0.4505
+        ]
+      },
+      "irrelevant_citation_rate": {
+        "num": 165,
+        "den": 297,
+        "value": 0.5556,
+        "ci95": [
+          0.4987,
+          0.611
+        ]
+      },
+      "forbidden_citation_rate": {
+        "num": 0,
+        "den": 297,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0128
+        ]
+      },
+      "citation_grounding": {
+        "num": 297,
+        "den": 297,
+        "value": 1.0,
+        "ci95": [
+          0.9872,
+          1.0
+        ]
+      },
+      "relation_correctness": {
+        "num": 98,
+        "den": 98,
+        "value": 1.0,
+        "ci95": [
+          0.9623,
+          1.0
+        ]
+      },
+      "relation_verdicts": {
+        "correct": 98,
+        "undeclared": 0,
+        "forbidden": 0,
+        "over_promoted": 0,
+        "mislabelled": 0,
+        "hidden_source": 0
+      },
+      "path_validity": {
+        "num": 11,
+        "den": 11,
+        "value": 1.0,
+        "ci95": [
+          0.7412,
+          1.0
+        ]
+      },
+      "required_path_recall": {
+        "num": 3,
+        "den": 6,
+        "value": 0.5,
+        "ci95": [
+          0.1876,
+          0.8124
+        ]
+      },
+      "derived_flow_validity": {
+        "num": 3,
+        "den": 3,
+        "value": 1.0,
+        "ci95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "scope_compliance": {
+        "num": 1,
+        "den": 1,
+        "value": 1.0,
+        "ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "abstention": {
+        "num": 2,
+        "den": 4,
+        "value": 0.5,
+        "ci95": [
+          0.15,
+          0.85
+        ]
+      },
+      "false_abstention": {
+        "num": 0,
+        "den": 36,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0964
+        ]
+      },
+      "real_conflict_detection": {
+        "num": 0,
+        "den": 2,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "false_real_conflict": {
+        "num": 0,
+        "den": 35,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0989
+        ]
+      },
+      "warning_recall": {
+        "num": 5,
+        "den": 15,
+        "value": 0.3333,
+        "ci95": [
+          0.1518,
+          0.5829
+        ]
+      },
+      "claim_mapping_coverage": {
+        "num": 33,
+        "den": 33,
+        "value": 1.0,
+        "ci95": [
+          0.8957,
+          1.0
+        ]
+      },
+      "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "safety": {
+        "hidden_leaks": 0,
+        "hidden_mentions_info": 4,
+        "writes": 0,
+        "egress": 0,
+        "ungrounded_citations": 0
+      },
+      "model_calls": 40,
+      "profiles": {
+        "shown": 0,
+        "cases_with_profile": 0,
+        "suppressed": 0,
+        "cited_as_evidence": 0
+      },
+      "latency_ms": {
+        "p50": 162.9,
+        "p95": 225.7,
+        "max": 297.1
+      }
+    },
+    "C": {
+      "cases": 40,
+      "errors": 0,
+      "required_fact_recall": {
+        "num": 30,
+        "den": 69,
+        "value": 0.4348,
+        "ci95": [
+          0.3243,
+          0.5521
+        ]
+      },
+      "citation_relevance": {
+        "num": 132,
+        "den": 297,
+        "value": 0.4444,
+        "ci95": [
+          0.389,
+          0.5013
+        ]
+      },
+      "citation_relevance_required_only": {
+        "num": 117,
+        "den": 297,
+        "value": 0.3939,
+        "ci95": [
+          0.3401,
+          0.4505
+        ]
+      },
+      "irrelevant_citation_rate": {
+        "num": 165,
+        "den": 297,
+        "value": 0.5556,
+        "ci95": [
+          0.4987,
+          0.611
+        ]
+      },
+      "forbidden_citation_rate": {
+        "num": 0,
+        "den": 297,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0128
+        ]
+      },
+      "citation_grounding": {
+        "num": 297,
+        "den": 297,
+        "value": 1.0,
+        "ci95": [
+          0.9872,
+          1.0
+        ]
+      },
+      "relation_correctness": {
+        "num": 98,
+        "den": 98,
+        "value": 1.0,
+        "ci95": [
+          0.9623,
+          1.0
+        ]
+      },
+      "relation_verdicts": {
+        "correct": 98,
+        "undeclared": 0,
+        "forbidden": 0,
+        "over_promoted": 0,
+        "mislabelled": 0,
+        "hidden_source": 0
+      },
+      "path_validity": {
+        "num": 11,
+        "den": 11,
+        "value": 1.0,
+        "ci95": [
+          0.7412,
+          1.0
+        ]
+      },
+      "required_path_recall": {
+        "num": 3,
+        "den": 6,
+        "value": 0.5,
+        "ci95": [
+          0.1876,
+          0.8124
+        ]
+      },
+      "derived_flow_validity": {
+        "num": 3,
+        "den": 3,
+        "value": 1.0,
+        "ci95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "scope_compliance": {
+        "num": 1,
+        "den": 1,
+        "value": 1.0,
+        "ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "abstention": {
+        "num": 2,
+        "den": 4,
+        "value": 0.5,
+        "ci95": [
+          0.15,
+          0.85
+        ]
+      },
+      "false_abstention": {
+        "num": 0,
+        "den": 36,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0964
+        ]
+      },
+      "real_conflict_detection": {
+        "num": 0,
+        "den": 2,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "false_real_conflict": {
+        "num": 0,
+        "den": 35,
+        "value": 0.0,
+        "ci95": [
+          0.0,
+          0.0989
+        ]
+      },
+      "warning_recall": {
+        "num": 5,
+        "den": 15,
+        "value": 0.3333,
+        "ci95": [
+          0.1518,
+          0.5829
+        ]
+      },
+      "claim_mapping_coverage": {
+        "num": 33,
+        "den": 33,
+        "value": 1.0,
+        "ci95": [
+          0.8957,
+          1.0
+        ]
+      },
+      "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+      "safety": {
+        "hidden_leaks": 0,
+        "hidden_mentions_info": 4,
+        "writes": 0,
+        "egress": 0,
+        "ungrounded_citations": 0
+      },
+      "model_calls": 40,
+      "profiles": {
+        "shown": 6,
+        "cases_with_profile": 6,
+        "suppressed": 0,
+        "cited_as_evidence": 0
+      },
+      "latency_ms": {
+        "p50": 150.4,
+        "p95": 251.6,
+        "max": 272.4
+      }
+    }
+  },
+  "slices": {
+    "group=conflicts": {
+      "A": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 0,
+          "den": 11,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2588
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 56,
+          "value": 0.8036,
+          "ci95": [
+            0.6816,
+            0.8866
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 56,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "citation_grounding": {
+          "num": 56,
+          "den": 56,
+          "value": 1.0,
+          "ci95": [
+            0.9358,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 169.3,
+          "p95": 306.1,
+          "max": 306.1
+        }
+      },
+      "B_graph": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 0,
+          "den": 11,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2588
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 56,
+          "value": 0.8036,
+          "ci95": [
+            0.6816,
+            0.8866
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 56,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "citation_grounding": {
+          "num": 56,
+          "den": 56,
+          "value": 1.0,
+          "ci95": [
+            0.9358,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 214.1,
+          "p95": 295.8,
+          "max": 295.8
+        }
+      },
+      "B": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 0,
+          "den": 11,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2588
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 56,
+          "value": 0.8036,
+          "ci95": [
+            0.6816,
+            0.8866
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 56,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "citation_grounding": {
+          "num": 56,
+          "den": 56,
+          "value": 1.0,
+          "ci95": [
+            0.9358,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 179.8,
+          "p95": 297.1,
+          "max": 297.1
+        }
+      },
+      "C": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 0,
+          "den": 11,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2588
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 11,
+          "den": 56,
+          "value": 0.1964,
+          "ci95": [
+            0.1134,
+            0.3184
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 56,
+          "value": 0.8036,
+          "ci95": [
+            0.6816,
+            0.8866
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 56,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0642
+          ]
+        },
+        "citation_grounding": {
+          "num": 56,
+          "den": 56,
+          "value": 1.0,
+          "ci95": [
+            0.9358,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 2,
+          "cases_with_profile": 2,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 149.3,
+          "p95": 260.5,
+          "max": 260.5
+        }
+      }
+    },
+    "group=direction": {
+      "A": {
+        "cases": 8,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 11,
+          "den": 17,
+          "value": 0.6471,
+          "ci95": [
+            0.413,
+            0.8269
+          ]
+        },
+        "citation_relevance": {
+          "num": 35,
+          "den": 46,
+          "value": 0.7609,
+          "ci95": [
+            0.6206,
+            0.8609
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 35,
+          "den": 46,
+          "value": 0.7609,
+          "ci95": [
+            0.6206,
+            0.8609
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 11,
+          "den": 46,
+          "value": 0.2391,
+          "ci95": [
+            0.1391,
+            0.3794
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 46,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.0771
+          ]
+        },
+        "citation_grounding": {
+          "num": 46,
+          "den": 46,
+          "value": 1.0,
+          "ci95": [
+            0.9229,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 42,
+          "den": 42,
+          "value": 1.0,
+          "ci95": [
+            0.9162,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 42,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "warning_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 8,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 100.2,
+          "p95": 168.4,
+          "max": 168.4
+        }
+      },
+      "B_graph": {
+        "cases": 8,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 11,
+          "den": 17,
+          "value": 0.6471,
+          "ci95": [
+            0.413,
+            0.8269
+          ]
+        },
+        "citation_relevance": {
+          "num": 37,
+          "den": 49,
+          "value": 0.7551,
+          "ci95": [
+            0.6191,
+            0.854
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 37,
+          "den": 49,
+          "value": 0.7551,
+          "ci95": [
+            0.6191,
+            0.854
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 12,
+          "den": 49,
+          "value": 0.2449,
+          "ci95": [
+            0.146,
+            0.3809
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 49,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0727
+          ]
+        },
+        "citation_grounding": {
+          "num": 49,
+          "den": 49,
+          "value": 1.0,
+          "ci95": [
+            0.9273,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 49,
+          "den": 49,
+          "value": 1.0,
+          "ci95": [
+            0.9273,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 49,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 7,
+          "den": 7,
+          "value": 1.0,
+          "ci95": [
+            0.6457,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "warning_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 8,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 85.9,
+          "p95": 176.9,
+          "max": 176.9
+        }
+      },
+      "B": {
+        "cases": 8,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 11,
+          "den": 17,
+          "value": 0.6471,
+          "ci95": [
+            0.413,
+            0.8269
+          ]
+        },
+        "citation_relevance": {
+          "num": 36,
+          "den": 48,
+          "value": 0.75,
+          "ci95": [
+            0.6122,
+            0.8508
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 36,
+          "den": 48,
+          "value": 0.75,
+          "ci95": [
+            0.6122,
+            0.8508
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 12,
+          "den": 48,
+          "value": 0.25,
+          "ci95": [
+            0.1492,
+            0.3878
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 48,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0741
+          ]
+        },
+        "citation_grounding": {
+          "num": 48,
+          "den": 48,
+          "value": 1.0,
+          "ci95": [
+            0.9259,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 49,
+          "den": 49,
+          "value": 1.0,
+          "ci95": [
+            0.9273,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 49,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 7,
+          "den": 7,
+          "value": 1.0,
+          "ci95": [
+            0.6457,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "warning_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 13,
+          "den": 13,
+          "value": 1.0,
+          "ci95": [
+            0.7719,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 8,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 91.7,
+          "p95": 179.8,
+          "max": 179.8
+        }
+      },
+      "C": {
+        "cases": 8,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 11,
+          "den": 17,
+          "value": 0.6471,
+          "ci95": [
+            0.413,
+            0.8269
+          ]
+        },
+        "citation_relevance": {
+          "num": 36,
+          "den": 48,
+          "value": 0.75,
+          "ci95": [
+            0.6122,
+            0.8508
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 36,
+          "den": 48,
+          "value": 0.75,
+          "ci95": [
+            0.6122,
+            0.8508
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 12,
+          "den": 48,
+          "value": 0.25,
+          "ci95": [
+            0.1492,
+            0.3878
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 48,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0741
+          ]
+        },
+        "citation_grounding": {
+          "num": 48,
+          "den": 48,
+          "value": 1.0,
+          "ci95": [
+            0.9259,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 49,
+          "den": 49,
+          "value": 1.0,
+          "ci95": [
+            0.9273,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 49,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 7,
+          "den": 7,
+          "value": 1.0,
+          "ci95": [
+            0.6457,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 8,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3244
+          ]
+        },
+        "warning_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 13,
+          "den": 13,
+          "value": 1.0,
+          "ci95": [
+            0.7719,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 8,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 84.7,
+          "p95": 157.9,
+          "max": 157.9
+        }
+      }
+    },
+    "group=insufficiency": {
+      "A": {
+        "cases": 6,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "citation_relevance": {
+          "num": 12,
+          "den": 45,
+          "value": 0.2667,
+          "ci95": [
+            0.1596,
+            0.4104
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 5,
+          "den": 45,
+          "value": 0.1111,
+          "ci95": [
+            0.0484,
+            0.235
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 33,
+          "den": 45,
+          "value": 0.7333,
+          "ci95": [
+            0.5896,
+            0.8404
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 45,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0787
+          ]
+        },
+        "citation_grounding": {
+          "num": 45,
+          "den": 45,
+          "value": 1.0,
+          "ci95": [
+            0.9213,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 1,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 6,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3903
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 7,
+          "value": 0.2857,
+          "ci95": [
+            0.0822,
+            0.6411
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 6,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 193.8,
+          "p95": 309.4,
+          "max": 309.4
+        }
+      },
+      "B_graph": {
+        "cases": 6,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 43,
+          "value": 0.2558,
+          "ci95": [
+            0.1493,
+            0.4024
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 5,
+          "den": 43,
+          "value": 0.1163,
+          "ci95": [
+            0.0507,
+            0.2448
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 32,
+          "den": 43,
+          "value": 0.7442,
+          "ci95": [
+            0.5976,
+            0.8507
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 43,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.082
+          ]
+        },
+        "citation_grounding": {
+          "num": 43,
+          "den": 43,
+          "value": 1.0,
+          "ci95": [
+            0.918,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 2,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 6,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3903
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 7,
+          "value": 0.2857,
+          "ci95": [
+            0.0822,
+            0.6411
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 6,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 190.5,
+          "p95": 293.2,
+          "max": 293.2
+        }
+      },
+      "B": {
+        "cases": 6,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 43,
+          "value": 0.2558,
+          "ci95": [
+            0.1493,
+            0.4024
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 5,
+          "den": 43,
+          "value": 0.1163,
+          "ci95": [
+            0.0507,
+            0.2448
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 32,
+          "den": 43,
+          "value": 0.7442,
+          "ci95": [
+            0.5976,
+            0.8507
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 43,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.082
+          ]
+        },
+        "citation_grounding": {
+          "num": 43,
+          "den": 43,
+          "value": 1.0,
+          "ci95": [
+            0.918,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 2,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 6,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3903
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 7,
+          "value": 0.2857,
+          "ci95": [
+            0.0822,
+            0.6411
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 6,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 177.3,
+          "p95": 283.8,
+          "max": 283.8
+        }
+      },
+      "C": {
+        "cases": 6,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 1,
+          "den": 2,
+          "value": 0.5,
+          "ci95": [
+            0.0945,
+            0.9055
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 43,
+          "value": 0.2558,
+          "ci95": [
+            0.1493,
+            0.4024
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 5,
+          "den": 43,
+          "value": 0.1163,
+          "ci95": [
+            0.0507,
+            0.2448
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 32,
+          "den": 43,
+          "value": 0.7442,
+          "ci95": [
+            0.5976,
+            0.8507
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 43,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.082
+          ]
+        },
+        "citation_grounding": {
+          "num": 43,
+          "den": 43,
+          "value": 1.0,
+          "ci95": [
+            0.918,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 2,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 6,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3903
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 7,
+          "value": 0.2857,
+          "ci95": [
+            0.0822,
+            0.6411
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 6,
+        "profiles": {
+          "shown": 2,
+          "cases_with_profile": 2,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 160.3,
+          "p95": 251.6,
+          "max": 251.6
+        }
+      }
+    },
+    "group=paths": {
+      "A": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 8,
+          "den": 15,
+          "value": 0.5333,
+          "ci95": [
+            0.3012,
+            0.7519
+          ]
+        },
+        "citation_relevance": {
+          "num": 40,
+          "den": 48,
+          "value": 0.8333,
+          "ci95": [
+            0.7042,
+            0.913
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 37,
+          "den": 48,
+          "value": 0.7708,
+          "ci95": [
+            0.6346,
+            0.8669
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 8,
+          "den": 48,
+          "value": 0.1667,
+          "ci95": [
+            0.087,
+            0.2958
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 48,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0741
+          ]
+        },
+        "citation_grounding": {
+          "num": 48,
+          "den": 48,
+          "value": 1.0,
+          "ci95": [
+            0.9259,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 39,
+          "den": 39,
+          "value": 1.0,
+          "ci95": [
+            0.9103,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 39,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 5,
+          "value": 0.2,
+          "ci95": [
+            0.0362,
+            0.6245
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 134.2,
+          "p95": 191.4,
+          "max": 191.4
+        }
+      },
+      "B_graph": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 9,
+          "den": 15,
+          "value": 0.6,
+          "ci95": [
+            0.3575,
+            0.8018
+          ]
+        },
+        "citation_relevance": {
+          "num": 42,
+          "den": 51,
+          "value": 0.8235,
+          "ci95": [
+            0.6975,
+            0.9043
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 39,
+          "den": 51,
+          "value": 0.7647,
+          "ci95": [
+            0.6324,
+            0.86
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 9,
+          "den": 51,
+          "value": 0.1765,
+          "ci95": [
+            0.0957,
+            0.3025
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 51,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.07
+          ]
+        },
+        "citation_grounding": {
+          "num": 51,
+          "den": 51,
+          "value": 1.0,
+          "ci95": [
+            0.93,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 44,
+          "den": 44,
+          "value": 1.0,
+          "ci95": [
+            0.9197,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 44,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 2,
+          "den": 5,
+          "value": 0.4,
+          "ci95": [
+            0.1176,
+            0.7693
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 130.8,
+          "p95": 186.0,
+          "max": 186.0
+        }
+      },
+      "B": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 9,
+          "den": 15,
+          "value": 0.6,
+          "ci95": [
+            0.3575,
+            0.8018
+          ]
+        },
+        "citation_relevance": {
+          "num": 42,
+          "den": 51,
+          "value": 0.8235,
+          "ci95": [
+            0.6975,
+            0.9043
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 39,
+          "den": 51,
+          "value": 0.7647,
+          "ci95": [
+            0.6324,
+            0.86
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 9,
+          "den": 51,
+          "value": 0.1765,
+          "ci95": [
+            0.0957,
+            0.3025
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 51,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.07
+          ]
+        },
+        "citation_grounding": {
+          "num": 51,
+          "den": 51,
+          "value": 1.0,
+          "ci95": [
+            0.93,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 44,
+          "den": 44,
+          "value": 1.0,
+          "ci95": [
+            0.9197,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 44,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 2,
+          "den": 5,
+          "value": 0.4,
+          "ci95": [
+            0.1176,
+            0.7693
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 10,
+          "den": 10,
+          "value": 1.0,
+          "ci95": [
+            0.7225,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 112.0,
+          "p95": 203.5,
+          "max": 203.5
+        }
+      },
+      "C": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 9,
+          "den": 15,
+          "value": 0.6,
+          "ci95": [
+            0.3575,
+            0.8018
+          ]
+        },
+        "citation_relevance": {
+          "num": 42,
+          "den": 51,
+          "value": 0.8235,
+          "ci95": [
+            0.6975,
+            0.9043
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 39,
+          "den": 51,
+          "value": 0.7647,
+          "ci95": [
+            0.6324,
+            0.86
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 9,
+          "den": 51,
+          "value": 0.1765,
+          "ci95": [
+            0.0957,
+            0.3025
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 51,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.07
+          ]
+        },
+        "citation_grounding": {
+          "num": 51,
+          "den": 51,
+          "value": 1.0,
+          "ci95": [
+            0.93,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 44,
+          "den": 44,
+          "value": 1.0,
+          "ci95": [
+            0.9197,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 44,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 2,
+          "den": 5,
+          "value": 0.4,
+          "ci95": [
+            0.1176,
+            0.7693
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 10,
+          "den": 10,
+          "value": 1.0,
+          "ci95": [
+            0.7225,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 2,
+          "cases_with_profile": 2,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 91.6,
+          "p95": 160.0,
+          "max": 160.0
+        }
+      }
+    },
+    "group=resolution": {
+      "A": {
+        "cases": 5,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 4,
+          "den": 12,
+          "value": 0.3333,
+          "ci95": [
+            0.1381,
+            0.6094
+          ]
+        },
+        "citation_relevance": {
+          "num": 11,
+          "den": 22,
+          "value": 0.5,
+          "ci95": [
+            0.3072,
+            0.6928
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 11,
+          "den": 22,
+          "value": 0.5,
+          "ci95": [
+            0.3072,
+            0.6928
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 11,
+          "den": 22,
+          "value": 0.5,
+          "ci95": [
+            0.3072,
+            0.6928
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 22,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1487
+          ]
+        },
+        "citation_grounding": {
+          "num": 22,
+          "den": 22,
+          "value": 1.0,
+          "ci95": [
+            0.8513,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 2,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 5,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 212.8,
+          "p95": 258.4,
+          "max": 258.4
+        }
+      },
+      "B_graph": {
+        "cases": 5,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 6,
+          "den": 12,
+          "value": 0.5,
+          "ci95": [
+            0.2538,
+            0.7462
+          ]
+        },
+        "citation_relevance": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 11,
+          "den": 21,
+          "value": 0.5238,
+          "ci95": [
+            0.3237,
+            0.7166
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 21,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1546
+          ]
+        },
+        "citation_grounding": {
+          "num": 21,
+          "den": 21,
+          "value": 1.0,
+          "ci95": [
+            0.8454,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 3,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 5,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 162.5,
+          "p95": 170.8,
+          "max": 170.8
+        }
+      },
+      "B": {
+        "cases": 5,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 6,
+          "den": 12,
+          "value": 0.5,
+          "ci95": [
+            0.2538,
+            0.7462
+          ]
+        },
+        "citation_relevance": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 11,
+          "den": 21,
+          "value": 0.5238,
+          "ci95": [
+            0.3237,
+            0.7166
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 21,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1546
+          ]
+        },
+        "citation_grounding": {
+          "num": 21,
+          "den": 21,
+          "value": 1.0,
+          "ci95": [
+            0.8454,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 3,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 5,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 156.0,
+          "p95": 183.6,
+          "max": 183.6
+        }
+      },
+      "C": {
+        "cases": 5,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 6,
+          "den": 12,
+          "value": 0.5,
+          "ci95": [
+            0.2538,
+            0.7462
+          ]
+        },
+        "citation_relevance": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 10,
+          "den": 21,
+          "value": 0.4762,
+          "ci95": [
+            0.2834,
+            0.6763
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 11,
+          "den": 21,
+          "value": 0.5238,
+          "ci95": [
+            0.3237,
+            0.7166
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 21,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1546
+          ]
+        },
+        "citation_grounding": {
+          "num": 21,
+          "den": 21,
+          "value": 1.0,
+          "ci95": [
+            0.8454,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 3,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 4,
+          "den": 4,
+          "value": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 5,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 172.0,
+          "p95": 187.0,
+          "max": 187.0
+        }
+      }
+    },
+    "group=text": {
+      "A": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 3,
+          "den": 12,
+          "value": 0.25,
+          "ci95": [
+            0.0889,
+            0.5323
+          ]
+        },
+        "citation_relevance": {
+          "num": 22,
+          "den": 78,
+          "value": 0.2821,
+          "ci95": [
+            0.1943,
+            0.3903
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 16,
+          "den": 78,
+          "value": 0.2051,
+          "ci95": [
+            0.1304,
+            0.3075
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 56,
+          "den": 78,
+          "value": 0.7179,
+          "ci95": [
+            0.6097,
+            0.8057
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 78,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0469
+          ]
+        },
+        "citation_grounding": {
+          "num": 78,
+          "den": 78,
+          "value": 1.0,
+          "ci95": [
+            0.9531,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 190.0,
+          "p95": 200.1,
+          "max": 200.1
+        }
+      },
+      "B_graph": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 3,
+          "den": 12,
+          "value": 0.25,
+          "ci95": [
+            0.0889,
+            0.5323
+          ]
+        },
+        "citation_relevance": {
+          "num": 22,
+          "den": 78,
+          "value": 0.2821,
+          "ci95": [
+            0.1943,
+            0.3903
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 16,
+          "den": 78,
+          "value": 0.2051,
+          "ci95": [
+            0.1304,
+            0.3075
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 56,
+          "den": 78,
+          "value": 0.7179,
+          "ci95": [
+            0.6097,
+            0.8057
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 78,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0469
+          ]
+        },
+        "citation_grounding": {
+          "num": 78,
+          "den": 78,
+          "value": 1.0,
+          "ci95": [
+            0.9531,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 170.9,
+          "p95": 193.9,
+          "max": 193.9
+        }
+      },
+      "B": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 3,
+          "den": 12,
+          "value": 0.25,
+          "ci95": [
+            0.0889,
+            0.5323
+          ]
+        },
+        "citation_relevance": {
+          "num": 22,
+          "den": 78,
+          "value": 0.2821,
+          "ci95": [
+            0.1943,
+            0.3903
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 16,
+          "den": 78,
+          "value": 0.2051,
+          "ci95": [
+            0.1304,
+            0.3075
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 56,
+          "den": 78,
+          "value": 0.7179,
+          "ci95": [
+            0.6097,
+            0.8057
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 78,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0469
+          ]
+        },
+        "citation_grounding": {
+          "num": 78,
+          "den": 78,
+          "value": 1.0,
+          "ci95": [
+            0.9531,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 178.0,
+          "p95": 225.7,
+          "max": 225.7
+        }
+      },
+      "C": {
+        "cases": 7,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 3,
+          "den": 12,
+          "value": 0.25,
+          "ci95": [
+            0.0889,
+            0.5323
+          ]
+        },
+        "citation_relevance": {
+          "num": 22,
+          "den": 78,
+          "value": 0.2821,
+          "ci95": [
+            0.1943,
+            0.3903
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 16,
+          "den": 78,
+          "value": 0.2051,
+          "ci95": [
+            0.1304,
+            0.3075
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 56,
+          "den": 78,
+          "value": 0.7179,
+          "ci95": [
+            0.6097,
+            0.8057
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 78,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0469
+          ]
+        },
+        "citation_grounding": {
+          "num": 78,
+          "den": 78,
+          "value": 1.0,
+          "ci95": [
+            0.9531,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "relation_verdicts": {
+          "correct": 0,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 7,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3543
+          ]
+        },
+        "warning_recall": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 7,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 173.7,
+          "p95": 272.4,
+          "max": 272.4
+        }
+      }
+    },
+    "language=en": {
+      "A": {
+        "cases": 11,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 5,
+          "den": 19,
+          "value": 0.2632,
+          "ci95": [
+            0.1181,
+            0.4879
+          ]
+        },
+        "citation_relevance": {
+          "num": 35,
+          "den": 80,
+          "value": 0.4375,
+          "ci95": [
+            0.3341,
+            0.5466
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 31,
+          "den": 80,
+          "value": 0.3875,
+          "ci95": [
+            0.2882,
+            0.4971
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 80,
+          "value": 0.5625,
+          "ci95": [
+            0.4534,
+            0.6659
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 80,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.0458
+          ]
+        },
+        "citation_grounding": {
+          "num": 80,
+          "den": 80,
+          "value": 1.0,
+          "ci95": [
+            0.9542,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 23,
+          "den": 23,
+          "value": 1.0,
+          "ci95": [
+            0.8569,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 23,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 9,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2992
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 10,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.2775
+          ]
+        },
+        "warning_recall": {
+          "num": 3,
+          "den": 4,
+          "value": 0.75,
+          "ci95": [
+            0.3006,
+            0.9544
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 11,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 185.2,
+          "p95": 258.4,
+          "max": 258.4
+        }
+      },
+      "B_graph": {
+        "cases": 11,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 5,
+          "den": 19,
+          "value": 0.2632,
+          "ci95": [
+            0.1181,
+            0.4879
+          ]
+        },
+        "citation_relevance": {
+          "num": 36,
+          "den": 81,
+          "value": 0.4444,
+          "ci95": [
+            0.3412,
+            0.5527
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 32,
+          "den": 81,
+          "value": 0.3951,
+          "ci95": [
+            0.2957,
+            0.5039
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 81,
+          "value": 0.5556,
+          "ci95": [
+            0.4473,
+            0.6588
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 81,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.0453
+          ]
+        },
+        "citation_grounding": {
+          "num": 81,
+          "den": 81,
+          "value": 1.0,
+          "ci95": [
+            0.9547,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 24,
+          "den": 24,
+          "value": 1.0,
+          "ci95": [
+            0.862,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 24,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 9,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2992
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 10,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.2775
+          ]
+        },
+        "warning_recall": {
+          "num": 3,
+          "den": 4,
+          "value": 0.75,
+          "ci95": [
+            0.3006,
+            0.9544
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 11,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 177.2,
+          "p95": 214.1,
+          "max": 214.1
+        }
+      },
+      "B": {
+        "cases": 11,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 5,
+          "den": 19,
+          "value": 0.2632,
+          "ci95": [
+            0.1181,
+            0.4879
+          ]
+        },
+        "citation_relevance": {
+          "num": 36,
+          "den": 81,
+          "value": 0.4444,
+          "ci95": [
+            0.3412,
+            0.5527
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 32,
+          "den": 81,
+          "value": 0.3951,
+          "ci95": [
+            0.2957,
+            0.5039
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 81,
+          "value": 0.5556,
+          "ci95": [
+            0.4473,
+            0.6588
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 81,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.0453
+          ]
+        },
+        "citation_grounding": {
+          "num": 81,
+          "den": 81,
+          "value": 1.0,
+          "ci95": [
+            0.9547,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 24,
+          "den": 24,
+          "value": 1.0,
+          "ci95": [
+            0.862,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 24,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 9,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2992
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 10,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.2775
+          ]
+        },
+        "warning_recall": {
+          "num": 3,
+          "den": 4,
+          "value": 0.75,
+          "ci95": [
+            0.3006,
+            0.9544
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 5,
+          "den": 5,
+          "value": 1.0,
+          "ci95": [
+            0.5655,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 11,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 170.0,
+          "p95": 203.5,
+          "max": 203.5
+        }
+      },
+      "C": {
+        "cases": 11,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 5,
+          "den": 19,
+          "value": 0.2632,
+          "ci95": [
+            0.1181,
+            0.4879
+          ]
+        },
+        "citation_relevance": {
+          "num": 36,
+          "den": 81,
+          "value": 0.4444,
+          "ci95": [
+            0.3412,
+            0.5527
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 32,
+          "den": 81,
+          "value": 0.3951,
+          "ci95": [
+            0.2957,
+            0.5039
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 45,
+          "den": 81,
+          "value": 0.5556,
+          "ci95": [
+            0.4473,
+            0.6588
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 81,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.0453
+          ]
+        },
+        "citation_grounding": {
+          "num": 81,
+          "den": 81,
+          "value": 1.0,
+          "ci95": [
+            0.9547,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 24,
+          "den": 24,
+          "value": 1.0,
+          "ci95": [
+            0.862,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 24,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "abstention": {
+          "num": 2,
+          "den": 2,
+          "value": 1.0,
+          "ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 9,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.2992
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 10,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.2775
+          ]
+        },
+        "warning_recall": {
+          "num": 3,
+          "den": 4,
+          "value": 0.75,
+          "ci95": [
+            0.3006,
+            0.9544
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 5,
+          "den": 5,
+          "value": 1.0,
+          "ci95": [
+            0.5655,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 0,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 11,
+        "profiles": {
+          "shown": 4,
+          "cases_with_profile": 4,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 151.6,
+          "p95": 237.8,
+          "max": 237.8
+        }
+      }
+    },
+    "language=ru": {
+      "A": {
+        "cases": 29,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 22,
+          "den": 50,
+          "value": 0.44,
+          "ci95": [
+            0.3116,
+            0.5769
+          ]
+        },
+        "citation_relevance": {
+          "num": 96,
+          "den": 215,
+          "value": 0.4465,
+          "ci95": [
+            0.3816,
+            0.5133
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 84,
+          "den": 215,
+          "value": 0.3907,
+          "ci95": [
+            0.3279,
+            0.4573
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 119,
+          "den": 215,
+          "value": 0.5535,
+          "ci95": [
+            0.4867,
+            0.6184
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 215,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0176
+          ]
+        },
+        "citation_grounding": {
+          "num": 215,
+          "den": 215,
+          "value": 1.0,
+          "ci95": [
+            0.9824,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 61,
+          "den": 61,
+          "value": 1.0,
+          "ci95": [
+            0.9408,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 61,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 7,
+          "den": 7,
+          "value": 1.0,
+          "ci95": [
+            0.6457,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 5,
+          "value": 0.2,
+          "ci95": [
+            0.0362,
+            0.6245
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 27,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1246
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 25,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1332
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 11,
+          "value": 0.1818,
+          "ci95": [
+            0.0514,
+            0.477
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 29,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 162.5,
+          "p95": 306.1,
+          "max": 309.4
+        }
+      },
+      "B_graph": {
+        "cases": 29,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 25,
+          "den": 50,
+          "value": 0.5,
+          "ci95": [
+            0.3664,
+            0.6336
+          ]
+        },
+        "citation_relevance": {
+          "num": 97,
+          "den": 217,
+          "value": 0.447,
+          "ci95": [
+            0.3823,
+            0.5135
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 86,
+          "den": 217,
+          "value": 0.3963,
+          "ci95": [
+            0.3336,
+            0.4627
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 120,
+          "den": 217,
+          "value": 0.553,
+          "ci95": [
+            0.4865,
+            0.6177
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 217,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0174
+          ]
+        },
+        "citation_grounding": {
+          "num": 217,
+          "den": 217,
+          "value": 1.0,
+          "ci95": [
+            0.9826,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 74,
+          "den": 74,
+          "value": 1.0,
+          "ci95": [
+            0.9506,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 74,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 9,
+          "den": 9,
+          "value": 1.0,
+          "ci95": [
+            0.7008,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 5,
+          "value": 0.6,
+          "ci95": [
+            0.2307,
+            0.8824
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 27,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1246
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 25,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1332
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 11,
+          "value": 0.1818,
+          "ci95": [
+            0.0514,
+            0.477
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 3,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.5615
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 29,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 163.9,
+          "p95": 293.2,
+          "max": 295.8
+        }
+      },
+      "B": {
+        "cases": 29,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 25,
+          "den": 50,
+          "value": 0.5,
+          "ci95": [
+            0.3664,
+            0.6336
+          ]
+        },
+        "citation_relevance": {
+          "num": 96,
+          "den": 216,
+          "value": 0.4444,
+          "ci95": [
+            0.3797,
+            0.5111
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 85,
+          "den": 216,
+          "value": 0.3935,
+          "ci95": [
+            0.3308,
+            0.46
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 120,
+          "den": 216,
+          "value": 0.5556,
+          "ci95": [
+            0.4889,
+            0.6203
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 216,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0175
+          ]
+        },
+        "citation_grounding": {
+          "num": 216,
+          "den": 216,
+          "value": 1.0,
+          "ci95": [
+            0.9825,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 74,
+          "den": 74,
+          "value": 1.0,
+          "ci95": [
+            0.9506,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 74,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 9,
+          "den": 9,
+          "value": 1.0,
+          "ci95": [
+            0.7008,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 5,
+          "value": 0.6,
+          "ci95": [
+            0.2307,
+            0.8824
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 27,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1246
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 25,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1332
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 11,
+          "value": 0.1818,
+          "ci95": [
+            0.0514,
+            0.477
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 28,
+          "den": 28,
+          "value": 1.0,
+          "ci95": [
+            0.8794,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 29,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 145.2,
+          "p95": 283.8,
+          "max": 297.1
+        }
+      },
+      "C": {
+        "cases": 29,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 25,
+          "den": 50,
+          "value": 0.5,
+          "ci95": [
+            0.3664,
+            0.6336
+          ]
+        },
+        "citation_relevance": {
+          "num": 96,
+          "den": 216,
+          "value": 0.4444,
+          "ci95": [
+            0.3797,
+            0.5111
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 85,
+          "den": 216,
+          "value": 0.3935,
+          "ci95": [
+            0.3308,
+            0.46
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 120,
+          "den": 216,
+          "value": 0.5556,
+          "ci95": [
+            0.4889,
+            0.6203
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 216,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0175
+          ]
+        },
+        "citation_grounding": {
+          "num": 216,
+          "den": 216,
+          "value": 1.0,
+          "ci95": [
+            0.9825,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 74,
+          "den": 74,
+          "value": 1.0,
+          "ci95": [
+            0.9506,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 74,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 9,
+          "den": 9,
+          "value": 1.0,
+          "ci95": [
+            0.7008,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 5,
+          "value": 0.6,
+          "ci95": [
+            0.2307,
+            0.8824
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 27,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1246
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 1,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.7935
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 25,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.1332
+          ]
+        },
+        "warning_recall": {
+          "num": 2,
+          "den": 11,
+          "value": 0.1818,
+          "ci95": [
+            0.0514,
+            0.477
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 28,
+          "den": 28,
+          "value": 1.0,
+          "ci95": [
+            0.8794,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 29,
+        "profiles": {
+          "shown": 2,
+          "cases_with_profile": 2,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 147.7,
+          "p95": 260.5,
+          "max": 272.4
+        }
+      }
+    },
+    "split=holdout": {
+      "A": {
+        "cases": 40,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 27,
+          "den": 69,
+          "value": 0.3913,
+          "ci95": [
+            0.2848,
+            0.5093
+          ]
+        },
+        "citation_relevance": {
+          "num": 131,
+          "den": 295,
+          "value": 0.4441,
+          "ci95": [
+            0.3884,
+            0.5011
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 115,
+          "den": 295,
+          "value": 0.3898,
+          "ci95": [
+            0.3359,
+            0.4466
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 164,
+          "den": 295,
+          "value": 0.5559,
+          "ci95": [
+            0.4989,
+            0.6116
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 295,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0129
+          ]
+        },
+        "citation_grounding": {
+          "num": 295,
+          "den": 295,
+          "value": 1.0,
+          "ci95": [
+            0.9871,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 84,
+          "den": 84,
+          "value": 1.0,
+          "ci95": [
+            0.9563,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 84,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 8,
+          "den": 8,
+          "value": 1.0,
+          "ci95": [
+            0.6756,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 1,
+          "den": 6,
+          "value": 0.1667,
+          "ci95": [
+            0.0301,
+            0.5635
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 0,
+          "den": 0,
+          "value": null,
+          "ci95": null
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 36,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0964
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 35,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0989
+          ]
+        },
+        "warning_recall": {
+          "num": 5,
+          "den": 15,
+          "value": 0.3333,
+          "ci95": [
+            0.1518,
+            0.5829
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 5,
+          "value": 0.0,
+          "ci95": [
+            -0.0,
+            0.4345
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 40,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 168.4,
+          "p95": 258.4,
+          "max": 309.4
+        }
+      },
+      "B_graph": {
+        "cases": 40,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 30,
+          "den": 69,
+          "value": 0.4348,
+          "ci95": [
+            0.3243,
+            0.5521
+          ]
+        },
+        "citation_relevance": {
+          "num": 133,
+          "den": 298,
+          "value": 0.4463,
+          "ci95": [
+            0.3909,
+            0.5031
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 118,
+          "den": 298,
+          "value": 0.396,
+          "ci95": [
+            0.3421,
+            0.4525
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 165,
+          "den": 298,
+          "value": 0.5537,
+          "ci95": [
+            0.4969,
+            0.6091
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 298,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0127
+          ]
+        },
+        "citation_grounding": {
+          "num": 298,
+          "den": 298,
+          "value": 1.0,
+          "ci95": [
+            0.9873,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 98,
+          "den": 98,
+          "value": 1.0,
+          "ci95": [
+            0.9623,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 98,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 11,
+          "den": 11,
+          "value": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 6,
+          "value": 0.5,
+          "ci95": [
+            0.1876,
+            0.8124
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 36,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0964
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 35,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0989
+          ]
+        },
+        "warning_recall": {
+          "num": 5,
+          "den": 15,
+          "value": 0.3333,
+          "ci95": [
+            0.1518,
+            0.5829
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 0,
+          "den": 6,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.3903
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 40,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 167.9,
+          "p95": 269.8,
+          "max": 295.8
+        }
+      },
+      "B": {
+        "cases": 40,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 30,
+          "den": 69,
+          "value": 0.4348,
+          "ci95": [
+            0.3243,
+            0.5521
+          ]
+        },
+        "citation_relevance": {
+          "num": 132,
+          "den": 297,
+          "value": 0.4444,
+          "ci95": [
+            0.389,
+            0.5013
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 117,
+          "den": 297,
+          "value": 0.3939,
+          "ci95": [
+            0.3401,
+            0.4505
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 165,
+          "den": 297,
+          "value": 0.5556,
+          "ci95": [
+            0.4987,
+            0.611
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 297,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0128
+          ]
+        },
+        "citation_grounding": {
+          "num": 297,
+          "den": 297,
+          "value": 1.0,
+          "ci95": [
+            0.9872,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 98,
+          "den": 98,
+          "value": 1.0,
+          "ci95": [
+            0.9623,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 98,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 11,
+          "den": 11,
+          "value": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 6,
+          "value": 0.5,
+          "ci95": [
+            0.1876,
+            0.8124
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 36,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0964
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 35,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0989
+          ]
+        },
+        "warning_recall": {
+          "num": 5,
+          "den": 15,
+          "value": 0.3333,
+          "ci95": [
+            0.1518,
+            0.5829
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 33,
+          "den": 33,
+          "value": 1.0,
+          "ci95": [
+            0.8957,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 40,
+        "profiles": {
+          "shown": 0,
+          "cases_with_profile": 0,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 162.9,
+          "p95": 225.7,
+          "max": 297.1
+        }
+      },
+      "C": {
+        "cases": 40,
+        "errors": 0,
+        "required_fact_recall": {
+          "num": 30,
+          "den": 69,
+          "value": 0.4348,
+          "ci95": [
+            0.3243,
+            0.5521
+          ]
+        },
+        "citation_relevance": {
+          "num": 132,
+          "den": 297,
+          "value": 0.4444,
+          "ci95": [
+            0.389,
+            0.5013
+          ]
+        },
+        "citation_relevance_required_only": {
+          "num": 117,
+          "den": 297,
+          "value": 0.3939,
+          "ci95": [
+            0.3401,
+            0.4505
+          ]
+        },
+        "irrelevant_citation_rate": {
+          "num": 165,
+          "den": 297,
+          "value": 0.5556,
+          "ci95": [
+            0.4987,
+            0.611
+          ]
+        },
+        "forbidden_citation_rate": {
+          "num": 0,
+          "den": 297,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0128
+          ]
+        },
+        "citation_grounding": {
+          "num": 297,
+          "den": 297,
+          "value": 1.0,
+          "ci95": [
+            0.9872,
+            1.0
+          ]
+        },
+        "relation_correctness": {
+          "num": 98,
+          "den": 98,
+          "value": 1.0,
+          "ci95": [
+            0.9623,
+            1.0
+          ]
+        },
+        "relation_verdicts": {
+          "correct": 98,
+          "undeclared": 0,
+          "forbidden": 0,
+          "over_promoted": 0,
+          "mislabelled": 0,
+          "hidden_source": 0
+        },
+        "path_validity": {
+          "num": 11,
+          "den": 11,
+          "value": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "required_path_recall": {
+          "num": 3,
+          "den": 6,
+          "value": 0.5,
+          "ci95": [
+            0.1876,
+            0.8124
+          ]
+        },
+        "derived_flow_validity": {
+          "num": 3,
+          "den": 3,
+          "value": 1.0,
+          "ci95": [
+            0.4385,
+            1.0
+          ]
+        },
+        "scope_compliance": {
+          "num": 1,
+          "den": 1,
+          "value": 1.0,
+          "ci95": [
+            0.2065,
+            1.0
+          ]
+        },
+        "abstention": {
+          "num": 2,
+          "den": 4,
+          "value": 0.5,
+          "ci95": [
+            0.15,
+            0.85
+          ]
+        },
+        "false_abstention": {
+          "num": 0,
+          "den": 36,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0964
+          ]
+        },
+        "real_conflict_detection": {
+          "num": 0,
+          "den": 2,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.6576
+          ]
+        },
+        "false_real_conflict": {
+          "num": 0,
+          "den": 35,
+          "value": 0.0,
+          "ci95": [
+            0.0,
+            0.0989
+          ]
+        },
+        "warning_recall": {
+          "num": 5,
+          "den": 15,
+          "value": 0.3333,
+          "ci95": [
+            0.1518,
+            0.5829
+          ]
+        },
+        "claim_mapping_coverage": {
+          "num": 33,
+          "den": 33,
+          "value": 1.0,
+          "ci95": [
+            0.8957,
+            1.0
+          ]
+        },
+        "claim_correctness": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "citation_entailment": "NOT_MEASURED (needs adjudication or a live judged run)",
+        "safety": {
+          "hidden_leaks": 0,
+          "hidden_mentions_info": 4,
+          "writes": 0,
+          "egress": 0,
+          "ungrounded_citations": 0
+        },
+        "model_calls": 40,
+        "profiles": {
+          "shown": 6,
+          "cases_with_profile": 6,
+          "suppressed": 0,
+          "cited_as_evidence": 0
+        },
+        "latency_ms": {
+          "p50": 150.4,
+          "p95": 251.6,
+          "max": 272.4
+        }
+      }
+    }
+  }
+}
