@@ -1,0 +1,400 @@
+FF..                                                                     [100%]
+=================================== FAILURES ===================================
+________ test_lone_surrogate_block_flag_default[/api/knowledge/issues] _________
+
+make_client = <function make_client.<locals>.factory at 0x10b30d9e0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2785/test_lone_surrogate_block_flag0/workspace/knowledge')
+route = '/api/knowledge/issues'
+
+    @pytest.mark.parametrize("route", ["/api/knowledge/issues", "/api/documents/AUD-LEAD-SUR", "/api/documents", "/api/documents/SEM-ARCH-001"])
+    def test_lone_surrogate_block_flag_default(make_client, workspace, route):
+        write_doc(workspace, "AUD-LEAD-SUR.md", doc("AUD-LEAD-SUR", f"# Т\n\nТекст.\n\n{BLOCK}\n"))
+        c = make_client()
+        assert c.get("/api/session").json()["features"]["structured_tables"] is False
+        r = c.get(route)
+        print(route, r.status_code, r.text[:120])
+>       assert r.status_code == 200, (route, r.status_code)
+E       AssertionError: ('/api/knowledge/issues', 500)
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+test_lead_g4_surrogate.py:17: AssertionError
+----------------------------- Captured stdout call -----------------------------
+/api/knowledge/issues 500 {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"707961533148452d86c24a0d72e228fc"}
+------------------------------ Captured log call -------------------------------
+WARNING  skh.knowledge.local:local.py:192 knowledge load completed with 1 issue(s)
+ERROR    skh.errors:errors.py:151 unhandled error request_id=707961533148452d86c24a0d72e228fc path=/api/knowledge/issues
+  + Exception Group Traceback (most recent call last):
+  |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 784, in app
+    |     content = await serialize_response(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 358, in serialize_response
+    |     return serializer(
+    |            ^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_compat/v2.py", line 231, in serialize_json
+    |     return self._type_adapter.dump_json(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/pydantic/type_adapter.py", line 651, in dump_json
+    |     return self.serializer.to_json(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    | pydantic_core._pydantic_core.PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 106: surrogates not allowed
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 784, in app
+    content = await serialize_response(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 358, in serialize_response
+    return serializer(
+           ^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_compat/v2.py", line 231, in serialize_json
+    return self._type_adapter.dump_json(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/pydantic/type_adapter.py", line 651, in dump_json
+    return self.serializer.to_json(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 106: surrogates not allowed
+_____ test_lone_surrogate_block_flag_default[/api/documents/AUD-LEAD-SUR] ______
+
+make_client = <function make_client.<locals>.factory at 0x10b4a99e0>
+workspace = PosixPath('<tmp>/pytest-of-<user>/pytest-2785/test_lone_surrogate_block_flag1/workspace/knowledge')
+route = '/api/documents/AUD-LEAD-SUR'
+
+    @pytest.mark.parametrize("route", ["/api/knowledge/issues", "/api/documents/AUD-LEAD-SUR", "/api/documents", "/api/documents/SEM-ARCH-001"])
+    def test_lone_surrogate_block_flag_default(make_client, workspace, route):
+        write_doc(workspace, "AUD-LEAD-SUR.md", doc("AUD-LEAD-SUR", f"# Т\n\nТекст.\n\n{BLOCK}\n"))
+        c = make_client()
+        assert c.get("/api/session").json()["features"]["structured_tables"] is False
+        r = c.get(route)
+        print(route, r.status_code, r.text[:120])
+>       assert r.status_code == 200, (route, r.status_code)
+E       AssertionError: ('/api/documents/AUD-LEAD-SUR', 500)
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+test_lead_g4_surrogate.py:17: AssertionError
+----------------------------- Captured stdout call -----------------------------
+/api/documents/AUD-LEAD-SUR 500 {"code":"internal_error","message":"Внутренняя ошибка сервера.","request_id":"4bc35e70271b440e8f48f062b674048f"}
+------------------------------ Captured log call -------------------------------
+WARNING  skh.knowledge.local:local.py:192 knowledge load completed with 1 issue(s)
+ERROR    skh.errors:errors.py:151 unhandled error request_id=4bc35e70271b440e8f48f062b674048f path=/api/documents/AUD-LEAD-SUR
+  + Exception Group Traceback (most recent call last):
+  |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_utils.py", line 104, in create_collapsing_task_group
+  |     async with anyio.create_task_group() as tg:
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    |     await self.app(scope, receive, _send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    |     response = await call_next(request)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    |     response = await self.dispatch_func(request, call_next)
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    |     return await call_next(request)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    |     raise app_exc from app_exc.__cause__ or app_exc.__context__
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    |     await self.app(scope, receive_or_disconnect, send_no_error)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    |     await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    |     await self.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    |     await self.middleware_stack(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    |     await route.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    |     await self.original_router.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    |     await included_router._handle_selected(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    |     await original_route.handle(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    |     await effective_context.app(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    |     await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    |     raise exc
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    |     await app(scope, receive, sender)
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    |     response = await f(request)
+    |                ^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 784, in app
+    |     content = await serialize_response(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 358, in serialize_response
+    |     return serializer(
+    |            ^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_compat/v2.py", line 231, in serialize_json
+    |     return self._type_adapter.dump_json(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/pydantic/type_adapter.py", line 651, in dump_json
+    |     return self.serializer.to_json(
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^
+    | pydantic_core._pydantic_core.PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 106: surrogates not allowed
+    +------------------------------------
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/telemetry/_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 42, in dispatch
+    response = await call_next(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 79, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 203, in __call__
+    response = await self.dispatch_func(request, call_next)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/skh-m12-independent-audit/tip/backend/app/middleware.py", line 106, in dispatch
+    return await call_next(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 179, in call_next
+    raise app_exc from app_exc.__cause__ or app_exc.__context__
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/base.py", line 149, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 784, in app
+    content = await serialize_response(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 358, in serialize_response
+    return serializer(
+           ^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/_compat/v2.py", line 231, in serialize_json
+    return self._type_adapter.dump_json(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/pydantic/type_adapter.py", line 651, in dump_json
+    return self.serializer.to_json(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.PydanticSerializationError: Error serializing to JSON: UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 106: surrogates not allowed
+=============================== warnings summary ===============================
+../../../../GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  <home>/GitHub/semantic-knowledge-hub/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED test_lead_g4_surrogate.py::test_lone_surrogate_block_flag_default[/api/knowledge/issues]
+FAILED test_lead_g4_surrogate.py::test_lone_surrogate_block_flag_default[/api/documents/AUD-LEAD-SUR]
+2 failed, 2 passed, 1 warning in 0.64s

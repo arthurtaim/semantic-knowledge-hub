@@ -1,0 +1,13 @@
+(node:10539) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+Running 3 tests using 1 worker
+
+(node:10552) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+  ✓  1 [desktop] › e2e/auditFlags.spec.ts:14:1 › AUD-FLAGS M12 controls follow the server flags (expect off) (2.2s)
+  ✓  2 [desktop] › e2e/auditG412offline.spec.ts:14:1 › AUD-G4-12-offline the default stack: flag off, block is code, no merge controls, draft keeps the block bytes (1.4s)
+  ✓  3 [desktop] › e2e/structuredTables.spec.ts:286:1 › M12-G4-12 with the flag off (the default) nothing changes: the block is code, the GFM editor offers no merge (2.2s)
+
+  3 passed (7.3s)
+EXIT=0
