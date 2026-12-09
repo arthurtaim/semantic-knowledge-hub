@@ -1,0 +1,634 @@
+"""M14 typed graph operations over the reader's two projections (ADR-M14-01 §2.2–2.6; docs/m14/02 §3, §5).
+
+Pure, bounded functions over the document graph (`services/graph.py`, a projection of the reader's snapshot) and the
+entity graph (`services/entity_graph.py`, the same). Nothing is materialised: no transitive edge, no «flow S→T» edge,
+no edge a model inferred. Every result is built from stored edges only, each carrying its id, its declaring
+document(s) and revision(s) and its eligibility:
+
+* `verified` — declared by an approved document (entity relation status `verified`);
+* `declared_unapproved` — declared only by a draft / in-review document;
+* `historical` — declared only by a deprecated document.
+
+By default a traversal walks `verified` edges only; the others join only on an explicit request and stay labelled —
+a path that contains one is never a «confirmed» path (docs/m14/02 §3, О-4).
+
+Work is counted INSIDE the loops (visited nodes, examined edges, depth, page) and a stopped search returns a structured
+truncation: «not found within the bounds» is never «does not exist» (T31). Paths are the up-to-K shortest of the same
+minimal length found by one layered BFS — never an enumeration of all simple paths (T44).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from app.domain.entities import normalize_label
+from app.domain.graph_semantics import flow_ends, semantics
+from app.services import graph as g
+from app.services.entity_graph import EntityGraph, EntityRelation, EvidenceRef
+
+GraphKind = Literal["document", "entity"]
+Eligibility = Literal["verified", "declared_unapproved", "historical"]
+PathMode = Literal["connected", "flow"]
+Traversal = Literal["out", "in"]
+
+ELIGIBLE_DEFAULT: frozenset[str] = frozenset({"verified"})
+ELIGIBLE_ALL: frozenset[str] = frozenset({"verified", "declared_unapproved", "historical"})
+
+
+@dataclass(frozen=True)
+class Caps:
+    """Starting bounds of one call (docs/m14/02 §5). Not a quota to fill — an upper bound of the work."""
+
+    hops: int = 2
+    path_length: int = 6
+    paths: int = 3
+    visited: int = 200
+    examined: int = 500
+    page: int = 50
+
+
+DEFAULT_CAPS = Caps()
+
+
+@dataclass
+class Work:
+    caps: Caps
+    visited: int = 0
+    examined: int = 0
+    reasons: list[str] = field(default_factory=list)
+
+    def stop(self, reason: str) -> None:
+        if reason not in self.reasons:
+            self.reasons.append(reason)
+
+    def examine(self) -> bool:
+        """Count one examined edge; False (and the reason) once the bound is reached."""
+        if self.examined >= self.caps.examined:
+            self.stop("edge_limit")
+            return False
+        self.examined += 1
+        return True
+
+    def visit(self) -> bool:
+        if self.visited >= self.caps.visited:
+            self.stop("visited_limit")
+            return False
+        self.visited += 1
+        return True
+
+    @property
+    def truncated(self) -> bool:
+        return bool(self.reasons)
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "truncated": self.truncated,
+            "reasons": list(self.reasons),
+            "visited": self.visited,
+            "examined_edges": self.examined,
+        }
+
+
+@dataclass(frozen=True)
+class Edge:
+    """One STORED edge, uniform across the two graphs. `source`/`target` are document ids (document graph) or entity ids
+    (`ent:<kind>:<KEY>`); the arrow is the declared one."""
+
+    graph: GraphKind
+    id: str
+    source: str
+    target: str
+    predicate: str
+    eligibility: Eligibility
+    declared_in: tuple[str, ...]
+    revisions: tuple[str, ...]
+    fields: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        sem = semantics(self.graph, self.predicate)
+        ends = flow_ends(self.graph, self.predicate, self.source, self.target)
+        return {
+            "edge_id": self.id,
+            "graph": self.graph,
+            "from": self.source,
+            "to": self.target,
+            "predicate": self.predicate,
+            "label": sem.label,
+            "kind": sem.kind,
+            "flow": {"from": ends[0], "to": ends[1]} if ends else None,
+            "eligibility": self.eligibility,
+            "confirmed": self.eligibility == "verified",
+            "declared_in": list(self.declared_in),
+            "revisions": list(self.revisions),
+            "fields": list(self.fields),
+        }
+
+
+@dataclass(frozen=True)
+class Step:
+    """An edge as a walk passed it: along the declared arrow (`out`) or against it (`in`)."""
+
+    edge: Edge
+    traversal: Traversal
+
+    @property
+    def start(self) -> str:
+        return self.edge.source if self.traversal == "out" else self.edge.target
+
+    @property
+    def end(self) -> str:
+        return self.edge.target if self.traversal == "out" else self.edge.source
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            **self.edge.as_dict(),
+            "traversal": self.traversal,
+            "walk": {"from": self.start, "to": self.end},
+        }
+
+
+Adjacency = Callable[[str], Iterable[Step]]
+
+
+# --- the two graphs as uniform adjacency ---------------------------------------------------------------------------
+_ELIGIBILITY_OF_STATUS: dict[str, Eligibility] = {
+    "approved": "verified",
+    "verified": "verified",
+    "deprecated": "historical",
+}
+
+
+def _eligibility(status: str | None) -> Eligibility:
+    return _ELIGIBILITY_OF_STATUS.get(status or "", "declared_unapproved")
+
+
+def doc_edge(edge: g.GraphEdge, graph: g.CanonicalGraph) -> Edge:
+    declaring = graph.nodes.get(g.doc_node_id(edge.declared_in)) if edge.declared_in else None
+    return Edge(
+        graph="document",
+        id=edge.id,
+        source=_doc_id(edge.source),
+        target=_doc_id(edge.target),
+        predicate=edge.type,
+        eligibility=_eligibility(declaring.status if declaring else None),
+        declared_in=(edge.declared_in,) if edge.declared_in else (),
+        revisions=(edge.revision,) if edge.revision else (),
+        fields=edge.provenance or ((edge.field,) if edge.field else ()),
+    )
+
+
+def entity_edge(rel: EntityRelation) -> Edge:
+    docs = tuple(dict.fromkeys(e.document_id for e in rel.evidence))
+    revisions = tuple(dict.fromkeys(e.revision for e in rel.evidence))
+    return Edge(
+        graph="entity",
+        id=rel.id,
+        source=rel.subject_id,
+        target=rel.object_id,
+        predicate=rel.predicate,
+        eligibility=_eligibility(rel.status),
+        declared_in=docs,
+        revisions=revisions,
+        fields=tuple(dict.fromkeys(e.field for e in rel.evidence)),
+    )
+
+
+def _doc_id(node_id: str) -> str:
+    return node_id.removeprefix("doc:")
+
+
+def doc_adjacency(
+    graph: g.CanonicalGraph, *, predicates: frozenset[str] | None, eligible: frozenset[str]
+) -> Adjacency:
+    def adjacent(node: str) -> Iterable[Step]:
+        node_id = g.doc_node_id(node)
+        for edge in sorted(graph.out_adj.get(node_id, ()), key=lambda e: e.id):
+            if edge.target.startswith("doc:") and (predicates is None or edge.type in predicates):
+                view = doc_edge(edge, graph)
+                if view.eligibility in eligible:
+                    yield Step(view, "out")
+        for edge in sorted(graph.in_adj.get(node_id, ()), key=lambda e: e.id):
+            if edge.source.startswith("doc:") and (predicates is None or edge.type in predicates):
+                view = doc_edge(edge, graph)
+                if view.eligibility in eligible:
+                    yield Step(view, "in")
+
+    return adjacent
+
+
+def entity_adjacency(
+    graph: EntityGraph, *, predicates: frozenset[str] | None, eligible: frozenset[str]
+) -> Adjacency:
+    def adjacent(node: str) -> Iterable[Step]:
+        for rel in sorted(graph.out_adj.get(node, ()), key=lambda r: r.id):
+            if predicates is None or rel.predicate in predicates:
+                view = entity_edge(rel)
+                if view.eligibility in eligible:
+                    yield Step(view, "out")
+        for rel in sorted(graph.in_adj.get(node, ()), key=lambda r: r.id):
+            if predicates is None or rel.predicate in predicates:
+                view = entity_edge(rel)
+                if view.eligibility in eligible:
+                    yield Step(view, "in")
+
+    return adjacent
+
+
+# --- resolve --------------------------------------------------------------------------------------------------------
+@dataclass
+class Resolution:
+    status: Literal["resolved", "ambiguous", "unknown"]
+    candidates: list[dict[str, object]]
+    total: int
+    truncated: bool
+
+
+def resolve_entity(
+    graph: EntityGraph,
+    label: str,
+    *,
+    kind: str | None = None,
+    scope: str | None = None,
+    caps: Caps = DEFAULT_CAPS,
+) -> Resolution:
+    """M9's own rule (`EntityGraph.resolve`: exact key, then names / aliases, best status only), narrowed by an
+    optional kind and scope. Several survivors stay `ambiguous` — never the first one (T03)."""
+    state, ids = graph.resolve(label)
+    if state == "unknown":
+        return Resolution("unknown", [], 0, False)
+    survivors = [i for i in ids if (kind is None or graph.entities[i].kind == kind)]
+    if scope is not None:
+        wanted = normalize_label(scope)
+        survivors = [i for i in survivors if normalize_label(graph.entities[i].scope or "") == wanted]
+    if not survivors:
+        return Resolution("unknown", [], 0, False)
+    shown = survivors[: caps.page]
+    rows: list[dict[str, object]] = []
+    for ent_id in shown:
+        ent = graph.entities[ent_id]
+        rows.append(
+            {
+                "entity_id": ent.id,
+                "kind": ent.kind,
+                "key": ent.key,
+                "name": ent.canonical_name,
+                "aliases": list(ent.aliases),
+                "scope": ent.scope,
+                "status": ent.status,
+                "declared_in": sorted({p.document_id for p in ent.provenance}),
+            }
+        )
+    return Resolution(
+        "resolved" if len(survivors) == 1 else "ambiguous", rows, len(survivors), len(survivors) > len(shown)
+    )
+
+
+# --- neighbourhood --------------------------------------------------------------------------------------------------
+@dataclass
+class Neighbourhood:
+    start: str
+    steps: list[Step]
+    nodes: list[str]
+    work: Work
+    total_edges: int
+    next_cursor: int | None
+
+
+def neighbourhood(
+    adjacent: Adjacency,
+    start: str,
+    *,
+    direction: Literal["out", "in", "both"] = "both",
+    hops: int = 1,
+    caps: Caps = DEFAULT_CAPS,
+    cursor: int = 0,
+    limit: int | None = None,
+) -> Neighbourhood:
+    """Bounded BFS from `start` up to `hops` (≤ caps.hops). Edges are paged in a stable discovery order."""
+    work = Work(caps)
+    hops = max(1, min(hops, caps.hops))
+    page = max(1, min(limit or caps.page, caps.page))
+    seen = {start}
+    work.visit()
+    order: list[str] = []
+    steps: list[Step] = []
+    edge_seen: set[str] = set()
+    frontier = deque([(start, 0)])
+    while frontier:
+        node, level = frontier.popleft()
+        stepped = [s for s in adjacent(node) if direction == "both" or s.traversal == direction]
+        if level >= hops:
+            if any(s.end not in seen for s in stepped):
+                work.stop("depth_limit")
+            continue
+        for step in stepped:
+            if not work.examine():
+                frontier.clear()
+                break
+            if step.edge.id not in edge_seen:
+                edge_seen.add(step.edge.id)
+                steps.append(step)
+            if step.end in seen:
+                continue
+            if not work.visit():
+                frontier.clear()
+                break
+            seen.add(step.end)
+            order.append(step.end)
+            frontier.append((step.end, level + 1))
+    shown = steps[cursor : cursor + page]
+    next_cursor = cursor + page if cursor + page < len(steps) else None
+    if next_cursor is not None:
+        work.stop("page_limit")
+    return Neighbourhood(start, shown, order, work, len(steps), next_cursor)
+
+
+# --- paths ----------------------------------------------------------------------------------------------------------
+@dataclass
+class PathResult:
+    status: Literal["found", "not_found", "not_found_within_bounds"]
+    paths: list[list[Step]]
+    mode: PathMode
+    work: Work
+
+
+def _passes(step: Step, mode: PathMode) -> bool:
+    if mode == "connected":
+        return True
+    ends = flow_ends(step.edge.graph, step.edge.predicate, step.edge.source, step.edge.target)
+    return ends is not None and ends == (step.start, step.end)  # walk WITH the data / dependency
+
+
+def paths_between(
+    adjacent: Adjacency,
+    source: str,
+    target: str,
+    *,
+    mode: PathMode = "connected",
+    caps: Caps = DEFAULT_CAPS,
+    max_length: int | None = None,
+    known: Callable[[str], bool] | None = None,
+) -> PathResult:
+    """Up to `caps.paths` shortest paths (all of the same minimal length) found by one layered BFS.
+
+    `connected`: edges in either direction — the answer means «linked», never «flows» or «depends». `flow`: only edges
+    that carry a data / dependency direction, walked WITH it (a `references` link never joins a flow)."""
+    work = Work(caps)
+    length = max(1, min(max_length or caps.path_length, caps.path_length))
+    if known is not None and not (known(source) and known(target)):
+        return PathResult("not_found", [], mode, work)  # an end the projection does not hold: nothing to walk
+    if source == target:
+        return PathResult("found", [[]], mode, work)
+    work.visit()
+    dist = {source: 0}
+    parents: dict[str, list[Step]] = {}
+    layer = [source]
+    found = False
+    depth = 0
+    while layer and not found and work.truncated is False:
+        if depth >= length:
+            if any(s.end not in dist for n in layer for s in adjacent(n) if _passes(s, mode)):
+                work.stop("depth_limit")
+            break
+        nxt: list[str] = []
+        for node in layer:
+            for step in adjacent(node):
+                if not _passes(step, mode):
+                    continue
+                if not work.examine():
+                    break
+                other = step.end
+                if other in dist and dist[other] <= depth:
+                    continue  # an earlier layer: not on a shortest path
+                if other not in dist:
+                    if not work.visit():
+                        break
+                    dist[other] = depth + 1
+                    nxt.append(other)
+                parents.setdefault(other, []).append(step)
+                if other == target:
+                    found = True
+            if work.truncated:
+                break
+        layer = nxt
+        depth += 1
+    if not found:
+        return PathResult("not_found_within_bounds" if work.truncated else "not_found", [], mode, work)
+    # how many shortest paths exist (counted over the parent DAG, layer by layer — no enumeration)
+    count: dict[str, int] = {source: 1}
+    for node in sorted(dist, key=lambda n: dist[n]):
+        if node != source:
+            count[node] = sum(
+                count.get(s.start, 0) for s in parents.get(node, []) if dist.get(s.start) == dist[node] - 1
+            )
+    if count.get(target, 0) > caps.paths:
+        work.stop("path_count_limit")
+    paths: list[list[Step]] = []
+
+    def unwind(node: str, tail: list[Step]) -> None:
+        if node == source:
+            paths.append(list(reversed(tail)))
+            return
+        for step in parents.get(node, []):
+            if len(paths) >= caps.paths:
+                return
+            if dist.get(step.start, -1) == dist[node] - 1:
+                unwind(step.start, [*tail, step])
+
+    unwind(target, [])
+    return PathResult("found", paths, mode, work)
+
+
+# --- derived data flows (entity graph) ------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class DerivedFlow:
+    """«S → I → T» concluded from TWO stored edges, `I reads_from S` and `I writes_to T`. A labelled conclusion, never a
+    new edge; its eligibility is the weaker of the two."""
+
+    source: str
+    via: str
+    target: str
+    reads: Edge
+    writes: Edge
+
+    @property
+    def eligibility(self) -> Eligibility:
+        order = {"verified": 2, "declared_unapproved": 1, "historical": 0}
+        return min((self.reads.eligibility, self.writes.eligibility), key=lambda e: order[e])
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "derived": True,
+            "kind": "data_flow",
+            "from": self.source,
+            "via": self.via,
+            "to": self.target,
+            "edge_ids": [self.reads.id, self.writes.id],
+            "edges": [self.reads.as_dict(), self.writes.as_dict()],
+            "eligibility": self.eligibility,
+            "note": "Вывод из двух объявленных связей (читает из + записывает в), а не отдельная связь в графе.",
+        }
+
+
+def derived_flows(
+    graph: EntityGraph, entity: str, *, eligible: frozenset[str] = ELIGIBLE_DEFAULT, caps: Caps = DEFAULT_CAPS
+) -> tuple[list[DerivedFlow], Work]:
+    """Data flows that pass through, start at or end at `entity`, each from a `reads_from` and a `writes_to` edge of
+    the same integration. Bounded by the examined-edge cap."""
+    work = Work(caps)
+    adjacent = entity_adjacency(graph, predicates=frozenset({"reads_from", "writes_to"}), eligible=eligible)
+    integrations: list[str] = []
+    for step in adjacent(entity):
+        if not work.examine():
+            break
+        # the entity is the integration itself (out), or the dataset / system an integration reads or writes (in)
+        integrations.append(entity if step.traversal == "out" else step.edge.source)
+    flows: list[DerivedFlow] = []
+    for integration in dict.fromkeys(integrations):
+        reads: list[Edge] = []
+        writes: list[Edge] = []
+        for step in adjacent(integration):
+            if step.traversal != "out":
+                continue
+            if not work.examine():
+                break
+            (reads if step.edge.predicate == "reads_from" else writes).append(step.edge)
+        for r in reads:
+            for w in writes:
+                if entity in (r.target, integration, w.target):
+                    flows.append(DerivedFlow(r.target, integration, w.target, r, w))
+        if work.truncated:
+            break
+    if len(flows) > caps.paths * 10:
+        work.stop("page_limit")
+        flows = flows[: caps.paths * 10]
+    return flows, work
+
+
+# --- documents, evidence and diagnostics of the entity graph --------------------------------------------------------
+def _evidence_row(ref: EvidenceRef) -> dict[str, object]:
+    return {
+        "document_id": ref.document_id,
+        "revision": ref.revision,
+        "status": ref.status,
+        "field": ref.field,
+        "section": ref.section,
+        "start_offset": ref.start_offset,
+        "end_offset": ref.end_offset,
+        "excerpt": ref.excerpt,
+        "snippet_hash": ref.snippet_hash,
+        # a declaration without an exact span is a STRUCTURED declaration: the field and revision, never a made-up quote
+        "support": "verbatim" if ref.excerpt else "structured_declaration",
+    }
+
+
+def entity_documents(
+    graph: EntityGraph, entity: str, *, caps: Caps = DEFAULT_CAPS
+) -> list[dict[str, object]]:
+    """The visible documents that DECLARE the entity (`entities[i]`) apart from those that only give evidence of a
+    relation of it (`entity_relations[i]`) — a declaration is not a mention."""
+    ent = graph.entities.get(entity)
+    if ent is None:
+        return []
+    by_doc: dict[str, dict[str, object]] = {}
+    for ref in ent.provenance:
+        row = by_doc.setdefault(
+            ref.document_id, {"document_id": ref.document_id, "roles": [], "evidence": []}
+        )
+        _append(row, "declares", ref)
+    for rel in (*graph.out_adj.get(entity, ()), *graph.in_adj.get(entity, ())):
+        for ref in rel.evidence:
+            row = by_doc.setdefault(
+                ref.document_id, {"document_id": ref.document_id, "roles": [], "evidence": []}
+            )
+            _append(row, "relation_evidence", ref)
+    rows = []
+    for doc_id in sorted(by_doc):
+        row = by_doc[doc_id]
+        doc = graph.documents.get(doc_id)
+        if doc is None:
+            continue  # not in the reader's projection
+        row.update({"title": doc.title, "status": doc.status, "revision": doc.revision})
+        rows.append(row)
+    return rows[: caps.page]
+
+
+def _append(row: dict[str, object], role: str, ref: EvidenceRef) -> None:
+    roles = row["roles"]
+    evidence = row["evidence"]
+    assert isinstance(roles, list) and isinstance(evidence, list)
+    if role not in roles:
+        roles.append(role)
+    if len(evidence) < 5:
+        evidence.append(_evidence_row(ref))
+
+
+def evidence_of_entity_item(graph: EntityGraph, item_id: str) -> dict[str, object] | None:
+    """The exact support of an entity or an entity relation of the reader's projection, or None (absent = unknown)."""
+    if item_id in graph.entities:
+        ent = graph.entities[item_id]
+        return {"id": ent.id, "type": "entity", "evidence": [_evidence_row(r) for r in ent.provenance]}
+    for rel in graph.relations:
+        if rel.id == item_id:
+            return {
+                "id": rel.id,
+                "type": "entity_relation",
+                "edge": entity_edge(rel).as_dict(),
+                "evidence": [_evidence_row(r) for r in rel.evidence],
+            }
+    return None
+
+
+def evidence_of_doc_edge(graph: g.CanonicalGraph, edge_id: str) -> dict[str, object] | None:
+    for edge in graph.edges:
+        if edge.id == edge_id:
+            view = doc_edge(edge, graph)
+            return {
+                "id": edge.id,
+                "type": "document_relation",
+                "edge": view.as_dict(),
+                "evidence": [
+                    {
+                        "document_id": edge.declared_in,
+                        "revision": edge.revision,
+                        "field": place,
+                        "support": "structured_declaration",
+                    }
+                    for place in (edge.provenance or ((edge.field,) if edge.field else ()))
+                ],
+            }
+    return None
+
+
+def entity_diagnostics(
+    graph: EntityGraph, item_id: str, *, caps: Caps = DEFAULT_CAPS
+) -> list[dict[str, object]]:
+    """Conflicts, ambiguities and gaps of the reader's projection that concern `item_id` (an entity, a relation or a
+    document). The projection holds only visible documents, so a diagnostic never names a hidden source."""
+    rows: list[dict[str, object]] = []
+    ent = graph.entities.get(item_id)
+    labels = {normalize_label(x) for x in (ent.key, ent.canonical_name, *ent.aliases)} if ent else set()
+    for diag in graph.diagnostics:
+        hit = (
+            item_id in diag.candidates
+            or diag.document_id == item_id
+            or diag.label == item_id
+            or (diag.label is not None and normalize_label(diag.label) in labels)
+        )
+        if hit:
+            rows.append(
+                {
+                    "code": diag.code,
+                    "severity": diag.severity,
+                    "message": diag.message,
+                    "document_id": diag.document_id,
+                    "field": diag.field,
+                    "candidates": list(diag.candidates),
+                }
+            )
+        if len(rows) >= caps.page:
+            break
+    return rows
