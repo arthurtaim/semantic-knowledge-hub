@@ -18,12 +18,14 @@ deploy of a new corpus.
 2. **Load issues at runtime.** `GET /api/knowledge/issues` (files rejected by the running index) and
    `GET /api/graph/diagnostics` (dangling edges, orphans).
 3. **Stale revisions.** Compare `reviewed_at`/`version` of documents that `depends_on` each other: a
-   dependant reviewed before its dependency changed is a candidate for review, not an auto-fix.
+   dependant reviewed before its dependency changed is a candidate for review, not an auto-fix. Overdue reviews are
+   computed by «Плановая проверка» (`GET /api/documents/{id}/freshness`, `docs/DOCUMENT_FRESHNESS.md`); this
+   developer skill is not the in-app «Проверка качества» (`docs/DOCUMENT_QUALITY_REVIEW.md`).
 4. **Conflicting assertions.** For key facts (thresholds, owners, refresh schedules, codes), `rg` the
    value across documents; the same subject with different values in two `approved` docs is a
    conflict. Report both with scope/revision; do not pick a winner.
 5. **Status hygiene.** `deprecated` docs must have a successor via `supersedes`; `draft` must not be
-   cited by approved docs as the authority.
+   cited by approved docs as the authority. A missing `importance` is reported, never filled in by you.
 6. **Report.** One line per finding: severity, id(s), evidence (file:line), proposed fix.
 
 ## Validation commands

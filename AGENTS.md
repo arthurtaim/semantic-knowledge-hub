@@ -60,3 +60,26 @@ Create understandable UI and documentation for engineers and analysts, not just 
   proposal → GitLab MR workflow and the manual importance T1–T4 stay as they are.
 - M13 flags are off by default; offline synthetic eval (`assistant_eval`) and old-path regression before a release.
   One integration audit at the end of a milestone; no recursive full-project re-audits without an owner decision.
+
+## Project documentation and decisions that stay with people (2026-12-09)
+
+- **Where to look.** `docs/README.md` — the map and «Состояние выпуска» (what is released and on the demo stand,
+  accepted limitations, what is not started). Every `docs/*.md` has a front matter `status`: `current` describes `main`,
+  `historical` is a snapshot. Accepted limitations and tech debt of the current release: `docs/M13_1_STABILIZATION.md`
+  and `reports/m13.1/release/RELEASE_READINESS.md` §5; production blockers: `docs/PRODUCTION_BLOCKERS.md`.
+- **Reports and audits are history.** `reports/` holds snapshots and independent audit material (`*/audit/`); never
+  rewrite them, their verdicts or the owner decisions recorded there. Their classification lives in `reports/README.md`.
+- **Documentation is part of Done** (`docs/DOCUMENTATION_GOVERNANCE.md` §4). For a significant change run
+  `make docs-impact BASE=main`, update the affected documents or say in the PR «Документация» section why not, keep
+  `make docs-check` green. Instructions stay short and link to documents instead of copying them.
+- **People decide importance, approval, review and actuality.** No agent — developer or in-app — assigns or
+  mass-assigns `importance` T1–T4, approves a document, confirms a plan check or writes an «Актуальность» assessment
+  on its own; it may prepare a change that a person reviews. T1–T4 is not a measure of truth. «Плановая проверка»
+  (computed from `reviewed_at` + importance, confirmed through a reviewed MR) and «Актуальность» (the analyst's
+  assessment, no MR) are different things (`docs/DOCUMENT_FRESHNESS.md`, `docs/DOCUMENT_ACTUALITY.md`).
+- **Two rule sets, kept apart.** These files and `.claude/` govern SKH development. Rules for analysts' subject
+  documents are the document schema and templates (`docs/DOCUMENT_SCHEMA.md`, `docs/TEMPLATE_HUB.md`) and the
+  GigaCode doc skills, which live in a separate repository and change through a separate MR.
+- **Not started: M14** (Semantic Memory, semantic passports) — its requirements are not in the repository; do not
+  invent or implement them. Tags stay free text: no mass tag changes, mandatory AI classification or search-relevance
+  changes without an owner decision (`reports/docs-governance/TAG_STUDY.md`).

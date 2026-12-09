@@ -19,9 +19,12 @@ the picker (`listed: false`).
    `version: 1`.
    A change of an existing kind → copy the current file to `history/<id>.v<N>.md` unchanged, then
    edit the main file and set `version: N+1`. Never edit a history file.
-2. **Registry reload.** Restart or `POST /api/index/sync`; `GET /api/authoring/templates` shows `version` and
+2. **Registry reload.** The registry re-reads the folder when it changes (and on `POST /api/index/sync`), no
+   restart needed; `GET /api/authoring/templates` shows `version` and
    `previous_versions`. An edit without a version bump is detected by checksum and auto-bumped — treat
    that as a mistake to fix.
+   `doc_type` must be one of the 11 `DocType` values; `default_tags` should reuse tags the corpus already has; a
+   template never presets `importance` (a person chooses the level).
 3. **Old drafts.** A draft stores `template_version`; it is still validated against that version and
    the UI shows a notice that a newer version exists. Nothing is migrated silently.
 4. **AI authoring.** `POST /api/authoring/check` with the new template; the assistant's authoring

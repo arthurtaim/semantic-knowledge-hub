@@ -18,7 +18,9 @@ renaming a file, deprecating or deleting a document.
    path only; the index reports it as `renamed`, not delete + add.
 2. **Version / status.** Content change → bump `version` (MINOR for clarification, MAJOR for a changed
    rule). Superseding → old doc `status: deprecated` + `relations: supersedes:` on the new one.
-   Never set `approved` on behalf of a reviewer.
+   Never set `approved` on behalf of a reviewer, and never set or change `importance` or `reviewed_at` as a side
+   effect: a level and a confirmed review are a person's reviewed change (`docs/DOCUMENT_FRESHNESS.md`).
+   «Актуальность» is app state, not a file field — a content edit does not reset or set it.
 3. **Sync.** Local workspace: `make mock-kb-sync` then `POST /api/index/sync`; tests use their own temp
    copy. The result lists `added/updated/renamed/deleted/rejected`, `generation`, `checksum`.
 4. **Negative test.** Search the OLD value/term: it must not return the document (and the assistant

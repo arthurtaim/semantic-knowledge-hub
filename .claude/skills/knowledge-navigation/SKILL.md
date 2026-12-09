@@ -24,7 +24,9 @@ really contains the claim; preparing context before changing a document.
 3. **Graph.** `GET /api/graph/nodes/doc:<id>/neighbors?depth=1` — typed edges with provenance
    (`declared_in`, `field`, `revision`). Use `GET /api/graph/path?source=doc:A&target=doc:B` for chains.
 4. **Authority.** `approved` answers by default; `draft`/`in_review` only when explicitly asked;
-   `deprecated` → follow its `supersedes` edge to the successor.
+   `deprecated` → follow its `supersedes` edge to the successor. Importance T1–T4 is not a measure of truth; an
+   analyst's «Актуальность» «Требует уточнения» / «Неактуален» is said out loud with its comment
+   (`docs/DOCUMENT_ACTUALITY.md`).
 5. **Citation trail.** Record: id, title, status, `version`, revision, section heading, quoted line.
    If no approved document contains the claim, the answer is "evidence is insufficient".
 

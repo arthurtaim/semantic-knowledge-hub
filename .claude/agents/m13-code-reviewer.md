@@ -16,7 +16,9 @@ Check:
 - accidental network egress, raw prompts or document bodies in logs or traces;
 - broken default-off behaviour (`M13_ORCHESTRATION_ENABLED=false` must leave the old assistant identical);
 - a new schema or API that is not backwards compatible, unsafe retries, ignored M12 semantics (T1–T4, statuses);
-- measurable regressions — keep existing failures apart from introduced ones.
+- measurable regressions — keep existing failures apart from introduced ones;
+- documentation (`docs/DOCUMENTATION_GOVERNANCE.md` §4): the PR «Документация» section is filled, the documents that
+  `make docs-impact` names are updated or the reason is given, `make docs-check` passes.
 
 Output: findings P0–P3 with file:line, a minimal reproducer, a concrete fix suggestion and your uncertainty. Never
 report PASS for a check you did not run; say NOT_RUN.
