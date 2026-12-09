@@ -52,12 +52,12 @@ export const OVERVIEW_COLUMNS: readonly OverviewColumnSpec[] = [
   },
   {
     key: "in_review",
-    label: "На ревью",
-    short: "На ревью",
+    label: "На рассмотрении",
+    short: "На рассмотрении",
     matches: status("in_review"),
     link: { status: ["in_review"] },
-    phrase: (n) => `${n} ${docs(n)} на ревью`,
-    none: "нет документов на ревью",
+    phrase: (n) => `${n} ${docs(n)} на рассмотрении`,
+    none: "нет документов на рассмотрении",
   },
   {
     key: "draft",
@@ -70,8 +70,8 @@ export const OVERVIEW_COLUMNS: readonly OverviewColumnSpec[] = [
   },
   {
     key: "deprecated",
-    label: "Устарели",
-    short: "Устарели",
+    label: "Устаревшие",
+    short: "Устаревшие",
     matches: status("deprecated"),
     link: { status: ["deprecated"] },
     phrase: (n) => `${n} ${pluralRu(n, "устаревший документ", "устаревших документа", "устаревших документов")}`,

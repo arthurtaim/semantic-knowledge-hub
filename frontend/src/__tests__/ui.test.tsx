@@ -153,9 +153,9 @@ describe("Chip", () => {
 describe("StatusMark", () => {
   it.each([
     ["approved", "Утверждён"],
-    ["in_review", "На ревью"],
+    ["in_review", "На рассмотрении"],
     ["draft", "Черновик"],
-    ["deprecated", "Устарел"],
+    ["deprecated", "Устаревший"],
   ] as const)("shows %s as text and a shape", (status, text) => {
     const { container } = render(<StatusMark status={status} />);
     const mark = container.firstElementChild as HTMLElement;

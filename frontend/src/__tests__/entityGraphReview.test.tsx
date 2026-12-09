@@ -317,7 +317,7 @@ describe("DEF-51 Russian wording on the entity page", () => {
     expect(panel).toHaveTextContent("ARIS записывает в эту сущность");
     expect(panel).toHaveTextContent("Старая шина применяется к этой сущности");
     expect(panel).not.toHaveTextContent(/из эту сущность|к эту сущность/);
-    expect(panel).toHaveTextContent("документ: устарел");
+    expect(panel).toHaveTextContent("документ: устаревший");
     expect(panel).not.toHaveTextContent("документ: deprecated");
     expect(screen.getByRole("checkbox", { name: "Показать гипотезы (не подтверждены)" })).toBeInTheDocument();
   });

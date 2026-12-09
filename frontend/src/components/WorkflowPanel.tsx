@@ -11,7 +11,7 @@ import type {
   WorkflowStepState,
   WorkflowTask,
 } from "../api/types";
-import { pluralRu } from "../lib/labels";
+import { docStatusLabel, pluralRu } from "../lib/labels";
 
 /*
  * M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md §6): what a workflow skill did and found — verified quotes,
@@ -136,7 +136,7 @@ function stateNotice(result: WorkflowResult): string | null {
 /** DEF-M13-001: a quote of a non-approved document the reader allowed — its status, said next to the quote. */
 const UNAPPROVED_MARK: Record<string, string> = {
   draft: "Черновик — не утверждённое знание",
-  in_review: "На ревью — не утверждённое знание",
+  in_review: "На рассмотрении — не утверждённое знание",
   deprecated: "Устаревший документ — не утверждённое знание",
 };
 
@@ -151,7 +151,7 @@ function Quote({ item }: { item: EvidenceItem | undefined }) {
       <figcaption>
         {href ? <Link to={href}>{item.document_id}</Link> : item.document_id}
         {item.section ? `, раздел «${item.section}»` : ""}
-        {item.status ? `, ${item.status}` : ""}
+        {item.status ? `, ${docStatusLabel(item.status).toLocaleLowerCase("ru")}` : ""}
         {item.kind === "unapproved_quote" ? (
           <span className="workflow__unapproved">{UNAPPROVED_MARK[item.status ?? ""] ?? "Не утверждённое знание"}</span>
         ) : null}
@@ -328,7 +328,7 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
             {result.links.map((link, index) => (
               <li key={`${link.source}-${link.target}-${index}`}>
                 {link.source} → {link.target} — {linkKind(link)}
-                {link.status ? `, ${link.status}` : ""}
+                {link.status ? `, ${docStatusLabel(link.status).toLocaleLowerCase("ru")}` : ""}
               </li>
             ))}
           </ul>

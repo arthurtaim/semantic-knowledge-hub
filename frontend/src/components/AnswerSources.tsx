@@ -185,7 +185,7 @@ const GROUPS: { group: CitationGroup; title: string; note?: string }[] = [
 
 const EXCLUDED_KIND: Record<DocStatus, [string, string]> = {
   draft: ["черновик", "черновики"],
-  in_review: ["на ревью", "на ревью"],
+  in_review: ["на рассмотрении", "на рассмотрении"],
   deprecated: ["устаревший", "устаревшие"],
   approved: ["утверждённый", "утверждённые"],
 };

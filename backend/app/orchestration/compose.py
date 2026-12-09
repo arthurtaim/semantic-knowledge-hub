@@ -17,6 +17,7 @@ from app.domain.models import (
     SkillRef,
     SystemFact,
 )
+from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING
 from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import actuality_warnings, excerpt_display
@@ -35,10 +36,10 @@ CONFLICT_LABEL = {
     "insufficient_evidence": "Недостаточно данных для сравнения",
 }
 # DEF-M13-001: the status of a quote of a non-approved document the reader allowed — said next to the quote.
-UNAPPROVED_LABEL = {"draft": "черновик", "in_review": "на ревью", "deprecated": "устаревший документ"}
-# The old answer path's wording (services/assistant.py), so both paths warn alike.
-DRAFT_WARNING = "Среди цитируемых источников есть неутверждённые документы (draft / in_review)."
-DEPRECATED_WARNING = "Среди цитируемых источников есть устаревшие документы (deprecated)."
+UNAPPROVED_LABEL = {"draft": "черновик", "in_review": "на рассмотрении", "deprecated": "устаревший документ"}
+# The old answer path's wording (services/assistant.py), so both paths warn alike (M13.1 R3: no raw status values).
+DRAFT_WARNING = DRAFT_SOURCES_WARNING
+DEPRECATED_WARNING = DEPRECATED_SOURCES_WARNING
 GAP_LABEL = {
     "missing_in_visible_kb": "Нет в доступной базе",
     "ambiguous": "Неоднозначно",

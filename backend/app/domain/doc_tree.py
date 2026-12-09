@@ -78,11 +78,12 @@ _REVIEW_REASONS: dict[ReviewState, AttentionReason] = {
 }
 ATTENTION_STATUSES = frozenset(_STATUS_REASONS)
 ATTENTION_REVIEW_STATES: frozenset[ReviewState] = frozenset(_REVIEW_REASONS)
-# The reasons in words (the UI's own labels: «На ревью», «Черновик», «Устарел», «Проверка устарела», …).
+# The reasons in words (the UI's own labels: «На рассмотрении», «Черновик», «Устаревший», «Проверка устарела», …;
+# M13.1 R3 — the same wording as STATUS_LABEL).
 ATTENTION_REASON_LABELS: dict[AttentionReason, str] = {
-    "in_review": "на ревью",
+    "in_review": "на рассмотрении",
     "draft": "черновик",
-    "deprecated": "устарел",
+    "deprecated": "устаревший",
     "review_stale": "проверка устарела",
     "never_reviewed": "не проверялся",
     "owner_missing": "без владельца",
@@ -267,8 +268,8 @@ def attention_rule_text(stale_days: int, level_days: Mapping[str, int] | None = 
         review = f"проверка устарела (последняя проверка, reviewed_at, старше {stale_days} дней)"
     return (
         "«Требуют внимания» — то же правило, что в разделе «Документы» (дерево, «Обзор», «Таблица»): статус «на "
-        f"ревью», «черновик» или «устарел»; или {review} или не проводилась у утверждённого документа или "
-        "документа на ревью; или не назначен владелец. Достаточно одного условия."
+        f"рассмотрении», «черновик» или «устаревший»; или {review} или не проводилась у утверждённого документа или "
+        "документа на рассмотрении; или не назначен владелец. Достаточно одного условия."
     )
 
 

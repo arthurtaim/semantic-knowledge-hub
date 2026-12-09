@@ -194,7 +194,7 @@ describe("System facts: «По данным реестра SKH» cards", () => {
     expect(card).toHaveTextContent("Это не системный тег.");
     const items = within(card).getByRole("list", { name: "Объекты: Документы доступного каталога SKH" });
     expect(within(items).getByRole("link", { name: "ARIS → каталог" })).toHaveAttribute("href", "/documents/DEMO-INT-001");
-    expect(within(items).getByText("На ревью")).toBeInTheDocument();
+    expect(within(items).getByText("На рассмотрении")).toBeInTheDocument();
     expect(card).toHaveTextContent("Показаны первые 2 из 9.");
   });
 
@@ -214,7 +214,7 @@ describe("System facts: «По данным реестра SKH» cards", () => {
     expect(card).toHaveTextContent("Фильтр: требуют внимания");
     expect(card).toHaveTextContent("то же правило, что в разделе «Документы»");
     expect(card).toHaveTextContent("По причинам");
-    expect(card).toHaveTextContent("черновик 3 · на ревью 4 · устарел 3 · без владельца 2");
+    expect(card).toHaveTextContent("черновик 3 · на рассмотрении 4 · устаревший 3 · без владельца 2");
     expect(filtersText(fact({ effective_filters: { needs_attention: false } }))).toBe("Фильтр: не требуют внимания");
   });
 

@@ -21,8 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "fixtures" / "m13" / "knowledge"
 H = {"X-SKH-Client": "test"}
 HIDDEN = ("PRIVATE-SYS-999", "Закрытая система контура M13", "hidden_field_alpha", "M13-HIDDEN-MARKER-7731")
-DRAFT_WARNING = "Среди цитируемых источников есть неутверждённые документы (draft / in_review)."
-DEPRECATED_WARNING = "Среди цитируемых источников есть устаревшие документы (deprecated)."
+# M13.1 R3 (DEF-M13-007): the same warnings, with the statuses in words instead of raw values
+DRAFT_WARNING = "Среди цитируемых источников есть неутверждённые документы (черновики или на рассмотрении)."
+DEPRECATED_WARNING = "Среди цитируемых источников есть устаревшие документы."
 FACTS_HEADER = "Проверенные факты (дословно из документов):"
 FREQUENCY = "Какая частота обновления SYN-DATASET указана в разных документах?"
 # A test-only draft (temporary copy of the corpus; the frozen corpus is unchanged) that plainly contradicts the approved

@@ -92,9 +92,9 @@ describe("Список: the branch list", () => {
       "ARIS → Catalog: обзор потока (демо)",
     ]);
     const [deprecated, draft, , approved] = rowLinks() as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
-    expect(deprecated).toHaveAccessibleName("Ночная полная выгрузка ARIS (устаревший поток), Устарел");
+    expect(deprecated).toHaveAccessibleName("Ночная полная выгрузка ARIS (устаревший поток), Устаревший");
     expect(deprecated).toHaveClass("docs-row--deprecated");
-    expect(within(deprecated).getByText("Устарел")).toBeInTheDocument();
+    expect(within(deprecated).getByText("Устаревший")).toBeInTheDocument();
     expect(within(draft).getByText("Черновик")).toBeInTheDocument();
     expect(within(approved).queryByText("Утверждён")).toBeNull();
     expect(approved).toHaveAccessibleName("ARIS → Catalog: обзор потока (демо)");

@@ -72,7 +72,8 @@ def test_aris_flow_is_not_invented(client: TestClient) -> None:
     answer = ask(client, "Какие данные ARIS передаёт в семантический слой?")
     assert answer["confidence"] == "insufficient_evidence"
     assert [e["document_id"] for e in answer["excluded_sources"]] == ["SEM-INT-ARIS-001"]
-    assert "SEM-INT-ARIS-001 (draft)" in answer["answer"]
+    # M13.1 R3: the status in words, not the raw value
+    assert "SEM-INT-ARIS-001 (черновик)" in answer["answer"]
 
     with_drafts = ask(client, "Какие данные ARIS передаёт в семантический слой?", include_drafts=True)
     assert with_drafts["confidence"] in ("partial", "insufficient_evidence")
@@ -89,7 +90,7 @@ def test_deprecated_excluded_by_default(client: TestClient) -> None:
     assert "SEM-PROC-OLD-001" in {e["document_id"] for e in answer["excluded_sources"]}
     included = ask(client, "Как согласовывать правки по электронной почте?", include_deprecated=True)
     assert "SEM-PROC-OLD-001" in {c["document_id"] for c in included["citations"]}
-    assert any("deprecated" in w for w in included["warnings"])
+    assert any("устаревшие документы" in w for w in included["warnings"])  # M13.1 R3: no raw «deprecated»
 
 
 def test_corporate_scope_disabled_is_disclosed(client: TestClient) -> None:

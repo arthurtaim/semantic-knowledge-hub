@@ -31,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Sections in the tree's order: Всего, Утверждено, На ревью, Черновики, Устарели, Требует проверки, Без владельца. */
+/** Sections in the tree's order: Всего, Утверждено, На рассмотрении, Черновики, Устаревшие, Требует проверки, Без владельца. */
 const DEMO_ROWS: [string, number[]][] = [
   ["Продукт", [1, 1, 0, 0, 0, 0, 0]],
   ["Архитектура", [1, 1, 0, 0, 0, 0, 0]],
@@ -62,7 +62,7 @@ describe("lib/docsOverview on the demo base", () => {
     const row = (label: string) => overview.rows.find((r) => r.label === label)!;
     expect(cellLabel(row("Интеграции"), COLUMN_BY_KEY.draft)).toBe("Интеграции: 2 черновика");
     expect(cellLabel(row("Системы-источники"), COLUMN_BY_KEY.draft)).toBe("Системы-источники: 1 черновик");
-    expect(cellLabel(row("Домен"), COLUMN_BY_KEY.in_review)).toBe("Домен: 2 документа на ревью");
+    expect(cellLabel(row("Домен"), COLUMN_BY_KEY.in_review)).toBe("Домен: 2 документа на рассмотрении");
     expect(cellLabel(row("Стандарты"), COLUMN_BY_KEY.needs_review)).toBe("Стандарты: 2 документа требуют проверки");
     expect(cellLabel(row("Процессы"), COLUMN_BY_KEY.needs_review)).toBe("Процессы: 1 документ требует проверки");
     expect(cellLabel(row("Процессы"), COLUMN_BY_KEY.deprecated)).toBe("Процессы: 1 устаревший документ");
@@ -71,7 +71,7 @@ describe("lib/docsOverview on the demo base", () => {
     expect(cellLabel(row("Глоссарий"), COLUMN_BY_KEY.approved)).toBe("Глоссарий: 2 утверждённых документа из 2");
     expect(cellLabel(row("Интеграции"), COLUMN_BY_KEY.total)).toBe("Интеграции: 19 документов");
     expect(cellLabel(row("Продукт"), COLUMN_BY_KEY.draft)).toBe("Продукт: нет черновиков");
-    expect(cellLabel(overview.total, COLUMN_BY_KEY.in_review)).toBe("Всего: 4 документа на ревью");
+    expect(cellLabel(overview.total, COLUMN_BY_KEY.in_review)).toBe("Всего: 4 документа на рассмотрении");
   });
 
   it("links a cell to the table with Раздел = the row and Состояние = the column", () => {
@@ -135,9 +135,9 @@ describe("Обзор: the matrix", () => {
       "Раздел",
       "Всего",
       "Утверждено",
-      "На ревью",
+      "На рассмотрении",
       "Черновики",
-      "Устарели",
+      "Устаревшие",
       "Требует проверки",
       "Без владельца",
     ]);
@@ -152,7 +152,7 @@ describe("Обзор: the matrix", () => {
     // a zero says so to assistive technology, a number names its section and state
     const integration = rows[4] as HTMLElement;
     expect(within(integration).getByRole("link", { name: "Интеграции: 2 черновика" })).toHaveClass("docs-matrix__chip--draft");
-    expect(within(integration).getByText("Интеграции: нет документов на ревью")).toHaveClass("visually-hidden");
+    expect(within(integration).getByText("Интеграции: нет документов на рассмотрении")).toHaveClass("visually-hidden");
     expect(within(integration).getByRole("link", { name: "Интеграции: 16 утверждённых документов из 19" })).toBeInTheDocument();
     // one request for the whole view; no search field on the overview
     expect(calls.filter((c) => c.url === "/api/documents/tree")).toHaveLength(1);
@@ -235,7 +235,7 @@ describe("Обзор: «Что сделать»", () => {
       "/documents?view=table&status=draft%2Cdeprecated",
     );
     // a draft or a deprecated document says its status in text, with its shape
-    expect(within(drafts).getAllByText(/^(Черновик|Устарел)$/)).toHaveLength(3);
+    expect(within(drafts).getAllByText(/^(Черновик|Устаревший)$/)).toHaveLength(3);
   });
 });
 
@@ -246,7 +246,7 @@ describe("Обзор on a phone", () => {
     const list = await screen.findByRole("list", { name: "Документы по разделам и состояниям" });
     expect(screen.queryByRole("table")).toBeNull();
     const chips = within(list).getByRole("list", { name: "Интеграции: требуют внимания" });
-    expect(within(chips).getAllByRole("link").map((l) => l.textContent)).toEqual(["Черновики: 2", "Устарели: 1", "Требует проверки: 1"]);
+    expect(within(chips).getAllByRole("link").map((l) => l.textContent)).toEqual(["Черновики: 2", "Устаревшие: 1", "Требует проверки: 1"]);
     expect(within(chips).getByRole("link", { name: "Интеграции: 2 черновика" })).toHaveAttribute(
       "href",
       "/documents?view=table&type=integration&status=draft",
