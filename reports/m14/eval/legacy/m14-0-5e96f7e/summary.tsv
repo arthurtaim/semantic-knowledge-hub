@@ -1,0 +1,8 @@
+name	exit	wall_s	command
+knowledge_eval	1	108.9	<worktree>/.venv/bin/python -m app.evaluation.knowledge_eval --kb ../fixtures/knowledge --cases ../fixtures/eval --label m14-0-baseline --out <scratch>/m14/eval/knowledge-eval
+work_eval	0	0.9	<worktree>/.venv/bin/python -m app.evaluation.work_eval --out <scratch>/m14/eval/work-eval
+discovery_eval	0	0.8	<worktree>/.venv/bin/python -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out <scratch>/m14/eval/relationship-eval
+assistant_eval_mock	0	30.6	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13/knowledge --cases ../fixtures/m13/eval --mode both --provider mock --label m14-0-mock --out <scratch>/m14/eval/assistant-eval
+r63_assistant_mock	1	2.3	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13_1_relations/knowledge --cases ../fixtures/m13_1_relations/eval --mode m13 --provider mock --label r63-mock --out <scratch>/m14/eval/r63-assistant
+kb_validate	0	0.7	<worktree>/.venv/bin/python -m app.tools.kb_validate ../fixtures/knowledge --strict-synthetic --json <scratch>/m14/eval/kb-validate/validation.json
+DONE

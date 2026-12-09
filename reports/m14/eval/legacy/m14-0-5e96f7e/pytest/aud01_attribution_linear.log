@@ -1,0 +1,8 @@
+........................................................................ [ 71%]
+.............................                                            [100%]
+============================= slowest 5 durations ==============================
+3.05s call     tests/test_m131_aud01_attribution_linear.py::test_aud01_attribution_is_linear_in_the_input[m10_extract_rules-ws_between_ids]
+3.03s call     tests/test_m131_aud01_attribution_linear.py::test_aud01_attribution_is_linear_in_the_input[m10_extract_rules-mixed_whitespace]
+3.03s call     tests/test_m131_aud01_attribution_linear.py::test_aud01_attribution_is_linear_in_the_input[m10_extract_rules-wikilinks]
+2.44s call     tests/test_m131_aud01_attribution_linear.py::test_aud01_the_auditor_reproduction_is_fast_at_every_size
+2.18s call     tests/test_m131_aud01_attribution_linear.py::test_aud01_attribution_is_linear_in_the_input[m13_claims_of-wikilinks]

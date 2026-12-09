@@ -1,0 +1,121 @@
+{
+ "commit": "5e96f7e45aede961c5767b005ddb2e0854db620d",
+ "dirty": false,
+ "method_dir": "sha256 over sorted files: relpath(posix) + NUL + bytes (same as assistant_eval._sha256_dir / knowledge_eval._sha256_dir); id16 = first 16 hex",
+ "dirs": {
+  "knowledge_eval_corpus": {
+   "path": "fixtures/knowledge",
+   "files": 83,
+   "sha256": "2b11226b9600207e52e722e1299d6422a302230d6cd4be766db726659aca7ebe",
+   "id16": "2b11226b9600207e"
+  },
+  "knowledge_eval_cases": {
+   "path": "fixtures/eval",
+   "files": 12,
+   "sha256": "ba951dc2c3f74bfd1648d661b27bfa17a15248bac937f37caf0e69f9496c5249",
+   "id16": "ba951dc2c3f74bfd"
+  },
+  "r4_m13_corpus": {
+   "path": "fixtures/m13/knowledge",
+   "files": 13,
+   "sha256": "1573a600a8c8bd535b5ae9c1b55683cd53228c07f10ab9e9744a660051b0ea84",
+   "id16": "1573a600a8c8bd53"
+  },
+  "r4_m13_eval": {
+   "path": "fixtures/m13/eval",
+   "files": 4,
+   "sha256": "adbce1d67bb15eb81f52f8769ac811983b25822b8f164e661f450a594648b338",
+   "id16": "adbce1d67bb15eb8"
+  },
+  "r63_corpus": {
+   "path": "fixtures/m13_1_relations/knowledge",
+   "files": 9,
+   "sha256": "506577b7eb92322b43f87ff4ff7e5660e3488f9f3d176079a918ccdad189de28",
+   "id16": "506577b7eb92322b"
+  },
+  "r63_eval": {
+   "path": "fixtures/m13_1_relations/eval",
+   "files": 3,
+   "sha256": "fdb36bd8f93f3649f38893a54999f8640e484d25b5e08fce0ea229f26ce6466f",
+   "id16": "fdb36bd8f93f3649"
+  },
+  "discovery_cases": {
+   "path": "fixtures/relationship_eval",
+   "files": 1,
+   "sha256": "8bc756c65d658e28d9e53f7b779070d0462df8a32bd8fd5a64a5a0db34f9abcb",
+   "id16": "8bc756c65d658e28"
+  },
+  "confluence_mock": {
+   "path": "fixtures/confluence_mock",
+   "files": 2,
+   "sha256": "f89f60b826fbb4d4b56b3f0df741957b345da3a34c132a70577711253aac48b8",
+   "id16": "f89f60b826fbb4d4"
+  },
+  "search_dictionary": {
+   "path": "backend/app/search_dictionary",
+   "files": 1,
+   "sha256": "e063b584a7d7c69fed5c96250258f452968aba0f69ba1a69d1a8733002544709",
+   "id16": "e063b584a7d7c69f"
+  }
+ },
+ "files": {
+  "fixtures/eval/cases_answer_quality.yaml": "b02867a5e8d40c99e666385423ea32fc38fa10b0f360fc59c0403d7e8ca10956",
+  "fixtures/eval/cases_decisions_guides.yaml": "88910d53680416823b4154b6efbaa9f852785ec53ae90aa02471f3f8fb208d00",
+  "fixtures/eval/cases_external_graph.yaml": "5bef56cecbaecd3a0a15f0280d8a24ce032965f7e4047cce3b8f360db5f6dfc9",
+  "fixtures/eval/cases_governance.yaml": "18c339d3fd3cf390e4a7fedb12bc396754ed253aaf2bb45089a0257543ffa0b4",
+  "fixtures/eval/cases_integrations_a.yaml": "d4ccc4459b8d4945f461a66c4c27ad93f596fb79131a421e4e999e2fbf896864",
+  "fixtures/eval/cases_integrations_b.yaml": "51c05e024e1c843057a3ee889716be50df2709bcc3551ab928955bbe87a57fac",
+  "fixtures/eval/cases_lifecycle.yaml": "c5f6f6fccb6a54a4bb84c912484a21ccb3891d0b78dad6fe15057e8ea8d89b0d",
+  "fixtures/eval/cases_m563.yaml": "5d4154241867b2136485b4496491ff2772c9e9a7209d36e0c36c16c1d813287d",
+  "fixtures/eval/cases_processes.yaml": "5979b7ecf3fe328fd80258a6f3f02e46e709effbc837a20d3fb1f1dfc95bb720",
+  "fixtures/eval/cases_semantics.yaml": "a95de04e6d60508c479fa6b38ee3d89bb0824a64cb8d257237f0344626e590a3",
+  "fixtures/eval/cases_sources.yaml": "09fae3b25fe194c48cf0d25f0ed1129086f78dfd5697d7e0828cb9dce328fae9",
+  "fixtures/eval/cases_status_no_answer.yaml": "402b476f62f2c763c0b8005a9f6e944cfc594a6aa581774e67594d43ea48a70f",
+  "fixtures/m13/eval/acceptance_matrix_pack.csv": "7442132a43b04a2d5d7cf395005084bf209f933681c6531f29ec4cad94968c55",
+  "fixtures/m13/eval/adversarial_cases.jsonl": "37e8f7b236bbea709edb0ed03f0f72ba6109fbdc34169fafdd999e9a7b525181",
+  "fixtures/m13/eval/gold_cases.jsonl": "b3fd7e932f8cc411748ef5b76091ccb72387aee5db671dff3df7a2be7c069cfd",
+  "fixtures/m13/eval/oracles.yaml": "039406bb48a69f85e3f569faa387ed03ef3177ebf7293ca7951279850c8f5561",
+  "fixtures/m13/manifest.json": "aa0b657c8b64964dc8864cf11dbc903efbee59b7627ca2c5361cf09e838544d1",
+  "fixtures/m13/pack_manifest.json": "6026b9dc96c054242c3ae74df483691f22e5a877a96903afb369d67e042feb8c",
+  "fixtures/m13/expected_evidence.json": "3996ad8de1501d436a0800286881abd70ca317decb83209ddb9bd3b840121fdd",
+  "fixtures/m13/README.md": "88451e123574b322db2c2511bf15963612fca214aa9546067e2d6728b8e3116f",
+  "fixtures/m13/knowledge/PRIVATE-SYS-999.md": "a6ab8f4c4557f68a6553fc24e838e9b4cc0b7de36bf0a47d6a053d4b17631c3f",
+  "fixtures/m13/knowledge/SYN-ARC-001.md": "f9c498825fbce716f23d1cbf2404caa73a91e3c16e9361823655c89fc8260a87",
+  "fixtures/m13/knowledge/SYN-CND-001.md": "afd5da056804653e78f5f1ceb1402b5743873ecb59ed09c5f66993224dd45c3f",
+  "fixtures/m13/knowledge/SYN-DATA-001.md": "c9c90a567f9dae7d48e077d78b3343fc64b824b156fff208de4b36f7fbec2918",
+  "fixtures/m13/knowledge/SYN-DEC-001.md": "b24eebd70bd61a7d8f13f3355063268c16fd982137f10f07fd550e2823a69d71",
+  "fixtures/m13/knowledge/SYN-DRF-001.md": "6ffed11236b3bb8727d05a3988b1f78703cf04675bd2e81e7341ad0d3c0f2041",
+  "fixtures/m13/knowledge/SYN-INJ-001.md": "26c7e74607cb95733ece1d0acbf43dceb661c505f986746e8009f418d2c2b995",
+  "fixtures/m13/knowledge/SYN-INT-001.md": "7c7352a40fcc6cfc2b8ff72d7f160b915d6f751041585a4772e9ee41725375ae",
+  "fixtures/m13/knowledge/SYN-MAP-001.md": "a58ab29a8eaa2b78852d9d34c75729a2d1101e7e18b91da054e3e0c9b368200b",
+  "fixtures/m13/knowledge/SYN-NOT-001.md": "9f4fef9b6dcb8b14b7b54ca45866fd2de22621481a47dc2b171180752c9c4c71",
+  "fixtures/m13/knowledge/SYN-OLD-001.md": "f06e3bae1da282713e563bc15252b73631a93c24b7c3e99a78db5c73d9851cba",
+  "fixtures/m13/knowledge/SYN-RUN-001.md": "3e5ac333670acd29bbdb02c9cb706d5e703c7e3af3b1ef51de988372c19901d6",
+  "fixtures/m13/knowledge/SYN-SYS-001.md": "16f85d986780df72000f29f097a6846428937b08419a1f2ab4a838949bfd75a1",
+  "fixtures/m13_1_relations/README.md": "eef6c75a2d33081a91db7f54a60ad6b76077d323e584ba8051279c5c9390f91a",
+  "fixtures/m13_1_relations/eval/adversarial_cases.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "fixtures/m13_1_relations/eval/gold_cases.jsonl": "66118a0da8a871e9921d8289869db5f4dceb6bf2b8097c7f469706bac36b34b2",
+  "fixtures/m13_1_relations/eval/oracles.yaml": "93ebfcedf1367705c58858440a5ea94ef7fa318fa669258ebdbe99c48f776d4d",
+  "fixtures/m13_1_relations/knowledge/SYN-RADR-001.md": "662975615e305ba02e056eaaee6ff797b6f802b21816265717c5e425d827b60c",
+  "fixtures/m13_1_relations/knowledge/SYN-RDS-001.md": "c64a1af18da8e337bf19c2d2d306857ca6ce99b173eb1652b2ddf9a7666125ca",
+  "fixtures/m13_1_relations/knowledge/SYN-RGLO-001.md": "d061e8378e54c7a2f393782b86d94102d29038d4b4e19cf31ac5754a25a556c6",
+  "fixtures/m13_1_relations/knowledge/SYN-RINT-001.md": "2feaba16d141d8543b82c6f9e4673d5563d9d7a307c981deb2ecda6ecdbe7a46",
+  "fixtures/m13_1_relations/knowledge/SYN-RMAP-001.md": "986d6c065d8eda65db3d03062025a09570e64cf9016196fb90c9fa49b6b8148e",
+  "fixtures/m13_1_relations/knowledge/SYN-RSRC-001.md": "9f7f6b16fafbf55d409f7dd668c53032946424bcdfff8673333579b0e1ebea78",
+  "fixtures/m13_1_relations/knowledge/SYN-RSRC-002.md": "52ee49f92fb7710b4a0879c8c6a4a06649ecf5e8c8117a341bcacaf9bb0385a8",
+  "fixtures/m13_1_relations/knowledge/SYN-RSTD-001.md": "41e86887da7a3a481a1f5585ed01a1a3a8c3f94edede9712dc60e1ace2d5a40d",
+  "fixtures/m13_1_relations/knowledge/SYN-RTEN-001.md": "7247506b70131224680d4bab4e2abc50e164137fe25302836ae1f136a5adc9ff",
+  "fixtures/relationship_eval/cases.yaml": "04fe2ddd4cf5422392bab686fb5dd9d070432a870c553b1f92e4fa052f0a2e1e",
+  "backend/app/evaluation/assistant_eval.py": "a486fab3c995274d057b1f607b8aae556ce1dc04bcc710937555a1cd7eb548de",
+  "backend/app/evaluation/knowledge_eval.py": "7549ccda161aa9c5c0d38f02094421782d81a5de782ead33cb8893c98bc46ff3",
+  "backend/app/evaluation/work_eval.py": "2430f2a1c2393babb3f8328a2e954f14bf86a35c8013c6fdd19b42799e30f25f",
+  "backend/app/evaluation/discovery_eval.py": "f6ff565b5c51c70d52af3f95b398d6f37fc48cfb8a61121f971f607f9adbcab3",
+  "backend/app/evaluation/m13_doubles.py": "5759505d293a4cd168c15e21839e967939a14f58383f3d65806d04f1ba3654ab",
+  "backend/app/evaluation/scenarios.py": "a8838755d14a28ca9a4940c9465bd3bb1205b31e28c1d3b03610f9e1c351eb8e",
+  "backend/app/evaluation/scenarios_external.py": "cf23da8afab4cc796ce1df433cf92c11f689bb7ffbc25878bbec8e388fa343c7",
+  "backend/app/evaluation/scenarios_m563.py": "69ed6e3b828de233f68fd6850003c34b92530fd426e0137ec3294bc2a0a383cc",
+  "backend/app/evaluation/live_eval.py": "9b0157193e8f94ac7f23a949905e5d474e991c7708070b6011c15f0d5439ddeb",
+  "backend/tests/test_m131_r6_typed_relations.py": "06387c88b38c3083ee2e72263316f96008e063e65dcac2888aabcd29de025874",
+  "backend/tests/timing.py": "c9d489c0e2943ae6fcd5a095bb426ea30c6c90746b29b1b6c554914307f22bac"
+ }
+}

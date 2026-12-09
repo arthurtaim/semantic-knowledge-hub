@@ -1,0 +1,4 @@
+=== r63_assistant_mock: <worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13_1_relations/knowledge --cases ../fixtures/m13_1_relations/eval --mode m13 --provider mock --label r63-mock --out <scratch>/m14/eval/r63-assistant
+[r63-mock:m13] pass=4 fail=1 error=0 not_run=0 n/a=0 leaks=0 forbidden=0 writes=0 egress=0 model_calls=5 p50=53.1ms p95=59.0ms max=59.0ms
+  FAIL  m13      M131-REL-005     does not say that a WikiLink is not a typed dependency
+=== exit=1 wall_s=2.3
