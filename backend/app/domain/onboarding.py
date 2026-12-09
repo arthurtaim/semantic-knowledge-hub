@@ -184,6 +184,9 @@ class ItemSummary(BaseModel):
     # «Не определён» (an invalid source value is the diagnostic `invalid_importance`, never a guess).
     importance: DocumentImportance | None = None
     retryable: bool = False  # DEF-15: a failed parse whose bytes are kept — `POST …/reparse` can retry it
+    # PRE-05 (M14): the analysis names a document the reader no longer sees (access revoked or deleted); everything it
+    # derived from documents is withheld — only the reader's own file (path, size, status, decisions) stays.
+    withheld: bool = False
 
 
 class ItemDetail(ItemSummary):
@@ -211,6 +214,7 @@ class BatchCounts(BaseModel):
     excluded: int = 0
     draft_created: int = 0
     draft_failed: int = 0
+    withheld: int = 0  # PRE-05: files whose analysis names a document the reader no longer sees
 
 
 class BatchOut(BaseModel):
@@ -300,7 +304,7 @@ class ReparseRequest(BaseModel):
 class PlannedItem(BaseModel):
     item_id: str
     path: str
-    operation: Literal["create", "update"]
+    operation: Operation  # `skip`: a withheld file (PRE-05), always blocked
     document_id: str | None
     title: str
     template_id: str | None

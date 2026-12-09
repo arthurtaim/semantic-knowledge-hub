@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -67,6 +68,65 @@ _DRAFT_OUTCOME_ACTIONS = {
     "deleted": "draft_deleted",
 }
 REVIEW_ACTIONS = ("accept", "reject", "edit", "needs_more_evidence")
+# PRE-05 (M14): a run is a derived result of the documents it read — its counts include them, its note names the ones
+# that failed or were checked only partly. When ANY document the run is known to concern (its requested scope, the
+# documents its note names, the sources of the candidates and negative evidence it stored) is no longer in the reader's
+# snapshot (access revoked or deleted — not told apart), the run's counts and note are withheld; only what the reader
+# created stays (id, mode, state, dates, the model used). Nothing is deleted: it reads in full when access returns.
+RUN_WITHHELD_NOTE = (
+    "Часть документов этого прогона больше недоступна вам: счётчики и примечание прогона скрыты."
+)
+RUN_COUNTS = (
+    "documents_total",
+    "documents_done",
+    "candidates",
+    "negatives",
+    "unsupported",
+    "suppressed",
+    "already_verified",
+    "superseded",
+    "model_calls",
+    "documents_model",
+    "documents_rules_only",
+    "documents_failed",
+)
+
+
+# The two notes of a run that list documents (by id, at most five, then «и ещё N»): written by `_run`, read back here.
+NOTE_BOUNDED = "Проверены не полностью (предел объёма или времени)"
+NOTE_FAILED = "Ошибка при обработке, связи не искались"
+_NOTE_LISTS = re.compile(
+    rf"(?:{re.escape(NOTE_BOUNDED)}|{re.escape(NOTE_FAILED)}): (.+?)(?: и ещё \d+)?\.(?=\s|$)"
+)
+
+
+def note_documents(note: str | None) -> set[str]:
+    """The document ids a run's note names."""
+    return {
+        name.strip()
+        for found in _NOTE_LISTS.finditer(note or "")
+        for name in found.group(1).split(", ")
+        if name
+    }
+
+
+def run_documents(run: dict[str, Any], sources: set[str]) -> set[str]:
+    """The documents a stored run is known to concern (see RUN_WITHHELD_NOTE)."""
+    try:
+        scope = {str(d) for d in json.loads(run.get("scope_json") or "[]")}
+    except ValueError:
+        scope = set()
+    return scope | note_documents(run.get("note")) | sources
+
+
+def run_hides_a_document(documents: set[str], snapshot: KnowledgeSnapshot) -> bool:
+    return any(snapshot.get(d) is None for d in documents)
+
+
+def _visible_run(run: dict[str, Any], sources: set[str], snapshot: KnowledgeSnapshot) -> dict[str, Any]:
+    if not run_hides_a_document(run_documents(run, sources), snapshot):
+        return {**run, "withheld": False}
+    return {**run, **dict.fromkeys(RUN_COUNTS, 0), "note": RUN_WITHHELD_NOTE, "withheld": True}
 
 
 @dataclass(frozen=True)
@@ -356,14 +416,18 @@ class RelationshipDiscoveryService:
         assert run is not None
         return run
 
-    def get_run(self, user: UserContext, run_id: str) -> dict[str, Any]:
+    async def get_run(self, user: UserContext, run_id: str) -> dict[str, Any]:
         run = self.store.run(run_id)
         if run is None or run["actor"] != user.user_id:
             raise ApiError(404, "run_not_found", "Прогон не найден.")
-        return run
+        snapshot = await self._knowledge.snapshot(user)  # PRE-05
+        return _visible_run(run, self.store.run_sources([run_id]).get(run_id, set()), snapshot)
 
-    def list_runs(self, user: UserContext) -> list[dict[str, Any]]:
-        return self.store.runs_of(user.user_id)
+    async def list_runs(self, user: UserContext) -> list[dict[str, Any]]:
+        runs = self.store.runs_of(user.user_id)
+        snapshot = await self._knowledge.snapshot(user)  # PRE-05
+        sources = self.store.run_sources([r["id"] for r in runs])
+        return [_visible_run(r, sources.get(r["id"], set()), snapshot) for r in runs]
 
     async def _execute(
         self, run_id: str, user: UserContext, document_ids: list[str] | None, mode: str
@@ -494,12 +558,10 @@ class RelationshipDiscoveryService:
             await asyncio.sleep(0)
         if bounded:
             more = f" и ещё {len(bounded) - 5}" if len(bounded) > 5 else ""
-            notes.append(
-                f"Проверены не полностью (предел объёма или времени): {', '.join(bounded[:5])}{more}."
-            )
+            notes.append(f"{NOTE_BOUNDED}: {', '.join(bounded[:5])}{more}.")
         if failed:
             more = f" и ещё {len(failed) - 5}" if len(failed) > 5 else ""
-            notes.append(f"Ошибка при обработке, связи не искались: {', '.join(failed[:5])}{more}.")
+            notes.append(f"{NOTE_FAILED}: {', '.join(failed[:5])}{more}.")
         if model_error:
             notes.append(f"Модель не ответила ({model_error}) — остальные связи найдены по правилам.")
         if use_model and counts["documents_rules_only"]:

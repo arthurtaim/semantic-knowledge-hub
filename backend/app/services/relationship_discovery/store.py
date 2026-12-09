@@ -239,6 +239,21 @@ class DiscoveryCandidateStore:
             )
         ]
 
+    def run_sources(self, run_ids: list[str]) -> dict[str, set[str]]:
+        """Per run: the source documents of the candidates and the negative evidence that run stored (PRE-05)."""
+        if not run_ids:
+            return {}
+        marks = ", ".join("?" for _ in run_ids)
+        rows = self._read(
+            f"SELECT run_id, source_doc_id FROM rd_candidates WHERE run_id IN ({marks}) "  # noqa: S608 - placeholders
+            f"UNION SELECT run_id, source_doc_id FROM rd_negatives WHERE run_id IN ({marks})",
+            (*run_ids, *run_ids),
+        )
+        found: dict[str, set[str]] = {r: set() for r in run_ids}
+        for row in rows:
+            found[row["run_id"]].add(str(row["source_doc_id"]))
+        return found
+
     # --- candidates ------------------------------------------------------------------------------------------
     def insert_candidate(self, row: dict[str, Any]) -> bool:
         """False when the same (document, revision, triple) is already stored — a re-run never duplicates."""

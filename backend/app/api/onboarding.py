@@ -76,18 +76,18 @@ async def create_batch(request: Request, container: Box, user: Writer) -> BatchO
 @router.get("/batches", response_model=list[BatchListItem])
 async def list_batches(container: Box, user: Writer) -> list[BatchListItem]:
     """This user's recent batches (to resume after a reload)."""
-    return container.onboarding.list_batches(user)
+    return await container.onboarding.list_batches(user)
 
 
 @router.get("/batches/{batch_id}", response_model=BatchOut)
 async def get_batch(batch_id: BatchId, container: Box, user: Writer) -> BatchOut:
-    return container.onboarding.get_batch(user, batch_id)
+    return await container.onboarding.get_batch(user, batch_id)
 
 
 @router.get("/batches/{batch_id}/items/{item_id}", response_model=ItemDetail)
 async def get_item(batch_id: BatchId, item_id: ItemId, container: Box, user: Writer) -> ItemDetail:
     """Diagnostics, suggestions with evidence, relation candidates, sanitized preview, the diff of an UPDATE."""
-    return container.onboarding.get_item(user, batch_id, item_id)
+    return await container.onboarding.get_item(user, batch_id, item_id)
 
 
 @router.patch("/batches/{batch_id}/items/{item_id}", response_model=ItemDetail)
@@ -126,4 +126,4 @@ async def confirm(batch_id: BatchId, payload: ConfirmRequest, container: Box, us
 @router.post("/batches/{batch_id}/cancel", response_model=BatchOut)
 async def cancel(batch_id: BatchId, container: Box, user: Writer) -> BatchOut:
     """Close the batch and drop its staged text; drafts already created stay ordinary drafts."""
-    return container.onboarding.cancel(user, batch_id)
+    return await container.onboarding.cancel(user, batch_id)

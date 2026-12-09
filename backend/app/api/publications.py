@@ -46,7 +46,7 @@ async def list_publication_jobs(
     user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
     document_id: Annotated[str | None, Query(max_length=128)] = None,
 ) -> PublicationJobList:
-    return await container.publications.list_jobs(document_id)
+    return await container.publications.list_jobs(user, document_id)
 
 
 @router.get("/api/publications/jobs/{job_id}", response_model=PublicationJobDetail)
@@ -55,7 +55,7 @@ async def get_publication_job(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
 ) -> PublicationJobDetail:
-    return await container.publications.get_job(job_id)
+    return await container.publications.get_job(user, job_id)
 
 
 @router.post("/api/publications/jobs/{job_id}/dry-run", response_model=PublicationJobDetail)

@@ -1200,7 +1200,8 @@ class WorkService:
             scope = f"task_create:{project['id']}"
             replay = self._replay(conn, scope, principal, body.client_request_id, request_hash)
             if replay is not None:
-                return TaskOut.model_validate(replay)
+                (task_out,), _ = self._rescoped_tasks([replay], self._scope(principal))  # PRE-05
+                return TaskOut.model_validate(task_out)
             self._require_open(project)
             if body.expected_plan_revision is not None and body.expected_plan_revision != int(
                 project["plan_revision"]
@@ -1992,7 +1993,10 @@ class WorkService:
             scope = f"schedule_apply:{project['id']}"
             replay = self._replay(conn, scope, principal, body.client_request_id, request_hash)
             if replay is not None:
-                return ScheduleApplyResult.model_validate({**replay, "replayed": True})
+                rescoped, _ = self._rescoped_tasks(replay.get("changed_tasks") or [], self._scope(principal))
+                return ScheduleApplyResult.model_validate(
+                    {**replay, "changed_tasks": rescoped, "replayed": True}
+                )
             self._require_open(project)
             preview_row = store.get_preview(conn, body.preview_id)
             if preview_row is None or preview_row["project_id"] != project["id"]:
@@ -2176,6 +2180,49 @@ class WorkService:
     def _scope(principal: WorkPrincipal) -> DocumentScope:
         return principal.documents or DocumentScope.unavailable()
 
+    # PRE-05 (M14): an idempotent replay re-serves an answer stored while the reader could see its documents. A replayed
+    # link or task never names a document the reader cannot see NOW (access revoked or the document deleted): what a
+    # visible document answered stays exactly as it was; a hidden one is rendered as the link / task list renders it now.
+    @staticmethod
+    def _rescoped_link(
+        conn: sqlite3.Connection, replay: dict[str, Any], scope: DocumentScope
+    ) -> dict[str, Any]:
+        document = replay.get("document") or {}
+        if scope.get(document.get("document_id")) is not None:
+            return replay  # still visible: the first answer, unchanged
+        row = store.get_link(conn, str(replay.get("id") or ""))
+        if row is not None:
+            return WorkService._link_out(row, scope).model_dump(mode="json")
+        return {
+            **replay,
+            "state": "unavailable" if scope.available else "unverified",
+            "document": None,
+            "revision_at_link": None,
+            "deprecated": False,
+            "approved": False,
+        }
+
+    @staticmethod
+    def _rescoped_tasks(
+        tasks: list[dict[str, Any]], scope: DocumentScope
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Replayed tasks with only the documents the reader sees now (`link_count` = their number, as `_task_out`
+        computes it; null both while the knowledge source cannot be read). The flag: something was withheld."""
+        out: list[dict[str, Any]] = []
+        withheld = False
+        for task in tasks:
+            ids = task.get("document_ids")
+            if ids is None:
+                out.append(task)
+                continue
+            kept = [d for d in ids if scope.get(d) is not None] if scope.available else None
+            if kept is not None and len(kept) == len(ids):
+                out.append(task)
+                continue
+            withheld = True
+            out.append({**task, "document_ids": kept, "link_count": None if kept is None else len(kept)})
+        return out, withheld
+
     def task_links(self, principal: WorkPrincipal, ref: str) -> TaskLinks:
         scope = self._scope(principal)
         with self.db.read() as conn:
@@ -2212,7 +2259,7 @@ class WorkService:
             idem = f"link_create:{task['id']}"
             replay = self._replay(conn, idem, principal, body.client_request_id, request_hash)
             if replay is not None:
-                return TaskLinkOut.model_validate(replay)
+                return TaskLinkOut.model_validate(self._rescoped_link(conn, replay, scope))  # PRE-05
             if not scope.available:
                 raise _knowledge_unavailable("связать задачу с документом нельзя")
             doc = scope.get(body.document_id)
@@ -2522,7 +2569,13 @@ class WorkService:
             scope = f"proposal_apply:{proposal_id}"
             replay = self._replay(conn, scope, principal, client_request_id, request_hash)
             if replay is not None:
-                return WorkProposalApplyResult.model_validate({**replay, "replayed": True})
+                rescoped, withheld = self._rescoped_tasks(
+                    replay.get("created_tasks") or [], self._scope(principal)
+                )
+                again = {**replay, "created_tasks": rescoped, "replayed": True}
+                if withheld:  # PRE-05: the links of brand-new tasks, counted over the documents still visible
+                    again["created_links"] = sum(t.get("link_count") or 0 for t in rescoped)
+                return WorkProposalApplyResult.model_validate(again)
             self._require_open(project)
             if row["status"] != "suggested":
                 raise ApiError(
@@ -2845,7 +2898,10 @@ class WorkService:
             scope = f"change_apply:{proposal_id}"
             replay = self._replay(conn, scope, principal, client_request_id, request_hash)
             if replay is not None:
-                return WorkChangeApplyResult.model_validate({**replay, "replayed": True})
+                rescoped, _ = self._rescoped_tasks(replay.get("updated_tasks") or [], self._scope(principal))
+                return WorkChangeApplyResult.model_validate(
+                    {**replay, "updated_tasks": rescoped, "replayed": True}
+                )
             self._require_open(project)
             if row["status"] != "suggested":
                 raise ApiError(

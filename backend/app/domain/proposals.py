@@ -460,6 +460,11 @@ class ProposalSummary(BaseModel):
     warning_count: int
     merge_request_url: str | None = None
     merge_request_state: MergeRequestState | None = None
+    # PRE-05 (M14): the base document of this UPDATE draft is no longer in the reader's snapshot (access revoked or the
+    # document deleted — not told apart). Only what the reader created is shown (id, kind, status, dates); the title,
+    # the texts, the diff, the reason and the counts are withheld, with one neutral warning. Nothing is deleted.
+    withheld: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class NewDocumentView(BaseModel):
