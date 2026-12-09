@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M5.7]
+components: [assistant, knowledge, graph, work]
+tags: [tool-loop, system-facts, allowlist]
+---
+
 # AI-native system awareness and natural tool use (M5.7)
 
 The in-app assistant can answer questions about **live SKH state** — how many documents there are, which ones,

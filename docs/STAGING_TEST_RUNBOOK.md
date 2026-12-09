@@ -1,3 +1,11 @@
+---
+type: runbook
+status: current
+milestones: [M4, M5]
+components: [integrations, deploy]
+tags: [live-validation, staging]
+---
+
 # Runbook: проверка на тестовых GitLab и Confluence (этапы M4/M5 Live Validation)
 
 Выполнять **только после** письменного разрешения на подключение и выдачи доступов (раздел 1).

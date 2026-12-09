@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M12-G5]
+components: [governance, knowledge, integrations]
+tags: [decision-history, mr-proof]
+---
+
 # История решений (M12-G5)
 
 Раздел **«История решений»** на вкладке «История» документа отвечает на вопросы: каким MR утверждена текущая ревизия,

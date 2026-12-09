@@ -1,12 +1,23 @@
+---
+type: contract
+status: current
+milestones: [M4]
+components: [authoring, ai-providers]
+tags: [ai-draft, ai-cannot-approve]
+---
+
 # Контракт AI-assisted authoring (создание документа с помощью AI)
 
 Реализация: `backend/app/adapters/ai/base.py` (`AuthoringRequest`, `AuthoringReference`, `AuthoringDraft`,
 `AuthoringCitation`, метод `AIProvider.draft_document`), `backend/app/adapters/ai/mock.py` (демо),
-`backend/app/adapters/ai/openai_compatible.py` (внутренний OpenAI-совместимый API), проверка —
+`backend/app/adapters/ai/openai_compatible.py` (внутренний OpenAI-совместимый API),
+`backend/app/adapters/ai/claude_cli.py` (Claude Code CLI, только личный тестовый стенд), проверка —
 `backend/app/services/authoring.py` (`AuthoringService.ai_draft`). Маршрут — `POST /api/authoring/ai-draft`.
 
-Проверено локально (`backend/tests/test_authoring.py`) только с демо-провайдером `mock`. Адаптер
-`internal_api` для авторинга на реальной модели **не проверялся**; GigaCode не подключён.
+Проверено локально (`backend/tests/test_authoring.py`) с демо-провайдером `mock`. На личном демо-стенде авторинг
+работает через `claude_cli` (синтетические данные). Контракт от провайдера не зависит: любой адаптер реализует тот же
+`draft_document`, а сервер одинаково проверяет результат (§6). Адаптер `internal_api` для авторинга на реальной модели
+**не проверялся**; GigaCode не подключён.
 
 ## 1. Границы ответственности
 

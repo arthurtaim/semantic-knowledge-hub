@@ -1,3 +1,11 @@
+---
+type: requirements
+status: current
+milestones: [M4, M5]
+components: [integrations, security, deploy]
+tags: [readiness, corporate-inputs]
+---
+
 # Готовность к подключению корпоративных систем (M4/M5, тестовый контур)
 
 Документ для инфраструктурной команды, администраторов GitLab/Confluence, службы ИБ и команды

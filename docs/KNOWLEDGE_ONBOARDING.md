@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M8, M9, M10]
+components: [onboarding, ai-providers, security]
+tags: [bulk-import, staging-batch]
+---
+
 # Массовый импорт знаний (M8 AI Knowledge Onboarding)
 
 «Массовый импорт» загружает сразу много документов: ZIP-архив, папку или набор файлов. Система разбирает каждый

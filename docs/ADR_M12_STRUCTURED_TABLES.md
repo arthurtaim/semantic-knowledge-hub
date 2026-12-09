@@ -1,6 +1,17 @@
+---
+id: ADR-M12-G4
+type: adr
+status: current
+milestones: [M12-G4]
+components: [authoring, knowledge, integrations, ui]
+tags: [skh-table, merged-cells, feature-flag]
+---
+
 # ADR M12-G4: таблицы с объединёнными ячейками (`skh-table/1`)
 
-**Статус:** Proposed — ветка `feature/m12-g4-structured-tables` от `feature/m12-g0-baseline` (`f5b2807`); не слита, не развёрнута.
+**Текущий статус (2026-12-09):** принято и влито вместе с M12 (`main` `4a117e7`, PR #25), развёрнуто 2026-12-06;
+флаг `STRUCTURED_TABLES_ENABLED` по умолчанию выключен и выключен на демо-стенде.
+**Исходный статус:** Proposed — ветка `feature/m12-g4-structured-tables` от `feature/m12-g0-baseline` (`f5b2807`); не слита, не развёрнута.
 **Дата:** 04.12.2026.
 **Решает:** владелец SKH.
 **Основание:** `docs/DOCUMENT_TABLES.md` §3 (вариант B «структурированный блок»), пакет M12 «Document Governance»

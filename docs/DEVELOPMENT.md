@@ -1,9 +1,18 @@
+---
+type: guide
+status: current
+components: [deploy, evaluation, integrations, ai-providers]
+tags: [run-local, tests, configuration]
+reviewed_at: 2026-12-09
+reviewed_commit: eb04832
+---
+
 # Разработка и запуск
 
 Как запустить прототип, проверить его и подключить тестовый контур. Для команды; обзор продукта — в
 [README](../README.md), оглавление документации — [docs/README.md](README.md).
 
-**Локальный запуск** работает офлайн на синтетических данных и без внешних учётных данных. **Развёрнутый личный стенд** — отдельный режим: Claude через `claude_cli`, 84 синтетических документа из GitLab демо-стенда в `live_write_staging` (Draft MR из приложения, merge — люди в GitLab). Не путайте эти режимы: [состояние выпуска](DEMO_RELEASE_STATUS.md), [пользовательский гид](USER_GUIDE.md).
+**Локальный запуск** работает офлайн на синтетических данных и без внешних учётных данных. **Развёрнутый личный стенд** — отдельный режим: Claude через `claude_cli`, 84 синтетических документа из GitLab демо-стенда в `live_write_staging` (Draft MR из приложения, merge — люди в GitLab). Не путайте эти режимы: [состояние выпуска](README.md#состояние-выпуска), [пользовательский гид](USER_GUIDE.md).
 
 ## Где что хранится
 
@@ -56,6 +65,7 @@ make dev        # backend на 127.0.0.1:8000 и UI на 127.0.0.1:5173 одно
 python3.12 -m venv .venv
 .venv/bin/pip install -r backend/requirements-dev.lock
 .venv/bin/pip install --no-deps -e backend
+.venv/bin/pip install --no-deps -e backend/extensions/tracker_sync   # опциональный модуль Tracker Sync (его тесты и mypy)
 (cd frontend && npm ci)
 
 # терминал 1 — API (засевает ./workspace из fixtures при первом запуске)
@@ -77,10 +87,14 @@ cd frontend && npx vite
    выдержек с кликабельными цитатами и блоком «Источники». В режиме `AI_PROVIDER=mock` («ИИ: без модели») ответ
    без языковой модели; вопросы о состоянии системы («Сколько документов в базе?») требуют модели. Под заголовком
    ответа — тихая строка «Источники: синтетические (учебные)»: документы демо-базы синтетические.
-2. **«Документы».** Дерево → «Интеграции / ARIS» → документ → предпросмотр. «Обзор» — 83 документа, из них
-   12 требуют внимания; клик по числу открывает «Таблицу» с этим фильтром.
-3. **Документ.** Строка статуса, свойства, вкладки Текст / Связи / История / Markdown; «Ещё» → «Применить
-   шаблон»; «Редактировать» (та же форма) → diff → «Готово к ревью». Исходный документ не меняется.
+2. **«Документы».** Дерево → «Интеграции / ARIS» → документ → предпросмотр. «Обзор» — 83 документа, часть из них
+   требует внимания (на ревью, черновик, устаревший, нет владельца, проверка просрочена или не было); число растёт со
+   временем — даты `reviewed_at` в фикстурах стареют. Клик по числу открывает «Таблицу» с этим фильтром.
+3. **Документ.** Строка статуса, свойства, вкладки Текст / Связи / История / Проверка качества / Markdown; «Ещё» →
+   «Применить шаблон»; «Редактировать» (та же форма) → diff → «Готово к ревью». Исходный документ не меняется. Факт
+   «Актуальность» под заголовком — оценка аналитика без MR ([DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md)); в
+   «Сведениях о документе» — «Плановая проверка» и «Предложить подтверждение проверки»
+   ([DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md)).
 4. **«Создать документ» → «Пустой документ».** Название и раздел → редактор: Markdown, `[[` для ссылок,
    предпросмотр → «Сохранить черновик» → «Отправить на ревью».
 5. **«Карта знаний»** и **«Шаблоны»** (версии, сравнение версий).
@@ -102,6 +116,9 @@ cd frontend && npx vite
     ([docs/ENTITY_GRAPH.md](ENTITY_GRAPH.md)). **«Связи на проверке»** (`/graph/discovery`) → «Найти связи»: гипотезы
     по правилам (с моделью — и от модели), принять / отклонить, отправить принятые черновиками
     ([docs/RELATIONSHIP_DISCOVERY.md](RELATIONSHIP_DISCOVERY.md)).
+11. **Навыки M13 и диктовка** — только при включённых флагах (`M13_ORCHESTRATION_ENABLED=true`, `STT_ADAPTER`):
+    в поле ассистента навыки «Исследовать и сравнить», «Объяснить связи», «Соавтор: план документа», «Найти пробелы»
+    ([M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md)) и кнопка микрофона ([SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md)).
 
 В офлайн-режиме отправка в GitLab и публикация в Confluence не настроены — их можно посмотреть в профиле с
 тестовыми дублями.
@@ -180,6 +197,11 @@ make e2e        # Playwright: офлайн-стек (нужен `make up`) + с�
 make e2e-gitlab # только сценарии на тестовых дублях (GitLab, создание документов, публикация)
 make mock-e2e   # сквозной сценарий профиля integration_mock в Docker (нужен `make mock-up`)
 make preflight  # офлайн-проверка конфигурации, соединений не выполняет
+make mock-kb-validate  # проверка синтетической базы (frontmatter, ссылки, synthetic, секреты)
+make mock-kb-sync      # фикстуры → ./workspace/knowledge (только свои файлы; локальные правки остаются)
+make knowledge-eval    # детерминированная оценка поиска и ответов: 216 эталонных случаев, без модели и сети
+make assistant-eval    # M13: старый ассистент и навыки M13 на синтетическом корпусе, mock, без сети
+make docs-check        # проектная документация: метаданные, ссылки, оглавления, make-цели, перечисления против кода
 make readiness  # opt-in read-only проверка настроенных интеграций (обращается к ним, ничего не пишет)
 make work-eval  # M6: детерминированные проверки задач, планирования, связей и AI-плана без AI и сети
 make discovery-eval  # M10: 70 размеченных синтетических примеров поиска связей (SCRIPTED_ONLY, отложенная выборка holdout2)
@@ -194,7 +216,9 @@ make core-only-check # ядро в ОТДЕЛЬНОМ virtualenv без паке
 
 ```bash
 cd backend && ../.venv/bin/python -m pytest                    # все внешние системы — моки
-cd backend && ../.venv/bin/ruff check app tests && ../.venv/bin/mypy app
+cd backend && ../.venv/bin/ruff check app claude_worker tests extensions \
+  && ../.venv/bin/ruff format --check app claude_worker tests extensions \
+  && ../.venv/bin/mypy app claude_worker extensions/tracker_sync/skh_tracker_sync   # то же, что make lint
 cd frontend && npx vitest run && npx tsc --noEmit -p tsconfig.json && npx eslint .
 cd frontend && npx playwright test                             # нужен запущенный стек; E2E_BASE_URL — адрес стека;
                                                                # E2E_SKIP_GITLAB_STACK=1 — без стека с дублями
@@ -203,19 +227,18 @@ cd frontend && npx playwright test                             # нужен за
 - Во время pytest исходящие сокеты заблокированы: тест упадёт, если код попытается выйти в сеть.
 - Браузер для Playwright ставится один раз: `cd frontend && npx playwright install chromium`.
 
-**Состояние `main` (27.11.2026, `64e9c32`):**
-
-| Проверка | Результат |
-|---|---|
-| `make check` | backend **1660 passed, 6 skipped** (live-тесты, только явно); frontend **761 passed**; ruff, format, mypy strict, tsc, eslint без замечаний |
-| Playwright, обычный набор (desktop, mobile, тестовые дубли GitLab / MCP / Confluence) | **102 passed, 9 skipped** на `4fc9fc4`; после правок по ревью (`576bad0`) полный набор на перегруженной машине давал флаки в разных несвязанных тестах — упавшие при повторе проходили |
-| Playwright на сценарном двойнике модели (`E2E_SCRIPTED_URL`) | **33 passed, 2 skipped** (пропуск — сценарии, которым нужен Confluence mock) |
-| `make knowledge-eval` | 216 эталонных вопросов, **210** пройдено; шесть известных провалов разобраны в `reports/knowledge-eval/failures.md` |
-| `make work-eval` | **17 / 17** |
+**Последние измеренные результаты** — отчёт выпуска M13.1
+[reports/m13.1/release/RELEASE_READINESS.md](../reports/m13.1/release/RELEASE_READINESS.md) §4 (2026-12-09, итоговый
+`make check` на `032f75b`, вошедшем в `main` `eb04832`): pytest **3867 passed, 6 skipped**; vitest **1210 / 1210**;
+`make knowledge-eval` **210 / 216** (шесть известных провалов — `reports/knowledge-eval/failures.md`); `make work-eval`
+**17 / 17**; `make discovery-eval` P / R / F1 **0,9649 / 0,873 / 0,9167**; `make assistant-eval` (mock) — M13
+**54 / 0 / 1**, старый путь 39 / 15 / 1; Playwright — 20 / 20 в одном прогоне стеков выпуска. Числа меняются с
+каждым выпуском: актуальные — в отчёте последнего этапа.
 
 Итоги по этапам — [reports/README.md](../reports/README.md).
 
-Реальные GitLab, Confluence MCP и Confluence REST **не проверялись**.
+Настоящий GitLab проверен только на синтетическом GitLab CE (16 PASS, 1 SKIPPED — `reports/m8-m10-remediation/07_REAL_GITLAB_E2E.md`); корпоративные GitLab, Confluence MCP и Confluence REST
+**не проверялись**.
 
 ## Конфигурация
 
@@ -232,7 +255,8 @@ cd frontend && npx playwright test                             # нужен за
 | `AI_TOOLS_ENABLED` | `true` | Инструменты системы для ассистента (каталог, поиск, граф, шаблоны) у провайдеров с моделью; лимиты — `AI_TOOLS_*` |
 | `ATTACHMENTS_TTL_HOURS` | `24` | Сколько хранятся вложения диалога (только текст, не индексируются) |
 | `RELATIONSHIP_DISCOVERY_*` | 200 / 40 | M10: документов и вызовов модели за прогон поиска связей |
-| `FRESHNESS_ENABLED` | `true` | M12-G1 «Актуальность документов» (`docs/DOCUMENT_FRESHNESS.md`). `false` — поле `freshness` пустое, фильтры и подтверждение отвечают `503 feature_disabled`, `review_state` считается по `REVIEW_STALE_DAYS` |
+| `REVIEW_STALE_DAYS` | `180` | Общий срок проверки (от `reviewed_at`) для документов без уровня важности и для всех при `FRESHNESS_ENABLED=false`; по нему же считается «требует внимания» |
+| `FRESHNESS_ENABLED` | `true` | M12-G1 «Плановая проверка» (`docs/DOCUMENT_FRESHNESS.md`; не путать с «Актуальностью» аналитика). `false` — поле `freshness` пустое, фильтры и подтверждение отвечают `503 feature_disabled`, `review_state` считается по `REVIEW_STALE_DAYS` |
 | `FRESHNESS_POLICY_DAYS` | `t1=90,t2=180,t3=365,t4=730` | Интервалы проверки по уровню важности (от `reviewed_at`); нужны все четыре, 1…3650 дней, иначе backend не стартует. Документ без уровня — по `REVIEW_STALE_DAYS` |
 | `IMPACT_PREVIEW_ENABLED` | `true` | M12-G2 «Влияние изменений» (`docs/DOCUMENT_IMPACT.md`): предпросмотр того, что может затронуть правка; только чтение. `false` — маршруты `…/impact` отвечают `503 feature_disabled`, раздел на странице предложения не показывается |
 | `QUALITY_REVIEW_ENABLED` | `true` | M12-G3 «Проверка качества» (`docs/DOCUMENT_QUALITY_REVIEW.md`): замечания правил, решение по каждому — за человеком; хранит проверки и решения в `app_state.sqlite3`. `false` — маршруты `…/quality-review` отвечают `503 feature_disabled`, вкладка и раздел скрыты, таблицы не создаются |
@@ -251,6 +275,7 @@ cd frontend && npx playwright test                             # нужен за
 | `CONFLUENCE_REST_TOKEN_FILE` | пусто | Файл с **отдельным** токеном публикации (совпадение с токеном MCP блокирует старт) |
 | `CONFLUENCE_TARGET_SPACE`, `CONFLUENCE_PARENT_PAGE_ID` | пусто | Единственные пространство и родительская страница публикации |
 | `CONFLUENCE_PUBLISH_ENABLED` | `false` | Запись в Confluence: только `integration_mock` или `live_write_staging` с `CONFLUENCE_PUBLISH_STAGING_ACK` и `CONFLUENCE_REST_CA_BUNDLE` |
+| `APP_STATE_PATH` | `./workspace/app_state.sqlite3` | Состояние приложения: предложения и черновики, ИИ-предложения, история чата и вложения, оценки «Актуальности», проверки качества, пакеты импорта, кандидаты связей, память поиска, реестр шаблонов и Template Studio (нужна резервная копия) |
 | `PUBLICATION_STATE_PATH` | `./workspace/publications.sqlite3` | Задания и привязки документ → страница (нужна резервная копия) |
 
 Полный перечень параметров, включая GitLab, MCP и AI, — в [.env.example](../.env.example) и
@@ -282,6 +307,10 @@ backend/app/
   services/            knowledge, search, assistant (+ цикл инструментов), skills, work_skills, attachments, graph,
                        links, authoring, template_apply, proposals, ai_workflows, publications, integrations
   work/                модуль «Работа»: проекты, задачи, расписание, AI-план, предложения изменений, черновики задач
+  orchestration/       M13: оркестратор навыков-процессов (навыки, план, лимиты, валидатор цитат, специалисты)
+  evaluation/          детерминированные оценки (knowledge-eval, work-eval, discovery-eval, assistant-eval)
+  tools/               служебные команды: kb_validate, kb_sync, docs_check, work_db, mock_confluence
+  search_dictionary/   словарь поиска (синонимы, термины)
   domain/              модели, схема документа, безопасный Markdown, WikiLinks, шаблоны и реестр версий,
                        дерево документов, инструменты ассистента, Markdown → Confluence storage
   document_templates/  шаблоны документов (*.md с YAML-заголовком), прошлые версии — в history/
@@ -321,7 +350,7 @@ reports/               сводка этапов (reports/README.md) и резу
   задач);
 - **система:** `/integrations/status`, `/index…`, `/health`.
 
-Полный контракт (актуальная версия v0.10) — [docs/API_CONTRACTS.md](API_CONTRACTS.md). Каждый маршрут, кроме `/health`,
+Полный контракт (актуальная версия v0.23) — [docs/API_CONTRACTS.md](API_CONTRACTS.md). Каждый маршрут, кроме `/health`,
 объявляет право доступа. Изменяющие запросы требуют заголовок `X-SKH-Client` (защита от CSRF на localhost).
 
 ## Безопасность

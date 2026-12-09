@@ -1,3 +1,11 @@
+---
+type: requirements
+status: current
+milestones: [M13]
+components: [agents, ai-providers, security]
+tags: [gigacode, instruction-levels]
+---
+
 # M13: готовность к GigaCode (записка)
 
 **Статус:** проверено только по коду SKH и документации проекта. Корпоративная установка GigaCode недоступна —

@@ -1,3 +1,11 @@
+---
+type: plan
+status: proposed
+milestones: [M4]
+components: [ai-providers, agents, integrations]
+tags: [gigacode, migration]
+---
+
 # GigaCode: целевая агентная среда и что остаётся в приложении
 
 Сейчас Claude Code используется только для **разработки** приложения. Приложение от него не зависит:

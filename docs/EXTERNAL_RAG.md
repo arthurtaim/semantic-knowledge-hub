@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M5.6]
+components: [search, assistant, integrations]
+tags: [confluence-mcp, external-evidence]
+---
+
 # External evidence from Confluence (adaptive RAG without import)
 
 Team documents (GitLab / local) are the authority. Confluence Data Center pages, read through the

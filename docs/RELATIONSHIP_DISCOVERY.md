@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M10, M13.1]
+components: [graph, ai-providers, evaluation, onboarding]
+tags: [relationship-candidates, quote-verified]
+---
+
 # Поиск связей (M10)
 
 Поиск связей находит в утверждённых документах **гипотезы** о связях систем, интеграций, датасетов и ограничений

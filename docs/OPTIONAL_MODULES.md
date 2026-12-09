@@ -1,3 +1,11 @@
+---
+type: guide
+status: current
+milestones: [M11-A4]
+components: [tracker-sync, deploy]
+tags: [optional-module, rollback]
+---
+
 # Опциональные модули SKH
 
 SKH состоит из ядра и необязательных модулей. Ядро — это:

@@ -1,9 +1,21 @@
+---
+type: status
+status: current
+milestones: [M13.1]
+components: [assistant, evaluation, governance, graph]
+tags: [stabilization, accepted-limitations, tech-debt]
+---
+
 # M13.1 — стабилизация ассистента 2.0
 
 M13.1 исправляет дефекты M13 и технический долг M12, найденные при выпуске M13 (`main` `1db00b6`). Новых
 полномочий ассистент не получает, новых сервисов, очередей и флагов нет. `M13_ORCHESTRATION_ENABLED` по-прежнему
 выключен по умолчанию, а при выключенном флаге старый ассистент работает как раньше. Отчёты и замеры —
-`reports/m13.1/` (сводка — `FINAL_HANDOFF.md`).
+`reports/m13.1/` (передача аудитору — `FINAL_HANDOFF.md`, готовность к выпуску — `release/RELEASE_READINESS.md`).
+
+**Статус выпуска:** `RELEASED_WITH_KNOWN_ISSUES` — PR #35–#40 влиты в `main` (`eb04832`) и развёрнуты на демо-стенде
+2026-12-09 (там M13 включён с 2026-12-06). Вердикт отчёта готовности — `READY_WITH_KNOWN_ISSUES`; принятые
+ограничения и долг — ниже.
 
 После независимого аудита (2026-12-07, вердикт `BLOCKED`) AUD-01 (сверхлинейная атрибуция утверждений) и AUD-02
 (слишком широкие слова связи) исправлены адресно: `reports/m13.1/audit/AUD01_AUD02_REMEDIATION.md`, инструкция

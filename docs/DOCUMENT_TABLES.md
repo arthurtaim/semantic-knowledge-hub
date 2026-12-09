@@ -1,7 +1,15 @@
+---
+type: adr
+status: current
+milestones: [M12]
+components: [authoring, ui]
+tags: [tables, gfm, pr-18]
+---
+
 # Таблицы в документах SKH и решение по объединённым ячейкам
 
-**Статус:** §1–§3 — принято (PR #18). §4 — объединённые ячейки (M12-G4), Proposed: ветка
-`feature/m12-g4-structured-tables`, флаг `STRUCTURED_TABLES_ENABLED` по умолчанию выключен.
+**Статус:** §1–§3 — принято (PR #18). §4 — объединённые ячейки (M12-G4): решение влито вместе с M12 (`main`
+`4a117e7`); флаг `STRUCTURED_TABLES_ENABLED` по умолчанию выключен (выключен и на демо-стенде).
 **Дата:** 02.12.2026, §4 — 04.12.2026.
 **Формат и решения M12-G4:** [ADR_M12_STRUCTURED_TABLES.md](ADR_M12_STRUCTURED_TABLES.md).
 

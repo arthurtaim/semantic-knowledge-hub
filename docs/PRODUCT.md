@@ -1,4 +1,14 @@
+---
+type: requirements
+status: historical
+milestones: [M0]
+components: [knowledge, search, assistant]
+tags: [prd, mvp]
+---
+
 # Product Requirements — Semantic Knowledge Hub
+
+> **Historical (2026-12-09).** The original MVP requirements of 22.11.2026 — the product intent still holds. What is released beyond them (tasks inside SKH since M6, impact analysis in M12, the assistant 2.0 in M13): [README.md](README.md#состояние-выпуска) and [USER_GUIDE.md](USER_GUIDE.md). Requirements for M14 / v2.0 are not in the repository yet.
 
 ## 1. Problem and target users
 A small bank team building a semantic layer needs an orderly, AI-native knowledge base. Current Confluence team space is mostly empty; the wider bank's Confluence Data Center contains relevant documentation. Team feedback identified poor navigation, incomplete product overview, unclear status/ownership, hard-to-track edits and a desire for intelligent search, documentation updates and a roadmap. The requested working tool should support engineers, data/system analysts and team leads.

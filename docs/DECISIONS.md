@@ -1,3 +1,12 @@
+---
+id: SKH-ADR-LOG
+type: adr
+status: current
+milestones: [M0, M4, M5, M6, M7, M8, M9, M10]
+components: [knowledge, integrations, ai-providers, security, work, onboarding, graph]
+tags: [adr-log]
+---
+
 # Architecture decision log
 
 | ID | Decision | Why | Revisit when |

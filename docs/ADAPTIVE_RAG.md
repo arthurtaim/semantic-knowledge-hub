@@ -1,6 +1,14 @@
+---
+type: architecture
+status: current
+components: [search, assistant, ai-providers, integrations, evaluation]
+tags: [adaptive-rag, evidence-gate, weak-model]
+---
+
 # Local-first adaptive RAG for a weak target model
 
-Status: implemented on `feat/skh-local-first-adaptive-rag` (2026-11-26). Release gate for the corporate target model:
+Status: implemented on `feat/skh-local-first-adaptive-rag` (2026-11-26) and merged into `main` via PR #2 (`0f34562`,
+2026-11-26). Release gate for the corporate target model:
 **`TARGET_MODEL_NOT_VALIDATED`** — the decision step was validated with deterministic scripted doubles only.
 Measurements: `reports/README.md`.
 

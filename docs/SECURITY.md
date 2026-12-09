@@ -1,3 +1,12 @@
+---
+id: SKH-SECURITY
+type: requirements
+status: current
+milestones: [M0, M4, M12]
+components: [security]
+tags: [security-requirements, go-live-gates]
+---
+
 # Security requirements and operating assumptions
 
 These are non-negotiable for a prototype intended eventually for a bank. The **local MVP is not production-safe** merely because it uses Docker or runs on an internal server.

@@ -1,3 +1,11 @@
+---
+type: guide
+status: current
+milestones: [M5.6.2]
+components: [knowledge, evaluation]
+tags: [synthetic-kb, fixtures]
+---
+
 # Synthetic knowledge base (M5.6.2): conventions, catalog and shared facts
 
 Everything here is **fictional**. No identifier, field, schedule, limit, role or procedure describes a real
