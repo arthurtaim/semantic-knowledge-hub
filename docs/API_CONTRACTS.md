@@ -1430,3 +1430,66 @@ key the file does not have adds nothing. Accepted AI items of an update draft us
 `ProposalDetail.document_fields: {metadata, body} | null` — the form of an `update` proposal (null for `create`, or
 when the proposed file cannot be read). Tests: `backend/tests/test_document_edit.py`,
 `frontend/src/__tests__/documentEdit.test.tsx`, `frontend/e2e/unifiedEditor.spec.ts`.
+
+## Implemented contract (v0.24, M14 graph intelligence and evidence — `docs/M14_GRAPH_EVIDENCE.md`)
+
+All additions are additive: old clients skip unknown fields, and with the flags off every response is the M13.1 one
+except for the defect fixes marked «no flag».
+
+**`graph_inspect` (in-app tool, only while `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on).**
+New operations `resolve`, `neighbors`, `entity_documents`, `evidence_lookup`, `diagnostics`, and `path` over
+`graph: document | entity`; new arguments `graph`, `label`, `kind`, `scope`, `entity_id`, `target_entity_id`,
+`predicates`, `mode` (`connected` | `flow`), `item_id`, `include_unapproved`, `cursor`. Every edge row carries
+`edge_id`, `graph`, `from`, `to`, `predicate`, `label`, `kind`, `flow`, `eligibility`
+(`verified` | `declared_unapproved` | `historical`), `confirmed`, `declared_in`, `revisions`, `fields`; a stopped walk
+carries `truncated`, `reasons`, `visited`, `examined_edges`, and `beyond_depth` (a neighbourhood of the requested depth
+has further edges — said, not a truncation). `include_unapproved` widens only up to the statuses the reader's request
+included; every edge, candidate, document row, evidence row and diagnostic stands only on declarations in those
+statuses, and an entity name a left-out declaration gives is shown as its key. Flag off: the new operations fail
+`operation_unavailable`. A new system fact source `skh_entity_graph` and fact item kind `entity` appear in answers;
+`system_facts[].named_by` (additive) lists the documents whose declarations gave the entity names a fact shows.
+
+**`WorkflowResult` (answers of M13 skills, M14 on).**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `links[].graph` | `document` \| `entity` | which graph the link comes from |
+| `links[].direction` | adds `flow` | an edge of a derived data flow |
+| `links[].edge_id`, `label`, `source_label`, `target_label` | string | the stored edge and its Russian labels |
+| `links[].eligibility`, `declared_in`, `revisions` | | how far the edge is confirmed; only documents the reader still sees |
+| `links[].flow_from`, `flow_to`, `path` | | direction of the data; number of the path (1…3) |
+| `links[].named_by`, `derived_flows[].named_by` | string[] | documents whose declarations gave the entity names shown; re-checked like declarations, a dependency of a stored answer |
+| `derived_flows[]` | `DerivedFlowInfo` | S → I → T derived from two edges of one integration; `derived: true`, both edges are in `links` |
+| `dropped_links` | int | links / flows dropped at the re-check before the answer (T33; also with M14 off) |
+| `out_of_scope_links` | int | links left out because an exclusive document frame («только по X») bounds the answer |
+| `frame` | object \| null | the checked question frame: codes and counts, no question text |
+| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote) |
+| `evidence[].actuality`, `support` | | the analyst's «Актуальность» of that revision; the kind of support (`verbatim`, `structured_declaration`, `graph_edge`, `inference`) |
+| `profiles[]`, `suppressed_profiles` | `ProfileInfo`, int | M14.E1 only (below) |
+
+**Semantic profiles (M14.E1 experiment; `docs/M14_SEMANTIC_PROFILES.md`).** `GET /api/semantic-profiles` →
+`ProfileListItem[]` (`profile_id`, `kind`, `subject_ref`, `label`, `state`, `experimental`, `derived: true`);
+`GET /api/semantic-profiles/{profile_id}` → `ProfileInfo` (adds `algorithm`, `schema_version`, `artifact_revision`,
+`claims[]` with `aspect`, `text`, `modality`, `source`, `experimental`; `gaps[]`; `manifest[]` of every document read).
+`read_knowledge` is checked first (`403` without it), then `503 feature_disabled` unless
+`M14_SEMANTIC_PROFILES_ENABLED`, `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on; a subject the
+reader cannot see is `404 profile_not_found`, exactly like an unknown id. The API reads every status the reader sees
+(unapproved / deprecated edges labelled `hypothesis` / `historical`); a profile in an answer reads only the statuses the
+request included. `manifest[]` also lists the documents that gave the entity names shown.
+
+**PRE-05 withheld derived results (no flag).** When a document a stored result depends on is no longer in the
+reader's snapshot (access revoked or deleted — not told apart), the result is withheld on every path that serves it
+again; nothing is deleted, and it reads in full when access returns:
+
+| Surface | Response |
+|---|---|
+| AI proposals (`GET`, list, reuse by `request_key`, Reject, Template Studio) | `withheld: true`, one neutral warning; `summary`, `base` and `items` empty (id, kind, status, dates, mode and result ids kept). Accept → `409 ai_proposal_stale` |
+| Drafts (`GET /api/drafts/{id}`, list) of an UPDATE whose base is hidden | `withheld: true`, only id, kind, status, dates; content-changing actions → `409 revision_conflict` |
+| Conversation history | the turn is `withheld: "sources_unavailable"` also when only the M13 workflow's evidence, links or targets name the hidden document, or (M14) a link's / flow's / fact's `named_by` or a profile's manifest or claim source does; the list's source count is withheld |
+| Publication jobs | `404 publication_job_not_found` on every route with a job id; not listed |
+| Bulk import items | `withheld: true`, only the reader's own file; diagnostic `source_withheld`; batch `counts.withheld`; confirm skips the file |
+| Relationship discovery runs | `withheld: true`: counts and note withheld |
+| Any list filtered by a hidden `document_id` | an empty list, `total: 0` (no existence oracle) |
+
+**Graph defects (no flag).** `GraphEdge.verified` (`confirmed` in tool rows) is true only when an approved document
+declares the edge (PRE-08); the M13 `path` reports truncation instead of «no path» (PRE-10).

@@ -76,10 +76,11 @@ produces an ordinary change draft (`docs/UNIFIED_DOCUMENT_EDITOR.md`).
 M13 «Ассистент 2.0» (`docs/ADR_M13_ORCHESTRATION.md`, `docs/M13_AI_ASSISTANT.md`, flag `M13_ORCHESTRATION_ENABLED`):
 one orchestrator over the reader-scoped tool loop, four versioned read-only skills, verified quotes; M13.1 stabilization,
 accepted limitations and tech debt — `docs/M13_1_STABILIZATION.md`.
-M14 (requirements only, `docs/M14_REQUIREMENTS.md`): teach the existing agent to use the M9 entity graph and the document
+M14 (`docs/M14_REQUIREMENTS.md`; implemented on `feature/m14`, `docs/M14_GRAPH_EVIDENCE.md`, flag `M14_GRAPH_EVIDENCE_ENABLED`): teach the existing agent to use the M9 entity graph and the document
 graph together with text search, with claim–evidence mapping and typed bounded graph operations inside the M13
 orchestrator and the reader's snapshot — no new graph store, no second RAG; M14.E Semantic Memory is a switchable
-experiment after the core baseline. Stages M14.0–M14.6 and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`.
+experiment after the core baseline (`docs/M14_SEMANTIC_PROFILES.md`, flag `M14_SEMANTIC_PROFILES_ENABLED`). Stages
+M14.0–M14.6 and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`; `make m14-eval`, `make m14-bench`.
 Stack: FastAPI + Python 3.12, React + TypeScript + Vite, SQLite FTS5, Docker Compose. No default outbound
 AI service; no embeddings, vector DB, LLM re-ranker or orchestration framework by default. Claude Code is the
 current developer agent, GigaCode the future one — never couple app logic to either, never assume a

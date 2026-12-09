@@ -86,6 +86,10 @@ Create understandable UI and documentation for engineers and analysts, not just 
   acceptance of M10 hypotheses or writes; the graph stays a derived projection of the reader's snapshot. Stage order
   and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`; M14.E (Semantic Memory) only after the core M14 baseline is
   frozen and stays off by default. Merge and deploy of M14 code only with the owner's separate permission.
+  Implementation (branch `feature/m14`, flags `M14_GRAPH_EVIDENCE_ENABLED` and `M14_SEMANTIC_PROFILES_ENABLED`, both off):
+  `docs/M14_GRAPH_EVIDENCE.md`, `docs/M14_SEMANTIC_PROFILES.md`. Graph operations stay inside `graph_inspect`; an edge
+  of a draft / deprecated declaration is shown only when the reader included that status, always labelled; a profile is
+  derived knowledge, never a citation.
 - **Tags** stay free text: no mass tag changes, mandatory AI classification or search-relevance changes without an
   owner decision. Tags are evidence neither of domain membership nor of graph relations; the subject vocabulary
   belongs to the knowledge-base team; concept identity does not depend on language; aliases are researched only in

@@ -145,3 +145,26 @@ and run `python -m app.tools.work_db forget-module tracker_sync --yes` (refuses 
 rollback to a pre-M11 version that keeps the data volume (`deploy/claude-test/rollback.sh`), or the previous version
 refuses the newer schema at start. Never run these tools on the live demo without the owner's decision.
 
+
+## 9. M14 graph answers and evidence: enable, check, roll back
+
+Off by default; not on the demo stand yet — enabling it there is a separate owner decision. Behaviour:
+`docs/M14_GRAPH_EVIDENCE.md`; the Semantic Profiles experiment: `docs/M14_SEMANTIC_PROFILES.md`.
+
+**Enable.** In the stand's environment file set `M13_ORCHESTRATION_ENABLED=true` and `M14_GRAPH_EVIDENCE_ENABLED=true`
+(compose passes both), then recreate the backend only (`deploy/claude-test/stack.sh up -d backend` on the personal
+stand). No migration, no new table, no new service; the AI worker concurrency stays 1. Leave
+`M14_SEMANTIC_PROFILES_ENABLED=false` unless the owner asks to demonstrate the experiment.
+
+**Check** (synthetic base, a reader who sees approved documents only):
+1. «Объяснить связи» → «Кто отправляет данные в Data Catalog?» — the «Связи» section shows edges «читает из» /
+   «записывает в» with «подтверждена: объявлена в утверждённом документе» and the declaring document; «Потоки данных»
+   lists ARIS → integration → Data Catalog and CATIA → integration → Data Catalog.
+2. A made-up code («Перечисли все связи сущности SYS-NOPE в графе сущностей») — the answer names SYS-NOPE as not
+   found, shows no links and cites no look-alike document.
+3. `GET /api/health` answers in under 2 s while a workflow runs.
+4. With the flag back off the same question gives the M13.1 answer (document links only).
+
+**Roll back.** `M14_GRAPH_EVIDENCE_ENABLED=false` and recreate the backend: the assistant is M13.1 again. The defect
+fixes that are not behind the flag (PRE-05 withheld results, PRE-08…PRE-12, AUD-03) stay — they store no new data, so
+rolling the code back to the previous `main` SHA needs no data step either.

@@ -278,7 +278,8 @@ No new authority, services, queues or flags (`docs/M13_1_STABILIZATION.md`, «Г
 - PRE-03: heavy authoring parsing runs off the event loop in a two-thread pool `skh-authoring` (`services/offload.py`).
 
 Accepted limitations and debt (TD-AUD-02R, PRE-05, AUD-03, BL-Q1 — the last one in
-`reports/m13.1/QUALITY_EVALUATION.md`) are listed in `docs/M13_1_STABILIZATION.md` «Ограничения».
+`reports/m13.1/QUALITY_EVALUATION.md`) are listed in `docs/M13_1_STABILIZATION.md` «Ограничения». PRE-05, AUD-03 and
+BL-Q1 are addressed by M14 (§19).
 
 ## 18. Analyst «Актуальность», unified editor, dictation
 
@@ -291,3 +292,33 @@ Accepted limitations and debt (TD-AUD-02R, PRE-05, AUD-03, BL-Q1 — the last on
 - **Dictation**: the browser recognizes speech (Web Speech adapter, `frontend/src/lib/webSpeech.ts`); the text only
   fills the composer and is never sent by itself; the backend has two settings (`STT_ADAPTER`, `STT_ALLOW_CLOUD`) and
   never receives audio. `docs/SPEECH_TO_TEXT.md`.
+
+## 19. M14 graph intelligence and evidence reasoning
+
+ADR-M14-01 (`docs/ADR_M14_GRAPH_EVIDENCE.md`); behaviour, flags and limits — `docs/M14_GRAPH_EVIDENCE.md`. No new
+service, store, queue, model or tool: `M14_GRAPH_EVIDENCE_ENABLED` (off by default, effective only with M13) changes
+what the existing M13 orchestrator and `graph_inspect` do over the two existing projections of the reader's snapshot.
+
+```text
+question → M13 skill step graph_analysis ──► graph specialist (specialists/graph.py)
+              │ frame (frame.py: model plan or rules)        │ graph_inspect M14 ops (graph_tool_m14.py)
+              │                                              ▼
+              │                       graph_ops.py: bounded typed ops over services/graph.py (documents)
+              │                                     and services/entity_graph.py (M9 entities); eligibility
+              ▼
+   evidence_map.py: apply_frame (narrow only) + claim mapping; claims.py T20
+              ▼
+   graph_check.py: links / flows / facts re-checked on the CURRENT snapshot (also with M14 off) → answer
+```
+
+- **One snapshot per workflow**: the projections, links and graph facts come from the pinned snapshot; the re-check
+  before the answer uses the current one (T33).
+- **Bounded work**: hops 2, path length 6, 3 paths, 200 nodes, 500 edges per call, counted inside the loops; a stopped
+  walk reports truncation. The document graph is built off the event loop with single flight (PRE-09).
+- **Eligibility**: only `verified` edges by default; draft / deprecated declarations only when the reader included
+  those statuses, always labelled.
+- **Defect fixes without a flag**: PRE-05 (withheld derived results on every surface), PRE-08…PRE-12, AUD-03
+  (`adapters/ai/metering.py`).
+- **M14.E1 Semantic Profiles** (`services/semantic_profiles.py`, `M14_SEMANTIC_PROFILES_ENABLED`, experiment):
+  extractive, computed on read from the reader's snapshot, cached in memory by the reader-visible inputs; never a
+  citation. `docs/M14_SEMANTIC_PROFILES.md`.

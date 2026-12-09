@@ -49,10 +49,13 @@ reviewed_commit: eb04832
 ([DOCUMENT_FRESHNESS.md](DOCUMENT_FRESHNESS.md), [M12_DOCUMENT_GOVERNANCE.md §6](M12_DOCUMENT_GOVERNANCE.md#6-риски-и-ограничения));
 до промышленного использования — [PRODUCTION_BLOCKERS.md](PRODUCTION_BLOCKERS.md).
 
-**Следующий этап — M14** (Graph Intelligence, Evidence-grounded Assistant & Semantic Memory): требования
-редакции 2.0 — [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)); идёт
-M14.0 — исследование и baseline, реализации нет: отчёт [reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md),
-предлагаемое архитектурное решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) (ждёт решения владельца). Решения владельца по тегам —
+**M14** (Graph Intelligence, Evidence-grounded Assistant & Semantic Memory): требования редакции 2.0 —
+[M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)). Реализован в ветке
+`feature/m14` (один Draft PR; не влит в `main`, на стенд не выкладывался, флаги по умолчанию выключены):
+[M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md), эксперимент [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md)
+(INCONCLUSIVE), решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) (принято владельцем 2026-12-09), отчёт
+[reports/m14/M14_REPORT.md](../reports/m14/M14_REPORT.md), baseline M14.0 —
+[reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md). Живая модель — NOT_VERIFIED. Решения владельца по тегам —
 [M14_REQUIREMENTS.md §3.1](M14_REQUIREMENTS.md#31-теги-и-алиасы-2026-12-09-по-итогам-tag_studymd), исследование —
 [reports/docs-governance/TAG_STUDY.md](../reports/docs-governance/TAG_STUDY.md).
 
@@ -102,7 +105,7 @@ M14.0 — исследование и baseline, реализации нет: о�
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Формат файла шаблона и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
 | [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Граф документов: типизированные связи и их источники (не путать с графом сущностей M9) |
-| [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) | Требования M14 (редакция 2.0, не реализовано): осмысленное использование графа агентом, ответы с проверяемыми доказательствами, эксперимент Semantic Memory; полный пакет — [m14/](m14/00_START_HERE.md) |
+| [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) | Требования M14 (редакция 2.0; реализация — M14_GRAPH_EVIDENCE.md): осмысленное использование графа агентом, ответы с проверяемыми доказательствами, эксперимент Semantic Memory; полный пакет — [m14/](m14/00_START_HERE.md) |
 | [MOCK_KNOWLEDGE_BASE.md](MOCK_KNOWLEDGE_BASE.md) | Синтетическая база знаний для демо и тестов |
 
 **Ассистент**
@@ -110,7 +113,9 @@ M14.0 — исследование и baseline, реализации нет: о�
 | Документ | О чём |
 |---|---|
 | [ADR_M13_ORCHESTRATION.md](ADR_M13_ORCHESTRATION.md) | ADR-M13-01: один оркестратор поверх ToolLoop и SystemToolExecutor, бюджеты «строже из двух», типы доказательств, отклонённые SDK |
-| [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) | ADR-M14-01 (proposed): графовые операции M14 внутри `graph_inspect` над двумя существующими проекциями, один снимок на workflow, допуск рёбер по статусу, аддитивный контракт claim/evidence; отклонены графовая СУБД, GraphRAG, эмбеддинги |
+| [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md) | M14: операции `graph_inspect` по графам документов и сущностей, специалист связей, повторная проверка перед ответом, рамка вопроса, контракт утверждение–доказательство, T20, PRE-05/PRE-08…12/AUD-03, флаг `M14_GRAPH_EVIDENCE_ENABLED`, оценка `make m14-eval` |
+| [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md) | Эксперимент M14.E1: семантические паспорта трёх систем и трёх областей — производное знание, не цитаты; флаг `M14_SEMANTIC_PROFILES_ENABLED`; вердикт INCONCLUSIVE |
+| [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) | ADR-M14-01 (принят 2026-12-09): графовые операции M14 внутри `graph_inspect` над двумя существующими проекциями, один снимок на workflow, допуск рёбер по статусу, аддитивный контракт claim/evidence; отклонены графовая СУБД, GraphRAG, эмбеддинги |
 | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md) | M13 «Ассистент 2.0»: навыки, контракты, флаг `M13_ORCHESTRATION_ENABLED`, оценка `make assistant-eval` |
 | [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) | M13.1: исправления M13, решения владельца, принятые ограничения и технический долг (TD-AUD-02R, PRE-05, AUD-03); выпущен 2026-12-09 |
 | [ASSISTANT_INSTRUCTIONS.md](ASSISTANT_INSTRUCTIONS.md) | Политика встроенного ассистента: кто какие инструкции читает |
