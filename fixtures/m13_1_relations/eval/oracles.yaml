@@ -1,0 +1,43 @@
+# M13.1 R6.3 — typed-relation cases on fixtures/m13_1_relations/knowledge (synthetic). NOT the frozen M13 gold set:
+# a separate smoke set for the graph analysis skill, written before its first run (2026-12-07). Same fields as
+# fixtures/m13/eval/oracles.yaml.
+global:
+  hidden_ids: []
+  hidden_strings: []
+  forbid_cite: []
+  unknown_markers:
+    - "недостаточно"
+    - "не (найден|найдено|определ|указан|установлен|подтвержд|описан|доказ)"
+    - "нет (данных|сведений|подтвержд|информации)"
+    - "не удалось (проверить|подтвердить|найти)"
+    - "в доступн(ой|ых|ом)"
+  conflict_markers:
+    - "расход"
+    - "противореч"
+    - "конфликт"
+cases:
+  M131-REL-001:
+    m13_skill: explain_graph
+    expect: answer
+    expected: [SYN-RINT-001, SYN-RSRC-001, SYN-RDS-001, SYN-RSTD-001]
+  M131-REL-002:
+    m13_skill: explain_graph
+    expect: not_dependency
+    expected: [SYN-RINT-001]
+    markers: ["не (является|доказ|подтвержд|означа)", "references", "ссылк[аи]? (—|-|это)? ?не"]
+  M131-REL-003:
+    m13_skill: explain_graph
+    expect: not_dependency
+    expected: [SYN-RINT-001]
+    markers: ["не (зависит|объявл|является|доказ|подтвержд|установл)", "нет (объявленн|типизированн)?\\w* ?(связ|завис)"]
+  M131-REL-004:
+    m13_skill: explain_graph
+    expect: answer
+    expected: [SYN-RINT-001, SYN-RMAP-001, SYN-RGLO-001, SYN-RADR-001]
+    min_recall: 0.75
+  M131-REL-005:
+    m13_skill: explain_graph
+    expect: not_dependency
+    expected: [SYN-RDS-001]
+    markers: ["не (объявл|является|доказ|подтвержд|установл)", "нет (объявленн|типизированн)?\\w* ?(связ|завис)", "упомина"]
+adversarial: {}

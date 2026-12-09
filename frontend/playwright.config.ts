@@ -17,9 +17,13 @@ import { defineConfig, devices } from "@playwright/test";
  *   backend talks to the SCRIPTED MODEL double (backend/tests/support/scripted_model.py, docs/AI_NATIVE_TOOLS.md
  *   «Scripted model»). The double stands in for a model that chooses tools; it is not evidence about a real model.
  *   Without the variable these specs are not selected at all, so the ordinary suites stay as they are.
- * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts against a stack started here — an offline
- *   backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus (e2e/m13-stack.sh, mock AI) on :8014 and a
- *   Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
+ * - "desktop" / "mobile" with E2E_OFFLINE_STACK=1 (M13.1 R6.4): instead of a manually started stand on :5173, a stack
+ *   started here with the `make up` defaults (e2e/offline-stack.sh: mock AI, M13 flag off) on :8016 and Vite on :5181
+ *   (ports of its own: :8015 / :5179 belong to the dictation stack).
+ *   E2E_SHOTS_DIR moves the screenshots of the report specs to a separate folder (e2e/shots.ts).
+ * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts and e2e/m13_1.spec.ts (M13.1 R6.4) against
+ *   a stack started here — an offline backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus
+ *   (e2e/m13-stack.sh, mock AI) on :8014 and a Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
  * - "dictation" / "dictation-mobile" (voice dictation, only when E2E_DICTATION=1): e2e/dictation.spec.ts against a stack
  *   started here — an offline backend with STT_ADAPTER=web_speech (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite
  *   dev server on :5179, Russian browser locale. The browser's SpeechRecognition is a scripted fake that returns a fixed
@@ -32,7 +36,8 @@ const withGitLabStack = !process.env.E2E_SKIP_GITLAB_STACK;
 const withTrackerStack = Boolean(process.env.E2E_TRACKER);
 const TRACKER_SPEC = /tracker\.spec\.ts$/;
 const withM13Stack = Boolean(process.env.E2E_M13);
-const M13_SPEC = /m13\.spec\.ts$/;
+const withOfflineStack = Boolean(process.env.E2E_OFFLINE_STACK);
+const M13_SPEC = /m13(_1)?\.spec\.ts$/;
 const withDictationStack = Boolean(process.env.E2E_DICTATION);
 const DICTATION_SPEC = /dictation\.spec\.ts$/;
 const RUSSIAN_BROWSER = { locale: "ru-RU" };
@@ -47,10 +52,27 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
+    baseURL: process.env.E2E_BASE_URL ?? (withOfflineStack ? "http://127.0.0.1:5181" : "http://127.0.0.1:5173"),
     trace: "retain-on-failure",
   },
   webServer: [
+    ...(withOfflineStack
+      ? [
+          {
+            command: "sh e2e/offline-stack.sh",
+            url: "http://127.0.0.1:8016/api/health",
+            reuseExistingServer: false,
+            timeout: 90_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8016", FRONTEND_PORT: "5181" },
+            url: "http://127.0.0.1:5181",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     ...(withDictationStack
       ? [
           {

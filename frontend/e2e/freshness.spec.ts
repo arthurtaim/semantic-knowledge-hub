@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { shotsDir } from "./shots";
 
 /*
  * M12-G1 «Актуальность» (docs/DOCUMENT_FRESHNESS.md) end to end on the integration_mock stack (@gitlab: the loopback
@@ -11,7 +12,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  */
 const GITLAB = "http://127.0.0.1:8929";
 const HEADERS = { "X-SKH-Client": "e2e" };
-const SHOTS = "../reports/m12/g1-freshness/screenshots";
+const SHOTS = shotsDir("../reports/m12/g1-freshness/screenshots");
 
 /** A UTC calendar day relative to today (the day the server evaluates on). */
 const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);

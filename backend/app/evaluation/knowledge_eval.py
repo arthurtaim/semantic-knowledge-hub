@@ -255,6 +255,11 @@ def run_assistant(client: TestClient, case: dict[str, Any], r: CaseResult) -> No
     for needle in case.get("warning_contains") or []:
         if not any(needle in w for w in answer.get("warnings") or []):
             problems.append(f"no warning containing «{needle}»")
+    # the machine status of a cited document (`Citation.status`), independent of how a warning words it
+    statuses = {c["document_id"]: c.get("status") for c in answer["citations"]}
+    for doc_id, status in (case.get("cited_status") or {}).items():
+        if statuses.get(str(doc_id)) != status:
+            problems.append(f"{doc_id} cited with status {statuses.get(str(doc_id))}, expected {status}")
     # Answer quality: provenance is metadata of the validated evidence; an ordinary answer carries no boilerplate
     # warning; words of an earlier question are never reported as «not found» for this one.
     if "expect_provenance" in case:

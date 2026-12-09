@@ -1,0 +1,8 @@
+{"tree": "main@1db00b6", "gap": 10000, "md_kb": 10.1, "status": 201, "upload_s": 0.16, "neighbour_max_s": 0.05, "neighbour_n": 3}
+{"tree": "main@1db00b6", "gap": 20000, "md_kb": 20.1, "status": 201, "upload_s": 0.11, "neighbour_max_s": 0.07, "neighbour_n": 2}
+{"tree": "main@1db00b6", "gap": 40000, "md_kb": 40.1, "status": 201, "upload_s": 0.16, "neighbour_max_s": 0.12, "neighbour_n": 2}
+{"tree": "m13.1@343a881(code 83ca477)", "gap": 10000, "md_kb": 10.1, "status": 201, "upload_s": 1.17, "neighbour_max_s": 1.1, "neighbour_n": 2}
+{"tree": "m13.1@343a881(code 83ca477)", "gap": 20000, "md_kb": 20.1, "status": 201, "upload_s": 4.08, "neighbour_max_s": 4.05, "neighbour_n": 2}
+{"tree": "m13.1@343a881(code 83ca477)", "gap": 40000, "md_kb": 40.1, "status": 201, "upload_s": 15.63, "neighbour_max_s": 15.58, "neighbour_n": 2}
+{"tree": "m13.1@343a881(code 83ca477)", "gap": 80000, "md_kb": 80.1, "zip": "DEFLATE", "status": 413, "upload_s": 0.05, "neighbour_max_s": 0.03, "neighbour_n": 1, "note": "archive_ratio_exceeded (zip-bomb guard > 50:1), not the size limit"}
+{"tree": "m13.1@343a881(code 83ca477)", "gap": 80000, "md_kb": 80.1, "zip": "STORED", "status": 201, "upload_s": 65.16, "neighbour_max_s": 64.99, "neighbour_n": 3}

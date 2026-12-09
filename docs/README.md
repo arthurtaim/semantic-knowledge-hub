@@ -53,6 +53,7 @@
 | [ADR_M12_STRUCTURED_TABLES.md](ADR_M12_STRUCTURED_TABLES.md) | ADR M12-G4: формат `skh-table/1`, проверка, каноническая форма, объединение и разъединение, флаг `STRUCTURED_TABLES_ENABLED` |
 | [ADR_M13_ORCHESTRATION.md](ADR_M13_ORCHESTRATION.md) | ADR M13: один оркестратор поверх ToolLoop и SystemToolExecutor, бюджеты «строже из двух», типы доказательств, отклонённые SDK |
 | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md) | M13 «Ассистент 2.0»: инвентаризация, контракты, флаг `M13_ORCHESTRATION_ENABLED`, оценка `make assistant-eval` |
+| [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) | M13.1 «Стабилизация ассистента»: исправления M13, независимый аудит и решения владельца, принятые ограничения и технический долг (TD-AUD-02R, PRE-05, PRE-06), готовность к выпуску |
 | [DOCUMENT_TEMPLATES.md](DOCUMENT_TEMPLATES.md) | Шаблоны и генерируемый frontmatter |
 | [SEARCH_SYNC_TEMPLATES.md](SEARCH_SYNC_TEMPLATES.md) | Поиск, синхронизация индекса, версии шаблонов |
 | [KNOWLEDGE_GRAPH.md](KNOWLEDGE_GRAPH.md) | Граф знаний: типизированные связи и их источники |

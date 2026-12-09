@@ -1,0 +1,8 @@
+{"label": "old", "shape": "is to be to be …", "regex": "OLD_FRAME_REFUTED_RE", "cpu_at_limit_div16": 2.5628269999999995, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "seems to be also …", "regex": "OLD_FRAME_REFUTED_RE", "cpu_at_limit_div16": 1.539288, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "wrong + пробелы", "regex": "OLD_NEGATION_RE", "cpu_at_limit_div16": 3.9415580000000023, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "Утверждение + пробелы", "regex": "OLD_CLAIM_FRAME_RE", "cpu_at_limit_div16": Infinity, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "миф + пробелы", "regex": "OLD_NEGATION_RE", "cpu_at_limit_div16": Infinity, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "ошибочно + пробелы", "regex": "OLD_NEGATION_RE", "cpu_at_limit_div16": Infinity, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "ошибочно + пробелы, запятая, пробелы", "regex": "OLD_NEGATION_RE", "cpu_at_limit_div16": Infinity, "cpu_at_limit": null, "deadline": 20.0}
+{"label": "old", "shape": "утверждение о … том + пробелы", "regex": "OLD_CLAIM_FRAME_RE", "cpu_at_limit_div16": 2.7408799999999998, "cpu_at_limit": null, "deadline": 20.0}

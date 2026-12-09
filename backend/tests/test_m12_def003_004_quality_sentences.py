@@ -166,7 +166,9 @@ def test_def003_a_negation_in_another_block_does_not_hide_a_real_mismatch(qc: Te
 @pytest.mark.parametrize(
     "text",
     [
-        "Неверно, что модуль A (см. DATASET-DEMO) еженедельно передаёт метаданные в модуль B.",
+        # M13.1 R6.1: «(см. DATASET-DEMO)» names a reference, not the subject — no claim at all (test_m131_r6_…);
+        # the abbreviation «см.» before the claim keeps its DEF-004 role with the identifier as the subject
+        "Неверно, что модуль A (см. раздел 2) еженедельно передаёт метаданные набора DATASET-DEMO в модуль B.",
         "Неверно, что модуль A, т.е. DATASET-DEMO, еженедельно передаёт метаданные в модуль B.",
         "Неверно, что модуль A, т. е. DATASET-DEMO, еженедельно передаёт метаданные в модуль B.",
         "Не утверждается, что отчёты, выгрузки и т.д. DATASET-DEMO передаются еженедельно.",
@@ -186,7 +188,8 @@ def test_def004_a_negation_before_an_abbreviation_is_no_contradiction(qc: TestCl
 def test_def004_a_condition_before_an_abbreviation_is_a_hypothesis_quoting_the_whole_sentence(
     qc: TestClient,
 ) -> None:
-    text = "Если модуль A (см. DATASET-DEMO) доступен, он еженедельно передаёт метаданные в модуль B."
+    # M13.1 R6.1: with «(см. DATASET-DEMO)» the identifier is a reference, not the subject (test_m131_r6_…)
+    text = "Если модуль A (см. раздел 2) доступен, он еженедельно передаёт метаданные набора DATASET-DEMO в модуль B."
     found = contradictions(review_proposal(qc, candidate(text)))
     assert len(found) == 1 and found[0]["hypothesis"] is True and found[0]["severity"] == "suggestion"
     assert own_quote(found[0]) == text

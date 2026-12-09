@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { shotsDir } from "./shots";
 
 /*
  * M12-G3 «Проверка качества» (docs/DOCUMENT_QUALITY_REVIEW.md) end to end on the integration_mock stack (@gitlab: the
@@ -12,7 +13,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  */
 const GITLAB = "http://127.0.0.1:8929";
 const HEADERS = { "X-SKH-Client": "e2e" };
-const SHOTS = "../reports/m12/g3-reviewer/screenshots";
+const SHOTS = shotsDir("../reports/m12/g3-reviewer/screenshots");
 
 function uniqueId(prefix: string): string {
   return `${prefix}-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
