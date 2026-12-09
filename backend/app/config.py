@@ -180,6 +180,10 @@ class Settings(BaseSettings):
     # in answers, derived flows, claim–evidence mapping. Off: the assistant behaves as in M13.1 (plus the M14 fixes
     # that are not behind a flag: PRE-05, PRE-08…PRE-12). Has effect only while M13_ORCHESTRATION_ENABLED is on.
     m14_graph_evidence_enabled: bool = False
+    # M14 ablation B_graph (docs/m14/04 §4): false keeps the graph specialist and the re-check but turns the evidence
+    # reasoning off (question frame and its model planning, T20 negation conflicts, claim mapping). Evaluation only:
+    # keep it true on a stand. No effect while M14 is off.
+    m14_evidence_reasoning_enabled: bool = True
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)

@@ -160,6 +160,11 @@ class WorkflowOrchestrator:
         """M14 graph evidence is on (the container sets it only together with M13)."""
         return bool(self._services.get("m14"))
 
+    @property
+    def m14_evidence(self) -> bool:
+        """M14 evidence reasoning (frame, T20, claim mapping) is on: M14 on and not the B_graph ablation."""
+        return self.m14 and bool(self._services.get("m14_evidence", True))
+
     async def _plan(
         self, skill: RuntimeSkill, plan: AskPlan, budget: Budget
     ) -> tuple[tuple[PlannedStep, ...], str, str | None, int, object | None]:
@@ -167,7 +172,7 @@ class WorkflowOrchestrator:
         started = self._clock()
         provider = self.provider
         # M14 (O-2): explain_graph plans with the model too, so the question frame comes from the same call
-        planning = skill.model_planning or (self.m14 and skill.id in FRAME_PLANNING_SKILLS)
+        planning = skill.model_planning or (self.m14_evidence and skill.id in FRAME_PLANNING_SKILLS)
         if not (planning and getattr(provider, "supports_workflow_planning", False)):
             return self._default(skill), "default", None, 0, None
         request = WorkflowPlanRequest(
@@ -179,7 +184,7 @@ class WorkflowOrchestrator:
             default_plan=tuple((s.id, s.task, s.goal, s.depends_on) for s in skill.default_plan),
             max_steps=self.limits.max_steps,
             chosen=tuple((d.id, d.title) for d in plan.documents),
-            frame=self.m14,
+            frame=self.m14_evidence,
         )
         rejected: str | None = None
         for attempt in range(1 + self.limits.repairs):
@@ -189,8 +194,8 @@ class WorkflowOrchestrator:
             try:
                 async with asyncio.timeout(max(min(PLAN_TIMEOUT_SECONDS, budget.remaining() / 2), 0.001)):
                     raw = await provider.plan_workflow(request, max_chars=4_000)
-                steps = validate_plan(raw, skill, self.limits, allow_frame=self.m14)
-                frame_raw = plan_frame(raw) if self.m14 else None
+                steps = validate_plan(raw, skill, self.limits, allow_frame=self.m14_evidence)
+                frame_raw = plan_frame(raw) if self.m14_evidence else None
                 return steps, "model", None, int((self._clock() - started) * 1000), frame_raw
             except PlanRejected as exc:
                 rejected = exc.code
@@ -308,7 +313,7 @@ class WorkflowOrchestrator:
         frame = (
             checked_frame(frame_raw, snapshot, chosen_ids)
             or rule_frame(plan.request.question, snapshot, chosen_ids)
-            if self.m14
+            if self.m14_evidence
             else None
         )
         trace_steps.append(
@@ -423,7 +428,7 @@ class WorkflowOrchestrator:
             seconds=budget.hard_remaining(),
         )
         recheck_links(result, graph_seen)
-        self._compare(result, verified, negation_conflicts=self.m14)
+        self._compare(result, verified, negation_conflicts=self.m14_evidence)
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
         # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model

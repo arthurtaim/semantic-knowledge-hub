@@ -321,3 +321,40 @@ def test_the_plan_prompt_asks_for_a_frame_only_with_m14() -> None:
 
     assert workflow_plan_system_prompt(4) == _plan_prompt(4) and FRAME_RULES not in _plan_prompt(4)
     assert workflow_plan_system_prompt(4, frame=True) == _plan_prompt(4) + FRAME_RULES
+
+
+# --- ablation B_graph (docs/m14/04 §4, §7): graph specialist and re-check on, evidence reasoning off ---------------------
+def test_b_graph_ablation_keeps_the_entity_links_but_drops_frame_claims_and_model_framing(
+    client_factory: Callable[..., TestClient], full_workspace: Path
+) -> None:
+    client = client_factory(
+        local_knowledge_dir=full_workspace,
+        m13_orchestration_enabled=True,
+        m14_graph_evidence_enabled=True,
+        m14_evidence_reasoning_enabled=False,
+        entity_graph_enabled=True,
+    )
+    seen: list[Any] = []
+    _scripted_planner(_container(client), seen, '{"steps": []}')
+    workflow = _ask(client, "Кто отправляет данные в Data Catalog?")["workflow"]
+    assert any(link["graph"] == "entity" for link in workflow["links"])  # the graph part stays (B_graph)
+    assert workflow["derived_flows"]
+    assert workflow["frame"] is None  # the evidence part is off
+    assert all(c["claim_id"] is None and c["mapping"] is None for c in workflow["claims"])
+    assert seen == [] and workflow["trace"]["plan_source"] == "default"  # no model framing either
+
+
+def test_b_graph_ablation_switch_is_on_by_default_and_reaches_the_orchestrator(
+    client_factory: Callable[..., TestClient], full_workspace: Path
+) -> None:
+    from app.config import Settings
+
+    assert Settings(_env_file=None).m14_evidence_reasoning_enabled is True  # full M14 by default
+    client = client_factory(
+        local_knowledge_dir=full_workspace,
+        m13_orchestration_enabled=True,
+        m14_graph_evidence_enabled=True,
+        m14_evidence_reasoning_enabled=False,
+    )
+    assert _container(client).orchestrator._services["m14_evidence"] is False
+    assert _container(client).orchestrator.m14 is True

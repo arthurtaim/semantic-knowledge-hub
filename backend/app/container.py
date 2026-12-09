@@ -682,6 +682,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
                 # M14: graph intelligence and evidence reasoning (None / False while M14 is off)
                 "entity_graph": m14_entity_graph,
                 "m14": m14,
+                "m14_evidence": m14 and settings.m14_evidence_reasoning_enabled,  # False: ablation B_graph
                 "templates": templates,
                 "template_hub": template_hub,
                 "workflows": ai_workflows,
