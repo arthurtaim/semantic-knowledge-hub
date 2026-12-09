@@ -1,0 +1,7 @@
+................                                                         [100%]
+============================= slowest 5 durations ==============================
+0.13s setup    tests/test_m131_r6_typed_relations.py::test_the_graph_holds_exactly_the_declared_relations
+0.11s setup    tests/test_m131_r6_typed_relations.py::test_a_name_in_the_text_is_no_relation[SYN-RINT-001-SYN-RSRC-002-\xab\u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442\xbb, \xab\u043c\u043e\u0436\u0435\u0442 \u0447\u0438\u0442\u0430\u0442\u044c\xbb, \xab\u0432\u043c\u0435\u0441\u0442\u043e\xbb]
+0.09s setup    tests/test_m131_r6_typed_relations.py::test_a_name_in_the_text_is_no_relation[SYN-RSTD-001-SYN-RINT-001-\xabinstead of\xbb, \xabwhile\xbb]
+0.08s setup    tests/test_m131_r6_typed_relations.py::test_a_name_in_the_text_is_no_relation[SYN-RGLO-001-SYN-RSRC-001-plain mention]
+0.08s setup    tests/test_m131_r6_typed_relations.py::test_a_name_in_the_text_is_no_relation[SYN-RMAP-001-SYN-RSRC-001-plain mention]

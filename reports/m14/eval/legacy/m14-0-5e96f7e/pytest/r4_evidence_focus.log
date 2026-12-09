@@ -1,0 +1,7 @@
+..............................                                           [100%]
+============================= slowest 5 durations ==============================
+1.55s call     tests/test_m131_r4_evidence_focus.py::test_r4_a_draft_cut_by_the_deadline_is_partial_not_insufficient_evidence
+0.13s setup    tests/test_m131_r4_evidence_focus.py::test_r4_the_frequency_of_a_named_document_keeps_the_conflict_and_drops_bare_mentions
+0.12s setup    tests/test_m131_r4_evidence_focus.py::test_r4_a_named_document_stays_represented
+0.10s setup    tests/test_m131_r4_evidence_focus.py::test_r4_the_synthesis_gets_only_focused_passages
+0.10s setup    tests/test_m131_r4_evidence_focus.py::test_r4_a_generic_word_does_not_pull_in_other_rules

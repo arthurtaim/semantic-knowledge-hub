@@ -1,0 +1,11 @@
+name	exit	wall_s	last_line	command
+r63_typed_relations	0	2.9		pytest -p no:cacheprovider -q tests/test_m131_r6_typed_relations.py
+r4_evidence_focus	0	4.8		pytest -p no:cacheprovider -q tests/test_m131_r4_evidence_focus.py
+claim_attribution	0	2.2		pytest -p no:cacheprovider -q tests/test_m131_claim_attribution.py
+r6_frequency_attribution	0	1.2		pytest -p no:cacheprovider -q tests/test_m131_r6_frequency_attribution.py
+pre02_round5_grammar_secrets	0	37.3		pytest -p no:cacheprovider -q tests/test_pre02_round5_grammar_secrets.py
+def005_wikilink_linear	0	8.0		pytest -p no:cacheprovider -q tests/test_m12_def005_impact_bounds.py::test_def005_unclosed_wikilink_brackets_are_parsed_in_linear_time
+r5_timing_method	0	2.9		pytest -p no:cacheprovider -q tests/test_m131_r5_timing_method.py
+aud01_attribution_linear	0	66.3		pytest -p no:cacheprovider -q tests/test_m131_aud01_attribution_linear.py
+aud02_relation_roles	0	1.5		pytest -p no:cacheprovider -q tests/test_m131_aud02_relation_roles.py
+DONE

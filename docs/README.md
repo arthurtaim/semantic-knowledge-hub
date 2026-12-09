@@ -51,7 +51,8 @@ reviewed_commit: eb04832
 
 **Следующий этап — M14** (Graph Intelligence, Evidence-grounded Assistant & Semantic Memory): требования
 редакции 2.0 — [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)); идёт
-M14.0 — исследование и baseline, реализации нет. Решения владельца по тегам —
+M14.0 — исследование и baseline, реализации нет: отчёт [reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md),
+предлагаемое архитектурное решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) (ждёт решения владельца). Решения владельца по тегам —
 [M14_REQUIREMENTS.md §3.1](M14_REQUIREMENTS.md#31-теги-и-алиасы-2026-12-09-по-итогам-tag_studymd), исследование —
 [reports/docs-governance/TAG_STUDY.md](../reports/docs-governance/TAG_STUDY.md).
 
@@ -109,6 +110,7 @@ M14.0 — исследование и baseline, реализации нет. Р�
 | Документ | О чём |
 |---|---|
 | [ADR_M13_ORCHESTRATION.md](ADR_M13_ORCHESTRATION.md) | ADR-M13-01: один оркестратор поверх ToolLoop и SystemToolExecutor, бюджеты «строже из двух», типы доказательств, отклонённые SDK |
+| [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) | ADR-M14-01 (proposed): графовые операции M14 внутри `graph_inspect` над двумя существующими проекциями, один снимок на workflow, допуск рёбер по статусу, аддитивный контракт claim/evidence; отклонены графовая СУБД, GraphRAG, эмбеддинги |
 | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md) | M13 «Ассистент 2.0»: навыки, контракты, флаг `M13_ORCHESTRATION_ENABLED`, оценка `make assistant-eval` |
 | [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) | M13.1: исправления M13, решения владельца, принятые ограничения и технический долг (TD-AUD-02R, PRE-05, AUD-03); выпущен 2026-12-09 |
 | [ASSISTANT_INSTRUCTIONS.md](ASSISTANT_INSTRUCTIONS.md) | Политика встроенного ассистента: кто какие инструкции читает |
