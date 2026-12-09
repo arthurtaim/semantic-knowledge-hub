@@ -56,6 +56,7 @@ from app.domain.text import analyze_query
 from app.errors import ApiError
 from app.services.assistant import prepare_passage_text, quote_is_verbatim
 from app.services.knowledge import KnowledgeService
+from app.services.offload import off_loop
 from app.services.proposals import ProposalStore, repository_path_problem
 
 logger = logging.getLogger("skh.authoring")
@@ -333,8 +334,8 @@ class AuthoringService:
     ) -> NewDocumentCheck:
         """Full validation of a new document. `fresh` re-reads the source (before mark-ready/submit):
         a concurrent document or file with the same ID/path is reported, never overwritten."""
-        parsed = parse_document(
-            content, expected_id=document_id if is_valid_document_id(document_id) else None
+        parsed = await off_loop(  # M13.1 R5 / PRE-03: the parse never holds the event loop
+            parse_document, content, expected_id=document_id if is_valid_document_id(document_id) else None
         )
         issues = list(parsed.issues)
         if self._max_bytes is not None and len(content.encode("utf-8")) > self._max_bytes:
@@ -528,15 +529,17 @@ class AuthoringService:
             exclude_proposal_id=exclude_proposal_id,
             template_version=template_version,
         )
+        preview_html = await off_loop(
+            render_html,
+            body,
+            self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user)),
+            structured_tables=self._knowledge.structured_tables,
+        )
         return AuthoringCheckResponse(
             content=result.content,
             path=result.path,
             validation=result.issues,
-            preview_html=render_html(
-                body,
-                self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user)),
-                structured_tables=self._knowledge.structured_tables,
-            ),
+            preview_html=preview_html,
             id_available=result.id_available,
             path_available=result.path_available,
             error_count=len(result.errors),
@@ -545,7 +548,8 @@ class AuthoringService:
 
     async def preview_html(self, user: UserContext, body: str) -> str:
         """The rendered preview of a Markdown body, WikiLinks resolved in the reader's snapshot (the editor's view)."""
-        return render_html(
+        return await off_loop(  # M13.1 R5 / PRE-03: the render never holds the event loop
+            render_html,
             body,
             self._knowledge.wikilink_resolver(await self._knowledge.snapshot(user)),
             structured_tables=self._knowledge.structured_tables,

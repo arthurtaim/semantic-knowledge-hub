@@ -18,17 +18,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.adapters.knowledge.base import KnowledgeRepository, KnowledgeSnapshot
 from app.domain.headings import line_headings
-from app.domain.markdown import parse_markdown, render_html
+from app.domain.markdown import ParsedMarkdown, parse_markdown, render_html
 from app.domain.models import DocStatus, DocType, UserContext, ValidationIssue
 from app.domain.proposals import MAX_PROPOSED_CHARS
 from app.domain.schema import FrontmatterError, parse_document, split_frontmatter
 from app.domain.template_match import recommend_templates
 from app.domain.templates import DocumentTemplate
 from app.domain.text import stem, tokenize
-from app.domain.wikilinks import extract_wikilinks
+from app.domain.wikilinks import WikiLink, extract_wikilinks
 from app.errors import ApiError
 from app.services.authoring import BLANK_DEFAULT_TYPE, UNASSIGNED_OWNER, AuthoringService
 from app.services.knowledge import KnowledgeService
+from app.services.offload import off_loop
 from app.services.retrieval import id_candidates
 
 FieldOrigin = Literal["system", "parsed", "existing", "suggested", "missing"]
@@ -164,12 +165,18 @@ class MetadataService:
         return list(dict.fromkeys([*defaults, *tags]))[:MAX_SUGGESTED_TAGS]
 
     def suggest_related(
-        self, snapshot: KnowledgeSnapshot, text: str, exclude: str = ""
+        self,
+        snapshot: KnowledgeSnapshot,
+        text: str,
+        exclude: str = "",
+        *,
+        links: list[WikiLink] | None = None,
     ) -> list[tuple[str, str]]:
         """(document id, why) — explicit mentions first (WikiLinks / IDs in the text), then approved documents
-        that the retrieval pipeline ranks highest for the text's title and first lines."""
+        that the retrieval pipeline ranks highest for the text's title and first lines. `links`: the text's WikiLinks
+        when the caller already parsed it (M13.1 R5: one parse, off the event loop) — `extract_wikilinks(text)` else."""
         found: dict[str, str] = {}
-        for link in extract_wikilinks(text):
+        for link in extract_wikilinks(text) if links is None else links:
             doc = snapshot.get(link.target) if link.id_like else None
             if doc is not None and doc.id != exclude:
                 found.setdefault(doc.id, f"ссылка [[{doc.id}]] в тексте, строка {link.line}")
@@ -242,13 +249,18 @@ class MetadataService:
         has_frontmatter = content.lstrip("﻿").startswith("---")
         meta: dict[str, Any] = {}
         body = content
+        markdown: ParsedMarkdown | None = (
+            None  # ONE structural parse of the body: summary and WikiLinks (M13.1 R5)
+        )
         state: Literal["ready", "needs_metadata_review", "invalid_metadata", "conflict"]
         if has_frontmatter:
             try:
                 _, body = split_frontmatter(content)
             except FrontmatterError:
                 body = content.split("---", 2)[-1] if content.count("---") >= 2 else content
-            parsed = parse_document(content)
+            parsed = await off_loop(parse_document, content)
+            if parsed.markdown is not None and parsed.body == body:
+                markdown = parsed.markdown  # M13.1 R5: the document parse already read this body
             if not parsed.fatal_errors:
                 # An invalid `importance` alone keeps the file's YAML: the error is reported (it blocks the import of
                 # this file until a person chooses a level), the rest of the metadata is the author's as written.
@@ -260,6 +272,8 @@ class MetadataService:
                 issues += [_issue("error", e.code, e.message, e.field) for e in parsed.errors]
         else:
             state = "needs_metadata_review"
+        if markdown is None:
+            markdown = await off_loop(parse_markdown, body)
         filename = req.filename or req.path
         title = str(meta.get("title") or _title_from(body, filename))
         recommendations = self.template_suggestions(f"{title}\n{body}")
@@ -376,12 +390,12 @@ class MetadataService:
             fields.append(
                 MetadataField(field="tags", value=tags, origin="suggested", note="теги, уже принятые в базе")
             )
-            summary = (parse_markdown(body).paragraphs or [""])[0][:300]
+            summary = (markdown.paragraphs or [""])[0][:300]
             if summary:
                 fields.append(
                     MetadataField(field="summary", value=summary, origin="parsed", note="первый абзац")
                 )
-            related = self.suggest_related(snapshot, body)
+            related = self.suggest_related(snapshot, body, links=markdown.wikilinks)
             if related:
                 fields.append(
                     MetadataField(
@@ -404,7 +418,7 @@ class MetadataService:
                         f"Нет разделов шаблона «{template.title}»: {', '.join(absent)}.",
                     )
                 )
-        for link in extract_wikilinks(body):
+        for link in markdown.wikilinks:
             if link.id_like and snapshot.get(link.target) is None:
                 issues.append(
                     _issue(
@@ -414,6 +428,9 @@ class MetadataService:
                     )
                 )
         resolver = self._knowledge.wikilink_resolver(snapshot)
+        preview_html = await off_loop(
+            render_html, body, resolver, structured_tables=self._knowledge.structured_tables
+        )
         return ImportPreview(
             state=state,
             has_frontmatter=has_frontmatter,
@@ -424,7 +441,7 @@ class MetadataService:
             templates=recommendations,
             issues=issues,
             body=body.strip("\n") + "\n",
-            preview_html=render_html(body, resolver, structured_tables=self._knowledge.structured_tables),
+            preview_html=preview_html,
             content=content,
             source_path=req.path,
             keeps_original_metadata=state in ("ready", "conflict"),

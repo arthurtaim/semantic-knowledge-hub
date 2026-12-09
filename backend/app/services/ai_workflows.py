@@ -54,10 +54,12 @@ from app.domain.proposals import (
 from app.domain.schema import load_frontmatter, split_frontmatter
 from app.domain.template_match import recommend_templates
 from app.domain.templates import PLACEHOLDER, DocumentTemplate, missing_sections
+from app.domain.wikilinks import extract_wikilinks
 from app.errors import ApiError
 from app.services import graph as g
 from app.services.assistant import prepare_passage_text, quote_is_verbatim
 from app.services.authoring import template_hints
+from app.services.offload import off_loop
 
 if TYPE_CHECKING:
     from app.services.assistant import AssistantService
@@ -724,9 +726,14 @@ class AiWorkflowService:
                     )
                 )
         current_related = [str(r) for r in target.meta.get("related_ids") or []]
+        links = await off_loop(
+            extract_wikilinks, target.body
+        )  # M13.1 R5: the parse never holds the event loop
         related = [
             (i, why)
-            for i, why in self._metadata.suggest_related(snapshot, target.body, exclude=target.document_id)
+            for i, why in self._metadata.suggest_related(
+                snapshot, target.body, exclude=target.document_id, links=links
+            )
             if i not in current_related
         ]
         if related:
@@ -773,9 +780,12 @@ class AiWorkflowService:
         text = req.selection or (section_text(target.body, heading) if heading else None) or target.body
         if not text.strip():
             raise ApiError(422, "validation_failed", "Нечего обрабатывать: раздел пуст.")
+        links = await off_loop(extract_wikilinks, text)  # M13.1 R5: the parse never holds the event loop
         related = [
             snapshot.get(i)
-            for i, _ in self._metadata.suggest_related(snapshot, text, exclude=target.document_id)[:3]
+            for i, _ in self._metadata.suggest_related(
+                snapshot, text, exclude=target.document_id, links=links
+            )[:3]
         ]
         references = self._references([d for d in related if d is not None])
         task: Literal["improve", "summarize"] = "improve" if req.kind == "improve_section" else "summarize"
@@ -966,8 +976,12 @@ class AiWorkflowService:
         linked = {w.target.lower() for w in (target.doc.wikilinks if target.doc else ())}
         linked |= {m.lower() for m in re.findall(r"\[\[([^\]|#]+)", target.body)}
         items: list[ProposalItem] = []
+        text = f"{target.title}\n{target.body}"
+        links = await off_loop(
+            extract_wikilinks, text
+        )  # M13.1 R5 / PRE-03: the parse never holds the event loop
         for doc_id, why in self._metadata.suggest_related(
-            snapshot, f"{target.title}\n{target.body}", exclude=target.document_id
+            snapshot, text, exclude=target.document_id, links=links
         ):
             doc = snapshot.get(doc_id)
             if doc is None or doc.id.lower() in linked:
