@@ -12,18 +12,23 @@ links into the typed graph and is findable by search and the assistant.
 document that does not exist yet. Not for real team documents (they live in GitLab) and not for
 templates (`template-evolution`).
 
-**Inputs.** Topic; doc type (`source`, `dataset`, `integration`, `domain`, `glossary`, `governance`,
-`process`, `adr`, `guide`, …); owner; the existing documents it relates to.
+**Inputs.** Topic; doc type — one of the 11 `DocType` values of `docs/DOCUMENT_SCHEMA.md` §2 (`source`, `dataset`,
+`integration`, `domain`, `glossary`, `process`, `decision`, `standard`, `guide`, `architecture`, `overview`; folders such
+as `governance/` are not types, an ADR is `decision`); owner; the existing documents it relates to.
 
 ## Procedure
 1. **Pick id and folder.** Next free id in the family (`ls fixtures/knowledge/<folder>`), e.g.
    `DEMO-INT-016` in `integrations/`. Ids are stable forever; never reuse a deleted id.
 2. **Frontmatter** (see `docs/DOCUMENT_SCHEMA.md`, `docs/MOCK_KNOWLEDGE_BASE.md`): `id`, `title`, `type`,
    `status` (new mock docs are `approved` only if the scenario needs it; otherwise `draft`), `owner`,
-   `version: "1.0"`, `synthetic: true`, `reviewed_at`, `tags` (RU + EN forms), `aliases` (alternative
+   `version: "1.0"`, `synthetic: true`, `reviewed_at` (a past date — it drives «Плановая проверка»), `tags`
+   (a few, reusing tags the corpus already has; one form per concept — RU↔EN synonyms belong in `aliases` and the
+   search dictionary, not in a second tag; `reports/docs-governance/TAG_STUDY.md`), `aliases` (alternative
    titles users would type), `summary` (one sentence with the key facts), `related_ids`, and typed
    `relations:` (`depends_on`, `consumes`, `produces`, `maps_to`, `derived_from`, `describes`,
    `constrains`, `supersedes`, `uses_template`).
+   Leave `importance` out unless the scenario states the level a person chose — an agent never picks T1–T4.
+   «Актуальность» is not a file field (it lives in app state).
 3. **Body.** First line after the title: `> Синтетический демо-документ: …`. Use `##` sections; put
    concrete, checkable facts (names, codes, numbers, owners) under headings — retrieval cites sections.
    If the doc was created from a template, follow that template's sections and set `template` /

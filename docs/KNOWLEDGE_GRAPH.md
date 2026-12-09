@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M5.6]
+components: [graph]
+tags: [declared-edges, document-graph]
+---
+
 # Knowledge graph
 
 The graph is a read model of **declared** relations, rebuilt for every index generation

@@ -1,3 +1,11 @@
+---
+type: contract
+status: current
+milestones: [M5]
+components: [integrations]
+tags: [confluence-publish, page-ownership]
+---
+
 # Привязка документ → страница Confluence, версии и метка владельца
 
 Реализация: `backend/app/services/publications.py` (`PublicationStore`, `PublicationService._plan`,

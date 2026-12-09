@@ -10,12 +10,17 @@ provides corporate knowledge via an approved read-only MCP connector and later s
 selected approved GitLab documents. Demo and tests use **synthetic fixtures only** (`synthetic: true`); never
 upload bank documents, tokens, credentials, database dumps, schema exports or internal URLs to GitHub.
 Prioritize a working application over more planning documents; do not ask for corporate credentials.
-UI language is Russian by default; code, API and identifiers are English. Read `README.md`,
-`docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md` and `docs/API_CONTRACTS.md` before coding.
+UI language is Russian by default; code, API and identifiers are English. Before coding read `docs/README.md` (map of
+the docs and «Состояние выпуска» — what is released, on the stand, limitations, what is not started), then the documents
+of the component you change (front matter `components`, `make docs-impact BASE=main`), `docs/ARCHITECTURE.md`,
+`docs/SECURITY.md` and `docs/API_CONTRACTS.md`. `docs/PRODUCT.md` is the original MVP intent; M14 / v2.0 requirements
+are not in the repository — never invent them.
 
 ## 2. Repository layout
 - `backend/app` — FastAPI: `api/` routes, `services/` (knowledge, retrieval, assistant, graph, external,
-  discovery, authoring, proposals, publications, onboarding, entity_graph, relationship_discovery), `adapters/` (knowledge local/GitLab, search SQLite FTS5,
+  discovery, authoring, proposals, publications, onboarding, entity_graph, relationship_discovery; M12 governance:
+  freshness_confirm, impact, quality_review, decision_history, importance_change; actuality), `orchestration/` (M13
+  assistant 2.0), `work/` (M6–M7), `extensions/` (optional-module registry), `adapters/` (knowledge local/GitLab, search SQLite FTS5,
   AI mock/internal API/Claude CLI, Confluence MCP/mock/REST), `domain/` (schema, models, templates,
   template registry, dictionary, instructions), `document_templates/` (+ `history/`), `search_dictionary/`,
   `assistant_instructions/` (runtime policy of the in-app assistant), `evaluation/`, `tools/`.
@@ -24,7 +29,8 @@ UI language is Russian by default; code, API and identifiers are English. Read `
 - `fixtures/knowledge` (83 synthetic docs: 9 core SEM-* at the top, DEMO-* in sub-folders),
   `fixtures/eval` (gold cases), `fixtures/knowledge_updates` (mutable sync snapshots),
   `fixtures/confluence_mock` (synthetic Confluence corpus), `deploy/`, `docs/` (index `docs/README.md`; running, tests,
-  configuration — `docs/DEVELOPMENT.md`), `reports/` (stage summary `reports/README.md`; `knowledge-eval/` outputs).
+  configuration — `docs/DEVELOPMENT.md`; rules of the docs themselves — `docs/DOCUMENTATION_GOVERNANCE.md`),
+  `reports/` (snapshots, never rewritten; index and classification `reports/README.md`).
 
 ## 3. Architecture map (read the docs before changing a part)
 Markdown + YAML (`docs/DOCUMENT_SCHEMA.md`, `docs/MOCK_KNOWLEDGE_BASE.md`) → KnowledgeRepository →
@@ -59,6 +65,16 @@ principal, pure MappingEngine, two synthetic trackers; no real tracker (`docs/M1
 Voice dictation: the composer's microphone → the browser's speech recognition through a small frontend adapter
 (`STT_ADAPTER` disabled|web_speech|sber_browser, on-device unless `STT_ALLOW_CLOUD=true`) → the text fills the field
 and is never sent by itself; the backend receives no audio (`docs/SPEECH_TO_TEXT.md`).
+Importance T1–T4 (PR #19): optional `importance` in YAML, set only by a person through a reviewed change
+(`docs/DOCUMENT_SCHEMA.md`). M12 governance (`docs/M12_DOCUMENT_GOVERNANCE.md`): G1 «Плановая проверка» is computed
+from `reviewed_at` + importance and confirmed only through a reviewed MR (`docs/DOCUMENT_FRESHNESS.md`); G2 impact, G3
+quality review, G4 `skh-table` (flag off by default), G5 decision history are read-only or person-applied.
+«Актуальность» (PR #43) is a separate analyst assessment stored in app state — no MR, no new revision
+(`docs/DOCUMENT_ACTUALITY.md`). «Редактировать» (PR #44) edits an existing document in the new-document form and
+produces an ordinary change draft (`docs/UNIFIED_DOCUMENT_EDITOR.md`).
+M13 «Ассистент 2.0» (`docs/ADR_M13_ORCHESTRATION.md`, `docs/M13_AI_ASSISTANT.md`, flag `M13_ORCHESTRATION_ENABLED`):
+one orchestrator over the reader-scoped tool loop, four versioned read-only skills, verified quotes; M13.1 stabilization,
+accepted limitations and tech debt — `docs/M13_1_STABILIZATION.md`.
 Stack: FastAPI + Python 3.12, React + TypeScript + Vite, SQLite FTS5, Docker Compose. No default outbound
 AI service; no embeddings, vector DB, LLM re-ranker or orchestration framework by default. Claude Code is the
 current developer agent, GigaCode the future one — never couple app logic to either, never assume a
@@ -75,7 +91,9 @@ revision, fragment).
 ## 5. Commands (all exist; run them, paste real output)
 `make setup` · `make check` (ruff, mypy strict, tsc, eslint, pytest, vitest) · `make e2e` ·
 `make preflight` · `make mock-kb-validate` · `make mock-kb-sync` · `make knowledge-eval` (deterministic,
-216 cases) · `make work-eval` (M6, deterministic) · `make knowledge-eval-live` (opt-in, `SKH_LIVE_EVAL=1`) ·
+216 cases) · `make work-eval` (M6, deterministic) · `make discovery-eval` (M10) · `make assistant-eval` (M13) ·
+`make core-only-check` (core without optional modules) · `make docs-check` (project docs; part of `make check`) ·
+`make docs-impact BASE=main` (which docs a change touches) · `make knowledge-eval-live` (opt-in, `SKH_LIVE_EVAL=1`) ·
 `make claude-test-*` (personal stack).
 Hetzner test stack: `deploy/claude-test/deploy.sh` (see `docs/CLAUDE_CODE_CLI_INTEGRATION.md`).
 
@@ -88,6 +106,11 @@ Hetzner test stack: `deploy/claude-test/deploy.sh` (see `docs/CLAUDE_CODE_CLI_IN
   `history/`); existing drafts keep their version.
 - Changing `search_dictionary/dictionary.yaml` or retrieval weights requires a before/after eval; never tune
   on holdout cases.
+
+- Project documentation (`docs/`, agent instructions) follows `docs/DOCUMENTATION_GOVERNANCE.md`: every significant
+  code change checks the related docs (`make docs-impact`), updates them or says why not in the PR «Документация»
+  section; `reviewed_at`/`reviewed_commit` only after comparing a document with the code; historical reports and audit
+  material are never rewritten.
 
 ## 7. Security guardrails
 No secrets in Git; no corporate data to Claude or any test service; synthetic data only on personal
@@ -104,9 +127,11 @@ Feature branch per milestone; atomic commits with a clear message; never force-p
 
 ## 9. Acceptance and reporting
 Definition of done per milestone: implemented, tested (unit + integration + E2E where UI changed),
-measured (`make knowledge-eval`, before/after on the same cases), documented; `make up` still works offline
+measured (`make knowledge-eval`, before/after on the same cases), documented (Definition of Done of
+`docs/DOCUMENTATION_GOVERNANCE.md` §4, `make docs-check` green); `make up` still works offline
 with synthetic fixtures and no external services. After each milestone report: files changed, implemented
 behaviour, commands executed, test results, remaining blockers, next small step. Keep implementing rather
 than only describing what to do.
-Developer skills for recurring tasks live in `.claude/skills/` (knowledge authoring, sync, templates,
-retrieval evaluation, external knowledge, graph exploration).
+Developer skills for recurring tasks live in `.claude/skills/` (project documentation, knowledge authoring, sync, templates,
+retrieval evaluation, external knowledge, graph exploration, quality review); bounded M13 reviewers in `.claude/agents/`.
+Rules for analysts' subject documentation (GigaCode doc skills) live in a separate repository — do not copy them here.

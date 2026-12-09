@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M12-G3, M13.1]
+components: [governance, ai-providers]
+tags: [quality-review, verified-quotes]
+---
+
 # Проверка качества (M12-G3)
 
 «Проверка качества» отвечает на вопрос **«что в документе стоит поправить»**. Проверка **предлагает замечания**, а

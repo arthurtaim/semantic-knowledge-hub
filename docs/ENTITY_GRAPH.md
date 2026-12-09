@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M9, M13.1]
+components: [graph, knowledge]
+tags: [entity-graph, declarations]
+---
+
 # Граф предметных сущностей (M9)
 
 Граф документов показывает, какие документы ссылаются друг на друга. Граф сущностей показывает, **о чём** эти документы:

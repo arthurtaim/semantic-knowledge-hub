@@ -1,3 +1,12 @@
+---
+type: architecture
+status: current
+components: [speech, ui, security, deploy]
+tags: [voice-dictation, web-speech, pr-41]
+reviewed_at: 2026-12-09
+reviewed_commit: eb04832
+---
+
 # Голосовая диктовка вопросов (Speech-to-Text)
 
 Кнопка микрофона в поле ассистента принимает один вопрос голосом. Речь распознаёт **браузер** (Web Speech API).
@@ -146,7 +155,7 @@ STT_ALLOW_CLOUD=true
 
 ### Живая проверка в Chrome (2026-12-08)
 
-Локальный офлайн-стенд (`e2e/dictation-stack.sh`), настоящий Google Chrome 158 в отдельном временном профиле,
+Локальный офлайн-стенд (`frontend/e2e/dictation-stack.sh`), настоящий Google Chrome 158 в отдельном временном профиле,
 встроенный микрофон MacBook Air; фразы синтезированы `say` и проиграны через динамик. Сценарий — через интерфейс
 приложения: микрофон → «Идёт запись» → «Завершить» → текст в поле, без отправки.
 
@@ -213,7 +222,7 @@ STT_ALLOW_CLOUD=true
   - `disabled` и неизвестный адаптер — микрофона нет.
 - `backend/tests/test_speech.py` — `features.speech_to_text`, значения по умолчанию, отказ на неизвестный адаптер,
   отсутствие маршрута для аудио.
-- `frontend/e2e/dictation.spec.ts` (`E2E_DICTATION=1`, офлайн-стенд `e2e/dictation-stack.sh`, подменённый
+- `frontend/e2e/dictation.spec.ts` (`E2E_DICTATION=1`, офлайн-стенд `frontend/e2e/dictation-stack.sh`, подменённый
   `SpeechRecognition`, русская локаль) — главная, страница диалога, компактная панель документа, отказ без облака,
   390 px, обычная отправка распознанного текста ассистенту:
 

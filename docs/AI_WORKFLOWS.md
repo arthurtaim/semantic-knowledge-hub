@@ -1,3 +1,11 @@
+---
+type: contract
+status: current
+milestones: [M5.6.3, M6]
+components: [assistant, authoring, ai-providers]
+tags: [ai-proposals, accept-reject]
+---
+
 # AI-first knowledge workflows (M5.6.3)
 
 ```text

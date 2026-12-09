@@ -1,3 +1,12 @@
+---
+id: ADR-M13-01
+type: adr
+status: current
+milestones: [M13, M13.1]
+components: [assistant, ai-providers, security, agents]
+tags: [orchestrator, tool-loop, budgets]
+---
+
 # ADR-M13-01 — Оркестрация ассистента поверх существующего ToolLoop
 
 **Статус:** ACCEPTED (M13-A0, 6 декабря 2026). Решение принято на основе сверки с кодом базы `main` `4a117e7`

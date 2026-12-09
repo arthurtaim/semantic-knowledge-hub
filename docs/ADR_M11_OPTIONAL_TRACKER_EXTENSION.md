@@ -1,6 +1,17 @@
+---
+id: ADR-M11-A4
+type: adr
+status: current
+milestones: [M11-A4]
+components: [tracker-sync, work, deploy]
+tags: [optional-module, schema-v5-frozen]
+---
+
 # ADR M11-A4: синхронизация с внешними трекерами — опциональный модуль SKH
 
-**Статус:** Proposed (Draft PR в `main`; не слит и не развёрнут).
+**Текущий статус (2026-12-09):** принято — PR #17 влит в `main` (`6560a56`, 2026-12-03). Код модуля есть в
+развёрнутой версии, но на демо-стенде модуль не включён (`TRACKER_SYNC=disabled`).
+**Исходный статус:** Proposed (Draft PR в `main`; не слит и не развёрнут).
 **Дата:** 30.11.2026.
 **Ветка:** `feature/m11-optional-tracker-extension` от `main` `fc0a710`.
 **Решает:** владелец SKH.

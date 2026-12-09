@@ -1,3 +1,11 @@
+---
+type: status
+status: current
+milestones: [M4, M5]
+components: [security, deploy, integrations, ai-providers]
+tags: [production-blockers]
+---
+
 # Что запрещает промышленное использование
 
 Этот список удаляется по пунктам — только когда ограничение устранено **и проверено** (тест, протокол

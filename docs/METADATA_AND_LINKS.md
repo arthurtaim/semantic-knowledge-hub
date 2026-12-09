@@ -1,3 +1,11 @@
+---
+type: contract
+status: current
+milestones: [M5.6.3]
+components: [knowledge, authoring, onboarding]
+tags: [wikilinks, backlinks]
+---
+
 # Metadata without YAML, WikiLinks and backlinks (M5.6.3)
 
 ## Who owns which field

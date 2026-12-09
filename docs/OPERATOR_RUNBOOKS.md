@@ -1,3 +1,11 @@
+---
+type: runbook
+status: current
+milestones: [M5.6.2, M11]
+components: [knowledge, deploy, tracker-sync]
+tags: [operator, index-rollback]
+---
+
 # Operator runbooks
 
 Short procedures for the people who run an SKH instance. Commands assume the repository root and a

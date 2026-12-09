@@ -1,3 +1,13 @@
+---
+type: architecture
+status: current
+milestones: [M5.6.3]
+components: [authoring]
+tags: [template-registry, versioning]
+reviewed_at: 2026-12-09
+reviewed_commit: eb04832
+---
+
 # Template Hub (M5.6.3)
 
 One versioned registry (`TemplateRegistry`, files in `backend/app/document_templates/`, older versions in
@@ -5,6 +15,9 @@ One versioned registry (`TemplateRegistry`, files in `backend/app/document_templ
 runtime AI (the backend reads it and passes the pinned version; the model never reads files).
 
 ## A template file
+
+An illustrative header (the real `mapping.md` has no `optional_metadata` / `optional_sections` but two validation
+rules and `order: 35`; `listed` is omitted here; the full field table is in `docs/DOCUMENT_TEMPLATES.md` §2):
 
 ```yaml
 ---
@@ -38,7 +51,7 @@ updated: "2026-11-23"
 ## What is a version
 
 A version is the **schema**: doc type, ID prefix, default tags, required/optional sections, skeleton,
-required/optional metadata, validation rules, status, breaking/migration. Catalogue text (title,
+required/optional metadata, validation rules, status, breaking/migration, `listed` (`SCHEMA_FIELDS`). Catalogue text (title,
 description, category, owner, labels, instructions, AI guidance, example, change notes, date) is corrected
 in place without a new version. A schema change without a version bump is registered as the next version
 (and logged). Rows written by older builds are matched by schema, so upgrading the app never bumps versions.
@@ -85,7 +98,7 @@ Applying the same template again is `template_apply_no_change`. API: `docs/API_C
 «Применить шаблон»»). Checks: `tests/test_blank_document.py`, `src/__tests__/blankDocument.test.tsx`,
 `e2e/blankDocument.spec.ts`.
 
-## Shipped templates (12 active)
+## Shipped templates (14 files, 12 active)
 
 architecture, integration (v2: +4 required sections), dataset_spec, business_entity, adr, team_process,
 source_system, mapping (v2 breaking: «Правила» split, migration text), data_quality_rule, runbook,
@@ -96,7 +109,7 @@ knowledge_article (v2: optional section renamed), change_request. Also `meeting_
 
 | | |
 |---|---|
-| `GET /api/templates?q=&status=&type=&category=&label=` | catalogue with usage counts (visible documents) |
+| `GET /api/templates?q=&status=&type=&category=&label=&include_hidden=` | catalogue with usage counts (visible documents); `include_hidden=true` also lists hidden templates (`listed: false`) |
 | `GET /api/templates/{id}` | sections with required/optional + hints, fields, rules, guidance, example (rendered), history, used by, my drafts per version |
 | `GET /api/templates/{id}/versions/{v}` | an exact (pinned) version |
 | `GET /api/templates/{id}/compare?from=&to=` | sections added/removed, required↔optional, required fields, rules, status, breaking + migration |
@@ -147,7 +160,7 @@ backend restart and a redeploy that keeps the volume (`tests/test_template_studi
   category, owner, labels, instructions, AI guidance, example, change notes) is corrected in place.
 - Every edit goes into the template's **draft** («Сохранить черновик»). A draft is not a version: documents cannot
   start from it or pin it, the AI never sees it, the catalogue and the template page keep showing the current
-  version (with «есть черновик»). A new template exists only as a draft (catalogue status «Черновик шаблона») until
+  version (with «есть черновик изменений»). A new template exists only as a draft (catalogue status «Черновик шаблона») until
   its first activation. A draft may be saved with errors; they are shown next to the fields.
 - **«Активировать»** is a separate right and a confirmed step (a sheet with what happens and the comparison):
   new schema → the next free version number becomes current; same schema → the catalogue text of the current version

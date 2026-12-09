@@ -1,0 +1,2095 @@
+{
+ "documents": 84,
+ "distinct_tags": 383,
+ "assignments": 812,
+ "singletons": 245,
+ "tags_per_document": [
+  [
+   10,
+   20
+  ],
+  [
+   12,
+   15
+  ],
+  [
+   9,
+   14
+  ],
+  [
+   11,
+   10
+  ],
+  [
+   8,
+   10
+  ],
+  [
+   3,
+   5
+  ],
+  [
+   4,
+   3
+  ],
+  [
+   13,
+   3
+  ],
+  [
+   14,
+   2
+  ],
+  [
+   2,
+   1
+  ],
+  [
+   20,
+   1
+  ]
+ ],
+ "by_script": [
+  [
+   "en",
+   219
+  ],
+  [
+   "ru",
+   164
+  ]
+ ],
+ "ru_en_pairs": [
+  {
+   "en": "integration",
+   "ru": "интеграция",
+   "documents": 18,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "dataset",
+   "ru": "датасет",
+   "documents": 9,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "process",
+   "ru": "процесс",
+   "documents": 9,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "mapping",
+   "ru": "маппинг",
+   "documents": 8,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "catalog",
+   "ru": "каталог",
+   "documents": 7,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "metadata",
+   "ru": "метаданные",
+   "documents": 7,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "template",
+   "ru": "шаблон",
+   "documents": 7,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "logical-model",
+   "ru": "логическая-модель",
+   "documents": 6,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "reference-data",
+   "ru": "справочники",
+   "documents": 6,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "completeness",
+   "ru": "полнота",
+   "documents": 5,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "decision",
+   "ru": "решение",
+   "documents": 5,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "how-to",
+   "ru": "руководство",
+   "documents": 5,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "physical-model",
+   "ru": "физическая-модель",
+   "documents": 5,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "standard",
+   "ru": "стандарт",
+   "documents": 5,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "versioning",
+   "ru": "версионирование",
+   "documents": 5,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "assembly",
+   "ru": "сборка",
+   "documents": 4,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "attributes",
+   "ru": "атрибуты",
+   "documents": 4,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "data-quality",
+   "ru": "качество-данных",
+   "documents": 4,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "draft",
+   "ru": "черновик",
+   "documents": 4,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "freshness",
+   "ru": "актуальность",
+   "documents": 4,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "lineage",
+   "ru": "линейдж",
+   "documents": 4,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "columns",
+   "ru": "колонки",
+   "documents": 3,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "consistency",
+   "ru": "согласованность",
+   "documents": 3,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "entity",
+   "ru": "сущность",
+   "documents": 3,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "review",
+   "ru": "ревью",
+   "documents": 3,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "source",
+   "ru": "источник",
+   "documents": 3,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "specification",
+   "ru": "спецификация",
+   "documents": 3,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "steward",
+   "ru": "стюард",
+   "documents": 3,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "approval",
+   "ru": "утверждение",
+   "documents": 2,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "authority",
+   "ru": "авторитетность",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "constraints",
+   "ru": "ограничения",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "contract",
+   "ru": "контракт",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "dependency-graph",
+   "ru": "граф-зависимостей",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "events",
+   "ru": "события",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "full-refresh",
+   "ru": "полная-перезагрузка",
+   "documents": 2,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "history",
+   "ru": "история",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "master-data",
+   "ru": "мастер-данные",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "onboarding",
+   "ru": "подключение",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "owner",
+   "ru": "владелец",
+   "documents": 2,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "ownership",
+   "ru": "владение",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "profile",
+   "ru": "профиль",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "provenance",
+   "ru": "происхождение",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "quarantine",
+   "ru": "карантин",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "refresh",
+   "ru": "обновление",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "retention",
+   "ru": "хранение",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "revision",
+   "ru": "ревизии",
+   "documents": 2,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "roles",
+   "ru": "роли",
+   "documents": 2,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "schedule",
+   "ru": "расписание",
+   "documents": 2,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "search",
+   "ru": "поиск",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "semantic-layer",
+   "ru": "семантический-слой",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "sync",
+   "ru": "синхронизация",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "system-code",
+   "ru": "код-системы",
+   "documents": 2,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "validation",
+   "ru": "валидация",
+   "documents": 2,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "abbreviations",
+   "ru": "аббревиатуры",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "ambiguity",
+   "ru": "неоднозначность",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "approved",
+   "ru": "утверждено",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "architecture",
+   "ru": "архитектура",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "archive",
+   "ru": "архив",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "archiving",
+   "ru": "архивирование",
+   "documents": 1,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "aris",
+   "ru": "разрешение-сущностей",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "aris-catalog",
+   "ru": "процессы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "assemblies",
+   "ru": "сборки",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "assets",
+   "ru": "активы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "audit",
+   "ru": "аудит",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "audit-trail",
+   "ru": "журнал",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "boundaries",
+   "ru": "границы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "breaking-change",
+   "ru": "совместимость",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "businessobject",
+   "ru": "бизнес-объект",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "businessprocess",
+   "ru": "бизнес-процесс",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "cards",
+   "ru": "карточки",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "catalog-asset",
+   "ru": "ссылки",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "catia",
+   "ru": "зависимости",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "cdc",
+   "ru": "золотая-запись",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "change",
+   "ru": "изменение",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "checklist",
+   "ru": "чек-лист",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "citation",
+   "ru": "цитата",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "citations",
+   "ru": "цитаты",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "classifier",
+   "ru": "классификатор",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "comparison",
+   "ru": "сравнение",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "conflict",
+   "ru": "конфликт",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "conflicts",
+   "ru": "конфликты",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "contradiction",
+   "ru": "противоречия",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "coverage",
+   "ru": "покрытие",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "data-lineage",
+   "ru": "происхождение-данных",
+   "documents": 1,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "deduplication",
+   "ru": "дедупликация",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "deletion",
+   "ru": "удаление",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "demo",
+   "ru": "демо",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "deprecated",
+   "ru": "устаревший",
+   "documents": 1,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "deterministic",
+   "ru": "детерминированный",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "duplicates",
+   "ru": "дубликаты",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "errors",
+   "ru": "ошибки",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "escalation",
+   "ru": "эскалация",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "event-hub",
+   "ru": "распространение-версий",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "export",
+   "ru": "выгрузка",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "external",
+   "ru": "внешний-справочник",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "format",
+   "ru": "формат",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "full-export",
+   "ru": "полная-выгрузка",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "glossary",
+   "ru": "глоссарий",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "homonyms",
+   "ru": "омонимы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "idempotency",
+   "ru": "идемпотентность",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "identifier",
+   "ru": "идентификатор",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "identifiers",
+   "ru": "идентификаторы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "incremental",
+   "ru": "инкремент",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "landscape",
+   "ru": "ландшафт",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "legacy",
+   "ru": "имя-файла",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "lifecycle",
+   "ru": "жизненный-цикл",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "major",
+   "ru": "изменение-схемы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "manifest",
+   "ru": "манифест",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "mdm",
+   "ru": "названия",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "merge-request",
+   "ru": "тестовый-процесс",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "metrics",
+   "ru": "метрики",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "migration",
+   "ru": "миграция",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "model",
+   "ru": "модель",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "monitoring",
+   "ru": "мониторинг",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "naming",
+   "ru": "именование",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "normalization",
+   "ru": "нормализация",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "notifications",
+   "ru": "уведомления",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "object",
+   "ru": "объект",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "overview",
+   "ru": "обзор",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "parts",
+   "ru": "изделия",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "process-overview",
+   "ru": "обзор-процессов",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "publication",
+   "ru": "публикация",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "ranking",
+   "ru": "ранжирование",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "rate-limit",
+   "ru": "лимит-запросов",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "rbac",
+   "ru": "доступ",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "rebase",
+   "ru": "предложение",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "references",
+   "ru": "разрешение-ссылок",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "referential-integrity",
+   "ru": "ссылочная-целостность",
+   "documents": 1,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "relations",
+   "ru": "связи",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "rename",
+   "ru": "переименование",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "request",
+   "ru": "заявка",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "retry",
+   "ru": "повторные-попытки",
+   "documents": 1,
+   "dictionary": true,
+   "alike": false,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "reviewer",
+   "ru": "ревьюер",
+   "documents": 1,
+   "dictionary": true,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "schema",
+   "ru": "схема",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "scope",
+   "ru": "область-применения",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "snapshot",
+   "ru": "снимок",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "snapshots",
+   "ru": "снимки",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "source-coverage",
+   "ru": "покрытие-источников",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "sources",
+   "ru": "источники",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "status",
+   "ru": "статус",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "synonyms",
+   "ru": "синонимы",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  },
+  {
+   "en": "synthetic",
+   "ru": "синтетические-данные",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "system-codes",
+   "ru": "коды-систем",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "system-of-record",
+   "ru": "первоисточник",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "table",
+   "ru": "таблица",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "terms",
+   "ru": "термины",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "threshold",
+   "ru": "порог",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "transactions",
+   "ru": "транзакции",
+   "documents": 1,
+   "dictionary": false,
+   "alike": false,
+   "confidence": "candidate"
+  },
+  {
+   "en": "version",
+   "ru": "версия",
+   "documents": 1,
+   "dictionary": false,
+   "alike": true,
+   "confidence": "confirmed"
+  }
+ ],
+ "concepts_after_pairing": 291,
+ "unpaired_ru": [
+  "активы",
+  "бизнес-объект",
+  "версии",
+  "внешний-справочник",
+  "выгрузка",
+  "границы",
+  "детали",
+  "детерминированный",
+  "доступ",
+  "жизненный-цикл",
+  "журнал",
+  "зависимости",
+  "задержка",
+  "заявка",
+  "золотая-запись",
+  "изделия",
+  "изменение",
+  "изменение-схемы",
+  "именование",
+  "имя-файла",
+  "инкрементальная-загрузка",
+  "источники",
+  "карточки",
+  "коды-систем",
+  "лимит-запросов",
+  "набор-данных",
+  "названия",
+  "неоднозначность",
+  "ночная-выгрузка",
+  "обзор",
+  "обзор-процессов",
+  "область-применения",
+  "ответственность",
+  "ошибки",
+  "первоисточник",
+  "переименование",
+  "покрытие",
+  "покрытие-источников",
+  "полная-выгрузка",
+  "полный-перегруз",
+  "порог",
+  "предложение",
+  "проект",
+  "противоречия",
+  "процессы",
+  "разрешение-ссылок",
+  "разрешение-сущностей",
+  "ранжирование",
+  "распространение-версий",
+  "ревизия",
+  "сборки",
+  "связи",
+  "синтетические-данные",
+  "снимки",
+  "снимок",
+  "совместимость",
+  "согласование",
+  "сопоставление",
+  "сравнение",
+  "ссылки",
+  "статусы",
+  "таблица",
+  "термины",
+  "тестовый-процесс",
+  "транзакции",
+  "уведомления",
+  "удаление",
+  "устарел",
+  "утверждено",
+  "целостность",
+  "цитата",
+  "цитаты"
+ ],
+ "unpaired_en_count": 127,
+ "spelling_variants": {
+  "assembly": [
+   "assemblies",
+   "assembly"
+  ],
+  "citation": [
+   "citation",
+   "citations"
+  ],
+  "conflict": [
+   "conflict",
+   "conflicts"
+  ],
+  "identifier": [
+   "identifier",
+   "identifiers"
+  ],
+  "process-id": [
+   "process-id",
+   "process_id"
+  ],
+  "product": [
+   "product",
+   "products"
+  ],
+  "snapshot": [
+   "snapshot",
+   "snapshots"
+  ],
+  "верс": [
+   "версии",
+   "версия"
+  ],
+  "идентификатор": [
+   "идентификатор",
+   "идентификаторы"
+  ],
+  "источник": [
+   "источник",
+   "источники"
+  ],
+  "конфликт": [
+   "конфликт",
+   "конфликты"
+  ],
+  "процесс": [
+   "процесс",
+   "процессы"
+  ],
+  "ревиз": [
+   "ревизии",
+   "ревизия"
+  ],
+  "сборк": [
+   "сборка",
+   "сборки"
+  ],
+  "статус": [
+   "статус",
+   "статусы"
+  ],
+  "утвержден": [
+   "утверждение",
+   "утверждено"
+  ],
+  "цитат": [
+   "цитата",
+   "цитаты"
+  ]
+ },
+ "synonym_groups": {
+  "abbr:cdc": [
+   "cdc",
+   "change-data-capture"
+  ],
+  "abbr:dq": [
+   "data-quality",
+   "dq",
+   "качество-данных"
+  ],
+  "abbr:mdm": [
+   "mdm",
+   "мастер-данные"
+  ],
+  "approval": [
+   "approval",
+   "согласование",
+   "утверждение",
+   "утверждено"
+  ],
+  "archiving": [
+   "archiving",
+   "архивирование"
+  ],
+  "completeness": [
+   "completeness",
+   "полнота"
+  ],
+  "consistency": [
+   "consistency",
+   "согласованность"
+  ],
+  "contradiction": [
+   "conflict",
+   "conflicts",
+   "конфликт",
+   "конфликты",
+   "противоречия"
+  ],
+  "data_quality": [
+   "data-quality",
+   "качество-данных"
+  ],
+  "dataset": [
+   "dataset",
+   "датасет",
+   "набор-данных"
+  ],
+  "deduplication": [
+   "deduplication",
+   "дедупликация"
+  ],
+  "deprecated": [
+   "deprecated",
+   "устаревший"
+  ],
+  "freshness": [
+   "freshness",
+   "актуальность"
+  ],
+  "full_refresh": [
+   "full-refresh",
+   "полная-выгрузка",
+   "полная-перезагрузка"
+  ],
+  "glossary": [
+   "glossary",
+   "глоссарий"
+  ],
+  "idempotency": [
+   "idempotency",
+   "идемпотентность"
+  ],
+  "lineage": [
+   "data-lineage",
+   "lineage",
+   "линейдж",
+   "происхождение-данных"
+  ],
+  "logical_model": [
+   "logical-model",
+   "логическая-модель"
+  ],
+  "mapping": [
+   "field-mapping",
+   "mapping",
+   "маппинг"
+  ],
+  "owner": [
+   "owner",
+   "владелец"
+  ],
+  "physical_model": [
+   "physical-model",
+   "физическая-модель"
+  ],
+  "provenance": [
+   "audit-trail",
+   "provenance"
+  ],
+  "referential_integrity": [
+   "referential-integrity",
+   "ссылочная-целостность"
+  ],
+  "retry": [
+   "retry",
+   "повторные-попытки"
+  ],
+  "reviewer": [
+   "reviewer",
+   "ревьюер"
+  ],
+  "revision": [
+   "revision",
+   "ревизии",
+   "ревизия"
+  ],
+  "schedule": [
+   "schedule",
+   "расписание"
+  ],
+  "steward": [
+   "steward",
+   "стюард"
+  ],
+  "template": [
+   "template",
+   "шаблон"
+  ],
+  "validation": [
+   "validation",
+   "валидация"
+  ]
+ },
+ "ambiguous": {
+  "mdm": "словарь поиска: также «модель метаданных»",
+  "adr": "словарь поиска: также «average daily rows»",
+  "freshness": "свойство данных (задержка) и одноимённая функция приложения «Плановая проверка» (M12-G1)",
+  "актуальность": "свойство данных и функция приложения «Актуальность» (оценка аналитика)",
+  "review": "процесс ревью и статус документа «На рассмотрении»",
+  "ревью": "процесс ревью и статус документа «На рассмотрении»",
+  "source": "система-источник (тип `source`) и источник цитаты",
+  "источник": "система-источник (тип `source`) и источник цитаты",
+  "model": "логическая / физическая модель данных и AI-модель",
+  "модель": "логическая / физическая модель данных и AI-модель",
+  "profile": "профиль системы-источника и профиль данных",
+  "профиль": "профиль системы-источника и профиль данных"
+ },
+ "type_overlap": {
+  "architecture": {
+   "type": "architecture",
+   "docs": 2,
+   "docs_of_that_type": 1
+  },
+  "dataset": {
+   "type": "dataset",
+   "docs": 9,
+   "docs_of_that_type": 3
+  },
+  "датасет": {
+   "type": "dataset",
+   "docs": 9,
+   "docs_of_that_type": 3
+  },
+  "process": {
+   "type": "process",
+   "docs": 10,
+   "docs_of_that_type": 6
+  },
+  "процесс": {
+   "type": "process",
+   "docs": 9,
+   "docs_of_that_type": 5
+  },
+  "adr": {
+   "type": "decision",
+   "docs": 8,
+   "docs_of_that_type": 5
+  },
+  "decision": {
+   "type": "decision",
+   "docs": 5,
+   "docs_of_that_type": 4
+  },
+  "решение": {
+   "type": "decision",
+   "docs": 5,
+   "docs_of_that_type": 4
+  },
+  "набор-данных": {
+   "type": "dataset",
+   "docs": 1,
+   "docs_of_that_type": 0
+  },
+  "domain": {
+   "type": "domain",
+   "docs": 1,
+   "docs_of_that_type": 1
+  },
+  "glossary": {
+   "type": "glossary",
+   "docs": 2,
+   "docs_of_that_type": 2
+  },
+  "глоссарий": {
+   "type": "glossary",
+   "docs": 1,
+   "docs_of_that_type": 1
+  },
+  "guide": {
+   "type": "guide",
+   "docs": 5,
+   "docs_of_that_type": 5
+  },
+  "руководство": {
+   "type": "guide",
+   "docs": 5,
+   "docs_of_that_type": 5
+  },
+  "how-to": {
+   "type": "guide",
+   "docs": 5,
+   "docs_of_that_type": 5
+  },
+  "source": {
+   "type": "source",
+   "docs": 3,
+   "docs_of_that_type": 0
+  },
+  "источник": {
+   "type": "source",
+   "docs": 3,
+   "docs_of_that_type": 0
+  },
+  "integration": {
+   "type": "integration",
+   "docs": 20,
+   "docs_of_that_type": 18
+  },
+  "интеграция": {
+   "type": "integration",
+   "docs": 18,
+   "docs_of_that_type": 16
+  },
+  "процессы": {
+   "type": "process",
+   "docs": 2,
+   "docs_of_that_type": 0
+  },
+  "overview": {
+   "type": "overview",
+   "docs": 2,
+   "docs_of_that_type": 1
+  },
+  "processes": {
+   "type": "process",
+   "docs": 1,
+   "docs_of_that_type": 0
+  },
+  "sources": {
+   "type": "source",
+   "docs": 1,
+   "docs_of_that_type": 1
+  },
+  "источники": {
+   "type": "source",
+   "docs": 1,
+   "docs_of_that_type": 1
+  },
+  "обзор": {
+   "type": "overview",
+   "docs": 1,
+   "docs_of_that_type": 0
+  },
+  "standard": {
+   "type": "standard",
+   "docs": 6,
+   "docs_of_that_type": 6
+  },
+  "стандарт": {
+   "type": "standard",
+   "docs": 5,
+   "docs_of_that_type": 5
+  },
+  "архитектура": {
+   "type": "architecture",
+   "docs": 1,
+   "docs_of_that_type": 0
+  }
+ },
+ "status_overlap": {
+  "draft": {
+   "status": "draft",
+   "docs": 4,
+   "docs_with_that_status": 1
+  },
+  "черновик": {
+   "status": "draft",
+   "docs": 4,
+   "docs_with_that_status": 1
+  },
+  "устаревший": {
+   "status": "deprecated",
+   "docs": 1,
+   "docs_with_that_status": 1
+  },
+  "deprecated": {
+   "status": "deprecated",
+   "docs": 3,
+   "docs_with_that_status": 3
+  },
+  "review": {
+   "status": "in_review",
+   "docs": 4,
+   "docs_with_that_status": 1
+  },
+  "approved": {
+   "status": "approved",
+   "docs": 1,
+   "docs_with_that_status": 1
+  },
+  "утверждено": {
+   "status": "approved",
+   "docs": 1,
+   "docs_with_that_status": 1
+  },
+  "ревью": {
+   "status": "in_review",
+   "docs": 3,
+   "docs_with_that_status": 1
+  },
+  "устарел": {
+   "status": "deprecated",
+   "docs": 1,
+   "docs_with_that_status": 1
+  },
+  "legacy": {
+   "status": "deprecated",
+   "docs": 1,
+   "docs_with_that_status": 1
+  }
+ },
+ "entity_overlap": {
+  "aris": [
+   "ent:system:SYS-ARIS"
+  ],
+  "sys-aris": [
+   "ent:system:SYS-ARIS"
+  ],
+  "catia": [
+   "ent:system:SYS-CATIA"
+  ],
+  "sys-catia": [
+   "ent:system:SYS-CATIA"
+  ],
+  "catalog": [
+   "ent:system:SYS-CAT"
+  ],
+  "data-catalog": [
+   "ent:system:SYS-CAT"
+  ],
+  "sys-cat": [
+   "ent:system:SYS-CAT"
+  ],
+  "process-overview": [
+   "ent:dataset:DATASET-PROCESS-OVERVIEW"
+  ],
+  "businessprocess": [
+   "ent:business_entity:BE-BUSINESS-PROCESS"
+  ],
+  "process-id": [
+   "ent:attribute:ATTR-PROCESS-ID"
+  ],
+  "process_id": [
+   "ent:attribute:ATTR-PROCESS-ID"
+  ]
+ },
+ "general": {
+  "integration": 20,
+  "интеграция": 18,
+  "aris": 14,
+  "governance": 13,
+  "demo": 10,
+  "process": 10,
+  "catalog": 10,
+  "metadata": 10,
+  "dataset": 9,
+  "датасет": 9,
+  "процесс": 9,
+  "data-quality": 9
+ },
+ "corpus_tags": [
+  "demo",
+  "english",
+  "fts",
+  "m10",
+  "sqlite",
+  "synthetic",
+  "демо",
+  "синтетические-данные"
+ ],
+ "physical_names": [
+  "map_aris_process",
+  "map_logical_physical",
+  "name_key",
+  "process_id",
+  "processmetadatatable",
+  "sl_process_metadata"
+ ],
+ "potential_subject_areas": [
+  {
+   "concepts": [
+    "aris-catalog",
+    "assembly",
+    "attributes",
+    "breaking-change",
+    "businessobject",
+    "catalog",
+    "catia",
+    "columns",
+    "contract",
+    "dependency-graph",
+    "entity",
+    "erp",
+    "full-refresh",
+    "history",
+    "identifier",
+    "incremental",
+    "logical-model",
+    "mapping",
+    "metadata",
+    "onboarding",
+    "ownership",
+    "physical-model",
+    "process_id",
+    "profile",
+    "provenance",
+    "refresh",
+    "retention",
+    "revision",
+    "schedule",
+    "search",
+    "semantic-layer",
+    "specification",
+    "system-code",
+    "template",
+    "template-version",
+    "versioning",
+    "изделия",
+    "совместимость",
+    "сопоставление"
+   ],
+   "documents": 54,
+   "folders": [
+    [
+     "integrations",
+     14
+    ],
+    [
+     "processes",
+     10
+    ],
+    [
+     "semantics",
+     10
+    ]
+   ]
+  },
+  {
+   "concepts": [
+    "completeness",
+    "consistency",
+    "constraints",
+    "data-lineage",
+    "data-quality",
+    "dq",
+    "freshness",
+    "lineage",
+    "process-overview",
+    "quarantine",
+    "validation"
+   ],
+   "documents": 15,
+   "folders": [
+    [
+     "governance",
+     4
+    ],
+    [
+     "integrations",
+     4
+    ],
+    [
+     "semantics",
+     3
+    ]
+   ]
+  },
+  {
+   "concepts": [
+    "cdc",
+    "crm",
+    "event-hub",
+    "events",
+    "master-data",
+    "mdm",
+    "reference-data",
+    "sync"
+   ],
+   "documents": 13,
+   "folders": [
+    [
+     "sources",
+     5
+    ],
+    [
+     "integrations",
+     4
+    ],
+    [
+     "semantics",
+     2
+    ]
+   ]
+  },
+  {
+   "concepts": [
+    "approval",
+    "authority",
+    "status",
+    "workflow"
+   ],
+   "documents": 4,
+   "folders": [
+    [
+     "governance",
+     2
+    ],
+    [
+     "(корень)",
+     1
+    ],
+    [
+     "decisions",
+     1
+    ]
+   ]
+  },
+  {
+   "concepts": [
+    "owner",
+    "roles",
+    "steward"
+   ],
+   "documents": 4,
+   "folders": [
+    [
+     "governance",
+     2
+    ],
+    [
+     "semantics",
+     1
+    ],
+    [
+     "sources",
+     1
+    ]
+   ]
+  }
+ ],
+ "top_tags": [
+  [
+   "integration",
+   20
+  ],
+  [
+   "интеграция",
+   18
+  ],
+  [
+   "aris",
+   14
+  ],
+  [
+   "governance",
+   13
+  ],
+  [
+   "demo",
+   10
+  ],
+  [
+   "process",
+   10
+  ],
+  [
+   "catalog",
+   10
+  ],
+  [
+   "metadata",
+   10
+  ],
+  [
+   "dataset",
+   9
+  ],
+  [
+   "датасет",
+   9
+  ],
+  [
+   "процесс",
+   9
+  ],
+  [
+   "data-quality",
+   9
+  ],
+  [
+   "catia",
+   8
+  ],
+  [
+   "mapping",
+   8
+  ],
+  [
+   "маппинг",
+   8
+  ],
+  [
+   "adr",
+   8
+  ],
+  [
+   "template",
+   8
+  ],
+  [
+   "качество-данных",
+   7
+  ],
+  [
+   "каталог",
+   7
+  ],
+  [
+   "шаблон",
+   7
+  ],
+  [
+   "cdc",
+   7
+  ],
+  [
+   "метаданные",
+   7
+  ],
+  [
+   "справочники",
+   7
+  ],
+  [
+   "versioning",
+   6
+  ],
+  [
+   "logical-model",
+   6
+  ],
+  [
+   "логическая-модель",
+   6
+  ],
+  [
+   "reference-data",
+   6
+  ],
+  [
+   "dq",
+   6
+  ],
+  [
+   "standard",
+   6
+  ],
+  [
+   "completeness",
+   5
+  ]
+ ]
+}

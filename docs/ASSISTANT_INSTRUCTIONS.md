@@ -1,3 +1,11 @@
+---
+type: guide
+status: current
+milestones: [M5.6.2, M5.7, M13]
+components: [assistant, agents, security]
+tags: [runtime-instructions]
+---
+
 # Instructions: who reads what
 
 SKH has two kinds of AI with two separate sets of instructions. They never share files.

@@ -1,0 +1,1675 @@
+{
+ "source": "demo stand, GitLab project «knowledge-demo» (synthetic), read with GET /api/documents and /api/entity-graph/entities",
+ "taken_at": "2026-12-09",
+ "app_commit": "eb04832",
+ "documents": [
+  {
+   "id": "SEM-ARCH-001",
+   "title": "Semantic Layer — demonstration architecture",
+   "type": "architecture",
+   "status": "approved",
+   "tags": [
+    "semantic-layer",
+    "architecture",
+    "demo"
+   ],
+   "path": "docs/SEM-ARCH-001.md"
+  },
+  {
+   "id": "DEMO-SEM-010",
+   "title": "Датасет Dependency Graph",
+   "type": "dataset",
+   "status": "approved",
+   "tags": [
+    "dataset",
+    "датасет",
+    "dependency-graph",
+    "граф-зависимостей",
+    "dependencies",
+    "зависимости",
+    "catia",
+    "assembly",
+    "сборка",
+    "businessobject"
+   ],
+   "path": "docs/semantics/DEMO-SEM-010.md"
+  },
+  {
+   "id": "DEMO-SEM-009",
+   "title": "Датасет Process Overview",
+   "type": "dataset",
+   "status": "approved",
+   "tags": [
+    "dataset",
+    "датасет",
+    "process-overview",
+    "обзор-процессов",
+    "process",
+    "процесс",
+    "data-quality",
+    "качество-данных",
+    "completeness",
+    "полнота",
+    "freshness",
+    "актуальность",
+    "lineage",
+    "линейдж"
+   ],
+   "path": "docs/semantics/DEMO-SEM-009.md"
+  },
+  {
+   "id": "DEMO-SEM-011",
+   "title": "Датасет Source Coverage",
+   "type": "dataset",
+   "status": "approved",
+   "tags": [
+    "dataset",
+    "датасет",
+    "source-coverage",
+    "покрытие-источников",
+    "coverage",
+    "покрытие",
+    "mapping",
+    "маппинг",
+    "catalog",
+    "каталог",
+    "metrics",
+    "метрики"
+   ],
+   "path": "docs/semantics/DEMO-SEM-011.md"
+  },
+  {
+   "id": "SEM-DEC-001",
+   "title": "ADR-демо — локальный полнотекстовый поиск на SQLite FTS5",
+   "type": "decision",
+   "status": "approved",
+   "tags": [
+    "adr",
+    "search",
+    "sqlite",
+    "demo"
+   ],
+   "path": "docs/SEM-DEC-001.md"
+  },
+  {
+   "id": "DEMO-ADR-002",
+   "title": "Почему approval управляет authority",
+   "type": "decision",
+   "status": "approved",
+   "tags": [
+    "adr",
+    "decision",
+    "решение",
+    "authority",
+    "авторитетность",
+    "approval",
+    "утверждение",
+    "status",
+    "статус",
+    "draft",
+    "черновик",
+    "ranking",
+    "ранжирование"
+   ],
+   "path": "docs/decisions/DEMO-ADR-002.md"
+  },
+  {
+   "id": "DEMO-ADR-005",
+   "title": "Решение о версионируемых шаблонах",
+   "type": "decision",
+   "status": "approved",
+   "tags": [
+    "adr",
+    "decision",
+    "решение",
+    "template",
+    "шаблон",
+    "versioning",
+    "версионирование",
+    "template-version",
+    "draft",
+    "черновик"
+   ],
+   "path": "docs/decisions/DEMO-ADR-005.md"
+  },
+  {
+   "id": "DEMO-ADR-003",
+   "title": "Решение о детерминированных source ID",
+   "type": "decision",
+   "status": "approved",
+   "tags": [
+    "adr",
+    "decision",
+    "решение",
+    "source-id",
+    "идентификатор",
+    "provenance",
+    "citation",
+    "цитата",
+    "rename",
+    "переименование",
+    "deterministic",
+    "детерминированный"
+   ],
+   "path": "docs/decisions/DEMO-ADR-003.md"
+  },
+  {
+   "id": "DEMO-ADR-004",
+   "title": "Стратегия синхронизации: snapshot или события",
+   "type": "decision",
+   "status": "approved",
+   "tags": [
+    "adr",
+    "decision",
+    "решение",
+    "sync",
+    "синхронизация",
+    "snapshot",
+    "снимок",
+    "manifest",
+    "манифест",
+    "cdc",
+    "events",
+    "события"
+   ],
+   "path": "docs/decisions/DEMO-ADR-004.md"
+  },
+  {
+   "id": "DEMO-SEM-007",
+   "title": "Контракт атрибута Process ID",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "process-id",
+    "идентификатор",
+    "identifier",
+    "contract",
+    "контракт",
+    "process",
+    "процесс",
+    "format",
+    "формат",
+    "map_aris_process"
+   ],
+   "path": "docs/semantics/DEMO-SEM-007.md"
+  },
+  {
+   "id": "DEMO-SEM-003",
+   "title": "Логическая модель: BusinessObject",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "logical-model",
+    "логическая-модель",
+    "businessobject",
+    "бизнес-объект",
+    "object",
+    "объект",
+    "entity",
+    "сущность",
+    "catia",
+    "erp",
+    "assembly",
+    "сборка"
+   ],
+   "path": "docs/semantics/DEMO-SEM-003.md"
+  },
+  {
+   "id": "DEMO-SEM-002",
+   "title": "Логическая модель: BusinessProcess",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "logical-model",
+    "логическая-модель",
+    "businessprocess",
+    "бизнес-процесс",
+    "process",
+    "процесс",
+    "entity",
+    "сущность",
+    "aris",
+    "attributes",
+    "атрибуты"
+   ],
+   "path": "docs/semantics/DEMO-SEM-002.md"
+  },
+  {
+   "id": "DEMO-SEM-004",
+   "title": "Логическая модель: Dataset",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "logical-model",
+    "логическая-модель",
+    "dataset",
+    "датасет",
+    "набор-данных",
+    "metadata",
+    "метаданные",
+    "specification",
+    "спецификация",
+    "entity",
+    "сущность"
+   ],
+   "path": "docs/semantics/DEMO-SEM-004.md"
+  },
+  {
+   "id": "DEMO-SEM-006",
+   "title": "Маппинг логической и физической моделей",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "mapping",
+    "маппинг",
+    "сопоставление",
+    "logical-model",
+    "логическая-модель",
+    "physical-model",
+    "физическая-модель",
+    "columns",
+    "колонки",
+    "map_logical_physical"
+   ],
+   "path": "docs/semantics/DEMO-SEM-006.md"
+  },
+  {
+   "id": "DEMO-SEM-012",
+   "title": "Правила разрешения неоднозначных сущностей",
+   "type": "domain",
+   "status": "in_review",
+   "tags": [
+    "ambiguity",
+    "неоднозначность",
+    "homonyms",
+    "омонимы",
+    "synonyms",
+    "синонимы",
+    "entity-resolution",
+    "разрешение-сущностей",
+    "aris",
+    "catia",
+    "steward",
+    "стюард"
+   ],
+   "path": "docs/semantics/DEMO-SEM-012.md"
+  },
+  {
+   "id": "DEMO-SEM-008",
+   "title": "Справочники и нормализация названий",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "reference-data",
+    "справочники",
+    "dictionary",
+    "normalization",
+    "нормализация",
+    "names",
+    "названия",
+    "mdm",
+    "name_key",
+    "consistency",
+    "согласованность"
+   ],
+   "path": "docs/semantics/DEMO-SEM-008.md"
+  },
+  {
+   "id": "DEMO-SEM-005",
+   "title": "Физическая модель: ProcessMetadataTable",
+   "type": "domain",
+   "status": "approved",
+   "tags": [
+    "physical-model",
+    "физическая-модель",
+    "table",
+    "таблица",
+    "columns",
+    "колонки",
+    "processmetadatatable",
+    "sl_process_metadata",
+    "process",
+    "процесс",
+    "ddl"
+   ],
+   "path": "docs/semantics/DEMO-SEM-005.md"
+  },
+  {
+   "id": "SEM-DOM-001",
+   "title": "Шаблон описания предметной области (демо)",
+   "type": "domain",
+   "status": "in_review",
+   "tags": [
+    "domain",
+    "template",
+    "demo"
+   ],
+   "path": "docs/SEM-DOM-001.md"
+  },
+  {
+   "id": "SEM-GLOSS-001",
+   "title": "Глоссарий демо-базы знаний",
+   "type": "glossary",
+   "status": "approved",
+   "tags": [
+    "glossary",
+    "demo"
+   ],
+   "path": "docs/SEM-GLOSS-001.md"
+  },
+  {
+   "id": "DEMO-SEM-001",
+   "title": "Глоссарий ключевых терминов семантического слоя",
+   "type": "glossary",
+   "status": "approved",
+   "tags": [
+    "glossary",
+    "глоссарий",
+    "semantic-layer",
+    "семантический-слой",
+    "terms",
+    "термины",
+    "abbreviations",
+    "аббревиатуры",
+    "lineage",
+    "линейдж",
+    "mapping",
+    "маппинг",
+    "data-quality",
+    "качество-данных",
+    "adr",
+    "mdm",
+    "cdc",
+    "fts",
+    "dq",
+    "sla"
+   ],
+   "path": "docs/semantics/DEMO-SEM-001.md"
+  },
+  {
+   "id": "DEMO-GUIDE-005",
+   "title": "How to distinguish logical and physical models",
+   "type": "guide",
+   "status": "approved",
+   "tags": [
+    "guide",
+    "руководство",
+    "how-to",
+    "logical-model",
+    "логическая-модель",
+    "physical-model",
+    "физическая-модель",
+    "model",
+    "модель",
+    "mapping",
+    "маппинг",
+    "english"
+   ],
+   "path": "docs/guides/DEMO-GUIDE-005.md"
+  },
+  {
+   "id": "DEMO-GUIDE-002",
+   "title": "Как восстановить lineage датасета",
+   "type": "guide",
+   "status": "approved",
+   "tags": [
+    "guide",
+    "руководство",
+    "how-to",
+    "lineage",
+    "линейдж",
+    "происхождение-данных",
+    "dataset",
+    "датасет",
+    "process-overview",
+    "aris"
+   ],
+   "path": "docs/guides/DEMO-GUIDE-002.md"
+  },
+  {
+   "id": "DEMO-GUIDE-004",
+   "title": "Как интерпретировать конфликт ревизий",
+   "type": "guide",
+   "status": "approved",
+   "tags": [
+    "guide",
+    "руководство",
+    "how-to",
+    "revision",
+    "ревизия",
+    "conflict",
+    "конфликт",
+    "proposal",
+    "предложение",
+    "rebase",
+    "base-revision"
+   ],
+   "path": "docs/guides/DEMO-GUIDE-004.md"
+  },
+  {
+   "id": "DEMO-GUIDE-001",
+   "title": "Как найти описание источника",
+   "type": "guide",
+   "status": "approved",
+   "tags": [
+    "guide",
+    "руководство",
+    "how-to",
+    "source",
+    "источник",
+    "system-code",
+    "код-системы",
+    "catalog",
+    "каталог",
+    "поиск",
+    "search"
+   ],
+   "path": "docs/guides/DEMO-GUIDE-001.md"
+  },
+  {
+   "id": "DEMO-GUIDE-003",
+   "title": "Как проверить ограничения интеграции",
+   "type": "guide",
+   "status": "approved",
+   "tags": [
+    "guide",
+    "руководство",
+    "how-to",
+    "constraints",
+    "ограничения",
+    "validation",
+    "валидация",
+    "completeness",
+    "полнота",
+    "aris",
+    "quarantine",
+    "карантин"
+   ],
+   "path": "docs/guides/DEMO-GUIDE-003.md"
+  },
+  {
+   "id": "SEM-INT-ARIS-001",
+   "title": "ARIS integration — questions for discovery",
+   "type": "integration",
+   "status": "draft",
+   "tags": [
+    "aris",
+    "metadata",
+    "integration",
+    "demo"
+   ],
+   "path": "docs/SEM-INT-ARIS-001.md"
+  },
+  {
+   "id": "DEMO-INT-002",
+   "title": "ARIS → Catalog: маппинг полей (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "aris",
+    "catalog",
+    "mapping",
+    "маппинг",
+    "сопоставление",
+    "field-mapping",
+    "lookup",
+    "integration",
+    "интеграция",
+    "aris-catalog"
+   ],
+   "path": "docs/integrations/DEMO-INT-002.md"
+  },
+  {
+   "id": "DEMO-INT-001",
+   "title": "ARIS → Catalog: обзор потока (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "aris",
+    "catalog",
+    "каталог",
+    "integration",
+    "интеграция",
+    "incremental",
+    "инкремент",
+    "metadata",
+    "метаданные",
+    "процессы",
+    "aris-catalog"
+   ],
+   "path": "docs/integrations/DEMO-INT-001.md"
+  },
+  {
+   "id": "DEMO-INT-003",
+   "title": "ARIS: валидационные ограничения (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "aris",
+    "validation",
+    "валидация",
+    "constraints",
+    "ограничения",
+    "data-quality",
+    "качество-данных",
+    "completeness",
+    "полнота",
+    "quarantine",
+    "карантин",
+    "aris-catalog"
+   ],
+   "path": "docs/integrations/DEMO-INT-003.md"
+  },
+  {
+   "id": "DEMO-INT-008",
+   "title": "Catalog → Dataset: разрешение ссылок (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "catalog",
+    "каталог",
+    "dataset",
+    "датасет",
+    "reference-resolution",
+    "разрешение-ссылок",
+    "references",
+    "ссылки",
+    "catalog-asset",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-008.md"
+  },
+  {
+   "id": "DEMO-INT-005",
+   "title": "CATIA → Catalog: маппинг полей (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "catia",
+    "mapping",
+    "маппинг",
+    "сопоставление",
+    "catalog",
+    "dependency-graph",
+    "граф-зависимостей",
+    "assembly",
+    "сборка",
+    "integration"
+   ],
+   "path": "docs/integrations/DEMO-INT-005.md"
+  },
+  {
+   "id": "DEMO-INT-004",
+   "title": "CATIA → Catalog: обзор потока (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "catia",
+    "catalog",
+    "каталог",
+    "integration",
+    "интеграция",
+    "products",
+    "изделия",
+    "детали",
+    "assembly",
+    "сборка",
+    "metadata",
+    "метаданные"
+   ],
+   "path": "docs/integrations/DEMO-INT-004.md"
+  },
+  {
+   "id": "DEMO-INT-010",
+   "title": "CDC и full refresh: сравнение",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "cdc",
+    "full-refresh",
+    "полная-перезагрузка",
+    "инкрементальная-загрузка",
+    "incremental",
+    "event-hub",
+    "сравнение",
+    "comparison",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-010.md"
+  },
+  {
+   "id": "DEMO-INT-015",
+   "title": "Consumer API: контракт выдачи",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "api",
+    "consumer-api",
+    "контракт",
+    "contract",
+    "process-overview",
+    "dependency-graph",
+    "rate-limit",
+    "лимит-запросов",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-015.md"
+  },
+  {
+   "id": "DEMO-INT-006",
+   "title": "CRM → MDM: синхронизация справочников (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "crm",
+    "mdm",
+    "cdc",
+    "event-hub",
+    "справочники",
+    "reference-data",
+    "синхронизация",
+    "sync",
+    "master-data",
+    "мастер-данные",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-006.md"
+  },
+  {
+   "id": "DEMO-INT-007",
+   "title": "ERP → Semantic Layer: атрибуты (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "erp",
+    "semantic-layer",
+    "семантический-слой",
+    "full-refresh",
+    "полная-перезагрузка",
+    "mapping",
+    "маппинг",
+    "attributes",
+    "атрибуты",
+    "physical-model",
+    "физическая-модель",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-007.md"
+  },
+  {
+   "id": "DEMO-INT-012",
+   "title": "Idempotency и дедупликация",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "idempotency",
+    "идемпотентность",
+    "дедупликация",
+    "deduplication",
+    "дубликаты",
+    "duplicates",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-012.md"
+  },
+  {
+   "id": "DEMO-INT-009",
+   "title": "Source → Dataset: распространение версий (демо)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "versioning",
+    "версии",
+    "version-propagation",
+    "распространение-версий",
+    "event-hub",
+    "schema-change",
+    "изменение-схемы",
+    "major",
+    "minor",
+    "dataset",
+    "датасет",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-009.md"
+  },
+  {
+   "id": "DEMO-INT-011",
+   "title": "Интеграционные ошибки и retry",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "retry",
+    "повторные-попытки",
+    "dlq",
+    "dead-letter",
+    "ошибки",
+    "errors",
+    "backoff",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-011.md"
+  },
+  {
+   "id": "DEMO-INT-018",
+   "title": "Ночная полная выгрузка ARIS (устаревший поток)",
+   "type": "integration",
+   "status": "deprecated",
+   "tags": [
+    "aris",
+    "устаревший",
+    "deprecated",
+    "полная-выгрузка",
+    "full-export",
+    "ночная-выгрузка",
+    "catalog",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-018.md"
+  },
+  {
+   "id": "DEMO-INT-013",
+   "title": "Расписание обновления метаданных",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "расписание",
+    "schedule",
+    "обновление",
+    "refresh",
+    "актуальность",
+    "freshness",
+    "aris",
+    "catia",
+    "crm",
+    "erp",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-013.md"
+  },
+  {
+   "id": "DEMO-INT-017",
+   "title": "Расписание обновления метаданных v2 — проект",
+   "type": "integration",
+   "status": "draft",
+   "tags": [
+    "расписание",
+    "schedule",
+    "проект",
+    "draft",
+    "черновик",
+    "aris",
+    "обновление",
+    "refresh",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-017.md"
+  },
+  {
+   "id": "DEMO-INT-019",
+   "title": "Связи обмена метаданными ARIS, CATIA и каталога (демо M10)",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "m10",
+    "связи",
+    "relations",
+    "aris",
+    "catia",
+    "catalog",
+    "каталог",
+    "process_id",
+    "демо"
+   ],
+   "path": "docs/integrations/DEMO-INT-019.md"
+  },
+  {
+   "id": "DEMO-INT-016",
+   "title": "Совместимость схем и breaking changes",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "совместимость",
+    "compatibility",
+    "breaking-change",
+    "схема",
+    "schema",
+    "версионирование",
+    "versioning",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-016.md"
+  },
+  {
+   "id": "DEMO-INT-014",
+   "title": "Схема lineage из источника в датасет",
+   "type": "integration",
+   "status": "approved",
+   "tags": [
+    "lineage",
+    "линейдж",
+    "происхождение-данных",
+    "data-lineage",
+    "aris",
+    "process-overview",
+    "integration",
+    "интеграция"
+   ],
+   "path": "docs/integrations/DEMO-INT-014.md"
+  },
+  {
+   "id": "SEM-OVERVIEW-001",
+   "title": "Semantic Knowledge Hub — обзор демо-продукта",
+   "type": "overview",
+   "status": "approved",
+   "tags": [
+    "overview",
+    "product",
+    "demo"
+   ],
+   "path": "docs/SEM-OVERVIEW-001.md"
+  },
+  {
+   "id": "SEM-PROC-001",
+   "title": "Draft review workflow — sample",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "workflow",
+    "review",
+    "gitlab",
+    "demo"
+   ],
+   "path": "docs/SEM-PROC-001.md"
+  },
+  {
+   "id": "DEMO-PROC-003",
+   "title": "Заявка на новый источник",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "process",
+    "процесс",
+    "source",
+    "источник",
+    "request",
+    "заявка",
+    "ownership",
+    "владение",
+    "onboarding",
+    "подключение",
+    "profile",
+    "профиль"
+   ],
+   "path": "docs/processes/DEMO-PROC-003.md"
+  },
+  {
+   "id": "DEMO-PROC-002",
+   "title": "Изменение атрибутов датасета",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "process",
+    "процесс",
+    "dataset",
+    "датасет",
+    "attributes",
+    "атрибуты",
+    "breaking-change",
+    "совместимость",
+    "versioning",
+    "версионирование",
+    "change",
+    "изменение"
+   ],
+   "path": "docs/processes/DEMO-PROC-002.md"
+  },
+  {
+   "id": "DEMO-PROC-005",
+   "title": "Публикация утверждённой документации",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "process",
+    "процесс",
+    "publication",
+    "публикация",
+    "confluence",
+    "approved",
+    "утверждено",
+    "provenance",
+    "происхождение",
+    "opt-in"
+   ],
+   "path": "docs/processes/DEMO-PROC-005.md"
+  },
+  {
+   "id": "DEMO-PROC-004",
+   "title": "Ревью логической модели",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "process",
+    "процесс",
+    "review",
+    "ревью",
+    "logical-model",
+    "логическая-модель",
+    "physical-model",
+    "физическая-модель",
+    "naming",
+    "именование",
+    "checklist",
+    "чек-лист"
+   ],
+   "path": "docs/processes/DEMO-PROC-004.md"
+  },
+  {
+   "id": "DEMO-PROC-001",
+   "title": "Создание новой интеграции",
+   "type": "process",
+   "status": "approved",
+   "tags": [
+    "process",
+    "процесс",
+    "integration",
+    "интеграция",
+    "onboarding",
+    "подключение",
+    "template",
+    "шаблон",
+    "review",
+    "ревью",
+    "mapping",
+    "маппинг"
+   ],
+   "path": "docs/processes/DEMO-PROC-001.md"
+  },
+  {
+   "id": "SEM-PROC-OLD-001",
+   "title": "Устаревший порядок согласования правок по почте (демо)",
+   "type": "process",
+   "status": "deprecated",
+   "tags": [
+    "process",
+    "deprecated",
+    "demo"
+   ],
+   "path": "docs/SEM-PROC-OLD-001.md"
+  },
+  {
+   "id": "DEMO-SRC-010",
+   "title": "Archive Store: исторические снимки",
+   "type": "source",
+   "status": "in_review",
+   "tags": [
+    "archive-store",
+    "sys-arc",
+    "архив",
+    "archive",
+    "снимки",
+    "snapshots",
+    "history",
+    "история",
+    "retention",
+    "хранение"
+   ],
+   "path": "docs/sources/DEMO-SRC-010.md"
+  },
+  {
+   "id": "DEMO-SRC-002",
+   "title": "ARIS: условная модель процессных метаданных",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "aris",
+    "sys-aris",
+    "процессы",
+    "processes",
+    "metadata",
+    "метаданные",
+    "export",
+    "выгрузка"
+   ],
+   "path": "docs/sources/DEMO-SRC-002.md"
+  },
+  {
+   "id": "DEMO-SRC-003",
+   "title": "CATIA: условная модель метаданных изделий",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "catia",
+    "sys-catia",
+    "изделия",
+    "parts",
+    "сборки",
+    "assemblies",
+    "bom",
+    "metadata",
+    "метаданные"
+   ],
+   "path": "docs/sources/DEMO-SRC-003.md"
+  },
+  {
+   "id": "DEMO-SRC-004",
+   "title": "CRM: карточки и идентификаторы",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "crm",
+    "sys-crm",
+    "карточки",
+    "cards",
+    "идентификаторы",
+    "identifiers",
+    "cdc",
+    "события",
+    "справочники"
+   ],
+   "path": "docs/sources/DEMO-SRC-004.md"
+  },
+  {
+   "id": "DEMO-SRC-007",
+   "title": "Data Catalog: описание и поиск активов",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "data-catalog",
+    "каталог",
+    "catalog",
+    "sys-cat",
+    "поиск",
+    "search",
+    "assets",
+    "активы",
+    "metadata",
+    "метаданные"
+   ],
+   "path": "docs/sources/DEMO-SRC-007.md"
+  },
+  {
+   "id": "DEMO-SRC-011",
+   "title": "Data Quality Monitor: контроль качества",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "data-quality",
+    "качество-данных",
+    "dq",
+    "sys-dqm",
+    "monitoring",
+    "мониторинг",
+    "adr",
+    "average-daily-rows",
+    "completeness",
+    "полнота",
+    "freshness",
+    "актуальность",
+    "consistency",
+    "согласованность"
+   ],
+   "path": "docs/sources/DEMO-SRC-011.md"
+  },
+  {
+   "id": "DEMO-SRC-005",
+   "title": "ERP: справочники и транзакции",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "erp",
+    "sys-erp",
+    "справочники",
+    "reference-data",
+    "транзакции",
+    "transactions",
+    "full-refresh",
+    "полный-перегруз",
+    "колонки",
+    "columns"
+   ],
+   "path": "docs/sources/DEMO-SRC-005.md"
+  },
+  {
+   "id": "DEMO-SRC-008",
+   "title": "Event Hub: уведомления об изменениях",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "event-hub",
+    "sys-evh",
+    "события",
+    "events",
+    "cdc",
+    "change-data-capture",
+    "уведомления",
+    "notifications"
+   ],
+   "path": "docs/sources/DEMO-SRC-008.md"
+  },
+  {
+   "id": "DEMO-SRC-009",
+   "title": "External Registry: внешний справочник",
+   "type": "source",
+   "status": "draft",
+   "tags": [
+    "external-registry",
+    "sys-extreg",
+    "внешний-справочник",
+    "external",
+    "reference-data",
+    "справочники",
+    "классификатор",
+    "classifier"
+   ],
+   "path": "docs/sources/DEMO-SRC-009.md"
+  },
+  {
+   "id": "DEMO-SRC-006",
+   "title": "MDM: мастер-данные",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "mdm",
+    "sys-mdm",
+    "мастер-данные",
+    "master-data",
+    "golden-record",
+    "золотая-запись",
+    "cdc",
+    "справочники",
+    "reference-data"
+   ],
+   "path": "docs/sources/DEMO-SRC-006.md"
+  },
+  {
+   "id": "DEMO-SRC-012",
+   "title": "Source Ownership & Boundaries",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "ownership",
+    "владение",
+    "boundaries",
+    "границы",
+    "system-of-record",
+    "первоисточник",
+    "owner",
+    "владелец",
+    "steward",
+    "стюард"
+   ],
+   "path": "docs/sources/DEMO-SRC-012.md"
+  },
+  {
+   "id": "DEMO-SRC-001",
+   "title": "Обзор условного ландшафта источников",
+   "type": "source",
+   "status": "approved",
+   "tags": [
+    "sources",
+    "источники",
+    "landscape",
+    "ландшафт",
+    "overview",
+    "обзор",
+    "system-codes",
+    "коды-систем"
+   ],
+   "path": "docs/sources/DEMO-SRC-001.md"
+  },
+  {
+   "id": "DEMO-GOV-011",
+   "title": "Provenance, цитаты и audit trail (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "provenance",
+    "происхождение",
+    "citations",
+    "цитаты",
+    "audit",
+    "аудит",
+    "audit-trail",
+    "журнал"
+   ],
+   "path": "docs/governance/DEMO-GOV-011.md"
+  },
+  {
+   "id": "DEMO-GOV-005",
+   "title": "Качество метаданных: актуальность (freshness) (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "data-quality",
+    "dq",
+    "freshness",
+    "актуальность",
+    "качество-данных",
+    "staleness",
+    "задержка",
+    "metadata"
+   ],
+   "path": "docs/governance/DEMO-GOV-005.md"
+  },
+  {
+   "id": "DEMO-GOV-003",
+   "title": "Качество метаданных: полнота (completeness) (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "data-quality",
+    "dq",
+    "completeness",
+    "полнота",
+    "качество-данных",
+    "metadata",
+    "метаданные",
+    "threshold",
+    "порог"
+   ],
+   "path": "docs/governance/DEMO-GOV-003.md"
+  },
+  {
+   "id": "DEMO-GOV-004",
+   "title": "Качество метаданных: согласованность (consistency) (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "data-quality",
+    "dq",
+    "consistency",
+    "согласованность",
+    "качество-данных",
+    "справочники",
+    "reference-data"
+   ],
+   "path": "docs/governance/DEMO-GOV-004.md"
+  },
+  {
+   "id": "DEMO-GOV-010",
+   "title": "Ограничения доступа в демо-среде (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "access",
+    "доступ",
+    "rbac",
+    "roles",
+    "роли",
+    "demo",
+    "демо",
+    "synthetic",
+    "синтетические-данные"
+   ],
+   "path": "docs/governance/DEMO-GOV-010.md"
+  },
+  {
+   "id": "DEMO-PROC-010",
+   "title": "Политика изменения версий шаблонов",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "стандарт",
+    "template",
+    "шаблон",
+    "versioning",
+    "версионирование",
+    "migration",
+    "миграция",
+    "draft",
+    "черновик",
+    "template-version"
+   ],
+   "path": "docs/processes/DEMO-PROC-010.md"
+  },
+  {
+   "id": "DEMO-GOV-008",
+   "title": "Политики удаления и архивирования (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "deletion",
+    "удаление",
+    "archiving",
+    "архивирование",
+    "retention",
+    "хранение",
+    "history",
+    "история"
+   ],
+   "path": "docs/governance/DEMO-GOV-008.md"
+  },
+  {
+   "id": "DEMO-GOV-006",
+   "title": "Правила ссылочной целостности (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "referential-integrity",
+    "ссылочная-целостность",
+    "integrity",
+    "целостность",
+    "process_id",
+    "data-quality",
+    "dq"
+   ],
+   "path": "docs/governance/DEMO-GOV-006.md"
+  },
+  {
+   "id": "DEMO-GOV-007",
+   "title": "Работа с конфликтующими требованиями (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "conflicts",
+    "конфликты",
+    "противоречия",
+    "contradiction",
+    "scope",
+    "область-применения",
+    "escalation",
+    "эскалация"
+   ],
+   "path": "docs/governance/DEMO-GOV-007.md"
+  },
+  {
+   "id": "DEMO-GOV-013",
+   "title": "Ревизии по дате в имени файла (устаревший регламент, демо)",
+   "type": "standard",
+   "status": "deprecated",
+   "tags": [
+    "governance",
+    "deprecated",
+    "устарел",
+    "revision",
+    "ревизии",
+    "file-naming",
+    "имя-файла",
+    "legacy"
+   ],
+   "path": "docs/governance/DEMO-GOV-013.md"
+  },
+  {
+   "id": "DEMO-GOV-002",
+   "title": "Роли: Owner, Reviewer, Steward (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "roles",
+    "роли",
+    "owner",
+    "владелец",
+    "reviewer",
+    "ревьюер",
+    "steward",
+    "стюард",
+    "ответственность"
+   ],
+   "path": "docs/governance/DEMO-GOV-002.md"
+  },
+  {
+   "id": "SEM-STD-001",
+   "title": "Стандарт оформления документов базы знаний (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "metadata",
+    "demo"
+   ],
+   "path": "docs/SEM-STD-001.md"
+  },
+  {
+   "id": "DEMO-GOV-001",
+   "title": "Статусы документов и authority (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "status",
+    "статусы",
+    "authority",
+    "авторитетность",
+    "lifecycle",
+    "жизненный-цикл",
+    "approval",
+    "утверждение"
+   ],
+   "path": "docs/governance/DEMO-GOV-001.md"
+  },
+  {
+   "id": "DEMO-GOV-012",
+   "title": "Тестовый процесс согласования (демо)",
+   "type": "standard",
+   "status": "in_review",
+   "tags": [
+    "governance",
+    "approval",
+    "согласование",
+    "review",
+    "ревью",
+    "workflow",
+    "merge-request",
+    "тестовый-процесс"
+   ],
+   "path": "docs/governance/DEMO-GOV-012.md"
+  },
+  {
+   "id": "DEMO-GOV-009",
+   "title": "Управление ревизиями документов (демо)",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "governance",
+    "versioning",
+    "версионирование",
+    "revision",
+    "ревизии",
+    "version",
+    "версия",
+    "supersedes",
+    "history"
+   ],
+   "path": "docs/governance/DEMO-GOV-009.md"
+  },
+  {
+   "id": "DEMO-PROC-009",
+   "title": "Шаблон: Architecture Decision Record",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "стандарт",
+    "template",
+    "шаблон",
+    "adr",
+    "decision",
+    "решение",
+    "architecture",
+    "архитектура"
+   ],
+   "path": "docs/processes/DEMO-PROC-009.md"
+  },
+  {
+   "id": "DEMO-PROC-007",
+   "title": "Шаблон: Dataset Specification",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "стандарт",
+    "template",
+    "шаблон",
+    "dataset",
+    "датасет",
+    "specification",
+    "спецификация",
+    "attributes",
+    "атрибуты",
+    "refresh-policy"
+   ],
+   "path": "docs/processes/DEMO-PROC-007.md"
+  },
+  {
+   "id": "DEMO-PROC-006",
+   "title": "Шаблон: Integration Specification",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "стандарт",
+    "template",
+    "шаблон",
+    "integration",
+    "интеграция",
+    "specification",
+    "спецификация",
+    "data-quality",
+    "lineage"
+   ],
+   "path": "docs/processes/DEMO-PROC-006.md"
+  },
+  {
+   "id": "DEMO-PROC-008",
+   "title": "Шаблон: Source System Profile",
+   "type": "standard",
+   "status": "approved",
+   "tags": [
+    "standard",
+    "стандарт",
+    "template",
+    "шаблон",
+    "source",
+    "источник",
+    "profile",
+    "профиль",
+    "system-code",
+    "код-системы"
+   ],
+   "path": "docs/processes/DEMO-PROC-008.md"
+  }
+ ],
+ "entities": [
+  {
+   "id": "ent:system:SYS-ARIS",
+   "kind": "system",
+   "key": "SYS-ARIS",
+   "name": "ARIS",
+   "aliases": [
+    "ARIS (условная модель)"
+   ],
+   "documents": [
+    "DEMO-SRC-002"
+   ]
+  },
+  {
+   "id": "ent:system:SYS-CATIA",
+   "kind": "system",
+   "key": "SYS-CATIA",
+   "name": "CATIA",
+   "aliases": [],
+   "documents": [
+    "DEMO-SRC-003"
+   ]
+  },
+  {
+   "id": "ent:system:SYS-CAT",
+   "kind": "system",
+   "key": "SYS-CAT",
+   "name": "Data Catalog",
+   "aliases": [
+    "Catalog"
+   ],
+   "documents": [
+    "DEMO-SRC-007"
+   ]
+  },
+  {
+   "id": "ent:integration:INT-ARIS-CAT",
+   "kind": "integration",
+   "key": "INT-ARIS-CAT",
+   "name": "ARIS → Catalog",
+   "aliases": [
+    "поток ARIS в каталог"
+   ],
+   "documents": [
+    "DEMO-INT-001"
+   ]
+  },
+  {
+   "id": "ent:integration:INT-CATIA-CAT",
+   "kind": "integration",
+   "key": "INT-CATIA-CAT",
+   "name": "CATIA → Catalog",
+   "aliases": [],
+   "documents": [
+    "DEMO-INT-004"
+   ]
+  },
+  {
+   "id": "ent:dataset:DATASET-PROCESS-OVERVIEW",
+   "kind": "dataset",
+   "key": "DATASET-PROCESS-OVERVIEW",
+   "name": "Process Overview",
+   "aliases": [
+    "DS-001"
+   ],
+   "documents": [
+    "DEMO-SEM-009"
+   ]
+  },
+  {
+   "id": "ent:business_entity:BE-BUSINESS-PROCESS",
+   "kind": "business_entity",
+   "key": "BE-BUSINESS-PROCESS",
+   "name": "BusinessProcess",
+   "aliases": [],
+   "documents": [
+    "DEMO-SEM-009"
+   ]
+  },
+  {
+   "id": "ent:attribute:ATTR-PROCESS-ID",
+   "kind": "attribute",
+   "key": "ATTR-PROCESS-ID",
+   "name": "process_id",
+   "aliases": [],
+   "documents": [
+    "DEMO-SEM-009"
+   ]
+  },
+  {
+   "id": "ent:constraint:RULE-ARIS-VALIDATION",
+   "kind": "constraint",
+   "key": "RULE-ARIS-VALIDATION",
+   "name": "Валидация записей ARIS",
+   "aliases": [],
+   "documents": [
+    "DEMO-INT-003"
+   ]
+  }
+ ]
+}

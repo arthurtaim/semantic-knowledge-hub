@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M5]
+components: [integrations, security]
+tags: [confluence-rest, one-way-publish]
+---
+
 # Публикация в Confluence Data Center (M5): архитектура
 
 Статус: реализовано. Проверено локально (pytest) и на stateful тестовом дубле Confluence DC REST

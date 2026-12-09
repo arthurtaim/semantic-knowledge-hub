@@ -1,3 +1,11 @@
+---
+type: runbook
+status: current
+milestones: [M5]
+components: [integrations, deploy]
+tags: [publication-ops]
+---
+
 # Runbook: публикация в Confluence Data Center
 
 Для оператора публикации (роль «публикатор») и дежурного инженера. Описывает подготовку и dry-run,

@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M12-G2]
+components: [governance, graph, work]
+tags: [impact-preview]
+---
+
 # Влияние изменений (M12-G2)
 
 «Влияние изменений» отвечает на вопрос **«что ещё может задеть эта правка»** — до ревью и merge. Это предпросмотр

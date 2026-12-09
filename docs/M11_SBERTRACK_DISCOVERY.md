@@ -1,3 +1,11 @@
+---
+type: requirements
+status: proposed
+milestones: [M11-B]
+components: [tracker-sync, integrations]
+tags: [sbertrack, open-questions]
+---
+
 # M11-B — что нужно узнать о конкретной установке SberTrack
 
 **Статус:** все пункты `UNKNOWN`. В SKH нет реального адаптера, URL, способа авторизации, идентификаторов,

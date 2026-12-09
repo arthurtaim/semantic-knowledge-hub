@@ -1,3 +1,11 @@
+---
+type: requirements
+status: current
+milestones: [M4]
+components: [security]
+tags: [sso, rbac]
+---
+
 # Требования к будущим SSO и RBAC
 
 Сейчас реализованы только **точки применения** авторизации (`backend/app/authz.py`). Аутентификации

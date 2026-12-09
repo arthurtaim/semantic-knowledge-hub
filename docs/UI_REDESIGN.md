@@ -1,3 +1,11 @@
+---
+type: plan
+status: historical
+milestones: [M5.6, M6]
+components: [ui]
+tags: [ui-v2]
+---
+
 # UI redesign — ledger green
 
 Task specification for Claude Code (and GigaCode later) to make the interface simpler, more consistent and

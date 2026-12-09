@@ -1,8 +1,17 @@
+---
+type: architecture
+status: current
+milestones: [M4, M5, M12]
+components: [integrations, knowledge, governance]
+tags: [gitlab-mr, protected-branch, sync]
+---
+
 # GitLab как хранилище базы знаний: структура, изменения, синхронизация
 
-Статус: реализовано в приложении и проверено **только на GitLab-mock** (`backend/tests/support/gitlab_mock.py`;
-pytest, Playwright и Docker-профиль `integration_mock`). Поведение настоящего GitLab банка подтверждается
-отдельно по `docs/STAGING_TEST_RUNBOOK.md`. Обновлено для M4.6 (операция `create`, редактируемые черновики)
+Статус: реализовано в приложении и проверено на GitLab-mock (`backend/tests/support/gitlab_mock.py`;
+pytest, Playwright и Docker-профиль `integration_mock`), а также на отдельном синтетическом GitLab CE (кандидат
+`4e5336c`, 2026-11-29: 16 PASS, 1 SKIPPED — `reports/m8-m10-remediation/07_REAL_GITLAB_E2E.md`). Поведение GitLab
+банка подтверждается отдельно по `docs/STAGING_TEST_RUNBOOK.md`. Обновлено для M4.6 (операция `create`, редактируемые черновики)
 и M5 (передача смёрженной ревизии в публикацию).
 
 GitLab — источник истины для документации команды. Приложение читает его, индексирует и создаёт
@@ -28,14 +37,15 @@ GitLab — источник истины для документации ком�
 ## 2. Документ
 
 Markdown с YAML front matter по `docs/DOCUMENT_SCHEMA.md`. Обязательные поля: `id`, `title`, `type`,
-`status`, `owner`, `tags`. Необязательные: `related_ids`, `source_refs`, `reviewed_at`, `summary`.
+`status`, `owner`, `tags`. Необязательные (основные): `importance`, `reviewed_at`, `updated_at`, `related_ids`,
+`relations`, `source_refs`, `summary`; полный список — `docs/DOCUMENT_SCHEMA.md` §1.
 
 | Правило | Почему |
 |---|---|
 | `id` уникален во всём репозитории (без учёта регистра) и **никогда не меняется** | на него ссылаются цитаты, связи и предложения; дубликаты не показываются вообще, а попадают в «Проблемы загрузки» |
 | Имя файла = `<id>.md` (рекомендация) | путь файла может меняться, `id` — нет |
 | Формат `id`: `<ОБЛАСТЬ>-<ТИП>-<NNN>` (пример `SEM-ARCH-001`) | читаемо, сортируется, однозначно |
-| Статусы: `draft` → `in_review` → `approved` → `deprecated` | ассистент по умолчанию опирается только на `approved` и `in_review` |
+| Статусы: `draft` → `in_review` → `approved` → `deprecated` | ассистент по умолчанию опирается только на `approved`; `draft` и `in_review` — только если читатель включил «Учитывать также» → «Черновики и документы на ревью», `deprecated` — «Устаревшие документы»; такие ответы идут с предупреждением |
 | Перевод в `approved` — только через MR и ревью | ИИ-предложение не может ставить `approved` (ошибка валидации) |
 
 ## 3. Версионирование

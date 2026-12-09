@@ -1,3 +1,11 @@
+---
+type: architecture
+status: current
+milestones: [M5.6.2]
+components: [search, knowledge, authoring]
+tags: [index-generation, fts5, sync]
+---
+
 # Search, index sync and versioned templates
 
 ## One snapshot, one generation

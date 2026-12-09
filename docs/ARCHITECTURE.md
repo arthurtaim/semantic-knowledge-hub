@@ -1,3 +1,12 @@
+---
+id: SKH-ARCHITECTURE
+type: architecture
+status: current
+milestones: [M0, M4, M5, M11]
+components: [knowledge, search, assistant, graph, integrations, ai-providers, tracker-sync, security]
+tags: [topology, adapters]
+---
+
 # Architecture and technology decisions
 
 ## 1. Topology (as implemented, M4.6 + M4 readiness + M5)

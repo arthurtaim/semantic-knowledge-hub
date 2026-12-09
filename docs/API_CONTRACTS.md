@@ -1,8 +1,24 @@
+---
+id: SKH-API
+type: contract
+status: current
+milestones: [M0, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M13.1]
+components: [knowledge, search, assistant, graph, authoring, governance, work, tracker-sync, onboarding, integrations, speech]
+tags: [http-api, versioned-contract]
+---
+
 # API contracts and interface shapes
 
-These are proposed MVP HTTP contracts. Claude Code may refine field details but must document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
+These are the implemented HTTP contracts; the sections are cumulative (§1–§6 are the original MVP proposal, each
+«Implemented contract» section adds to or refines what came before). A coding agent may refine field details but must
+document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.15 (… + M8 bulk import, M9 entity graph, M10 relationship discovery, M11-A tracker sync, document importance tiers)** — see the last sections. Earlier sections describe the original proposal and the v0.1/v0.2 refinements, which remain valid unless v0.3 says otherwise. The served schema is `GET /api/openapi.json`.
+**Current implemented contract: v0.23** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
+history, M6–M10, M11 optional modules and tracker sync), importance v0.15, M12-G1…G5 v0.16–v0.20, voice dictation
+v0.21, document actuality v0.22, unified editor v0.23; M13 workflow skills are additive notes in v0.4 («M13 workflow
+skills»). Earlier sections remain valid unless a later section says otherwise. The served schema is
+`GET /api/openapi.json`; its `info.version` is the backend package version (`backend/app/__init__.py`), not the
+contract number — the contract number is kept only in this document.
 
 ## 1. Health and integrations
 - `GET /api/health` -> `{ "status": "ok", "mode": "local_demo" }` (no secrets).
@@ -480,8 +496,10 @@ selection sent to an M13 workflow skill (`details.unsupported`, outside its `des
 `404 attachment_not_found` (unknown, expired, deleted, another conversation or user — indistinguishable on purpose);
 `404 document_not_found` (chosen document or selection document not visible); `422 selection_not_found` (the
 selected text is not verbatim in the document / section, or the anchor does not exist); `403 forbidden`; `422
-invalid_request` (validation). Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on
-the stream).
+invalid_request` (validation); M13: `504 workflow_timeout` — the knowledge snapshot did not answer within the workflow
+budget. Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on the stream): `429 ai_busy`
+(the single model worker is busy with another request — there is no queue), `503` unavailable, `502` invalid answer
+or upstream error.
 
 **Adaptive RAG (additive, `docs/ADAPTIVE_RAG.md`).** `AskResponse.evidence_gate` — `null` unless the external
 source was in scope (`corporate` in `sources` and the connector enabled):
@@ -534,7 +552,9 @@ outline, next actions, scope, redacted `trace`); `/ask/stream` additionally send
 `verified_fact` is a verbatim quote of an APPROVED document; `unapproved_quote` (DEF-M13-001) is a verbatim quote of a
 draft / in_review / deprecated document the reader allowed with `include_drafts` / `include_deprecated` — same checks,
 never approved knowledge; the answer then carries the old path's warnings and is never `supported`. Old clients skip
-unknown events, fields and kinds.
+unknown events, fields and kinds. **Session.** `SessionResponse.features.orchestration: bool` mirrors
+`M13_ORCHESTRATION_ENABLED` (under the built-in fallback assistant policy the orchestrator is not wired even when it is
+`true`; the M13 skills are then absent from `GET /api/assistant/skills`).
 
 ### v0.4 additions (UI v2 review round)
 
@@ -1150,7 +1170,9 @@ Errors: `409 revision_conflict` (`details.current_revision`), `409 freshness_pol
 (`details.current_policy_version`), `409 freshness_confirmation_open` (another open confirmation of this revision;
 `details: {proposal_id, status, reviewed_at, author}`), `422 freshness_not_applicable` (draft / deprecated),
 `422 review_date_future`, `422 review_date_unchanged`, `422 invalid_request`, `422 freshness_invalid_document`,
-`422 freshness_layout_unsupported` (the line cannot be changed without rewriting other YAML lines; nothing created).
+`422 freshness_layout_unsupported` (the line cannot be changed without rewriting other YAML lines; nothing created),
+`400 invalid_document_id`, `404 document_not_found` (missing or hidden), `422 duplicate_document_id` (several files
+with the ID).
 Another open proposal of the document does not block (docs/DOCUMENT_FRESHNESS.md §4.1). The document never changes
 here; the date counts only after the MR is merged and synced.
 
@@ -1360,7 +1382,9 @@ Additive. The analyst's assessment of a document, kept in the application state 
 - `ActualityEvent = {status, previous_status, comment, author, author_name, at, assessed_revision}`.
 - `PUT /api/documents/{id}/actuality` (new action `assess_actuality`) with
   `{status, comment (≤ 2000), revision, expected_version}` → `DocumentActuality`. Errors:
-  - `404 document_not_found` — missing or hidden, checked first;
+  - `404 document_not_found` — missing or hidden, the same answer; checked before the comment, revision and version
+    checks (the `assess_actuality` right — `403 forbidden` — and the body format — `422 invalid_request` — are
+    checked earlier);
   - `422 actuality_comment_required` — `needs_clarification` / `outdated` with a comment shorter than 10 characters
     after trimming;
   - `409 revision_conflict` (`details.current_revision`);

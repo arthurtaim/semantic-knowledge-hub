@@ -1,4 +1,14 @@
+---
+type: requirements
+status: historical
+milestones: [M0, M4, M5]
+components: [integrations, ai-providers]
+tags: [integration-principles]
+---
+
 # Integrations: GitHub vs GitLab vs Confluence DC vs AI
+
+> **Historical (2026-12-09).** The original integration principles (§1, §3, §7 still hold). Current state: [GITLAB_KNOWLEDGE_WORKFLOW.md](GITLAB_KNOWLEDGE_WORKFLOW.md), [M4_M5_INTEGRATION_READINESS.md](M4_M5_INTEGRATION_READINESS.md); tasks are managed inside SKH since M6 ([WORK_MANAGEMENT.md](WORK_MANAGEMENT.md)).
 
 > Implementation status, run modes, API compliance, parameters and the infrastructure checklist for the TEST environment: see [M4_M5_INTEGRATION_READINESS.md](M4_M5_INTEGRATION_READINESS.md).
 
