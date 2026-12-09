@@ -20,6 +20,14 @@ M13_MAX_SOURCES = 12
 M13_CONTEXT_CHARS = 24_000
 M13_REPAIRS = 1
 PLAN_TIMEOUT_SECONDS = 30.0  # one planning call; never longer than what is left of the wall budget
+# M13.1 R2 (DEF-M13-006): the end of the wall budget reserved for re-checking the evidence against the reader's current
+# snapshot and assembling the answer. Useful work (planning, tools, steps, model calls, synthesis) ends before it.
+FINALIZE_RESERVE_SECONDS = 3.0
+FINALIZE_RESERVE_SHARE = 0.1
+
+
+def finalize_reserve(wall_seconds: float) -> float:
+    return min(FINALIZE_RESERVE_SECONDS, wall_seconds * FINALIZE_RESERVE_SHARE)
 
 
 @dataclass(frozen=True)
@@ -61,23 +69,38 @@ class WorkflowLimits:
 
 @dataclass
 class Budget:
-    """What one workflow has used. Shared by all its steps (parallel steps take from the same counters)."""
+    """What one workflow has used. Shared by all its steps (parallel steps take from the same counters).
+
+    One monotonic deadline (M13.1 R2, DEF-M13-006): `started_at` is the moment the request entered the M13 path —
+    before the reader's snapshot was taken — so the snapshot, planning, tools, steps, model calls, the re-check and
+    the synthesis all draw on the same `wall_seconds`. `remaining()` is the time left for USEFUL work and ends
+    `finalize_reserve` before the deadline; `hard_remaining()` is what the re-check and the assembly may use."""
 
     limits: WorkflowLimits
     clock: Callable[[], float] = time.monotonic
-    started: float = 0.0
+    started_at: float | None = None
+    started: float = field(init=False, default=0.0)
     tool_calls: int = 0
     model_calls: int = 0
     sources: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
-        self.started = self.clock()
+        self.started = self.clock() if self.started_at is None else self.started_at
 
     @property
     def deadline(self) -> float:
         return self.started + self.limits.wall_seconds
 
+    @property
+    def reserve(self) -> float:
+        return finalize_reserve(self.limits.wall_seconds)
+
     def remaining(self) -> float:
+        """Useful work: planning, tools, steps, model calls, synthesis."""
+        return max(0.0, self.deadline - self.reserve - self.clock())
+
+    def hard_remaining(self) -> float:
+        """Up to the deadline itself: the re-check of the evidence and the assembly of the answer."""
         return max(0.0, self.deadline - self.clock())
 
     def take_call(self) -> bool:

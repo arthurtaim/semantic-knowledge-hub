@@ -184,18 +184,31 @@ class ProposalKeyStore:
 
     async def reserve_async(self, actor: str, key: str, owner: str, replace: str | None = None) -> str | None:
         """`reserve` in a worker thread. Cancelled while the thread is inside: the thread finishes its transaction and
-        whatever it reserved for `owner` is released right after (never before — no orphan, no race)."""
-        future = self._submit(self.reserve, actor, key, owner, replace)
+        whatever it reserved for `owner` is released right after (never before — no orphan, no race). Every
+        interleaving is decided under one lock: the thread releases if it finishes after the cancel, the request
+        releases if the thread finished before it."""
+        guard = threading.Lock()
+        state: dict[str, Any] = {"abandoned": False, "finished": False, "result": None}
+
+        def task() -> str | None:
+            result = self.reserve(actor, key, owner, replace)
+            with guard:
+                state["finished"], state["result"] = True, result
+                abandoned = state["abandoned"]
+            if abandoned and result is None:
+                self.release(actor, key, owner)
+            return result
+
+        future = self._submit(task)
         try:
             return await asyncio.wrap_future(future)
         except asyncio.CancelledError:
-            future.add_done_callback(lambda f: self._release_if_owned(f, actor, key, owner))
+            with guard:
+                state["abandoned"] = True
+                finished, result = state["finished"], state["result"]
+            if finished and result is None:
+                self.release_later(actor, key, owner)
             raise
-
-    def _release_if_owned(self, future: Future[Any], actor: str, key: str, owner: str) -> None:
-        if future.cancelled() or future.exception() is not None or future.result() is not None:
-            return
-        self._submit(self.release, actor, key, owner)
 
     def release_later(self, actor: str, key: str, owner: str) -> None:
         self._submit(self.release, actor, key, owner)

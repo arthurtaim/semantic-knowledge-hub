@@ -233,6 +233,12 @@ class DraftedTemplate:
 TemplateDrafter = Callable[[UserContext, str], Awaitable[DraftedTemplate]]
 
 
+# DEF-M13-005: one neutral answer for a pinned source (or a link target) that changed, was deleted or is no longer
+# visible to the reader — it names no document and does not tell «missing» from «hidden» from «changed».
+SOURCE_CHANGED = "source_changed"
+SOURCE_CHANGED_MESSAGE = (
+    "Один из источников изменился или больше недоступен. Обновите предложение перед принятием."
+)
 OPEN_STATUSES = ("suggested", "partially_applied")  # a repeat of the same M13 request shows such a proposal
 
 
@@ -1137,7 +1143,7 @@ class AiWorkflowService:
         for document_id, revision in base.evidence_revisions.items():
             doc = snapshot.get(document_id)
             if doc is None or doc.revision != revision:
-                return f"документ-источник {document_id} изменился или стал недоступен после того, как было сделано предложение"
+                return SOURCE_CHANGED  # never the id: the reader may no longer be allowed to see it (DEF-M13-005)
         if base.template_id and proposal.kind == "draft_from_prompt":
             current = self._authoring.registry.get(base.template_id)
             if current is None or current.version != base.template_version or current.status != "active":
@@ -1163,15 +1169,17 @@ class AiWorkflowService:
             raise ApiError(422, "validation_failed", "Выберите применимые пункты предложения.")
         snapshot = await self._knowledge.snapshot(user)
         stale = await self._still_valid(user, proposal, snapshot)
-        missing_targets = [
-            i.target_id
-            for i in chosen
-            if i.kind == "link" and i.target_id and snapshot.get(i.target_id) is None
-        ]
-        if missing_targets:
-            stale = f"связанные документы больше не доступны: {', '.join(missing_targets)}"
+        if any(i.kind == "link" and i.target_id and snapshot.get(i.target_id) is None for i in chosen):
+            stale = SOURCE_CHANGED  # a link target the reader can no longer see is not named either
         if stale:
             proposal.status, proposal.decided_at = "invalidated", _now()
+            if stale == SOURCE_CHANGED:
+                proposal.warnings.append(SOURCE_CHANGED_MESSAGE)
+                logger.info(
+                    "ai proposal %s invalidated: a pinned source changed or is not visible", proposal.id
+                )
+                self._store.save(user.user_id, proposal)
+                raise ApiError(409, "ai_proposal_stale", SOURCE_CHANGED_MESSAGE)
             proposal.warnings.append(f"Предложение устарело: {stale}.")
             self._store.save(user.user_id, proposal)
             raise ApiError(409, "ai_proposal_stale", f"Предложение устарело: {stale}. Сгенерируйте новое.")

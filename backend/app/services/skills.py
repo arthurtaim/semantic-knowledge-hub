@@ -117,6 +117,8 @@ class AskPlan:
     work: WorkAsk | None = None
     # create_task started by the server from the phrase (design 2026-11-27 §5.2), not chosen by the person.
     auto_started: bool = False
+    # M13.1 R2: when an M13 workflow's deadline started (the orchestrator's monotonic clock), before the snapshot.
+    started: float | None = None
 
     @property
     def subject(self) -> DocumentRecord | None:
@@ -209,6 +211,8 @@ class AssistantSkillService:
         *,
         auto_task: bool = False,
     ) -> AskPlan:
+        # M13.1 R2: an M13 workflow's single deadline starts here, before the reader's snapshot is taken
+        started = self._orchestrator.now() if self._orchestrator is not None else None
         provider = self._assistant.provider
         if provider.mode == "disabled":
             raise ApiError(
@@ -257,7 +261,11 @@ class AssistantSkillService:
             if req.attachment_ids
             else []
         )
-        snapshot = await self._knowledge.snapshot(user)
+        if skill.runner == "orchestrate" and self._orchestrator is not None and started is not None:
+            snapshot = await self._orchestrator.timed_snapshot(user, started)
+        else:
+            started = None
+            snapshot = await self._knowledge.snapshot(user)
         documents: list[DocumentRecord] = []
         for document_id in dict.fromkeys(req.context_document_ids):
             doc = snapshot.get(document_id)
@@ -295,6 +303,7 @@ class AssistantSkillService:
             selection=selection,
             work=work,
             auto_started=auto_started,
+            started=started,
         )
 
     @staticmethod
