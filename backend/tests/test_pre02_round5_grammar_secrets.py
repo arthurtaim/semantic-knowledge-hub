@@ -47,6 +47,13 @@ from tests.timing import GROWTH_FACTOR, LINEAR_RATIO
 
 BACKEND = Path(__file__).resolve().parents[1]
 LIMIT = 0.5  # seconds for one call at the limit; the old expressions needed minutes there
+# AUD-14 (owner decision 2026-12-08): for the R5-01 grammar the GROWTH ratio is the main criterion; the absolute bound is
+# the supplementary one, set from measurements of all eight shapes on the release machine (reports/m13.1/release/
+# RELEASE_READINESS.md §5, evidence/r5_01_*.jsonl): CPU of the large input 0.02-0.45 s in quiet (40 readings), up to
+# 0.585 s under a full `make check` with load average up to 90 (416 readings) — the 0.5 s bound failed there; the
+# expressions before round 5 need more than 20 s on the same input (more than 1.5 s already on a 16x shorter one).
+# 1.0 s is 1.7x the worst loaded reading and 20x below the superlinear variant.
+R5_01_LIMIT = 1.0
 DEADLINE = 20.0  # seconds before the child process is stopped: the old code does not finish
 CLAUSES_LIMIT = (
     2.5  # seconds for the whole clause structure of one 480 000-character sentence: seven linear scans
@@ -203,8 +210,9 @@ GRAMMAR_SHAPES = _grammar_shapes(L)
 
 @pytest.mark.parametrize("shape", sorted(GRAMMAR_SHAPES))
 def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
-    """M13.1 R5 §5.2: the complexity (a 4x longer text takes ~4x, not ~16x) and the absolute bound (unchanged), both
-    in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over the bound."""
+    """M13.1 R5 §5.2 + AUD-14: the complexity first (a 4x longer text takes ~4x, not ~16x), then the absolute bound
+    R5_01_LIMIT, both in process CPU time after a warm-up — not one wall-clock reading that a busy machine pushes over
+    the bound."""
     name, large = GRAMMAR_SHAPES[shape]
     _name, small = _grammar_shapes(AT_THE_LIMIT // GROWTH_FACTOR)[shape]
     low, seconds = _growth(
@@ -214,7 +222,7 @@ def test_r5_01_relation_grammar_is_linear_at_the_limit(shape: str) -> None:
         f"list(extract.{name}.finditer(text))",
     )
     assert seconds / max(low, 1e-4) < LINEAR_RATIO, f"{name} on «{shape}»: {low:.3f}s → {seconds:.3f}s for 4x"
-    assert seconds < LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
+    assert seconds < R5_01_LIMIT, f"{name} on «{shape}»: {seconds:.2f}s"
 
 
 def test_r5_01_a_relation_sentence_with_a_blank_run_is_extracted_fast() -> None:
