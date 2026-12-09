@@ -473,7 +473,7 @@ class WorkflowOrchestrator:
             generation=generation,
             actuality=self._knowledge.source_actuality,
         )
-        response.proposal = self._proposal_ref(user, outputs)
+        response.proposal = await self._proposal_ref(user, outputs)
         logger.info(
             "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d "
             "unfocused=%d ms=%d",
@@ -626,15 +626,19 @@ class WorkflowOrchestrator:
             tool_calls=budget.tool_calls,
         )
 
-    def _proposal_ref(self, user: UserContext, outputs: dict[str, StepOutput]) -> ProposalRef | None:
-        """The draft proposal a step prepared, as the existing proposal card shows it (Accept / Reject by a person)."""
+    async def _proposal_ref(self, user: UserContext, outputs: dict[str, StepOutput]) -> ProposalRef | None:
+        """The draft proposal a step prepared, as the existing proposal card shows it (Accept / Reject by a person).
+        Visibility is re-checked at the end of the workflow (PRE-05): a proposal whose source the reader lost while the
+        workflow ran is not offered — its graph link would name the hidden document."""
         workflows = self._services.get("workflows")
         proposal_id = next((o.proposal_id for o in outputs.values() if o.proposal_id), None)
         if proposal_id is None or workflows is None:
             return None
         try:
-            proposal = workflows.get(user, proposal_id)
+            proposal = await workflows.read(user, proposal_id)
         except ApiError:
+            return None
+        if proposal.withheld:
             return None
         return ProposalRef(
             id=proposal.id, kind=proposal.kind, status=proposal.status, graph_link=proposal.graph_link

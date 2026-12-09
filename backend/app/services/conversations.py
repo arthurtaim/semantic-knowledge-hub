@@ -236,6 +236,7 @@ class ConversationRow:
     last_status: str | None
     last_request: dict[str, Any] | None
     last_sources: int | None
+    last_evidence: dict[str, Any] = field(default_factory=dict)
 
 
 def _loads(text: str | None) -> dict[str, Any]:
@@ -251,7 +252,7 @@ def _loads(text: str | None) -> dict[str, Any]:
 _CONVERSATION_COLUMNS = (
     "c.id, c.origin, c.document_id, c.title, c.created_ts, c.updated_ts, "
     "(SELECT COUNT(*) FROM assistant_turns t WHERE t.actor = c.actor AND t.browser = c.browser "
-    "AND t.conversation_id = c.id), l.status, l.request_json, l.sources"
+    "AND t.conversation_id = c.id), l.status, l.request_json, l.sources, l.evidence_json"
 )
 _LAST_TURN_JOIN = (
     "LEFT JOIN assistant_turns l ON l.actor = c.actor AND l.browser = c.browser AND l.conversation_id = c.id "
@@ -479,6 +480,7 @@ class ConversationStore:
             last_status=r[7],
             last_request=_loads(r[8]) if r[8] else None,
             last_sources=int(r[9]) if r[9] is not None else None,
+            last_evidence=_loads(r[10]) if len(r) > 10 else {},
         )
 
     def conversations(
@@ -583,6 +585,44 @@ def _confluence_page(citation: dict[str, Any]) -> tuple[str, str]:
     return page, str(citation.get("revision") or "")
 
 
+_FOCUS_RE = re.compile(r"[?&]focus=([^&#]+)")
+
+
+def answer_documents(response: dict[str, Any]) -> set[str]:
+    """Documents an answer names in TYPED fields beyond its citations (PRE-05, M14): the M13 workflow's evidence,
+    claims, gaps and links, and the graph link of the proposal card. All of them were visible when the answer was
+    made; when one is not visible any more the stored answer is withheld like a cited one."""
+    ids: set[str] = set()
+    workflow = response.get("workflow") or {}
+    if isinstance(workflow, dict) and workflow:  # an M13 answer (the classic answer has no workflow)
+        for key in ("evidence", "claims", "gaps"):
+            for item in workflow.get(key) or []:
+                if isinstance(item, dict) and isinstance(item.get("document_id"), str):
+                    ids.add(item["document_id"])
+        for link in workflow.get("links") or []:
+            if isinstance(link, dict):
+                ids.update(str(link[end]) for end in ("source", "target") if isinstance(link.get(end), str))
+        for action in workflow.get("next_actions") or []:  # «Открыть документ» / «Уточнить у владельца {id}»
+            if (
+                isinstance(action, dict)
+                and action.get("kind") in ("open_document", "ask_owner")
+                and isinstance(action.get("target"), str)
+            ):
+                ids.add(action["target"])
+        # the M13 answer TEXT lists the sources it did not use, by title and id (orchestration/compose.py): a hidden one
+        # cannot be filtered out of the text, so it withholds the answer (the classic answer keeps them only in the
+        # structured field, which the read filters)
+        for excluded in response.get("excluded_sources") or []:
+            if isinstance(excluded, dict) and isinstance(excluded.get("document_id"), str):
+                ids.add(excluded["document_id"])
+    proposal = response.get("proposal") or {}
+    if isinstance(proposal, dict):
+        match = _FOCUS_RE.search(str(proposal.get("graph_link") or ""))
+        if match:
+            ids.add(match.group(1))
+    return {i for i in ids if i}
+
+
 def evidence_of(
     response: dict[str, Any], snapshot: KnowledgeSnapshot | None, chosen: list[str]
 ) -> dict[str, Any]:
@@ -614,6 +654,23 @@ def evidence_of(
                 candidates.add(filters[name])
         if isinstance(filters.get("document_ids"), list):
             candidates.update(str(v) for v in filters["document_ids"])
+    candidates.update(answer_documents(response))
+    workflow = response.get("workflow") or {}
+    if isinstance(
+        workflow, dict
+    ):  # identifiers a claim or an action names: kept only when they are documents
+        for claim in workflow.get("claims") or []:
+            if isinstance(claim, dict):
+                names = [
+                    claim.get("subject"),
+                    *(claim.get("candidates") or []),
+                    *(claim.get("mentions") or []),
+                ]
+                candidates.update(str(n) for n in names if isinstance(n, str) and n)
+        for action in workflow.get("next_actions") or []:
+            kind = action.get("kind") if isinstance(action, dict) else None
+            if kind not in (None, "open_proposal", "open_document", "ask_owner") and action.get("target"):
+                candidates.add(str(action["target"]))
     for candidate in candidates:
         if snapshot is None:
             documents.add(candidate)
@@ -831,7 +888,9 @@ class ConversationService:
             logger.info("history turn seq=%d interrupted", handle.seq)
 
     # --- reading ----------------------------------------------------------------------------------------------------
-    def _summary(self, row: ConversationRow, snapshot: KnowledgeSnapshot) -> ConversationSummary:
+    def _summary(
+        self, row: ConversationRow, snapshot: KnowledgeSnapshot, *, hidden: bool = False
+    ) -> ConversationSummary:
         last = StoredTurnRequest.model_validate(row.last_request) if row.last_request else None
         origin_doc = snapshot.get(row.document_id) if row.document_id else None
         context: str | None = None
@@ -851,7 +910,7 @@ class ConversationService:
             updated_at=_iso(row.updated_ts) or datetime.now(UTC),
             last_status=self._status(row.last_status, row.updated_ts),
             last_skill=last.skill if last else None,
-            last_sources=row.last_sources,
+            last_sources=None if hidden else row.last_sources,
             context=context,
         )
 
@@ -879,9 +938,25 @@ class ConversationService:
         rows, total = self.store.conversations(
             user.user_id, browser, origin=origin, document_id=document_id, limit=limit
         )
-        snapshot = await self._knowledge.snapshot(user) if rows else None
-        items = [self._summary(row, snapshot) for row in rows] if snapshot is not None else []
+        snapshot = await self._knowledge.snapshot(user) if rows or document_id else None
+        if snapshot is None or (document_id and snapshot.get(document_id) is None):
+            # PRE-05: a filter by a document the reader cannot see answers nothing (no existence oracle)
+            return ConversationList(items=[], total=0, enabled=True, retention_days=self.retention_days)
+        pages = _PageChecks(self._external, user, self._policy.allows(user, Action.read_corporate))
+        items = [
+            self._summary(row, snapshot, hidden=await self._last_hidden(row, snapshot, pages)) for row in rows
+        ]
         return ConversationList(items=items, total=total, enabled=True, retention_days=self.retention_days)
+
+    @staticmethod
+    async def _last_hidden(row: ConversationRow, snapshot: KnowledgeSnapshot, pages: _PageChecks) -> bool:
+        """The last answer relies on a document or page the reader cannot see now: its source count is withheld."""
+        if any(snapshot.get(str(d)) is None for d in row.last_evidence.get("documents") or []):
+            return True
+        for page in row.last_evidence.get("pages") or []:
+            if not await pages.readable(str(page.get("page_id")), str(page.get("version"))):
+                return True
+        return False
 
     def _not_found(self) -> ApiError:
         return ApiError(404, "conversation_not_found", NOT_FOUND_MESSAGE)
@@ -908,8 +983,11 @@ class ConversationService:
         )
         pages = _PageChecks(self._external, user, self._policy.allows(user, Action.read_corporate))
         turns = [await self._turn(r, snapshot, generation, files, pages) for r in rows]
+        hidden = bool(turns) and turns[-1].withheld == "sources_unavailable"
         return ConversationDetail(
-            **self._summary(row, snapshot).model_dump(), index_generation=generation, turns=turns
+            **self._summary(row, snapshot, hidden=hidden).model_dump(),
+            index_generation=generation,
+            turns=turns,
         )
 
     async def _turn(
@@ -953,7 +1031,11 @@ class ConversationService:
         if row.omitted == "too_large" or row.response_json is None:
             return self._withhold(turn, "too_large")
         evidence = row.evidence
-        hidden = any(snapshot.get(str(d)) is None for d in evidence.get("documents") or [])
+        # the stored evidence, plus what the stored answer itself names (turns saved before PRE-05 lack the workflow)
+        documents = {str(d) for d in evidence.get("documents") or []} | answer_documents(
+            _loads(row.response_json)
+        )
+        hidden = any(snapshot.get(d) is None for d in documents)
         for page in evidence.get("pages") or []:
             if hidden:
                 break

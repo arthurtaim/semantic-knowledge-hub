@@ -74,25 +74,20 @@ async def _open_proposal(
     3. The proposal is saved with its key in one insert; binding the lease afterwards is best effort, never awaited.
     """
     actor = ctx.user.user_id
-    found = await asyncio.to_thread(workflows.find_open, ctx.user, key)
+    found = await workflows.find_open(ctx.user, key)  # PRE-05: a proposal with a hidden source is never reused
     if found is not None:
         out.notes.append(REPEAT_NOTE)
         return found
     owner = uuid.uuid4().hex
     state = await keys.reserve_async(actor, key, owner)
     if state is not None and state != PENDING:  # a key bound to a proposal (M13 rows, or a bound lease)
-        try:
-            bound: AiProposal | None = workflows.get(ctx.user, state)
-        except ApiError:
-            bound = None
+        bound = await workflows.reusable(ctx.user, state)
         if bound is not None and bound.status in OPEN_STATES:
             out.notes.append(REPEAT_NOTE)
             return bound
         state = await keys.reserve_async(actor, key, owner, replace=state)  # only if still bound to THAT one
     if state is not None:
-        found = await asyncio.to_thread(
-            workflows.find_open, ctx.user, key
-        )  # the twin may have finished meanwhile
+        found = await workflows.find_open(ctx.user, key)  # the twin may have finished meanwhile
         if found is not None:
             out.notes.append(REPEAT_NOTE)
             return found
