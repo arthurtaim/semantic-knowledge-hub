@@ -1,0 +1,68 @@
+"""M14.E1 Semantic Profiles — the derived passport of a system or an experimental domain (docs/m14/09 §3.2).
+
+A profile is DERIVED knowledge: never a verified citation, never a source for another profile, never written into the
+knowledge base. Every claim keeps where it came from: a verbatim span of an approved document (`quote`), a typed edge
+people declared (`edge`, by its id) or document metadata (`metadata`); a gap has no source (missing knowledge is not a
+negative fact)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ProfileKind = Literal["system", "domain"]
+ProfileState = Literal["usable", "incomplete", "stale", "failed"]
+ProfileModality = Literal["asserted", "conditional", "negated", "hypothesis", "historical", "unknown"]
+
+
+class ProfileSourceInfo(BaseModel):
+    kind: Literal["quote", "edge", "metadata"]
+    document_id: str | None = None
+    revision: str | None = None
+    section: str | None = None
+    edge_id: str | None = None
+    declared_in: list[str] = Field(default_factory=list)
+
+
+class ProfileClaimInfo(BaseModel):
+    claim_id: str
+    # purpose | boundary | characteristic_entities | constraint | typical_relation | alias_signal | tag_signal |
+    # contrast | gap
+    aspect: str
+    text: str = Field(max_length=600)
+    modality: ProfileModality
+    source: ProfileSourceInfo | None = None
+    experimental: bool = False  # tags and aliases: a signal, never membership
+
+
+class ProfileManifestEntry(BaseModel):
+    document_id: str
+    revision: str
+
+
+class ProfileInfo(BaseModel):
+    profile_id: str  # derived:system:<key> | derived:domain:<scope>
+    kind: ProfileKind
+    subject_ref: str  # ent:system:<key> (an M9 entity) | exp:domain:<scope> (an experimental scoped id)
+    label: str
+    state: ProfileState
+    algorithm: str
+    schema_version: int = 1
+    artifact_revision: str
+    experimental: bool = False
+    derived: Literal[True] = True
+    claims: list[ProfileClaimInfo] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+    # every document READ to build it (cited or not), as this reader sees it — never a document they cannot see
+    manifest: list[ProfileManifestEntry] = Field(default_factory=list)
+
+
+class ProfileListItem(BaseModel):
+    profile_id: str
+    kind: ProfileKind
+    subject_ref: str
+    label: str
+    state: ProfileState
+    experimental: bool
+    derived: Literal[True] = True

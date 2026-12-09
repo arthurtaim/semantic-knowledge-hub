@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type {
+  SemanticProfileClaim,
   ConflictItem,
   EvidenceItem,
   GapCategory,
@@ -352,6 +353,92 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
   );
 }
 
+const ASPECT_TEXT: Record<string, string> = {
+  purpose: "назначение",
+  boundary: "границы",
+  characteristic_entities: "сущности",
+  constraint: "ограничения",
+  typical_relation: "связь",
+  alias_signal: "другие названия",
+  tag_signal: "метки",
+  contrast: "смежная область",
+  gap: "пробел",
+};
+const MODALITY_TEXT: Record<string, string> = {
+  asserted: "",
+  conditional: "условное",
+  negated: "отрицание",
+  hypothesis: "гипотеза",
+  historical: "историческое",
+  unknown: "",
+};
+
+function ProfileClaimItem({ claim }: { claim: SemanticProfileClaim }) {
+  const marks = [MODALITY_TEXT[claim.modality], claim.experimental ? "экспериментальный признак" : ""].filter(Boolean);
+  const docs = claim.source?.document_id ? [claim.source.document_id] : (claim.source?.declared_in ?? []);
+  return (
+    <li>
+      <span className="muted">{ASPECT_TEXT[claim.aspect] ?? claim.aspect}: </span>
+      {claim.text}
+      {marks.length > 0 ? <span className="workflow__eligibility"> · {marks.join(" · ")}</span> : null}
+      {docs.length > 0 ? (
+        <span className="muted">
+          {" "}
+          — {docs.map((id, i) => (
+            <span key={id}>
+              {i > 0 ? ", " : ""}
+              <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** M14.E1: derived passports — collapsed, labelled, never citations; a suppressed one is only counted. */
+function ProfilesSection({ result }: { result: WorkflowResult }) {
+  const profiles = result.profiles ?? [];
+  const suppressed = result.suppressed_profiles ?? 0;
+  return (
+    <section className="workflow__section" role="region" aria-label="Паспорта — производное знание">
+      <h4 className="workflow__title">Паспорта — производное знание</h4>
+      <p className="workflow__hint">
+        Сводка из утверждённых документов и объявленных связей, собранная сервером: не доказательство и не цитата. Ответ
+        опирается только на проверенные цитаты выше.
+      </p>
+      {profiles.map((profile) => (
+        <details key={profile.profile_id} className="workflow__details">
+          <summary>
+            {profile.label}
+            {profile.experimental ? " (экспериментальная область)" : ""}
+            {profile.state === "incomplete" ? " — неполный" : ""}
+          </summary>
+          <ul className="workflow__list">
+            {profile.claims
+              .filter((claim) => claim.aspect !== "gap")
+              .map((claim) => (
+                <ProfileClaimItem key={claim.claim_id} claim={claim} />
+              ))}
+          </ul>
+          {profile.gaps.length > 0 ? (
+            <p className="workflow__explain">
+              Не найдено в доступных документах: {profile.gaps.map((gap) => ASPECT_TEXT[gap] ?? gap).join(", ")}.
+            </p>
+          ) : null}
+        </details>
+      ))}
+      {suppressed > 0 ? (
+        <p className="workflow__explain">
+          {suppressed === 1
+            ? "Паспорт не показан: доступ к его источникам изменился во время ответа."
+            : `Не показано паспортов: ${suppressed} — доступ к их источникам изменился во время ответа.`}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export interface WorkflowPanelProps {
   result: WorkflowResult;
   question: string;
@@ -421,6 +508,8 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
       {result.links.length > 0 || (result.derived_flows ?? []).length > 0 || (result.dropped_links ?? 0) > 0 ? (
         <GraphLinks result={result} />
       ) : null}
+
+      {(result.profiles ?? []).length > 0 || (result.suppressed_profiles ?? 0) > 0 ? <ProfilesSection result={result} /> : null}
 
       {otherActions.length > 0 || (runSkill && !draftButton) ? (
         <section className="workflow__section" role="region" aria-label="Что можно сделать дальше">

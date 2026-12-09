@@ -66,6 +66,7 @@ from app.services.query_rewrite import QueryRewriter, RewriteSettings
 from app.services.relationship_discovery.service import DiscoveryLimits, RelationshipDiscoveryService
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 from app.services.search import SearchService
+from app.services.semantic_profiles import ProfileStore
 from app.services.skills import AssistantSkillService
 from app.services.template_hub import TemplateHubService
 from app.services.template_studio import TemplateStudioService
@@ -133,6 +134,8 @@ class Container:
     identity: IdentityProvider | None = None
     # M13 (docs/ADR_M13_ORCHESTRATION.md): the workflow orchestrator of the M13 skills; None = flag off (exactly M12).
     orchestrator: WorkflowOrchestrator | None = None
+    # M14.E1 (docs/m14/09 §3): the derived semantic profiles; None = the experiment is off (the API answers 503).
+    semantic_profiles: ProfileStore | None = None
 
     def demo_user(self) -> UserContext:
         return demo_operator()
@@ -640,6 +643,9 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
     # M14 (ADR-M14-01): the typed graph operations of graph_inspect over both graphs — only together with M13.
     m14 = settings.m14_graph_evidence_enabled and settings.m13_orchestration_enabled
     m14_entity_graph = entity_graph if m14 and settings.entity_graph_enabled else None
+    profiles = (
+        ProfileStore() if m14_entity_graph is not None and settings.m14_semantic_profiles_enabled else None
+    )
     # M5.7: the tool loop. Off when disabled by configuration or when the runtime policy fell back to the built-in
     # safe text (which forbids tools): fail closed, never a tool loop under a weaker prompt.
     if settings.ai_tools_enabled and not instructions.fallback:
@@ -683,6 +689,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
                 "entity_graph": m14_entity_graph,
                 "m14": m14,
                 "m14_evidence": m14 and settings.m14_evidence_reasoning_enabled,  # False: ablation B_graph
+                "profiles": profiles,  # M14.E1: None while the experiment is off
                 "templates": templates,
                 "template_hub": template_hub,
                 "workflows": ai_workflows,
@@ -751,4 +758,5 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         instructions=instructions,
         extensions=host,
         orchestrator=orchestrator,
+        semantic_profiles=profiles,
     )

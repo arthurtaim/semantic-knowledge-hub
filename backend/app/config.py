@@ -184,6 +184,9 @@ class Settings(BaseSettings):
     # reasoning off (question frame and its model planning, T20 negation conflicts, claim mapping). Evaluation only:
     # keep it true on a stand. No effect while M14 is off.
     m14_evidence_reasoning_enabled: bool = True
+    # M14.E1 Semantic Profiles (docs/m14/09 §3; experiment): extractive derived passports of three systems and three
+    # experimental domains, shown as «производное знание», never as citations. Has effect only with M14 (and M13).
+    m14_semantic_profiles_enabled: bool = False
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)

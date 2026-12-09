@@ -444,6 +444,8 @@ class WorkflowPlanRequest:
     repair: str = ""
     # M14 (BL-Q1): also ask for the question frame `{"frame": {...}}` in the same reply — no extra call
     frame: bool = False
+    # M14.E1: derived profiles of the subjects the question names — bounded notes, DATA and never evidence
+    profile_notes: tuple[str, ...] = ()
 
 
 class WorkflowPlanningAIProvider(Protocol):

@@ -1026,6 +1026,39 @@ export interface WorkflowTrace {
   limits: Record<string, number>;
 }
 
+/** M14.E1 (docs/m14/09 §3.2): a derived passport — «производное знание», never a verified citation. */
+export interface SemanticProfileClaim {
+  claim_id: string;
+  aspect: string;
+  text: string;
+  modality: "asserted" | "conditional" | "negated" | "hypothesis" | "historical" | "unknown";
+  source: {
+    kind: "quote" | "edge" | "metadata";
+    document_id: string | null;
+    revision: string | null;
+    section: string | null;
+    edge_id: string | null;
+    declared_in: string[];
+  } | null;
+  experimental: boolean;
+}
+
+export interface SemanticProfile {
+  profile_id: string;
+  kind: "system" | "domain";
+  subject_ref: string;
+  label: string;
+  state: "usable" | "incomplete" | "stale" | "failed";
+  algorithm: string;
+  schema_version: number;
+  artifact_revision: string;
+  experimental: boolean;
+  derived: true;
+  claims: SemanticProfileClaim[];
+  gaps: string[];
+  manifest: { document_id: string; revision: string }[];
+}
+
 export interface WorkflowResult {
   skill_id: string;
   skill_version: string;
@@ -1040,6 +1073,10 @@ export interface WorkflowResult {
   derived_flows?: DerivedFlow[];
   /** M14: links / flows dropped because the reader lost a source during the answer. */
   dropped_links?: number;
+  /** M14.E1: derived semantic profiles of the subjects the question names (never citations). */
+  profiles?: SemanticProfile[];
+  /** M14.E1: profiles suppressed whole because an input became invisible during the answer. */
+  suppressed_profiles?: number;
   outline?: OutlineInfo | null;
   next_actions: WorkflowNextAction[];
   scope?: WorkflowScope | null;

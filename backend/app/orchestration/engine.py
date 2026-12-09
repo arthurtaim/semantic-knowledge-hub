@@ -51,6 +51,7 @@ from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, leve
 from app.orchestration.skills import RuntimeSkill, runtime_skill
 from app.orchestration.specialists import Specialist, StepContext, StepOutput, build_specialists
 from app.orchestration.validator import Verified, verify
+from app.services import semantic_profiles as profiles
 from app.services.assistant import AskExtras, AssistantService, prepare_passage_text
 from app.services.assistant_tools import SystemToolExecutor, ToolContext
 from app.services.knowledge import KnowledgeService
@@ -160,13 +161,57 @@ class WorkflowOrchestrator:
         """M14 graph evidence is on (the container sets it only together with M13)."""
         return bool(self._services.get("m14"))
 
+    async def _profiles(
+        self,
+        result: WorkflowResult,
+        question: str,
+        snapshot: KnowledgeSnapshot,
+        current: KnowledgeSnapshot | None,
+        generation: str,
+    ) -> None:
+        """M14.E1: the derived profiles of the subjects the question names (built from the pinned reader snapshot, no
+        model call), kept only if every input is still visible at the same revision NOW — else suppressed whole."""
+        store = self._services.get("profiles")
+        egraphs = self._services.get("entity_graph")
+        if store is None or egraphs is None or not self.m14:
+            return
+        egraph = await egraphs.graph_for(snapshot, generation)
+        found = [
+            p
+            for s in profiles.mentioned(question, egraph)
+            if (p := store.get(s, snapshot, egraph)) is not None
+        ]
+        result.profiles = [p for p in found if profiles.still_visible(p, current)]
+        result.suppressed_profiles = len(found) - len(result.profiles)
+
+    async def _profile_notes(
+        self, question: str, snapshot: KnowledgeSnapshot, generation: str
+    ) -> tuple[str, ...]:
+        """M14.E1: one bounded note per profile the question names (purpose and boundary leads) for the plan call."""
+        store = self._services.get("profiles")
+        egraphs = self._services.get("entity_graph")
+        if store is None or egraphs is None or not self.m14:
+            return ()
+        egraph = await egraphs.graph_for(snapshot, generation)
+        notes: list[str] = []
+        for subject in profiles.mentioned(question, egraph):
+            profile = store.get(subject, snapshot, egraph)
+            if profile is None:
+                continue
+            # the leads go to the model: neutralised like every retrieved passage (an instruction in a source is data)
+            leads = [
+                prepare_passage_text(c.text)[0] for c in profile.claims if c.aspect in ("purpose", "boundary")
+            ]
+            notes.append(f"{profile.label}: " + " / ".join(leads)[: profiles.NOTE_CHARS])
+        return tuple(notes)
+
     @property
     def m14_evidence(self) -> bool:
         """M14 evidence reasoning (frame, T20, claim mapping) is on: M14 on and not the B_graph ablation."""
         return self.m14 and bool(self._services.get("m14_evidence", True))
 
     async def _plan(
-        self, skill: RuntimeSkill, plan: AskPlan, budget: Budget
+        self, skill: RuntimeSkill, plan: AskPlan, budget: Budget, notes: tuple[str, ...] = ()
     ) -> tuple[tuple[PlannedStep, ...], str, str | None, int, object | None]:
         """(steps, plan source, why a model plan was refused, duration ms, the model's frame object or None)."""
         started = self._clock()
@@ -185,6 +230,7 @@ class WorkflowOrchestrator:
             max_steps=self.limits.max_steps,
             chosen=tuple((d.id, d.title) for d in plan.documents),
             frame=self.m14_evidence,
+            profile_notes=notes,
         )
         rejected: str | None = None
         for attempt in range(1 + self.limits.repairs):
@@ -308,7 +354,10 @@ class WorkflowOrchestrator:
         generation = self._knowledge.generation_label(snapshot)
         trace_steps: list[TraceStepInfo] = []
         yield {"type": "status", "stage": "retrieving"}
-        steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(skill, plan, budget)
+        profile_notes = await self._profile_notes(plan.request.question, snapshot, generation)
+        steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(
+            skill, plan, budget, profile_notes
+        )
         chosen_ids = [d.id for d in plan.documents]
         frame = (
             (
@@ -446,6 +495,7 @@ class WorkflowOrchestrator:
             map_claims(result, frame)
             self._evidence_support(result, snapshot)
             result.frame = frame.describe()
+        await self._profiles(result, plan.request.question, snapshot, current, generation)
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
             (verified.items or self.m14)  # M14: links answered alone, then the re-check / frame took them all

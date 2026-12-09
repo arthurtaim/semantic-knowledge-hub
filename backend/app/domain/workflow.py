@@ -15,6 +15,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.profiles import ProfileInfo
+
 TaskType = Literal["research", "graph_analysis", "knowledge_gaps", "coauthor_outline"]
 TASK_TYPES: tuple[TaskType, ...] = ("research", "graph_analysis", "knowledge_gaps", "coauthor_outline")
 WorkflowState = Literal[
@@ -287,6 +289,10 @@ class WorkflowResult(BaseModel):
     gaps: list[GapItem] = Field(default_factory=list)
     links: list[LinkInfo] = Field(default_factory=list)
     derived_flows: list[DerivedFlowInfo] = Field(default_factory=list)  # M14
+    # M14.E1: derived semantic profiles of the subjects the question names — «производное знание», never citations;
+    # a profile that lost an input during the answer is suppressed whole and only counted
+    profiles: list[ProfileInfo] = Field(default_factory=list)
+    suppressed_profiles: int = 0
     # M14 T33: links / flows whose declaration or end the reader no longer sees at the re-check (or that could not be
     # re-checked in time); they are not shown
     dropped_links: int = 0
