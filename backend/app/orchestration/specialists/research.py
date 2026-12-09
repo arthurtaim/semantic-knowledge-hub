@@ -55,7 +55,7 @@ QUOTES_PER_DOCUMENT = 2
 # typed claim (at most two subjects, counted against the workflow's tool budget).
 MAX_EXPANSION_SUBJECTS = 2
 # words that ask about the typed predicate «frequency»: a sentence that states a frequency answers them
-_FREQUENCY_CUES = frozenset(
+FREQUENCY_CUES = frozenset(
     stem(w)
     for w in [
         "частота",
@@ -113,7 +113,7 @@ def sentences(text: str) -> list[str]:
 def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool) -> list[str]:
     scored: list[tuple[int, int, str]] = []
     order = 0
-    asks_frequency = bool(terms & _FREQUENCY_CUES)
+    asks_frequency = bool(terms & FREQUENCY_CUES)
     for section in doc.sections:
         heading_score = _score(section.heading, terms)
         for sentence in sentences(section.text):

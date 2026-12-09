@@ -22,6 +22,7 @@ from app.config import Settings
 from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
 from app.domain.status_labels import status_label
 from app.domain.workflow import (
+    QUOTE_KINDS,
     ClaimInfo,
     ConflictItem,
     EvidenceItem,
@@ -40,6 +41,7 @@ from app.domain.workflow import (
 from app.errors import ApiError
 from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import compose
+from app.orchestration.focus import apply_focus, question_focus
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, validate_plan
 from app.orchestration.skills import RuntimeSkill, runtime_skill
@@ -382,12 +384,35 @@ class WorkflowOrchestrator:
         self._compare(result, verified)
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
+        # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model
+        # (a skill whose own first step is graph_analysis — explain_graph — is about links whatever the wording)
+        about_links = skill.default_plan[0].task == "graph_analysis"
+        focus = question_focus(
+            plan.request.question, snapshot, (d.id for d in plan.documents), links=about_links
+        )
+        apply_focus(result, focus, snapshot)
+        focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
+        if (
+            verified.items
+            and not focused
+            and not result.gaps
+            and not result.links
+            and result.outline is None
+            and result.state
+            == "completed"  # a step cut by the budget / deadline stays «partial»: that is the reason
+        ):
+            result.state = (
+                "insufficient_evidence"  # verified sentences, none about the question: said, not padded
+            )
 
         synthesis: AskResponse | None = None
         notes: list[str] = [unchecked_note] if unchecked_note else []
-        if verified.items and result.state not in ("budget_exhausted", "stale_snapshot"):
+        # what a cut step tells the reader («the draft did not make it in time: ask again») reaches the answer, not only
+        # the trace (M13.1, live GOLD-022)
+        notes += [n for s in steps if s.id in outputs and outputs[s.id].partial for n in outputs[s.id].notes]
+        if focused and result.state not in ("budget_exhausted", "stale_snapshot"):
             synthesis_started = self._clock()
-            synthesis, note = await self._synthesize(user, plan, verified.items, snapshot, budget)
+            synthesis, note = await self._synthesize(user, plan, focused, snapshot, budget)
             if note:
                 notes.append(note)
             trace_steps.append(
@@ -441,7 +466,8 @@ class WorkflowOrchestrator:
         )
         response.proposal = self._proposal_ref(user, outputs)
         logger.info(
-            "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d ms=%d",
+            "workflow done skill=%s state=%s steps=%d tool_calls=%d model_calls=%d evidence=%d dropped=%d "
+            "unfocused=%d ms=%d",
             skill.id,
             result.state,
             len(steps),
@@ -449,6 +475,7 @@ class WorkflowOrchestrator:
             budget.model_calls,
             len(verified.items),
             verified.dropped,
+            result.unfocused_evidence,
             budget.elapsed_ms(),
         )
         yield {"type": "workflow_completed", "state": result.state}
@@ -466,7 +493,9 @@ class WorkflowOrchestrator:
         if "failed" in states and not verified.items:
             return "tool_error"
         if not verified.items and not any(o.gaps or o.outline for o in outputs.values()):
-            return "insufficient_evidence"
+            # M13.1: a step cut by the budget or the deadline (the draft did not make it in time) — the reason is the
+            # cut, said as such, not «no sources»
+            return "completed_partial" if states & {"partial", "cancelled"} else "insufficient_evidence"
         if states - {"completed"}:
             return "completed_partial"
         return "completed"

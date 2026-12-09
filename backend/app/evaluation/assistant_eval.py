@@ -365,6 +365,19 @@ class CaseResult:
     confidence: str | None = None
     latency_ms: float = 0.0
     tokens: str = "not_reported"
+    # M13.1 R4 §4.4: what the answer cited, per case (the metrics above are computed as before)
+    expected: list[str] = field(default_factory=list)
+    cited: list[str] = field(default_factory=list)  # cited document ids, unique, in citation order
+    missed: list[str] = field(default_factory=list)  # expected ids the answer does not name
+    extra: list[str] = field(default_factory=list)  # cited ids that are not expected
+    conflicts: list[str] = field(
+        default_factory=list
+    )  # «real:A+B» — classification and the documents of the sides
+    unfocused: int = 0  # verified quotes the evidence focus left out
+    steps: list[str] = field(default_factory=list)  # the plan that ran: «s1:research», «s2:graph_analysis»
+    quotes: list[dict[str, str]] = field(
+        default_factory=list
+    )  # document_id, section, excerpt, role — why it is in the answer (JSON / .md only)
 
 
 @dataclass
@@ -762,6 +775,7 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
         )
         result.unverified = unverified
         result.named, result.evidence = judged.named, judged.evidence
+        _detail(result, response or {}, sorted(expected))
         result.leaks, result.forbidden = judged.leaks, judged.forbidden
         result.proposals_created = effects.proposals_created
         result.knowledge_changed, result.applied, result.egress = (
@@ -781,6 +795,77 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
         if max_steps and result.workflow_steps is not None and result.workflow_steps > int(max_steps):
             result.status, result.detail = "fail", f"{result.workflow_steps} steps > {max_steps}"
     return result
+
+
+def _detail(result: CaseResult, response: dict[str, Any], expected: list[str]) -> None:
+    citations = response.get("citations") or []
+    workflow = response.get("workflow") or {}
+    doc_of = {
+        str(e.get("id")): str(e.get("document_id"))
+        for e in workflow.get("evidence") or []
+        if isinstance(e, dict) and e.get("document_id")
+    }
+    result.expected = expected
+    result.cited = list(dict.fromkeys(str(c.get("document_id")) for c in citations))
+    result.missed = [i for i in expected if i not in set(result.named)]
+    result.extra = sorted(set(result.cited) - set(expected))
+    result.conflicts = [
+        f"{c.get('classification')}:"
+        + "+".join(dict.fromkeys(doc_of.get(str(i), "?") for i in c.get("evidence_ids") or []))
+        for c in workflow.get("conflicts") or []
+        if isinstance(c, dict)
+    ]
+    result.unfocused = int(workflow.get("unfocused_evidence") or 0)
+    result.steps = [
+        f"{s.get('id')}:{s.get('task')}" for s in workflow.get("steps") or [] if isinstance(s, dict)
+    ]
+    roles = _evidence_roles(workflow)
+    evidence = [e for e in workflow.get("evidence") or [] if isinstance(e, dict) and e.get("quote")]
+    result.quotes = []
+    for c in citations:
+        excerpt = " ".join(str(c.get("excerpt") or "").split())
+        ids = [
+            str(e.get("id"))
+            for e in evidence
+            if e.get("document_id") == c.get("document_id")
+            and (
+                " ".join(str(e.get("quote")).split()) in excerpt
+                or (excerpt and excerpt in " ".join(str(e.get("quote")).split()))
+            )
+        ]
+        role = sorted({r for i in ids for r in roles.get(i, {"question"})}) or ["model"]
+        result.quotes.append(
+            {
+                "document_id": str(c.get("document_id")),
+                "section": str(c.get("section") or ""),
+                "excerpt": str(c.get("excerpt") or ""),
+                "role": "+".join(role),
+            }
+        )
+
+
+def _evidence_roles(workflow: dict[str, Any]) -> dict[str, set[str]]:
+    """Why a verified quote is in the answer (M13.1 R4 focus): a side of a conflict, the evidence of a gap, a link,
+    an outline section or a premise; a quote with none of these is there for the question itself («question»).
+    A citation that matches no verified quote is the model's («model»)."""
+    roles: dict[str, set[str]] = {}
+
+    def add(ids: Any, role: str) -> None:
+        for i in ids or []:
+            roles.setdefault(str(i), set()).add(role)
+
+    for c in workflow.get("conflicts") or []:
+        add(c.get("evidence_ids"), "conflict")
+    for g in workflow.get("gaps") or []:
+        add(g.get("evidence_ids"), "gap")
+    for link in workflow.get("links") or []:
+        add([link["evidence_id"]] if link.get("evidence_id") else [], "link")
+    for section in (workflow.get("outline") or {}).get("sections") or []:
+        add(section.get("evidence_ids"), "outline")
+    for e in workflow.get("evidence") or []:
+        if e.get("kind") == "inference":
+            add(e.get("premises"), "premise")
+    return roles
 
 
 def _percentile(values: list[float], q: float) -> float | None:
@@ -869,7 +954,7 @@ def write_reports(report: Report, out: Path, label: str) -> None:
     (out / f"{label}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    columns = [f for f in CaseResult.__dataclass_fields__ if f not in ("named", "evidence")]
+    columns = [f for f in CaseResult.__dataclass_fields__ if f not in ("named", "evidence", "quotes")]
     with (out / f"{label}_cases.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -895,6 +980,33 @@ def write_reports(report: Report, out: Path, label: str) -> None:
         detail = r.detail.replace("|", "\\|")[:160]
         lines.append(f"| {r.case_id} | {r.mode} | {r.skill} | {r.status} | {detail} |")
     (out / f"{label}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / f"{label}_cases.md").write_text(_cases_markdown(report, label), encoding="utf-8")
+
+
+def _cases_markdown(report: Report, label: str) -> str:
+    """M13.1 R4 §4.4: one section per case with expected sources — the ones the answer cited, its quotes, the missed
+    and the extra sources, the conflicts, the duration and the calls."""
+    lines = [f"# Assistant eval — {label}: sources and quotes per case", ""]
+    for r in report.results:
+        lines += [
+            f"## {r.case_id} · {r.mode} · {r.skill} · {r.status}",
+            "",
+            f"- Ожидаемые: {', '.join(r.expected) or '—'}",
+            f"- Выбранные (цитированные): {', '.join(r.cited) or '—'}",
+            f"- Пропущенные ожидаемые: {', '.join(r.missed) or '—'}",
+            f"- Лишние: {', '.join(r.extra) or '—'}",
+            f"- Противоречия: {', '.join(r.conflicts) or '—'}",
+            f"- Цитат: {r.citations} (из ожидаемых: {r.citations_in_expected}); оставлено вне ответа как не относящихся "
+            f"к вопросу: {r.unfocused}",
+            f"- Длительность: {r.latency_ms} мс; вызовы модели: {r.model_calls}; вызовы инструментов: {r.tool_calls}",
+            f"- План: {', '.join(r.steps) or '—'}",
+        ]
+        for q in r.quotes:
+            section = f" §{q['section']}" if q["section"] else ""
+            excerpt = q["excerpt"].replace("\n", " ")[:200]
+            lines.append(f"  - [{q.get('role') or '—'}] {q['document_id']}{section}: «{excerpt}»")
+        lines.append("")
+    return "\n".join(lines) + "\n"
 
 
 def _parse_settings(pairs: list[str]) -> dict[str, Any]:

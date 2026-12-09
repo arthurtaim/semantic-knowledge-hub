@@ -1003,6 +1003,8 @@ export interface WorkflowResult {
   next_actions: WorkflowNextAction[];
   scope?: WorkflowScope | null;
   dropped_evidence: number;
+  /** M13.1 R4: verified quotes left out as not about the question (absent in answers before M13.1). */
+  unfocused_evidence?: number;
   tool_calls: number;
   trace?: WorkflowTrace | null;
 }
