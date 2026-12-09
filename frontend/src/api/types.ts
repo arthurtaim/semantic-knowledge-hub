@@ -1357,6 +1357,10 @@ export interface ProposalSummary {
   warning_count: number;
   merge_request_url: string | null;
   merge_request_state: MergeRequestState | null;
+  /** PRE-05 (M14): the base document is no longer visible to the reader — title, texts, reason and counts are
+   * withheld (empty); only what the reader created stays, with one neutral warning. */
+  withheld?: boolean;
+  warnings?: string[];
 }
 
 export interface PublicationState {
@@ -3721,6 +3725,8 @@ export interface DiscoveryRun {
   model_version: string | null;
   prompt_version: string | null;
   note: string | null;
+  /** PRE-05 (M14): a document of the run is no longer visible — the counts are zero and `note` says why. */
+  withheld?: boolean;
 }
 
 export interface DiscoveryStatus {
