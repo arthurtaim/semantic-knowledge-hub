@@ -683,8 +683,18 @@ def test_the_provider_counter_refuses_a_call_over_its_limit() -> None:
 
 def test_a_relation_claim_reads_its_object_field(corpus: ev2.CorpusV2) -> None:
     claims = [
-        {"subject": "ent:integration:INT-A", "predicate": "writes_to", "value": None, "object": "ent:system:SYS-T"},
-        {"subject": "ent:integration:INT-A", "predicate": "writes_to", "value": None, "object": "ent:system:SYS-S"},
+        {
+            "subject": "ent:integration:INT-A",
+            "predicate": "writes_to",
+            "value": None,
+            "object": "ent:system:SYS-T",
+        },
+        {
+            "subject": "ent:integration:INT-A",
+            "predicate": "writes_to",
+            "value": None,
+            "object": "ent:system:SYS-S",
+        },
     ]
     verdicts = ev2.relation_claim_verdicts(case(), answer("x [1]", CITED, claims=claims), corpus)
     assert verdicts == {"consistent": 1, "inconsistent": 1, "unjudged": 0}
@@ -705,12 +715,20 @@ def test_a_relation_claim_reads_its_object_field(corpus: ev2.CorpusV2) -> None:
         ("monthly", "раз в неделю", False),
     ],
 )
-def test_a_frequency_code_of_the_product_matches_the_gold_wording(product: str, gold: str, same: bool) -> None:
+def test_a_frequency_code_of_the_product_matches_the_gold_wording(
+    product: str, gold: str, same: bool
+) -> None:
     assert ev2._value_match(product, gold) is same
 
 
 def test_the_narrative_rule_reads_every_citation_the_answer_shows_not_only_the_products_choice() -> None:
     # the product judged the sentence against no evidence; the answer itself shows the supporting citation
-    sentences = [{"text": "Интеграция A выполняет не более 5 повторных попыток.", "verdict": "unsupported", "evidence_ids": []}]
+    sentences = [
+        {
+            "text": "Интеграция A выполняет не более 5 повторных попыток.",
+            "verdict": "unsupported",
+            "evidence_ids": [],
+        }
+    ]
     resp = answer("x [1]", CITED, narrative={"sentences": sentences})
     assert ev2.narrative_agreement(resp) == {"unsupported|rule_supported": 1}
