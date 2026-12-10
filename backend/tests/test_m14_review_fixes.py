@@ -309,7 +309,11 @@ def test_a_name_whose_document_was_lost_during_the_answer_is_not_shown(
     _revoke_after_graph_step(client, "DEMO-HID-001")
     body = _ask_with(client, "Кто читает данные из ARIS?")
     assert HIDDEN_NAME not in json.dumps(body, ensure_ascii=False)
-    assert body["workflow"]["dropped_links"] >= 1  # counted, never silently gone
+    # M14.1 SEC-03 (owner decision, strict two worlds): the lost document withholds the WHOLE answer with the neutral
+    # reason; before M14.1 its links were dropped and counted (`dropped_links >= 1`), which told world R from world N
+    workflow = body["workflow"]
+    assert workflow["state"] == "sources_changed" and workflow["links"] == workflow["profiles"] == []
+    assert workflow["dropped_links"] == workflow["dropped_evidence"] == 0
 
 
 def test_a_profile_in_an_answer_keeps_to_the_statuses_the_reader_included(

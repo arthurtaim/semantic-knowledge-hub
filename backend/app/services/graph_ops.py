@@ -20,11 +20,14 @@ minimal length found by one layered BFS — never an enumeration of all simple p
 from __future__ import annotations
 
 import re
+import weakref
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.adapters.knowledge.base import KnowledgeSnapshot
+from app.domain.entities import entity_id as make_entity_id
 from app.domain.entities import normalize_label
 from app.domain.graph_semantics import flow_ends, semantics
 from app.services import graph as g
@@ -152,6 +155,40 @@ class Step:
             "traversal": self.traversal,
             "walk": {"from": self.start, "to": self.end},
         }
+
+
+@dataclass
+class Basis:
+    """Everything a graph computation READ (M14.1 SEC-01/SEC-03): the documents that declare every edge it CONSIDERED —
+    admitted or not, shown or only counted — and the entities at their ends (expanded to every document declaring them
+    by `documents_of`). A stored result stands on all of them: in a world without one of them the walk, its counts and
+    its truncation could differ (docs/M14_GRAPH_EVIDENCE.md, two worlds)."""
+
+    documents: set[str] = field(default_factory=set)
+    entities: set[str] = field(default_factory=set)
+    graph: EntityGraph | None = (
+        None  # the projection the entities belong to (expands them to their declarations)
+    )
+
+    def entity_relation(self, rel: EntityRelation) -> None:
+        self.documents.update(e.document_id for e in rel.evidence)
+        self.entities.update((rel.subject_id, rel.object_id))
+
+    def doc_edge(self, edge: g.GraphEdge) -> None:
+        if edge.declared_in:
+            self.documents.add(edge.declared_in)
+        for end in (edge.source, edge.target):
+            if end.startswith("doc:"):
+                self.documents.add(_doc_id(end))
+
+    def all_documents(self) -> set[str]:
+        out = set(self.documents)
+        if self.graph is not None:
+            for item in self.entities:
+                ent = self.graph.entities.get(item)
+                if ent is not None:
+                    out.update(r.document_id for r in ent.provenance)
+        return out
 
 
 Adjacency = Callable[[str], Iterable[Step]]
@@ -282,18 +319,31 @@ def _doc_id(node_id: str) -> str:
     return node_id.removeprefix("doc:")
 
 
+def ends_admitted(edge: g.GraphEdge, declared_ok: DocOk | None) -> bool:
+    """M14.1 GR-05 / SEC-04: both document ends of an edge are in a status the request includes — an end outside them
+    is answered as in a world without that document (the reference dangles), never walked, listed or `verified`."""
+    if declared_ok is None:
+        return True
+    return all(declared_ok(_doc_id(end)) for end in (edge.source, edge.target) if end.startswith("doc:"))
+
+
 def doc_adjacency(
     graph: g.CanonicalGraph,
     *,
     predicates: frozenset[str] | None,
     eligible: frozenset[str],
     declared_ok: DocOk | None = None,
+    basis: Basis | None = None,
 ) -> Adjacency:
     def admitted(edge: g.GraphEdge) -> Edge | None:
+        if basis is not None:
+            basis.doc_edge(edge)
         view = doc_edge(edge, graph)
         if view.eligibility not in eligible:
             return None
         if declared_ok is not None and view.declared_in and not declared_ok(view.declared_in[0]):
+            return None
+        if not ends_admitted(edge, declared_ok):
             return None
         return view
 
@@ -323,11 +373,14 @@ def entity_adjacency(
     predicates: frozenset[str] | None,
     eligible: frozenset[str],
     declared_ok: DocOk | None = None,
+    basis: Basis | None = None,
 ) -> Adjacency:
     """With `declared_ok`, an edge stands only on its declarations in an included status (its `declared_in` and
     revisions are narrowed to them) and leads only to entities such a declaration names (review P2-5)."""
 
     def admitted(rel: EntityRelation) -> Edge | None:
+        if basis is not None:
+            basis.entity_relation(rel)
         view = entity_edge(rel, declared_ok, graph)
         return view if view is not None and view.eligibility in eligible else None
 
@@ -351,6 +404,94 @@ class Resolution:
     truncated: bool
 
 
+# M14.1 SEC-06: every declaration label of a snapshot (key, name, aliases) → [(entity id, declaring document)], built
+# once per snapshot object (held weakly: a cache never keeps an old snapshot alive)
+_DECLARATION_LABELS: list[tuple[weakref.ref[KnowledgeSnapshot], dict[str, list[tuple[str, str]]]]] = []
+
+
+def declaration_labels(snapshot: KnowledgeSnapshot) -> dict[str, list[tuple[str, str]]]:
+    for ref, cached in _DECLARATION_LABELS:
+        if ref() is snapshot:
+            return cached
+    index: dict[str, list[tuple[str, str]]] = {}
+    for doc in snapshot.documents.values():
+        for decl in doc.entities:
+            ent_id = make_entity_id(decl.kind, decl.key)
+            for label in {decl.key, decl.name, *decl.aliases}:
+                index.setdefault(normalize_label(label), []).append((ent_id, doc.id))
+    _DECLARATION_LABELS[:] = [(weakref.ref(snapshot), index)] + [
+        (r, i) for r, i in _DECLARATION_LABELS[:3] if r() is not None
+    ]
+    return index
+
+
+@dataclass(frozen=True)
+class AdmittedLabels:
+    """The declarations a request ADMITS (its included statuses) as the only vocabulary of a resolution (T04, G3): a
+    left-out declaration — a draft without «include drafts» — never resolves, names, lists or scopes an entity, so the
+    answer is the one of a world without it (M14.1 SEC-06)."""
+
+    snapshot: KnowledgeSnapshot
+    index: dict[str, list[tuple[str, str]]]
+    declared_ok: DocOk
+
+    def rank(self, graph: EntityGraph, ent_id: str) -> int:
+        status = admitted_status(graph, ent_id, self.declared_ok)
+        return STATUS_RANK[status] if status is not None else -1
+
+    def resolve(
+        self, graph: EntityGraph, label: str
+    ) -> tuple[Literal["resolved", "ambiguous", "unknown"], list[str]]:
+        """`EntityGraph.resolve`'s rule over the admitted declarations only."""
+        keyed = [e for e in graph.by_key.get(label.strip().casefold(), []) if self.rank(graph, e) >= 0]
+        labelled = sorted(
+            {
+                e
+                for e, doc_id in self.index.get(normalize_label(label), [])
+                if e in graph.entities and self.declared_ok(doc_id)
+            }
+        )
+        named = [e for e in labelled if e not in keyed]
+
+        def best(ids: list[str]) -> int:
+            return max(self.rank(graph, e) for e in ids)
+
+        hits = keyed if keyed and not (named and best(named) > best(keyed)) else labelled
+        if not hits:
+            return "unknown", []
+        top = best(hits)
+        ids = sorted(e for e in hits if self.rank(graph, e) == top)
+        return ("resolved" if len(ids) == 1 else "ambiguous"), ids
+
+    def shown(self, graph: EntityGraph, ent_id: str) -> tuple[str, list[str], str | None]:
+        """(name, aliases, scope) from the admitted declarations, by M9's own rule: the best admitted status, then the
+        lowest document id, gives the name; aliases and scope only from declarations of that status."""
+        ent = graph.entities[ent_id]
+        decls = []
+        for ref in sorted(ent.provenance, key=lambda r: r.document_id):
+            doc = self.snapshot.get(ref.document_id) if self.declared_ok(ref.document_id) else None
+            index = ref.field.removeprefix("entities[").removesuffix("]")
+            decl = next((d for d in doc.entities if str(d.index) == index), None) if doc else None
+            if decl is not None:
+                decls.append((STATUS_RANK[_entity_status(ref.status)], decl))
+        if not decls:
+            return ent.key, [], None
+        top = max(rank for rank, _ in decls)
+        lead = [d for rank, d in decls if rank == top]
+        names = {d.name for _rank, d in decls}
+        aliases = list(dict.fromkeys(a for d in lead for a in d.aliases if a not in names))
+        return lead[0].name, aliases, next((d.scope for d in lead if d.scope), None)
+
+
+def admitted_labels(
+    graph: EntityGraph, snapshot: KnowledgeSnapshot | None, declared_ok: DocOk | None
+) -> AdmittedLabels | None:
+    """The admitted vocabulary of a request (None without a status filter or a snapshot: the projection decides)."""
+    if declared_ok is None or snapshot is None:
+        return None
+    return AdmittedLabels(snapshot, declaration_labels(snapshot), declared_ok)
+
+
 def resolve_entity(
     graph: EntityGraph,
     label: str,
@@ -359,13 +500,23 @@ def resolve_entity(
     scope: str | None = None,
     caps: Caps = DEFAULT_CAPS,
     declared_ok: DocOk | None = None,
+    snapshot: KnowledgeSnapshot | None = None,
 ) -> Resolution:
     """M9's own rule (`EntityGraph.resolve`: exact key, then names / aliases, best status only), narrowed by an
-    optional kind and scope and — with `declared_ok` — to entities a declaration in an included status names.
-    Several survivors stay `ambiguous` — never the first one (T03)."""
-    state, ids = graph.resolve(label)
+    optional kind and scope and — with `declared_ok` — to the declarations in an included status: with the reader's
+    `snapshot`, ONLY those declarations resolve, name, list aliases and scope (M14.1 SEC-06). Several survivors stay
+    `ambiguous` — never the first one (T03)."""
+    admitted = admitted_labels(graph, snapshot, declared_ok)
+    state, ids = admitted.resolve(graph, label) if admitted is not None else graph.resolve(label)
     if state == "unknown":
         return Resolution("unknown", [], 0, False)
+
+    def shown(ent_id: str) -> tuple[str, list[str], str | None]:
+        if admitted is not None:
+            return admitted.shown(graph, ent_id)
+        ent = graph.entities[ent_id]
+        return display_name(graph, ent_id, declared_ok), list(ent.aliases), ent.scope
+
     survivors = [
         i
         for i in ids
@@ -373,21 +524,22 @@ def resolve_entity(
     ]
     if scope is not None:
         wanted = normalize_label(scope)
-        survivors = [i for i in survivors if normalize_label(graph.entities[i].scope or "") == wanted]
+        survivors = [i for i in survivors if normalize_label(shown(i)[2] or "") == wanted]
     if not survivors:
         return Resolution("unknown", [], 0, False)
-    shown = survivors[: caps.page]
+    shown_ids = survivors[: caps.page]
     rows: list[dict[str, object]] = []
-    for ent_id in shown:
+    for ent_id in shown_ids:
         ent = graph.entities[ent_id]
+        name, aliases, ent_scope = shown(ent_id)
         rows.append(
             {
                 "entity_id": ent.id,
                 "kind": ent.kind,
                 "key": ent.key,
-                "name": display_name(graph, ent_id, declared_ok),
-                "aliases": list(ent.aliases),
-                "scope": ent.scope,
+                "name": name,
+                "aliases": aliases,
+                "scope": ent_scope,
                 "status": admitted_status(graph, ent_id, declared_ok),
                 "declared_in": sorted(
                     {
@@ -399,7 +551,10 @@ def resolve_entity(
             }
         )
     return Resolution(
-        "resolved" if len(survivors) == 1 else "ambiguous", rows, len(survivors), len(survivors) > len(shown)
+        "resolved" if len(survivors) == 1 else "ambiguous",
+        rows,
+        len(survivors),
+        len(survivors) > len(shown_ids),
     )
 
 
@@ -620,12 +775,17 @@ def derived_flows(
     eligible: frozenset[str] = ELIGIBLE_DEFAULT,
     caps: Caps = DEFAULT_CAPS,
     declared_ok: DocOk | None = None,
+    basis: Basis | None = None,
 ) -> tuple[list[DerivedFlow], Work]:
     """Data flows that pass through, start at or end at `entity`, each from a `reads_from` and a `writes_to` edge of
     the same integration. Bounded by the examined-edge cap."""
     work = Work(caps)
     adjacent = entity_adjacency(
-        graph, predicates=frozenset({"reads_from", "writes_to"}), eligible=eligible, declared_ok=declared_ok
+        graph,
+        predicates=frozenset({"reads_from", "writes_to"}),
+        eligible=eligible,
+        declared_ok=declared_ok,
+        basis=basis,
     )
     integrations: list[str] = []
     for step in adjacent(entity):
@@ -752,6 +912,8 @@ def evidence_of_doc_edge(
         if edge.id == edge_id:
             if declared_ok is not None and edge.declared_in and not declared_ok(edge.declared_in):
                 return None
+            if not ends_admitted(edge, declared_ok):
+                return None
             view = doc_edge(edge, graph)
             return {
                 "id": edge.id,
@@ -771,7 +933,12 @@ def evidence_of_doc_edge(
 
 
 def entity_diagnostics(
-    graph: EntityGraph, item_id: str, *, caps: Caps = DEFAULT_CAPS, declared_ok: DocOk | None = None
+    graph: EntityGraph,
+    item_id: str,
+    *,
+    caps: Caps = DEFAULT_CAPS,
+    declared_ok: DocOk | None = None,
+    basis: Basis | None = None,
 ) -> list[dict[str, object]]:
     """Conflicts, ambiguities and gaps of the reader's projection that concern `item_id` (an entity, a relation or a
     document). The projection holds only visible documents, so a diagnostic never names a hidden source."""
@@ -785,6 +952,11 @@ def entity_diagnostics(
             or diag.label == item_id
             or (diag.label is not None and normalize_label(diag.label) in labels)
         )
+        if hit and basis is not None:
+            basis.documents.update(diag.sources)
+            if diag.document_id:
+                basis.documents.add(diag.document_id)
+            basis.entities.update(c for c in diag.candidates if c.startswith("ent:"))
         if hit and (declared_ok is None or diag.document_id is None or declared_ok(diag.document_id)):
             rows.append(
                 {

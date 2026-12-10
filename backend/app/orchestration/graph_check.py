@@ -4,8 +4,9 @@ re-checked against the reader's CURRENT snapshot, the way `validator.verify` re-
 The workflow computed them from its pinned snapshot. If the reader lost a document while it ran, everything that stands
 on that document goes: a document link whose end is no longer visible, or whose declaring document is gone or changed;
 an entity link whose relation or ends are not in the projection of the current snapshot (it is rebuilt from what the
-reader sees now); a derived flow without both of its edges; a system fact that names a document the reader no longer
-sees, or an entity / relation the current projection lacks (its counts would leak). Nothing is replaced: what cannot be
+reader sees now); a derived flow without both of its edges; a system fact one of whose DECLARED dependencies
+(`SystemFact.depends_on`, M14.1 SEC-01: every document its result was computed from, counted sets included) the reader
+lost or that changed, or an entity / relation the current projection lacks (its counts would leak). Nothing is replaced: what cannot be
 re-checked is dropped and counted (`WorkflowResult.dropped_links`). No quote, edge or count of a hidden document
 reaches the answer.
 """
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,10 +22,10 @@ from typing import Any
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.models import SystemFact
 from app.domain.workflow import WorkflowResult
+from app.services.dependencies import fact_dependencies, scan_documents
 
 logger = logging.getLogger("skh.orchestration")
 
-DOC_TOKEN_RE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+(?![\w-])")
 GRAPH_TOOL = "graph_inspect"
 
 
@@ -36,6 +36,9 @@ class GraphNow:
     pinned: KnowledgeSnapshot
     current: KnowledgeSnapshot | None
     entity_check: bool = False  # the current entity projection was built
+    # the classic tool loop re-checks without rebuilding the entity projection: an entity fact's declared dependencies
+    # already hold every declaration its walk read (M14.1 SEC-08)
+    entity_required: bool = True
     entities: frozenset[str] = frozenset()
     relations: dict[str, tuple[str, ...]] = field(
         default_factory=dict
@@ -141,11 +144,17 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
     result.links, result.derived_flows = kept, flows
 
 
-def _names_lost_document(fact: SystemFact, now: GraphNow) -> bool:
-    texts = [fact.label, *(str(v) for v in fact.effective_filters.values())]
-    for item in fact.items:
-        texts += [item.id, item.title, item.detail or "", item.app_path or ""]
-    return any(now.lost(token) for text in texts for token in DOC_TOKEN_RE.findall(text))
+def _dependencies_hold(fact: SystemFact, now: GraphNow) -> bool:
+    """Every document the fact stands on (its DECLARED dependencies, M14.1 SEC-01/TS-01 — not ids parsed from its text)
+    is still visible at the revision the fact was computed from; a fact without a trusted set does not hold."""
+    deps = fact_dependencies(
+        fact.model_dump(mode="json", include={"depends_on", "depends_any", "depends_overflow", "named_by"})
+    )
+    if not deps.complete:
+        return False
+    return all(now.unchanged(d) for d in deps.documents) and all(
+        any(now.unchanged(d) for d in group) for group in deps.any_of
+    )
 
 
 def _entity_fact_ok(fact: SystemFact, now: GraphNow) -> bool:
@@ -168,9 +177,55 @@ def recheck_facts(facts: list[SystemFact], now: GraphNow) -> list[SystemFact]:
             if fact.tool != GRAPH_TOOL:
                 kept.append(fact)
             continue
-        if _names_lost_document(fact, now) or not now.names_hold(fact.named_by):
+        if not _dependencies_hold(fact, now) or not now.names_hold(fact.named_by):
             continue
-        if fact.source == "skh_entity_graph" and not _entity_fact_ok(fact, now):
+        if fact.source == "skh_entity_graph" and now.entity_required and not _entity_fact_ok(fact, now):
             continue
         kept.append(fact)
     return kept
+
+
+def names_lost(value: Any, now: GraphNow) -> bool:
+    """`value` (a text or a typed item) names a document the workflow saw and the reader no longer sees."""
+
+    def seen(token: str) -> str | None:
+        doc = now.pinned.get(token)
+        return doc.id if doc is not None else None
+
+    named, complete = scan_documents(value, seen)
+    return not complete or any(not now.visible(d) for d in named)
+
+
+def forget_lost(result: WorkflowResult, now: GraphNow) -> None:
+    """M14.1 SEC-07: before the answer, every typed field of the workflow that names a document the reader lost while it
+    ran goes — evidence, claims, conflicts, gaps, next actions, outline references, profiles — silently: world N (the
+    document never visible) has none of them, and a count of what went would tell that it existed (SEC-03)."""
+    if now.current is None:
+        return
+    evidence = [e for e in result.evidence if not names_lost(e.model_dump(mode="json"), now)]
+    kept_ids = {e.id for e in evidence}
+    gone_ids = {e.id for e in result.evidence} - kept_ids
+    result.evidence = evidence
+
+    def standing(ids: Iterable[str]) -> bool:
+        return not (set(ids) & gone_ids)
+
+    result.claims = [
+        c
+        for c in result.claims
+        if standing([c.evidence_id, *c.evidence_ids]) and not names_lost(c.model_dump(mode="json"), now)
+    ]
+    result.conflicts = [
+        c
+        for c in result.conflicts
+        if standing(c.evidence_ids) and not names_lost(c.model_dump(mode="json"), now)
+    ]
+    result.gaps = [
+        g for g in result.gaps if standing(g.evidence_ids) and not names_lost(g.model_dump(mode="json"), now)
+    ]
+    result.next_actions = [a for a in result.next_actions if not names_lost(a.model_dump(mode="json"), now)]
+    result.profiles = [p for p in result.profiles if not names_lost(p.model_dump(mode="json"), now)]
+    if result.outline is not None:
+        for section in result.outline.sections:
+            section.evidence_ids = [i for i in section.evidence_ids if i not in gone_ids]
+            section.missing = [m for m in section.missing if not names_lost(m, now)]

@@ -28,6 +28,9 @@ WorkflowState = Literal[
     "stale_snapshot",
     "tool_error",
     "model_unavailable",
+    # M14.1 SEC-03: a document the workflow READ was lost before the answer was final — the answer is withheld whole,
+    # the same whatever was lost (no counters, no partial result)
+    "sources_changed",
 ]
 StepState = Literal["completed", "partial", "failed", "skipped", "cancelled"]
 EvidenceKind = Literal["verified_fact", "unapproved_quote", "inference", "unknown", "not_checked", "conflict"]

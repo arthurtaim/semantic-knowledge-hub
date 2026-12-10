@@ -132,9 +132,12 @@ def test_an_ambiguous_label_is_named_never_picked(
 
 
 # --- T33 mid-workflow: a declaration lost before the answer takes its links with it -----------------------------------
-def test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and_facts(
+def test_t33_a_declaration_revoked_during_the_workflow_withholds_the_whole_answer(
     m14_client: TestClient,
 ) -> None:
+    """M14.1 SEC-03 (owner decision, strict two worlds): a declaration the workflow read and the reader lost before
+    the answer was final withholds the WHOLE answer with the neutral reason — before M14.1 the links of the lost
+    declaration were dropped and counted (`dropped_links`), which told world R from world N."""
     container = _container(m14_client)
     original = container.orchestrator.specialists["graph_analysis"]
 
@@ -151,13 +154,11 @@ def test_t33_a_declaration_revoked_during_the_workflow_takes_its_links_flows_and
     }
     body = _ask(m14_client, "Кто отправляет данные в Data Catalog?")
     workflow = body["workflow"]
-    assert all("DEMO-INT-001" not in link["declared_in"] for link in workflow["links"])
-    assert all("INT-ARIS-CAT" not in (f["via"]) for f in workflow["derived_flows"])
-    assert workflow["dropped_links"] >= 2
+    assert workflow["state"] == "sources_changed" and body["system_facts"] == []
+    assert workflow["links"] == workflow["derived_flows"] == workflow["evidence"] == []
+    assert workflow["dropped_links"] == workflow["dropped_evidence"] == 0 and workflow["trace"] is None
     text = repr(body)
     assert "DEMO-INT-001" not in text and "INT-ARIS-CAT" not in text and "ARIS → Catalog" not in text
-    # the CATIA flow is declared elsewhere and stays
-    assert any(f["via"] == "ent:integration:INT-CATIA-CAT" for f in workflow["derived_flows"])
 
 
 # --- flag off: the M13 explain_graph answer is unchanged ------------------------------------------------------------------
@@ -196,6 +197,9 @@ def test_mutation_control_without_the_recheck_the_lost_declaration_leaks(
     """The T33 test above proves something only if the re-check is what removes the hidden declaration."""
     from app.orchestration import engine
 
+    monkeypatch.setattr(
+        engine, "reads_lost", lambda deps, current: False
+    )  # M14.1 SEC-03: the whole-answer check
     monkeypatch.setattr(engine, "recheck_links", lambda result, now: None)
     monkeypatch.setattr(engine, "recheck_facts", lambda facts, now: facts)
     container = _container(m14_client)

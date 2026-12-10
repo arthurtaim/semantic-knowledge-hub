@@ -17,7 +17,7 @@ import asyncio
 import functools
 import hashlib
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -312,10 +312,25 @@ def overview(graph: CanonicalGraph, flt: GraphFilter, limit: int = OVERVIEW_DEFA
     )
 
 
-def _adjacent(graph: CanonicalGraph, node_id: str, direction: Direction, flt: GraphFilter) -> list[GraphEdge]:
+def _adjacent(
+    graph: CanonicalGraph, node_id: str, direction: Direction, flt: GraphFilter, read: set[str] | None = None
+) -> list[GraphEdge]:
     out = graph.out_adj.get(node_id, []) if direction in ("out", "both") else []
     inc = graph.in_adj.get(node_id, []) if direction in ("in", "both") else []
-    return [e for e in (*out, *inc) if flt.edge_ok(e)]
+    edges = [e for e in (*out, *inc) if flt.edge_ok(e)]
+    if read is not None:
+        record_read(edges, read)
+    return edges
+
+
+def record_read(edges: Iterable[GraphEdge], read: set[str]) -> None:
+    """M14.1 SEC-01: the documents a walk READ — the declarer and the document ends of every edge it considered."""
+    for edge in edges:
+        if edge.declared_in:
+            read.add(edge.declared_in)
+        for end in (edge.source, edge.target):
+            if end.startswith("doc:"):
+                read.add(end.removeprefix("doc:"))
 
 
 def neighbours(
@@ -327,8 +342,10 @@ def neighbours(
     flt: GraphFilter | None = None,
     limit: int = 100,
     cursor: int = 0,
+    read: set[str] | None = None,
 ) -> Subgraph | None:
-    """Bounded BFS around a node. Pagination is over the discovered neighbour list (stable order)."""
+    """Bounded BFS around a node. Pagination is over the discovered neighbour list (stable order). `read` collects the
+    documents the walk read (M14.1 SEC-01)."""
     if node_id not in graph.nodes:
         return None
     flt = flt or GraphFilter()
@@ -341,7 +358,7 @@ def neighbours(
         current, level = frontier.popleft()
         if level >= depth:
             continue
-        for edge in sorted(_adjacent(graph, current, direction, flt), key=lambda e: e.id):
+        for edge in sorted(_adjacent(graph, current, direction, flt, read), key=lambda e: e.id):
             other = edge.target if edge.source == current else edge.source
             if other in seen or other not in graph.nodes or not flt.node_ok(graph.nodes[other]):
                 continue
@@ -351,6 +368,8 @@ def neighbours(
     page = order[cursor : cursor + limit]
     ids = {node_id, *page}
     edges = [e for e in graph.edges if e.source in ids and e.target in ids and flt.edge_ok(e)]
+    if read is not None:
+        record_read(edges, read)
     nodes = [graph.nodes[node_id], *(graph.nodes[i] for i in page)]
     next_cursor = cursor + limit if cursor + limit < len(order) else None
     return Subgraph(
@@ -393,8 +412,10 @@ def bounded_shortest_path(
     flt: GraphFilter | None = None,
     visited_max: int = VISITED_MAX,
     examined_max: int = EXAMINED_EDGES_MAX,
+    read: set[str] | None = None,
 ) -> PathSearch:
-    """Shortest chain of declared edges (undirected by default), with the work counted inside the BFS."""
+    """Shortest chain of declared edges (undirected by default), with the work counted inside the BFS. `read` collects
+    the documents the search read (M14.1 SEC-01)."""
     if source not in graph.nodes or target not in graph.nodes:
         return PathSearch(None, False, (), 0, 0)
     if source == target:
@@ -408,7 +429,9 @@ def bounded_shortest_path(
     found = False
     while frontier and not found:
         current, level = frontier.popleft()
-        adjacent = sorted(_adjacent(graph, current, "out" if directed else "both", flt), key=lambda e: e.id)
+        adjacent = sorted(
+            _adjacent(graph, current, "out" if directed else "both", flt, read), key=lambda e: e.id
+        )
         if level >= max_depth:
             if any((e.target if e.source == current else e.source) not in previous for e in adjacent):
                 reasons.append("depth_limit")  # an unexplored neighbour beyond the depth bound

@@ -16,7 +16,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +71,7 @@ from app.services.attachments import (
     head_text,
     select_fragments,
 )
+from app.services.dependencies import Dependencies
 from app.services.knowledge import KnowledgeService
 
 if TYPE_CHECKING:
@@ -119,6 +120,9 @@ class AskPlan:
     auto_started: bool = False
     # M13.1 R2: when an M13 workflow's deadline started (the orchestrator's monotonic clock), before the snapshot.
     started: float | None = None
+    # M14.1 SEC-01: what the answer READ (every tool call's dependencies, the passages given to the model) — filled
+    # while the answer runs, stored with the turn (`TurnHandle.read`). Mutable on purpose inside the frozen plan.
+    read: Dependencies = field(default_factory=Dependencies)
 
     @property
     def subject(self) -> DocumentRecord | None:
@@ -473,6 +477,7 @@ class AssistantSkillService:
             skill=plan.skill_ref,
             compare_terms=plan.skill.id == "compare_with_file",
             trace_text=req.question if plan.attachments else None,
+            read=plan.read,
         )
         return req.model_copy(update={"question": question}), extras
 

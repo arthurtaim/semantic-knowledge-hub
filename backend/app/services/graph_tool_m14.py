@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING, Any
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.assistant_tools import GraphInspectArgs
+from app.domain.entities import normalize_label
 from app.domain.models import SystemFactItem, SystemFactSource
 from app.services import graph as g
 from app.services import graph_ops as ops
+from app.services.dependencies import Dependencies
 
 if TYPE_CHECKING:
     from app.services.assistant_tools import SystemToolExecutor, ToolContext, ToolResult
@@ -100,6 +102,24 @@ async def run(
     args: GraphInspectArgs,
     ref: str,
 ) -> ToolResult:
+    """The operation's result with its dependencies (M14.1 SEC-01): every document whose declarations the operation
+    READ — the declarers of every edge it considered, every declaration of every entity it looked at, the documents of
+    its candidates and diagnostics. A stored answer with this fact is withheld when the reader loses any of them."""
+    basis = ops.Basis()
+    result = await _run(executor, ctx, snapshot, generation, args, ref, basis)
+    result.dependencies = Dependencies(documents=basis.all_documents())
+    return result
+
+
+async def _run(
+    executor: SystemToolExecutor,
+    ctx: ToolContext,
+    snapshot: KnowledgeSnapshot,
+    generation: str,
+    args: GraphInspectArgs,
+    ref: str,
+    basis: ops.Basis,
+) -> ToolResult:
     from app.services.assistant_tools import ToolFailure, ToolResult
 
     # the statuses the reader's own request included bound every edge and name (review P2-5): `include_unapproved`
@@ -125,6 +145,7 @@ async def run(
         if executor._entity_graph is None:
             raise ToolFailure("unavailable", "entity_graph_unavailable", "Граф сущностей сейчас недоступен.")
         egraph = await executor._entity_graph.graph_for(snapshot, generation)
+        basis.graph = egraph
     dgraph = await executor._graph.graph_for(snapshot, generation) if args.graph == "document" else None
     source: SystemFactSource = "skh_entity_graph" if args.graph == "entity" else "skh_knowledge_graph"
 
@@ -160,12 +181,22 @@ async def run(
         assert args.label is not None
         effective |= {"label": args.label, **({"kind": args.kind.value} if args.kind else {})}
         if egraph is not None:
+            # the whole candidate pool of the label (the projection's rule ranks them all): any of them could decide
+            basis.entities.update(egraph.by_key.get(args.label.strip().casefold(), []))
+            basis.entities.update(egraph.by_label.get(normalize_label(args.label), []))
+            # M14.1 SEC-06: the admitted declarations naming the label are read too
+            basis.documents.update(
+                doc_id
+                for _ent, doc_id in ops.declaration_labels(snapshot).get(normalize_label(args.label), [])
+                if doc_ok(doc_id)
+            )
             found = ops.resolve_entity(
                 egraph,
                 args.label,
                 kind=args.kind.value if args.kind else None,
                 scope=args.scope,
                 declared_ok=doc_ok,
+                snapshot=snapshot,
             )
             status, candidates, total, truncated = (
                 found.status,
@@ -176,6 +207,7 @@ async def run(
         else:
             exact = snapshot.get(args.label.strip())
             docs = [exact] if exact is not None else executor._links.title_candidates(snapshot, args.label)
+            basis.documents.update(d.id for d in docs)
             docs = [d for d in docs if d.status in allowed]
             candidates = [
                 {"document_id": d.id, "title": d.title, "status": d.status.value} for d in docs[:50]
@@ -211,10 +243,13 @@ async def run(
     if args.operation == "neighbors":
         if egraph is not None:
             assert args.entity_id is not None
+            basis.entities.add(args.entity_id)
             if not ops.entity_admitted(egraph, args.entity_id, doc_ok):
                 raise ToolFailure("not_found", "not_found", "Такой сущности нет в доступном графе.")
             predicates = frozenset(p.value for p in args.predicates) if args.predicates else None
-            adj = ops.entity_adjacency(egraph, predicates=predicates, eligible=eligible, declared_ok=doc_ok)
+            adj = ops.entity_adjacency(
+                egraph, predicates=predicates, eligible=eligible, declared_ok=doc_ok, basis=basis
+            )
             start = args.entity_id
         else:
             assert dgraph is not None and args.document_id is not None
@@ -224,8 +259,11 @@ async def run(
                     "not_found", "not_found", "Документ с таким ID не найден в доступном каталоге."
                 )
             relations = frozenset(r.value for r in args.relations) if args.relations else None
-            adj = ops.doc_adjacency(dgraph, predicates=relations, eligible=eligible, declared_ok=doc_ok)
+            adj = ops.doc_adjacency(
+                dgraph, predicates=relations, eligible=eligible, declared_ok=doc_ok, basis=basis
+            )
             start = doc.id
+            basis.documents.add(start)
         hood = ops.neighbourhood(
             adj, start, direction=args.direction, hops=args.depth, cursor=args.cursor, limit=args.limit
         )
@@ -233,7 +271,7 @@ async def run(
         labels = _labels(args.graph, snapshot, egraph, {start, *hood.nodes}, doc_ok)
         flows: list[dict[str, object]] = []
         if egraph is not None:
-            derived, _ = ops.derived_flows(egraph, start, eligible=eligible, declared_ok=doc_ok)
+            derived, _ = ops.derived_flows(egraph, start, eligible=eligible, declared_ok=doc_ok, basis=basis)
             flows = [d.as_dict() for d in derived[:10]]
         f = fact(
             "neighbors",
@@ -260,8 +298,11 @@ async def run(
         if egraph is not None:
             assert args.entity_id is not None and args.target_entity_id is not None
             predicates = frozenset(p.value for p in args.predicates) if args.predicates else None
-            adj = ops.entity_adjacency(egraph, predicates=predicates, eligible=eligible, declared_ok=doc_ok)
+            adj = ops.entity_adjacency(
+                egraph, predicates=predicates, eligible=eligible, declared_ok=doc_ok, basis=basis
+            )
             a, b = args.entity_id, args.target_entity_id
+            basis.entities.update((a, b))
             entity_graph = egraph
 
             def known_entity(item: str) -> bool:
@@ -276,8 +317,11 @@ async def run(
                     "not_found", "not_found", "Документ с таким ID не найден в доступном каталоге."
                 )
             relations = frozenset(r.value for r in args.relations) if args.relations else None
-            adj = ops.doc_adjacency(dgraph, predicates=relations, eligible=eligible, declared_ok=doc_ok)
+            adj = ops.doc_adjacency(
+                dgraph, predicates=relations, eligible=eligible, declared_ok=doc_ok, basis=basis
+            )
             a, b = da.id, db.id
+            basis.documents.update((a, b))
             graph_nodes = dgraph.nodes
 
             def known_doc(item: str) -> bool:
@@ -325,8 +369,11 @@ async def run(
     # --- entity_documents ------------------------------------------------------------------------------------------
     if args.operation == "entity_documents":
         assert egraph is not None and args.entity_id is not None
+        basis.entities.add(args.entity_id)
         if not ops.entity_admitted(egraph, args.entity_id, doc_ok):
             raise ToolFailure("not_found", "not_found", "Такой сущности нет в доступном графе.")
+        for rel in (*egraph.out_adj.get(args.entity_id, ()), *egraph.in_adj.get(args.entity_id, ())):
+            basis.entity_relation(rel)
         rows = ops.entity_documents(egraph, args.entity_id, declared_ok=doc_ok)
         items = [
             SystemFactItem(
@@ -353,6 +400,16 @@ async def run(
     # --- evidence_lookup / diagnostics -----------------------------------------------------------------------------
     if args.operation == "evidence_lookup":
         assert args.item_id is not None
+        if egraph is not None:
+            if args.item_id in egraph.entities:
+                basis.entities.add(args.item_id)
+            for rel in egraph.relations:
+                if rel.id == args.item_id:
+                    basis.entity_relation(rel)
+        elif dgraph is not None:
+            for edge in dgraph.edges:
+                if edge.id == args.item_id:
+                    basis.doc_edge(edge)
         found_ev = (
             ops.evidence_of_entity_item(egraph, args.item_id, doc_ok)
             if egraph is not None
@@ -370,23 +427,44 @@ async def run(
     target = args.item_id or args.entity_id or args.document_id or ""
     diagnostics: list[dict[str, object]]
     if egraph is not None:
-        diagnostics = ops.entity_diagnostics(egraph, target, declared_ok=doc_ok)
+        if target in egraph.entities:
+            basis.entities.add(target)
+        diagnostics = ops.entity_diagnostics(egraph, target, declared_ok=doc_ok, basis=basis)
     else:
         assert dgraph is not None
+        # whether a reference of the document is unresolved depends on every target it declares (in a world without one
+        # of them the reference would be listed here): all of its edges are read
+        basis.documents.update(e.declared_in for e in dgraph.dangling if e.declared_in == target)
+        for edge in dgraph.edges:
+            if edge.declared_in == target:
+                basis.doc_edge(edge)
+        # M14.1 GR-05: a reference to a document outside the request's statuses is unresolved for this request — the
+        # same row as in a world without that document
+        unresolved = sorted(
+            [e for e in dgraph.dangling if e.declared_in == target and doc_ok(e.declared_in)]
+            + [
+                e
+                for e in dgraph.edges
+                if e.declared_in == target
+                and doc_ok(target)
+                and e.target.startswith("doc:")
+                and not ops.ends_admitted(e, doc_ok)
+            ],
+            key=lambda e: (e.field or "", e.target, e.type),
+        )
         diagnostics = [
             dict[str, object](
                 {
                     "code": "unresolved_reference",
                     "severity": "warning",
-                    "message": f"Связь «{e.type}» указывает на {e.target.removeprefix('doc:')}: такого документа в "
-                    "доступном вам каталоге нет.",
+                    "message": f"Связь «{e.type}» указывает на {e.target.removeprefix('doc:')}: такого документа нет "
+                    "среди доступных вам документов в статусах запроса.",
                     "document_id": e.declared_in,
                     "field": e.field,
                     "candidates": list[str](),
                 }
             )
-            for e in dgraph.dangling
-            if e.declared_in == target and doc_ok(e.declared_in)
+            for e in unresolved
         ][:50]
     f = fact("diagnostics", f"Диагностика {target[:80]}", len(diagnostics), [], False)
     body = payload(f, item_id=target, diagnostics=diagnostics)

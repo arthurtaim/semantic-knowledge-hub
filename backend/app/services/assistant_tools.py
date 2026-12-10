@@ -22,7 +22,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +61,7 @@ from app.domain.safety import mask_sensitive, neutralize_citation_markers, redac
 from app.errors import ApiError
 from app.services import graph as g
 from app.services import graph_tool_m14
+from app.services.dependencies import Dependencies, bounded, passage_dependencies, scan_documents
 from app.services.knowledge import owner_missing as _owner_missing
 from app.services.knowledge import sort_documents
 from app.services.retrieval import only_boilerplate
@@ -109,6 +110,9 @@ class ToolContext:
     # hence the allowlist of every call) and reads ONE pinned reader snapshot for all its steps.
     allowed_tools: frozenset[str] | None = None
     pinned: KnowledgeSnapshot | None = None
+    # M14.1 SEC-01: everything the model READ in this answer (every call's dependencies, cited or not) — the stored
+    # answer's text may stand on any of it. None: not collected (a caller that stores nothing).
+    read: Dependencies | None = None
 
 
 @dataclass
@@ -123,6 +127,9 @@ class ToolResult:
     result_count: int | None = None
     error_code: str | None = None
     message: str | None = None
+    # M14.1 SEC-01: what the PRODUCER knows its result stands on beyond the ids it names (a counted set, the
+    # declarations a walk read). `execute` adds every document id the result names and stores the union on the fact.
+    dependencies: Dependencies | None = None
 
 
 class ToolFailure(Exception):
@@ -145,6 +152,32 @@ def failure_result(tool: str, operation: str, failure: ToolFailure) -> ToolResul
         error_code=failure.code,
         message=failure.message,
     )
+
+
+# M14.1 SEC-05: payload fields that carry identifiers, codes, enums, dates and hashes (validated by construction) — every
+# OTHER string of a tool payload is document or user text and is prepared like a search passage before a model sees it
+STRUCTURAL_KEYS = frozenset(
+    {
+        "as_of", "declared_in", "declared_via", "direction", "doc_type", "document_id", "document_ids", "edge_id",
+        "edge_ids", "eligibility", "entity_id", "entity_ids", "fact_id", "field", "fields", "from", "generation",
+        "graph", "id", "ids", "item_id", "key", "kind", "meaning", "mode", "not_found", "object", "operation",
+        "origin", "predicate", "provenance", "reasons", "relation", "reviewed_at", "revision", "revisions", "roles",
+        "scope", "snippet_hash", "sort", "source", "source_type", "status", "subject", "support", "target",
+        "template_id", "to", "traversal", "type", "updated", "updated_at", "version", "via",
+    }
+)  # fmt: skip
+
+
+def prepare_payload(value: Any, key: str | None = None) -> Any:
+    """Every non-structural string of a tool payload, at any depth, through `_prepare` (secrets / personal
+    identifiers masked, citation markers neutralised, instruction-like sentences redacted)."""
+    if isinstance(value, str):
+        return value if key in STRUCTURAL_KEYS else _prepare(value)[0]
+    if isinstance(value, dict):
+        return {k: prepare_payload(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [prepare_payload(v, key) for v in value]
+    return value
 
 
 def _prepare(text: str) -> tuple[str, bool]:
@@ -245,19 +278,19 @@ class SystemToolExecutor:
     ) -> ToolResult:
         operation = str(getattr(args, "operation", None) or getattr(args, "kind", "-"))
         try:
-            if isinstance(args, CatalogQueryArgs):
-                return await self._catalog(ctx, args, fact_ref)
-            if isinstance(args, KnowledgeSearchArgs):
-                return await self._knowledge_search(ctx, args, cid_start)
-            if isinstance(args, GraphInspectArgs):
-                return await self._graph_inspect(ctx, args, fact_ref)
-            if isinstance(args, TemplatesInspectArgs):
-                return await self._templates_inspect(ctx, args, fact_ref)
-            if isinstance(args, DraftsProposeArgs):
-                return await self._propose(ctx, args, fact_ref)
-            if isinstance(args, WorkInspectArgs):
-                return await self._work_inspect(ctx, args, fact_ref)
-            raise ToolFailure("unknown_tool", "unknown_tool", "Такого инструмента нет.")
+            # ONE snapshot for the whole call (M14.1 SEC-01): the dependencies are resolved against exactly the
+            # snapshot the result was computed from
+            if ctx.pinned is None:
+                ctx = replace(ctx, pinned=await self._knowledge.snapshot(ctx.user))
+            assert ctx.pinned is not None
+            result = await self._dispatch(ctx, args, fact_ref, cid_start)
+            self._declare(
+                ctx, ctx.pinned, result
+            )  # on the raw payload: a redacted sentence still names its document
+            result.payload = prepare_payload(
+                result.payload
+            )  # M14.1 SEC-05: document text is data, never instructions
+            return result
         except ToolFailure as failure:
             return failure_result(tool, operation, failure)
         except RepositoryUnavailableError:
@@ -281,6 +314,27 @@ class SystemToolExecutor:
                 else "unavailable"
             )
             return failure_result(tool, operation, ToolFailure(outcome, exc.code, exc.message[:300]))
+
+    @staticmethod
+    def _declare(ctx: ToolContext, snapshot: KnowledgeSnapshot, result: ToolResult) -> None:
+        deps = declare_dependencies(snapshot, result)
+        if ctx.read is not None:
+            ctx.read.add(deps)
+
+    async def _dispatch(self, ctx: ToolContext, args: _Args, fact_ref: str, cid_start: int) -> ToolResult:
+        if isinstance(args, CatalogQueryArgs):
+            return await self._catalog(ctx, args, fact_ref)
+        if isinstance(args, KnowledgeSearchArgs):
+            return await self._knowledge_search(ctx, args, cid_start)
+        if isinstance(args, GraphInspectArgs):
+            return await self._graph_inspect(ctx, args, fact_ref)
+        if isinstance(args, TemplatesInspectArgs):
+            return await self._templates_inspect(ctx, args, fact_ref)
+        if isinstance(args, DraftsProposeArgs):
+            return await self._propose(ctx, args, fact_ref)
+        if isinstance(args, WorkInspectArgs):
+            return await self._work_inspect(ctx, args, fact_ref)
+        raise ToolFailure("unknown_tool", "unknown_tool", "Такого инструмента нет.")
 
     # --- shared ----------------------------------------------------------------------------------------------
     async def _snapshot(self, ctx: ToolContext) -> tuple[KnowledgeSnapshot, str]:
@@ -421,6 +475,9 @@ class SystemToolExecutor:
             return self._metadata(snapshot, generation, args, ref)
         today = self._knowledge.today()
         docs, effective, definitions = self._select(snapshot, args, ctx, today)
+        # an aggregate stands on its WHOLE counted set (M14.1 SEC-01): a count that included a document the reader
+        # later lost would tell that it exists
+        counted = Dependencies(documents={d.id for d in docs})
         definition = " ".join(definitions) or None
         # With the attention filter, each document carries WHY it needs attention: list rows and card details, and
         # the number of documents per reason for count and facets.
@@ -468,7 +525,9 @@ class SystemToolExecutor:
                 ]  # a document may have several reasons
             if not effective and snapshot.issues:
                 payload["files_not_loaded"] = len({i.path for i in snapshot.issues})
-            return ToolResult(tool, op, "ok", payload, fact=fact, result_count=len(docs))
+            return ToolResult(
+                tool, op, "ok", payload, fact=fact, result_count=len(docs), dependencies=counted
+            )
         if op == "facets":
             breakdown = {**self._facets(docs), **by_reason}
             fact = self._fact(
@@ -490,7 +549,9 @@ class SystemToolExecutor:
                 "effective_filters": effective,
                 "breakdown": breakdown,
             }
-            return ToolResult(tool, op, "ok", payload, fact=fact, result_count=len(docs))
+            return ToolResult(
+                tool, op, "ok", payload, fact=fact, result_count=len(docs), dependencies=counted
+            )
         ordered = (
             sorted(docs, key=lambda d: d.id.casefold())
             if args.sort == "id"
@@ -525,7 +586,7 @@ class SystemToolExecutor:
         }
         if definition:
             payload["definition"] = definition
-        return ToolResult(tool, op, "ok", payload, fact=fact, result_count=len(ordered))
+        return ToolResult(tool, op, "ok", payload, fact=fact, result_count=len(ordered), dependencies=counted)
 
     @staticmethod
     def _facets(docs: list[DocumentRecord]) -> dict[str, dict[str, int]]:
@@ -809,8 +870,14 @@ class SystemToolExecutor:
                     "not_found", "not_found", "Документ с таким ID не найден в доступном каталоге."
                 )
             effective["target_id"] = target.id
+            read: set[str] = {doc.id, target.id}
             search = g.bounded_shortest_path(
-                graph, g.doc_node_id(doc.id), g.doc_node_id(target.id), max_depth=PATH_TOOL_DEPTH, flt=flt
+                graph,
+                g.doc_node_id(doc.id),
+                g.doc_node_id(target.id),
+                max_depth=PATH_TOOL_DEPTH,
+                flt=flt,
+                read=read,
             )
             chain = search.chain
             if chain is not None and not all(visible(e.source) and visible(e.target) for e in chain):
@@ -841,7 +908,16 @@ class SystemToolExecutor:
                 payload["search_truncated"] = True
                 payload["truncation_reasons"] = list(search.reasons)
                 payload["note"] = f"{TRUNCATED_PATH_NOTE} {REFERENCES_NOTE}"
-            return ToolResult("graph_inspect", "path", "ok", payload, fact=fact, result_count=len(edges))
+            return ToolResult(
+                "graph_inspect",
+                "path",
+                "ok",
+                payload,
+                fact=fact,
+                result_count=len(edges),
+                dependencies=Dependencies(documents=read),
+            )
+        walked: set[str] = {doc.id}
         sub = g.neighbours(
             graph,
             g.doc_node_id(doc.id),
@@ -849,6 +925,7 @@ class SystemToolExecutor:
             direction=args.direction,
             flt=flt,
             limit=g.NEIGHBOURS_MAX,
+            read=walked,
         )
         nodes = [n for n in (sub.nodes if sub else []) if visible(n.id) and n.id != g.doc_node_id(doc.id)]
         ids = {g.doc_node_id(doc.id), *(n.id for n in nodes)}
@@ -881,7 +958,15 @@ class SystemToolExecutor:
             "edges": [self._edge_row(e) for e in shown_edges],
             "note": REFERENCES_NOTE,
         }
-        return ToolResult("graph_inspect", "neighbours", "ok", payload, fact=fact, result_count=len(nodes))
+        return ToolResult(
+            "graph_inspect",
+            "neighbours",
+            "ok",
+            payload,
+            fact=fact,
+            result_count=len(nodes),
+            dependencies=Dependencies(documents=walked),
+        )
 
     def _relation_item(self, edge: g.GraphEdge, snapshot: KnowledgeSnapshot) -> SystemFactItem:
         source, target = self._node_doc_id(edge.source), self._node_doc_id(edge.target)
@@ -999,7 +1084,16 @@ class SystemToolExecutor:
             "links": rows[: args.limit],
             "note": REFERENCES_NOTE,
         }
-        return ToolResult("graph_inspect", "links", "ok", payload, fact=fact, result_count=len(rows))
+        counted = {doc.id, *(str(r["from"]) for r in rows), *(str(r["to"]) for r in rows)}
+        return ToolResult(
+            "graph_inspect",
+            "links",
+            "ok",
+            payload,
+            fact=fact,
+            result_count=len(rows),
+            dependencies=Dependencies(documents=counted),
+        )
 
     # --- templates_inspect -----------------------------------------------------------------------------------
     async def _templates_inspect(self, ctx: ToolContext, args: TemplatesInspectArgs, ref: str) -> ToolResult:
@@ -1114,7 +1208,7 @@ class SystemToolExecutor:
         if self._work is None or not self._work.offered(ctx.user):
             raise ToolFailure("denied", "forbidden", "Модуль задач недоступен для этого запроса.")
         return await work_inspect_result(
-            self._work, self._knowledge, ctx.user, args, ref=ref, as_of=self._clock()
+            self._work, self._knowledge, ctx.user, args, ref=ref, as_of=self._clock(), snapshot=ctx.pinned
         )
 
     # --- drafts_propose (P1): a proposal through the existing M5.6.3 workflow -----------------------------------
@@ -1181,6 +1275,34 @@ class SystemToolExecutor:
         )
 
 
+def declare_dependencies(snapshot: KnowledgeSnapshot, result: ToolResult) -> Dependencies:
+    """M14.1 SEC-01: a result's dependencies — declared for EVERY tool in one place (`SystemToolExecutor.execute`, and
+    the M7 seed that calls `work_inspect_result` directly), so no producer can leave them out: what the producer
+    declared (`ToolResult.dependencies`) plus every document id its fact or payload names, matched exactly against the
+    snapshot the result was computed from, plus the documents of its passages. Stored on the fact (`depends_on`) and
+    returned for the answer's read set."""
+
+    def known(token: str) -> str | None:
+        doc = snapshot.get(token)
+        return doc.id if doc is not None else None
+
+    deps = Dependencies()
+    if result.dependencies is not None:
+        deps.add(result.dependencies)
+    named, complete = scan_documents(
+        [result.payload, result.fact.model_dump(mode="json") if result.fact is not None else None], known
+    )
+    deps.documents |= named
+    deps.complete = deps.complete and complete
+    deps.add(passage_dependencies(result.passages))
+    if result.fact is not None:
+        ids, within = bounded(deps.documents)
+        result.fact.depends_on = ids
+        result.fact.depends_any = [sorted(g) for g in deps.any_of]
+        result.fact.depends_overflow = not (within and deps.complete)
+    return deps
+
+
 async def work_inspect_result(
     inspector: WorkInspector,
     knowledge: KnowledgeService,
@@ -1189,12 +1311,15 @@ async def work_inspect_result(
     *,
     ref: str,
     as_of: datetime,
+    snapshot: KnowledgeSnapshot | None = None,
 ) -> ToolResult:
     """ONE read of work facts → a typed `skh_work` SystemFact + the bounded model-visible payload. Used by the
     `work_inspect` tool of the M5.7 loop AND by the M7 `analyze_project` skill (the server's own inspection of the
     chosen project) — so both produce exactly the same facts. Read-only; the reader's own projects and documents."""
     try:
-        snapshot = await knowledge.snapshot(user)
+        # the call's own snapshot when the executor pinned one (M14.1 SEC-01: its dependencies are resolved there)
+        if snapshot is None:
+            snapshot = await knowledge.snapshot(user)
         documents = DocumentScope.from_snapshot(snapshot, knowledge.generation_label(snapshot))
     except RepositoryUnavailableError:
         documents = DocumentScope.unavailable()  # tasks stay readable; linked documents are not named
@@ -1225,4 +1350,9 @@ async def work_inspect_result(
     }
     if result.definition:
         payload["definition"] = result.definition
-    return ToolResult(WORK_TOOL, result.operation, "ok", payload, fact=fact, result_count=result.value)
+    out = ToolResult(WORK_TOOL, result.operation, "ok", payload, fact=fact, result_count=result.value)
+    if documents.available and snapshot is not None:
+        declare_dependencies(snapshot, out)
+    else:
+        fact.depends_on = []  # no linked document is named when the registry is unavailable
+    return out

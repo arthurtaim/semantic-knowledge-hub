@@ -20,6 +20,7 @@ from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRe
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.config import Settings
 from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
+from app.domain.profiles import ProfileInfo
 from app.domain.status_labels import status_label
 from app.domain.workflow import (
     QUOTE_KINDS,
@@ -41,11 +42,18 @@ from app.domain.workflow import (
 )
 from app.errors import ApiError
 from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
-from app.orchestration.compose import compose
+from app.orchestration.compose import STATE_NOTES, compose
 from app.orchestration.evidence_map import apply_frame, consistent_flows, map_claims
 from app.orchestration.focus import apply_focus, question_focus
 from app.orchestration.frame import checked_frame, rule_frame
-from app.orchestration.graph_check import graph_now, needs_entities, recheck_facts, recheck_links
+from app.orchestration.graph_check import (
+    forget_lost,
+    graph_now,
+    names_lost,
+    needs_entities,
+    recheck_facts,
+    recheck_links,
+)
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, plan_frame, validate_plan
 from app.orchestration.skills import RuntimeSkill, runtime_skill
@@ -54,6 +62,7 @@ from app.orchestration.validator import Verified, verify
 from app.services import semantic_profiles as profiles
 from app.services.assistant import AskExtras, AssistantService, prepare_passage_text
 from app.services.assistant_tools import SystemToolExecutor, ToolContext
+from app.services.dependencies import Dependencies
 from app.services.knowledge import KnowledgeService
 
 if TYPE_CHECKING:
@@ -80,6 +89,26 @@ NOT_CHECKED = [
 ]
 SYNTHESIS_SECTION_CHARS = 1_200
 MIN_SYNTHESIS_SECONDS = 1.0
+
+
+def workflow_reads(plan: AskPlan, outputs: dict[str, StepOutput], profile_docs: set[str]) -> Dependencies:
+    """M14.1 SEC-03: every document the workflow READ so far — each tool result, counted or shown (`plan.read`), the
+    chosen documents, each candidate quote's document, the documents that gave a shown name, the manifests of the
+    profiles the plan or the answer used."""
+    deps = Dependencies()
+    deps.add(plan.read)
+    deps.documents.update(d.id for d in plan.documents)
+    for output in outputs.values():
+        deps.documents.update(c.document_id for c in output.candidates)
+        for named in output.names.values():
+            deps.documents.update(named)
+    deps.documents.update(profile_docs)
+    return deps
+
+
+def reads_lost(deps: Dependencies, current: KnowledgeSnapshot) -> bool:
+    """A document the workflow read is no longer in the reader's snapshot (or the read set cannot be trusted)."""
+    return deps.documents_hidden(lambda doc_id: current.get(doc_id) is not None)
 
 
 def allowed_statuses(include_drafts: bool, include_deprecated: bool) -> frozenset[DocStatus]:
@@ -161,35 +190,86 @@ class WorkflowOrchestrator:
         """M14 graph evidence is on (the container sets it only together with M13)."""
         return bool(self._services.get("m14"))
 
-    async def _profiles(
+    async def _current(
+        self, user: UserContext, budget: Budget, operation_id: str
+    ) -> KnowledgeSnapshot | None:
+        """The reader's snapshot NOW, within the reserve up to the deadline itself (never beyond it); None in time."""
+        try:
+            async with asyncio.timeout(max(budget.hard_remaining(), 0.001)):
+                return await self._knowledge.snapshot(user)
+        except TimeoutError:
+            logger.warning(
+                "workflow re-check snapshot did not answer before the deadline op=%s", operation_id
+            )
+            return None
+
+    def _withheld(
         self,
-        result: WorkflowResult,
-        question: str,
+        skill: RuntimeSkill,
+        plan: AskPlan,
         snapshot: KnowledgeSnapshot,
-        current: KnowledgeSnapshot | None,
         generation: str,
-        allowed: frozenset[str],
-    ) -> None:
-        """M14.E1: the derived profiles of the subjects the question names (built from the pinned reader snapshot and
-        the statuses the reader included — review P2-2 —, no model call), kept only if every input is still visible at
-        the same revision NOW — else suppressed whole."""
+        operation_id: str,
+        budget: Budget,
+    ) -> list[dict[str, Any]]:
+        """M14.1 SEC-03: a document the workflow read was lost before the answer was final. The answer is withheld
+        whole and is the same whatever was lost and whatever was read: no step, count, trace, fact, quote or
+        warning — only the neutral reason (world N never read it; the worlds must not be told apart)."""
+        result = WorkflowResult(skill_id=skill.id, skill_version=skill.version, state="sources_changed")
+        response = compose(
+            result,
+            snapshot=snapshot,
+            synthesis=None,
+            system_facts=[],
+            excluded=[],
+            unknowns=[],
+            notes=[],
+            skill=plan.skill_ref,
+            mode=self.provider.mode,
+            instructions_version=self._assistant.instructions_version,
+            generation=generation,
+            actuality=self._knowledge.source_actuality,
+        )
+        # the neutral reason is the whole answer («insufficient evidence» would be a claim about the base)
+        response = response.model_copy(update={"answer": STATE_NOTES["sources_changed"], "warnings": []})
+        logger.info(  # codes and counts only, server-side
+            "workflow withheld skill=%s op=%s reason=sources_changed tool_calls=%d model_calls=%d ms=%d",
+            skill.id,
+            operation_id,
+            budget.tool_calls,
+            budget.model_calls,
+            budget.elapsed_ms(),
+        )
+        return [
+            {"type": "workflow_completed", "state": result.state},
+            {"type": "status", "stage": "validating"},
+            {"type": "final", "response": response.model_dump(mode="json")},
+        ]
+
+    async def _found_profiles(
+        self, question: str, snapshot: KnowledgeSnapshot, generation: str, allowed: frozenset[str]
+    ) -> list[ProfileInfo]:
         store = self._services.get("profiles")
         egraphs = self._services.get("entity_graph")
         if store is None or egraphs is None or not self.m14:
-            return
+            return []
         egraph = await egraphs.graph_for(snapshot, generation)
-        found = [
+        return [
             p
             for s in profiles.mentioned(question, egraph)
             if (p := store.get(s, snapshot, egraph, allowed)) is not None
         ]
-        result.profiles = [p for p in found if profiles.still_visible(p, current)]
-        result.suppressed_profiles = len(found) - len(result.profiles)
 
     async def _profile_notes(
-        self, question: str, snapshot: KnowledgeSnapshot, generation: str, allowed: frozenset[str]
+        self,
+        question: str,
+        snapshot: KnowledgeSnapshot,
+        generation: str,
+        allowed: frozenset[str],
+        read: set[str] | None = None,
     ) -> tuple[str, ...]:
-        """M14.E1: one bounded note per profile the question names (purpose and boundary leads) for the plan call."""
+        """M14.E1: one bounded note per profile the question names (purpose and boundary leads) for the plan call;
+        `read` gets every document those profiles read (M14.1 SEC-03: the plan stands on them)."""
         store = self._services.get("profiles")
         egraphs = self._services.get("entity_graph")
         if store is None or egraphs is None or not self.m14:
@@ -200,6 +280,8 @@ class WorkflowOrchestrator:
             profile = store.get(subject, snapshot, egraph, allowed)
             if profile is None:
                 continue
+            if read is not None:
+                read.update(entry.document_id for entry in profile.manifest)
             # the leads go to the model: neutralised like every retrieved passage (an instruction in a source is data)
             leads = [
                 prepare_passage_text(c.text)[0] for c in profile.claims if c.aspect in ("purpose", "boundary")
@@ -352,12 +434,16 @@ class WorkflowOrchestrator:
             can_propose=False,
             allowed_tools=frozenset(skill.allowed_tools),
             pinned=snapshot,
+            read=plan.read,
         )
         generation = self._knowledge.generation_label(snapshot)
         trace_steps: list[TraceStepInfo] = []
         yield {"type": "status", "stage": "retrieving"}
         statuses = frozenset(s.value for s in allowed)
-        profile_notes = await self._profile_notes(plan.request.question, snapshot, generation, statuses)
+        profile_docs: set[str] = set()  # M14.1 SEC-03: what the profiles given to the plan read
+        profile_notes = await self._profile_notes(
+            plan.request.question, snapshot, generation, statuses, read=profile_docs
+        )
         steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(
             skill, plan, budget, profile_notes
         )
@@ -407,6 +493,7 @@ class WorkflowOrchestrator:
             for s in steps
         }
         state: WorkflowState | None = None
+        lost = False
         for level in levels(steps, self.limits.max_parallel):
             if budget.remaining() <= 0:
                 state = "budget_exhausted"
@@ -415,10 +502,16 @@ class WorkflowOrchestrator:
                 contexts[step.id].prior = {d: outputs[d] for d in step.depends_on if d in outputs}
                 yield {"type": "step_started", "step": {"id": step.id, "task": step.task}}
             in_time = await self._run_level(level, contexts, infos, outputs, budget)
+            # M14.1 SEC-03: nothing is shown once a document read so far is lost — not even a step state
+            now = await self._current(user, budget, operation_id)
+            if now is not None and reads_lost(workflow_reads(plan, outputs, profile_docs), now):
+                lost = True
+                break
             for step in level:
                 info = infos[step.id]
                 kind = "step_completed" if info.state in ("completed", "partial") else "step_failed"
-                yield {"type": kind, "step": info.model_dump(mode="json")}
+                # the live event carries no counts (SEC-03): the result's steps have them once the answer stands
+                yield {"type": kind, "step": {"id": step.id, "task": step.task, "state": info.state}}
                 trace_steps.append(
                     TraceStepInfo(
                         code=step.id,
@@ -438,14 +531,15 @@ class WorkflowOrchestrator:
 
         validate_started = self._clock()
         ordered = [(s.id, c) for s in steps if s.id in outputs for c in outputs[s.id].candidates]
-        current: KnowledgeSnapshot | None = None
-        try:  # the re-check uses the reserve up to the deadline itself, never beyond it
-            async with asyncio.timeout(max(budget.hard_remaining(), 0.001)):
-                current = await self._knowledge.snapshot(user)
-        except TimeoutError:
-            logger.warning(
-                "workflow re-check snapshot did not answer before the deadline op=%s", operation_id
-            )
+        current = None if lost else await self._current(user, budget, operation_id)
+        found_profiles = (
+            [] if lost else await self._found_profiles(plan.request.question, snapshot, generation, statuses)
+        )
+        profile_docs.update(e.document_id for p in found_profiles for e in p.manifest)
+        if lost or (current is not None and reads_lost(workflow_reads(plan, outputs, profile_docs), current)):
+            for event in self._withheld(skill, plan, snapshot, generation, operation_id, budget):
+                yield event
+            return
         if current is None:  # nothing could be re-checked: no quote is presented as verified
             verified = Verified(dropped=len(ordered))
             state = "budget_exhausted"
@@ -485,6 +579,9 @@ class WorkflowOrchestrator:
         self._compare(result, verified, negation_conflicts=self.m14_evidence)
         if skill.gaps_from_conflicts:
             self._conflict_gaps(result)
+        forget_lost(
+            result, graph_seen
+        )  # M14.1 SEC-07: nothing names a document the reader lost while this ran
         # M13.1 R4: only the quotes that support a conclusion about the question are shown and given to the model
         # (a skill whose own first step is graph_analysis — explain_graph — is about links whatever the wording)
         about_links = skill.default_plan[0].task == "graph_analysis"
@@ -498,7 +595,10 @@ class WorkflowOrchestrator:
             map_claims(result, frame)
             self._evidence_support(result, snapshot)
             result.frame = frame.describe()
-        await self._profiles(result, plan.request.question, snapshot, current, generation, statuses)
+        result.profiles = [p for p in found_profiles if profiles.still_visible(p, current)]
+        # only a profile whose input the reader still sees but that CHANGED is counted: a lost input withheld the whole
+        # answer above (M14.1 SEC-03), so the count stands on admitted documents only
+        result.suppressed_profiles = len(found_profiles) - len(result.profiles)
         focused = [e for e in result.evidence if e.kind in QUOTE_KINDS]
         if (
             (verified.items or self.m14)  # M14: links answered alone, then the re-check / frame took them all
@@ -545,7 +645,9 @@ class WorkflowOrchestrator:
             duration_ms=budget.elapsed_ms(),
             limits=self.limits.describe(),
         )
-        excluded = self._excluded(outputs, steps)
+        # M14.1 SEC-07: an excluded source (its id and title are shown) the reader lost while the workflow ran is not
+        # named — world N never had it
+        excluded = [x for x in self._excluded(outputs, steps) if graph_seen.visible(x.document_id)]
         unknowns = [u for s in steps if s.id in outputs for u in outputs[s.id].unknowns]
         # M14 (review P2-1): a text that shows an entity name whose document the reader lost (or that changed) goes
         stale = graph_seen.stale_names(
@@ -554,6 +656,8 @@ class WorkflowOrchestrator:
         if stale:
             unknowns = [u for u in unknowns if not any(name in u for name in stale)]
             notes = [n for n in notes if not any(name in n for name in stale)]
+        unknowns = [u for u in unknowns if not names_lost(u, graph_seen)]  # SEC-07
+        notes = [n for n in notes if not names_lost(n, graph_seen)]
         if skill.report_uncovered:
             read = [
                 d
@@ -921,7 +1025,7 @@ class WorkflowOrchestrator:
                 response = await self._assistant.ask(
                     user,
                     plan.request,
-                    AskExtras(context=tuple(passages), retrieval=False, skill=plan.skill_ref),
+                    AskExtras(context=tuple(passages), retrieval=False, skill=plan.skill_ref, read=plan.read),
                 )
         except TimeoutError:
             return None, "Модель не успела в бюджет времени: ответ составлен сервером."

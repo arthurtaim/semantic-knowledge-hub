@@ -871,7 +871,8 @@ export type WorkflowState =
   | "cancelled"
   | "stale_snapshot"
   | "tool_error"
-  | "model_unavailable";
+  | "model_unavailable"
+  | "sources_changed";
 export type WorkflowStepState = "completed" | "partial" | "failed" | "skipped" | "cancelled";
 /** `verified_fact` — a verbatim quote of an approved document; `unapproved_quote` — a verbatim quote of a draft /
  *  in_review / deprecated document the reader allowed: not approved knowledge (DEF-M13-001). */

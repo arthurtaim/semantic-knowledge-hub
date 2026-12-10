@@ -493,6 +493,13 @@ class SystemFact(BaseModel):
     # M14 (review P2-1): documents whose declarations gave the entity names in `label` / `items` — re-checked before
     # the answer and a dependency of a stored one, like a cited document
     named_by: list[str] = Field(default_factory=list)
+    # M14.1 (SEC-01, services/dependencies.py): the documents this fact stands on, declared by the server when the tool
+    # ran — every one must still be visible for the fact to be re-served. `depends_any`: groups of which at least one
+    # must stay visible (an entity exists while any of its declarations does). `depends_overflow`: the counted set was
+    # too large to keep — a stored answer with it is withheld. None: a fact stored before M14.1 (the old extraction).
+    depends_on: list[str] | None = None
+    depends_any: list[list[str]] = Field(default_factory=list)
+    depends_overflow: bool = False
 
 
 class ToolStepInfo(BaseModel):

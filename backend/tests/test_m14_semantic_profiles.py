@@ -202,7 +202,9 @@ def test_the_answer_carries_the_profile_as_derived_knowledge_not_as_citations(
     assert ARIS_PURPOSE not in with_profiles["answer"]
 
 
-def test_a_source_lost_during_the_answer_suppresses_the_whole_profile(on: TestClient) -> None:
+def test_a_source_lost_during_the_answer_withholds_the_whole_answer(on: TestClient) -> None:
+    """M14.1 SEC-03: a profile input lost during the answer withholds the answer whole — no `suppressed_profiles`
+    count of what was lost (before M14.1: the profile was dropped and counted)."""
     container: Any = on.app.state.container  # type: ignore[attr-defined]
     original = container.orchestrator.specialists["graph_analysis"]
 
@@ -213,7 +215,8 @@ def test_a_source_lost_during_the_answer_suppresses_the_whole_profile(on: TestCl
 
     container.orchestrator.specialists = {**container.orchestrator.specialists, "graph_analysis": revoking}
     workflow = _ask(on, "Кто читает данные из ARIS?")["workflow"]
-    assert workflow["profiles"] == [] and workflow["suppressed_profiles"] == 1
+    assert workflow["state"] == "sources_changed"
+    assert workflow["profiles"] == [] and workflow["suppressed_profiles"] == 0
     assert ARIS_PURPOSE not in str(workflow)
 
 

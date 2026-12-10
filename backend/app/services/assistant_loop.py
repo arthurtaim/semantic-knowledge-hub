@@ -47,8 +47,16 @@ from app.services.assistant_tools import (
 
 logger = logging.getLogger("skh.assistant.tools")
 
-LimitReason = Literal["round_limit", "budget", "invalid_model_response", "provider_error"]
+# `sources_changed` (M14.1 SEC-08): a document the answer read is not visible any more at the end — the model's text
+# is not shown; only the facts that still hold are (the same neutral outcome as a stopped loop)
+LimitReason = Literal["round_limit", "budget", "invalid_model_response", "provider_error", "sources_changed"]
 MAX_ARGUMENTS_ECHO = 1000
+
+
+def live_step(step: ToolStepInfo) -> dict[str, Any]:
+    """M14.1 SEC-03: the live progress event carries no count and no fact reference — a document read for it may be
+    lost before the answer ends; the answer's own `tool_steps` carry them once re-checked (`_recheck_read`)."""
+    return step.model_copy(update={"result_count": None, "fact_ref": None}).model_dump(mode="json")
 
 
 @dataclass(frozen=True)
@@ -171,7 +179,7 @@ class ToolLoop:
                     "operation": _operation_hint(call.arguments),
                 }
                 step = self._record(outcome, call.result, call_id, 0, started)
-                yield {"type": "tool_result", "call_id": call_id, "step": step.model_dump(mode="json")}
+                yield {"type": "tool_result", "call_id": call_id, "step": live_step(step)}
                 result_json = bounded_json(call.result.payload, limits.result_chars)
                 transcript += len(result_json)
                 seeded.append(
@@ -293,7 +301,7 @@ class ToolLoop:
                     if result.tool == "drafts_propose" and result.outcome == "ok":
                         proposals += 1
                 step = self._record(outcome, result, call_id, round_no, started)
-                yield {"type": "tool_result", "call_id": call_id, "step": step.model_dump(mode="json")}
+                yield {"type": "tool_result", "call_id": call_id, "step": live_step(step)}
                 result_json = bounded_json(result.payload, limits.result_chars)
                 transcript += len(result_json)
                 entries.append(

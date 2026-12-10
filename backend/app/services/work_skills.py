@@ -334,7 +334,7 @@ class WorkChatSkills:
         request = plan.request.model_copy(
             update={"question": f"Проект {key}. {question}"[:2000], "sources": ["team"], "work_context": None}
         )
-        extras = AskExtras(skill=plan.skill_ref, tool_seed=tuple(seed), retrieval=False)
+        extras = AskExtras(skill=plan.skill_ref, tool_seed=tuple(seed), retrieval=False, read=plan.read)
         return request, extras
 
     async def _analyze(self, user: UserContext, plan: AskPlan, work: WorkAsk) -> AskResponse:
