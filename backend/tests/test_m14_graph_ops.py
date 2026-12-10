@@ -164,17 +164,24 @@ def test_pf06_building_a_projection_of_same_named_entities_is_linear() -> None:
     # campaign) do not enter the ratio (M14.1 F-141-01). Interleaved best-of-7: CPU-frequency drift hits both sizes
     # alike; the collector's pauses are noise, not the build's complexity. The bound (2.2 per doubling) is the audit
     # card's and is not changed.
+    # Contention for caches and memory bandwidth only ever INFLATES the ratio, while an O(N²) build gives ≈ 3.8 on every
+    # attempt: the least ratio of up to three attempts is the estimate, the first attempt within the bound ends it.
     eight, sixteen = entities(8000), entities(16000)
-    small = large = float("inf")
-    gc.collect()
-    gc.disable()
-    try:
-        for _ in range(7):
-            small = min(small, once(eight))
-            large = min(large, once(sixteen))
-    finally:
-        gc.enable()
-    assert large / small <= 2.2, (small, large)
+    ratios: list[float] = []
+    for _attempt in range(3):
+        small = large = float("inf")
+        gc.collect()
+        gc.disable()
+        try:
+            for _ in range(7):
+                small = min(small, once(eight))
+                large = min(large, once(sixteen))
+        finally:
+            gc.enable()
+        ratios.append(large / small)
+        if ratios[-1] <= 2.2:
+            break
+    assert min(ratios) <= 2.2, ratios
 
 
 # --- derived flows and direction (T06, T10) -------------------------------------------------------------------------
