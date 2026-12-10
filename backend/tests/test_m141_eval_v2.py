@@ -2220,3 +2220,16 @@ def test_a_mock_run_end_to_end_then_a_rescore_of_its_raw_records_is_identical(tm
     again = json.loads((rescored / "e2e.json").read_text(encoding="utf-8"))
     for key in ("metrics", "slices", "compare", "legacy_v1"):
         assert again[key] == data[key], key
+
+
+# Added by the coordinator (methodology 2.0.1): the capture metadata never carries a local absolute path.
+def test_the_capture_metadata_names_corpus_roots_without_local_paths(tmp_path: Path) -> None:
+    from app.evaluation import m14_capture
+
+    inside = Path(m14_capture.__file__).resolve().parents[3] / "fixtures" / "knowledge"
+    assert m14_capture._shown_root(inside) == "fixtures/knowledge"
+    outside = tmp_path / "corpus-root"
+    outside.mkdir()
+    shown = m14_capture._shown_root(outside)
+    assert shown == "corpus-root"
+    assert not Path(shown).is_absolute()

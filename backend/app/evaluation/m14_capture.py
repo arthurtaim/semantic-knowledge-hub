@@ -94,6 +94,12 @@ def _front_matter(path: Path) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _shown_root(root: Path) -> str:
+    """A corpus root as written to the metadata: repo-relative, else its name — never a local absolute path."""
+    resolved, repo = Path(root).resolve(), Path(__file__).resolve().parents[3]
+    return resolved.relative_to(repo).as_posix() if resolved.is_relative_to(repo) else resolved.name
+
+
 def document_ids(roots: Sequence[Path]) -> dict[str, Path]:
     """id → file over all roots; the same id twice (in one root or across roots) is a hard error."""
     ids: dict[str, Path] = {}
@@ -502,7 +508,7 @@ def capture(
         "model": str(getattr(settings, "ai_model", "") or provider),
         "wall_seconds": getattr(settings, "m13_orchestration_wall_seconds", None),
         "client_timeout_s": timeout_s,
-        "roots": [str(r) for r in roots],
+        "roots": [_shown_root(r) for r in roots],
         "python": sys.version.split()[0],
         **_observed(records),
     }
