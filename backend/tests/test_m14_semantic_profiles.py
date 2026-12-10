@@ -125,8 +125,9 @@ def test_a_system_profile_quotes_approved_sources_verbatim_and_maps_edges_by_eli
     )  # deprecated ≠ current
     tags = [c for c in profile["claims"] if c["aspect"] in ("tag_signal", "alias_signal")]
     assert tags and all(c["modality"] == "hypothesis" and c["experimental"] for c in tags)
+    manifest_keys = {"document_id", "revision", "actuality", "assessed_revision", "actuality_version"}  # SM-01
     assert len(profile["manifest"]) <= 8 and all(
-        set(m) == {"document_id", "revision"} for m in profile["manifest"]
+        set(m) == manifest_keys and m["actuality"] is None for m in profile["manifest"]
     )
 
 

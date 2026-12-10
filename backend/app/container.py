@@ -644,7 +644,9 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
     m14 = settings.m14_graph_evidence_enabled and settings.m13_orchestration_enabled
     m14_entity_graph = entity_graph if m14 and settings.entity_graph_enabled else None
     profiles = (
-        ProfileStore() if m14_entity_graph is not None and settings.m14_semantic_profiles_enabled else None
+        ProfileStore(actuality=knowledge.actuality_store)
+        if m14_entity_graph is not None and settings.m14_semantic_profiles_enabled
+        else None
     )
     # M5.7: the tool loop. Off when disabled by configuration or when the runtime policy fell back to the built-in
     # safe text (which forbids tools): fail closed, never a tool loop under a weaker prompt.

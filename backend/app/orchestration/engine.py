@@ -310,8 +310,11 @@ class WorkflowOrchestrator:
             if _stands_on(profile, excluded):
                 continue  # M14.1 ER-01: the plan call never sees what an excluded source says
             # the leads go to the model: neutralised like every retrieved passage (an instruction in a source is data)
+            # M14.1 SM-01: only what a current source asserts — an outdated or unclear purpose is not a plan hint
             leads = [
-                prepare_passage_text(c.text)[0] for c in profile.claims if c.aspect in ("purpose", "boundary")
+                prepare_passage_text(c.text)[0]
+                for c in profile.claims
+                if c.aspect in ("purpose", "boundary") and c.modality == "asserted"
             ]
             notes.append(f"{profile.label}: " + " / ".join(leads)[: profiles.NOTE_CHARS])
         return tuple(notes)
@@ -643,7 +646,9 @@ class WorkflowOrchestrator:
             map_claims(result, frame)
             self._evidence_support(result, snapshot)
             result.frame = frame.describe()
-        result.profiles = [p for p in found_profiles if profiles.still_visible(p, current)]
+        result.profiles = [
+            p for p in found_profiles if profiles.still_visible(p, current, self._knowledge.actuality_store)
+        ]
         # only a profile whose input the reader still sees but that CHANGED is counted: a lost input withheld the whole
         # answer above (M14.1 SEC-03), so the count stands on admitted documents only
         result.suppressed_profiles = len(found_profiles) - len(result.profiles)

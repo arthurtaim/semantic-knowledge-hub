@@ -35,6 +35,7 @@ from app.domain.profiles import (
     ProfileSourceInfo,
 )
 from app.services import graph_ops
+from app.services.actuality import ActualityStore, StoredActuality
 from app.services.entity_graph import EntityGraph, EntityRelation
 from app.services.offload import off_loop_read
 
@@ -63,6 +64,11 @@ ELIGIBILITY_MODALITY: dict[str, ProfileModality] = {
     "historical": "historical",
 }
 SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+# M14.1 SM-01: an analyst's «Актуальность» that limits what a source says — its claims are never «asserted»
+ACTUALITY_MODALITY: dict[str, ProfileModality] = {
+    "outdated": "historical",
+    "needs_clarification": "hypothesis",
+}
 
 
 @dataclass(frozen=True)
@@ -150,9 +156,16 @@ def _doc_ok(snapshot: KnowledgeSnapshot, allowed: Statuses) -> graph_ops.DocOk:
 
 class _Builder:
     def __init__(
-        self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+        self,
+        subject: Subject,
+        snapshot: KnowledgeSnapshot,
+        egraph: EntityGraph,
+        allowed: Statuses = None,
+        actuality: ActualityStore | None = None,
     ) -> None:
         self.subject = subject
+        self.actuality = actuality
+        self.assessed: dict[str, StoredActuality | None] = {}
         self.snapshot = snapshot
         self.egraph = egraph
         self.doc_ok = _doc_ok(snapshot, allowed)
@@ -183,12 +196,25 @@ class _Builder:
                 )
             )
 
+    def _assessment(self, document_id: str) -> StoredActuality | None:
+        """The analyst's assessment of a read document, read once per build (SM-01)."""
+        key = document_id.lower()
+        if key not in self.assessed:
+            self.assessed[key] = self.actuality.get(document_id) if self.actuality is not None else None
+        return self.assessed[key]
+
+    def _limit(self, document_id: str) -> str | None:
+        """The assessment status that limits what the document says (outdated / needs_clarification), else None."""
+        found = self._assessment(document_id)
+        return found.status if found is not None and found.status in ACTUALITY_MODALITY else None
+
     def _sections(self, docs: list[DocumentRecord]) -> None:
         for doc in docs:
             if (
                 doc.status != DocStatus.approved
             ):  # drafts never raise a status; deprecated is not a current rule
                 continue
+            limit = self._limit(doc.id)
             for prefix, aspect in SECTION_ASPECTS:
                 section = next((s for s in doc.sections if s.heading.casefold().startswith(prefix)), None)
                 if section is None or not section.text.strip():
@@ -196,9 +222,13 @@ class _Builder:
                 self._add(
                     aspect,
                     _lead(section.text),
-                    "asserted",
+                    ACTUALITY_MODALITY[limit] if limit else "asserted",
                     ProfileSourceInfo(
-                        kind="quote", document_id=doc.id, revision=doc.revision, section=section.heading
+                        kind="quote",
+                        document_id=doc.id,
+                        revision=doc.revision,
+                        section=section.heading,
+                        actuality=limit,
                     ),
                 )
 
@@ -226,11 +256,20 @@ class _Builder:
             if not declared:
                 continue  # the declaration was not read for this profile (cap): not used
             text = f"{self._name(rel.subject_id)} — {PREDICATE_LABELS.get(rel.predicate, rel.predicate)} — "
+            modality = ELIGIBILITY_MODALITY[edge.eligibility]
+            limits = [self._limit(d) for d in declared]
+            limit = (
+                None
+                if None in limits
+                else ("outdated" if set(limits) == {"outdated"} else "needs_clarification")
+            )
+            if modality == "asserted" and limit is not None:  # SM-01: every declaring document is limited
+                modality = ACTUALITY_MODALITY[limit]
             self._add(
                 "typical_relation",
                 text + self._name(rel.object_id),
-                ELIGIBILITY_MODALITY[edge.eligibility],
-                ProfileSourceInfo(kind="edge", edge_id=rel.id, declared_in=declared),
+                modality,
+                ProfileSourceInfo(kind="edge", edge_id=rel.id, declared_in=declared, actuality=limit),
             )
 
     def _tags(self, docs: list[DocumentRecord]) -> None:
@@ -248,11 +287,30 @@ class _Builder:
             )
 
     def _gaps(self) -> list[str]:
-        present = {c.aspect for c in self.claims}
+        # SM-01: an aspect only an outdated or unclear source states is not present as a current fact
+        present = {c.aspect for c in self.claims if c.modality == "asserted"}
+        limited = {c.aspect for c in self.claims}
         gaps = [a for a in REQUIRED[self.subject.kind] if a not in present]
         for aspect in gaps:
-            self._add("gap", f"В доступных документах не найдено: {aspect}.", "unknown", None)
+            text = (
+                f"Источник аспекта {aspect} аналитик отметил как неактуальный или требующий уточнения."
+                if aspect in limited
+                else f"В доступных документах не найдено: {aspect}."
+            )
+            self._add("gap", text, "unknown", None)
         return gaps
+
+    def _entry(self, doc: DocumentRecord) -> ProfileManifestEntry:
+        found = self._assessment(doc.id)
+        if found is None:
+            return ProfileManifestEntry(document_id=doc.id, revision=doc.revision)
+        return ProfileManifestEntry(
+            document_id=doc.id,
+            revision=doc.revision,
+            actuality=found.status,
+            assessed_revision=found.assessed_revision,
+            actuality_version=found.version,
+        )
 
     def system(self) -> ProfileInfo | None:
         ent = self.egraph.entities.get(self.subject.subject_ref)
@@ -300,7 +358,7 @@ class _Builder:
     def _finish(self, label: str) -> ProfileInfo:
         gaps = self._gaps()
         used = {**self.read, **{k: v for k, v in self.named.items() if k not in self.read}}
-        manifest = [ProfileManifestEntry(document_id=d.id, revision=d.revision) for d in used.values()]
+        manifest = [self._entry(d) for d in used.values()]
         body = json.dumps(
             {
                 "manifest": [m.model_dump() for m in manifest],
@@ -327,20 +385,33 @@ class _Builder:
 
 
 def build_profile(
-    subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+    subject: Subject,
+    snapshot: KnowledgeSnapshot,
+    egraph: EntityGraph,
+    allowed: Statuses = None,
+    actuality: ActualityStore | None = None,
 ) -> ProfileInfo | None:
-    """The profile as THIS snapshot and the statuses the reader included give it; None — the reader cannot see the
-    subject (no trace of it)."""
-    builder = _Builder(subject, snapshot, egraph, allowed)
+    """The profile as THIS snapshot, the statuses the reader included and the analysts' assessments give it; None —
+    the reader cannot see the subject (no trace of it)."""
+    builder = _Builder(subject, snapshot, egraph, allowed, actuality)
     return builder.system() if subject.kind == "system" else builder.domain()
 
 
-def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses) -> str:
+def _inputs(
+    subject: Subject,
+    snapshot: KnowledgeSnapshot,
+    egraph: EntityGraph,
+    allowed: Statuses,
+    actuality: ActualityStore | None = None,
+) -> str:
     """A cheap key of everything a build of this subject would read (ids, revisions, statuses) — no claims built.
     It covers the documents that NAME the entities a claim shows (both ends of every relation, review P2-1) and the
     statuses the reader included: a reader who cannot see a name-giving document never gets a profile built for one
     who can."""
-    rel_parts: list[str] = [f"allowed={','.join(sorted(allowed)) if allowed is not None else '*'}"]
+    rel_parts: list[str] = [
+        f"allowed={','.join(sorted(allowed)) if allowed is not None else '*'}",
+        f"projection={egraph.generation}:{egraph.ontology_version}",  # SM-01: the projection the build stands on
+    ]
     if subject.kind == "system":
         ent = egraph.entities.get(subject.subject_ref)
         if ent is None:
@@ -357,15 +428,18 @@ def _inputs(subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, 
     parts = []
     for doc_id in doc_ids:
         doc = snapshot.get(doc_id)
-        parts.append(f"{doc_id}@{doc.revision}:{doc.status.value}" if doc else f"{doc_id}@-")
+        found = actuality.get(doc_id) if actuality is not None and doc is not None else None
+        assessed = f":{found.status}@{found.assessed_revision}#{found.version}" if found is not None else ""
+        parts.append(f"{doc_id}@{doc.revision}:{doc.status.value}{assessed}" if doc else f"{doc_id}@-")
     return hashlib.sha256("|".join(parts + rel_parts).encode()).hexdigest()
 
 
 class ProfileStore:
     """Bounded in-memory cache of built profiles, keyed by the reader-visible inputs (never by subject id alone)."""
 
-    def __init__(self, size: int = CACHE_SIZE) -> None:
+    def __init__(self, size: int = CACHE_SIZE, actuality: ActualityStore | None = None) -> None:
         self._size = size
+        self.actuality = actuality  # M14.1 SM-01: the analysts' assessments are an input of every profile
         self._cache: OrderedDict[tuple[str, str, str], ProfileInfo | None] = OrderedDict()
         self._lock = threading.Lock()  # builds run in the read lane's threads (M14.1 PF-08)
         self.builds = 0
@@ -383,13 +457,13 @@ class ProfileStore:
     def get(
         self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
     ) -> ProfileInfo | None:
-        key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed), ALGORITHM)
+        key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed, self.actuality), ALGORITHM)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
         # built outside the lock: two threads may build the same key once each — a pure function, same result
-        profile = build_profile(subject, snapshot, egraph, allowed)
+        profile = build_profile(subject, snapshot, egraph, allowed, self.actuality)
         with self._lock:
             self.builds += 1
             self._cache[key] = profile
@@ -458,12 +532,24 @@ def mentioned(
     return found[:MAX_PER_ANSWER]
 
 
-def still_visible(profile: ProfileInfo, snapshot: KnowledgeSnapshot | None) -> bool:
-    """Every document the profile READ is still visible to the reader at the same revision (fail-closed)."""
+def still_visible(
+    profile: ProfileInfo, snapshot: KnowledgeSnapshot | None, actuality: ActualityStore | None = None
+) -> bool:
+    """Every document the profile READ is still visible to the reader at the same revision and, with the assessments'
+    store, has the same analyst assessment it was built with (M14.1 SM-01) — fail-closed."""
     if snapshot is None:
         return False
     for entry in profile.manifest:
         doc = snapshot.get(entry.document_id)
         if doc is None or doc.revision != entry.revision:
             return False
+        if actuality is not None:
+            found = actuality.get(entry.document_id)
+            now = (
+                (found.status, found.assessed_revision, found.version)
+                if found is not None
+                else (None, None, None)
+            )
+            if now != (entry.actuality, entry.assessed_revision, entry.actuality_version):
+                return False
     return True

@@ -23,6 +23,8 @@ class ProfileSourceInfo(BaseModel):
     section: str | None = None
     edge_id: str | None = None
     declared_in: list[str] = Field(default_factory=list)
+    # M14.1 SM-01: the analyst's «Актуальность» of the source when it limits the claim (outdated / needs_clarification)
+    actuality: str | None = None
 
 
 class ProfileClaimInfo(BaseModel):
@@ -39,6 +41,11 @@ class ProfileClaimInfo(BaseModel):
 class ProfileManifestEntry(BaseModel):
     document_id: str
     revision: str
+    # M14.1 SM-01: the analyst's «Актуальность» of the document as the profile read it (None: never assessed); a new
+    # assessment or comment is a new version, so a profile built before it is never served as current
+    actuality: str | None = None
+    assessed_revision: str | None = None
+    actuality_version: int | None = None
 
 
 class ProfileInfo(BaseModel):
