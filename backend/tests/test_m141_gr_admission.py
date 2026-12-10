@@ -226,10 +226,12 @@ def test_gr15_a_cut_list_of_derived_flows_says_how_many_were_shown(client: TestC
     flows = body["workflow"]["derived_flows"]
     # 8 shops and ERP into DWH (the draft WMS → DWH is left out); DWH → BI goes the other way: the question asks who
     # SENDS into DWH, and the frame direction narrows the flows (M14.1 ER-03)
+    # (strengthened by the M14.1 independent pass: the check was guarded by `if len(flows) < total`, so a list that was
+    # not cut, or a cut list without the statement, could pass) — this corpus IS a cut list; it must say so
     total = 9
-    assert flows
-    if len(flows) < total:
-        assert f"показаны {len(flows)} из {total}" in body["answer"], body["answer"]
+    assert 0 < len(flows) < total, len(flows)
+    assert f"показаны {len(flows)} из {total}" in body["answer"], body["answer"]
+    assert body["workflow"]["state"] != "completed"
 
 
 # --- GR-17: the tool explains `direction` ---------------------------------------------------------------------------------

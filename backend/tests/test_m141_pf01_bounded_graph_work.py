@@ -155,9 +155,9 @@ def test_pf01_a_document_hub_of_filtered_edges_builds_a_bounded_number_of_views(
     assert path.status == "not_found_within_bounds" and path.work.considered <= CAPS.considered
 
 
-def test_pf01_a_flow_search_counts_the_edges_it_skips() -> None:
-    """`flow` mode skips edges without a data direction; before M14.1 they were walked and never counted."""
-    edges = [("SYN-S", "references", f"SYN-M{i:05d}", "SYN-S") for i in range(8_000)]
+def _flow_adjacency(references: int) -> ops.Adjacency:
+    """SYN-S with `references` reference links (no data direction) and one dependency SYN-S → SYN-T."""
+    edges = [("SYN-S", "references", f"SYN-M{i:05d}", "SYN-S") for i in range(references)]
     edges.append(("SYN-S", "depends_on", "SYN-T", "SYN-S"))
     ids = {x for e in edges for x in (e[0], e[2])}
     nodes = {
@@ -172,10 +172,46 @@ def test_pf01_a_flow_search_counts_the_edges_it_skips() -> None:
         [_gedge(f"e:{s}:{t}", s, t, r, d) for s, r, t, d in edges],
         [],
     )
-    adj = ops.doc_adjacency(graph, predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
-    result = ops.paths_between(adj, "SYN-S", "SYN-T", mode="flow")
-    assert result.work.considered <= CAPS.considered
-    assert result.status in ("found", "not_found_within_bounds")
+    return ops.doc_adjacency(graph, predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
+
+
+def _uncounted_skips(adjacency: ops.Adjacency) -> ops.Adjacency:
+    """The pre-M14.1 walk (negative control): edges without a data direction are walked but never counted."""
+
+    def adjacent(node: str, work: ops.Work, direction: Any = "both") -> Iterator[Any]:
+        scratch = ops.Work(work.caps)
+        for step in adjacency(node, scratch, direction):
+            if ops._passes(step, "flow"):
+                if not work.consider():
+                    return
+                yield step
+
+    return adjacent
+
+
+def _flow_search(
+    references: int, wrap: Callable[[ops.Adjacency], ops.Adjacency] | None = None
+) -> ops.PathResult:
+    adjacency = _flow_adjacency(references)
+    return ops.paths_between(wrap(adjacency) if wrap else adjacency, "SYN-S", "SYN-T", mode="flow")
+
+
+def test_pf01_a_flow_search_counts_the_edges_it_skips() -> None:
+    """`flow` mode skips edges without a data direction; before M14.1 they were walked and never counted. 8 000 skipped
+    references reach the edge cap: the search says it was cut (never a finished «not found»); 100 skipped references
+    are each counted and the finished search may say «not found» (the dependency does not carry data S → T).
+    (Strengthened by the M14.1 independent pass: the status was `found` or `not_found_within_bounds`.)"""
+    cut = _flow_search(8_000)
+    assert cut.status == "not_found_within_bounds", cut.status
+    assert cut.work.considered == CAPS.considered and "edge_limit" in cut.work.reasons
+    small = _flow_search(100)
+    assert small.status == "not_found" and small.work.considered == 101
+
+
+def test_pf01_mutation_control_skipped_edges_not_counted_say_absent() -> None:
+    """Control: the skipped edges walked without being counted — the cut search reports a finished «not found»."""
+    cut = _flow_search(8_000, _uncounted_skips)
+    assert cut.status == "not_found" and cut.work.considered < CAPS.considered
 
 
 def test_pf01_derived_flows_through_a_hub_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from app.services.ai_workflows import (
     AiProposal,
+    AiWorkflowService,
     ProposalBase,
     ProposalRequest,
     hides_a_dependency,
@@ -94,7 +95,7 @@ def test_sec02_reject_of_a_withheld_proposal_names_nothing(world: tuple[TestClie
     assert not m13_leaks(rejected.json())
 
 
-def test_sec02_a_keyed_proposal_on_a_withheld_draft_is_never_reused(world: tuple[TestClient, Any]) -> None:
+def _keyed_reuse_after_revocation(world: tuple[TestClient, Any]) -> tuple[Any, Any, Any, Any]:
     client, repo = world
     container: Any = client.app.state.container  # type: ignore[attr-defined]
     service = container.ai_workflows
@@ -104,9 +105,32 @@ def test_sec02_a_keyed_proposal_on_a_withheld_draft_is_never_reused(world: tuple
     made = asyncio.run(service.propose(user, request, request_key="m141-sec02-key"))
     assert asyncio.run(service.find_open(user, "m141-sec02-key")) is not None  # reusable while visible
     repo.hidden.add(HIDDEN)
-    assert asyncio.run(service.find_open(user, "m141-sec02-key")) is None
+    found = asyncio.run(service.find_open(user, "m141-sec02-key"))
     again = asyncio.run(service.propose(user, request, request_key="m141-sec02-key"))
-    assert again.id != made.id or again.withheld
+    return made, found, again, service.get(user, made.id)
+
+
+def test_sec02_a_keyed_proposal_on_a_withheld_draft_is_never_reused(world: tuple[TestClient, Any]) -> None:
+    """The open proposal of the key is not served once its draft is withheld: `find_open` gives nothing and closes it
+    (`invalidated`, frees the key), the repeat with the same key is a NEW proposal that names nothing hidden.
+    (Strengthened by the M14.1 independent pass: `again.id != made.id or again.withheld` used to pass.)"""
+    made, found, again, old = _keyed_reuse_after_revocation(world)
+    assert found is None
+    assert old.status == "invalidated"
+    assert again.id != made.id
+    assert not m13_leaks(again.model_dump(mode="json"))
+
+
+def test_sec02_mutation_control_without_the_visibility_check_the_old_proposal_is_reused(
+    world: tuple[TestClient, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def never_hidden(*_a: Any, **_k: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(AiWorkflowService, "_hidden", never_hidden)
+    made, found, _again, old = _keyed_reuse_after_revocation(world)
+    # the open proposal of the withheld draft is served for the key and stays open: both caught by the test above
+    assert found is not None and found.id == made.id and old.status == "suggested"
 
 
 def test_sec02_the_proposal_on_a_visible_draft_is_unchanged(world: tuple[TestClient, Any]) -> None:

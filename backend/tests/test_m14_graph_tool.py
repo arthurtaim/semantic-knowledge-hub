@@ -152,12 +152,36 @@ def test_entity_documents_and_evidence_lookup(m14: Harness) -> None:
     assert ev.outcome == "ok" and ev.payload["evidence"][0]["document_id"] == "DEMO-INT-001"
 
 
+def _adr_to_gov_path(harness: Harness) -> dict[str, Any]:
+    return dict(
+        harness.call(
+            OWNER, {"operation": "path", "document_id": "DEMO-ADR-005", "target_id": "DEMO-GOV-004"}
+        ).payload
+    )
+
+
 def test_document_graph_path_in_m14_reports_eligibility_and_bounds(m14: Harness) -> None:
-    found = m14.call(OWNER, {"operation": "path", "document_id": "DEMO-ADR-005", "target_id": "DEMO-GOV-004"})
-    # 5 declared edges apart: within the M14 length bound of 6 (M13's tool stopped at 4)
-    assert found.payload["status"] in ("found", "not_found_within_bounds")
-    if found.payload["status"] == "found":
-        assert all(e["eligibility"] == "verified" for p in found.payload["paths"] for e in p["edges"])
+    """5 declared edges apart: within the M14 length bound of 6 (M13's tool stopped at 4) — the path IS found, every
+    shown path has the shortest length and only verified edges, at most `paths` of them are shown and a cut list says it
+    was cut. (Strengthened by the M14.1 independent pass: `found` or `not_found_within_bounds` used to pass.)"""
+    found = _adr_to_gov_path(m14)
+    assert found["status"] == "found" and found["path_found"] is True
+    paths = found["paths"]
+    assert 0 < len(paths) <= ops.DEFAULT_CAPS.paths
+    assert {len(p["edges"]) for p in paths} == {5}
+    assert all(e["eligibility"] == "verified" for p in paths for e in p["edges"])
+    assert found["total_paths"] >= len(paths)
+    if found["total_paths"] > len(paths):
+        assert found["truncation"]["truncated"] and "path_count_limit" in found["truncation"]["reasons"]
+
+
+def test_mutation_control_the_m13_length_bound_does_not_reach_the_target(
+    m14: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Control (M14.1 independent pass): the M14 path bounded at M13's 4 steps — the strengthened test above fails."""
+    real = ops.paths_between
+    monkeypatch.setattr(ops, "paths_between", lambda *a, **k: real(*a, **{**k, "max_length": 4}))
+    assert _adr_to_gov_path(m14)["status"] == "not_found_within_bounds"
 
 
 def test_t04_t33_a_reader_who_lost_the_declaration_sees_the_world_without_it(

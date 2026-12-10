@@ -151,18 +151,19 @@ def test_pf08_the_answer_builds_its_profiles_off_the_event_loop(
     assert seen and not any(seen), seen
 
 
-def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
+def _neighbour_while_a_hub_profile_builds(
     world: tuple[KnowledgeSnapshot, EntityGraph],
-) -> None:
-    """The neighbour test of the card: the loop thread spends next to no CPU on a hub profile, whatever its degree."""
+) -> tuple[float, float, int, float]:
+    """A neighbour coroutine ticks every 5 ms while the profile of a 64 000-edge hub is fetched. Returns (loop-thread
+    CPU seconds, the longest extra delay of a tick, the number of ticks, the wall seconds of the fetch)."""
     snapshot, egraph = world
     hub = _with_hub(egraph, 64_000)
     store = sp.ProfileStore()
     subject = store.subject(CAT_PROFILE, egraph)
     assert subject is not None
 
-    async def scenario() -> tuple[float, float]:
-        started = time.thread_time()
+    async def scenario() -> tuple[float, float, int, float]:
+        started, wall = time.thread_time(), time.perf_counter()
         gaps: list[float] = []
         done = asyncio.Event()
 
@@ -173,14 +174,49 @@ def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
                 gaps.append(time.perf_counter() - tick - 0.005)
 
         ticking = asyncio.create_task(neighbour())
+        await asyncio.sleep(0)  # the neighbour is ticking before the fetch starts
         profile = await store.fetch(subject, snapshot, hub)
+        took = time.perf_counter() - wall
         done.set()
         await ticking
         assert profile is not None
-        return time.thread_time() - started, max(gaps, default=0.0)
+        return time.thread_time() - started, max(gaps, default=0.0), len(gaps), took
 
-    loop_cpu, _gap = asyncio.run(scenario())
+    return asyncio.run(scenario())
+
+
+# the neighbour's tick may wait for the GIL (5 ms switch interval) and the scheduler: far below a build on the loop
+NEIGHBOUR_GAP = 0.25
+
+
+def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
+    world: tuple[KnowledgeSnapshot, EntityGraph],
+) -> None:
+    """The neighbour test of the card: the loop thread spends next to no CPU on a hub profile, whatever its degree, and
+    a neighbour coroutine keeps ticking through the whole build (several ticks, none delayed by the build)."""
+    loop_cpu, gap, ticks, took = _neighbour_while_a_hub_profile_builds(world)
     assert loop_cpu <= 0.05, loop_cpu
+    assert ticks >= 2, (
+        ticks,
+        took,
+    )  # the build lasted long enough for the neighbour to tick: the check is not vacuous
+    assert gap <= NEIGHBOUR_GAP, (gap, took)
+
+
+def test_pf08_mutation_control_a_profile_built_on_the_loop_stalls_the_neighbour(
+    world: tuple[KnowledgeSnapshot, EntityGraph], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Control (M14.1 independent pass): the read lane replaced by an inline call on the loop — the loop thread does
+    the build and the neighbour cannot tick during it (one tick, spanning the whole build). Measured: off the loop 5
+    ticks, longest extra delay 0.04 s; inline 1 tick, loop CPU 0.11 s."""
+
+    async def inline(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        return fn(*args, **kwargs)
+
+    monkeypatch.setattr(sp, "off_loop_read", inline)
+    loop_cpu, gap, ticks, took = _neighbour_while_a_hub_profile_builds(world)
+    assert ticks < 2 or gap > NEIGHBOUR_GAP, (loop_cpu, gap, ticks, took)  # the neighbour assertions catch it
+    assert loop_cpu > 0.05, loop_cpu  # and so does the loop-CPU bound
 
 
 # --- PF-10: the document graph has its own lane --------------------------------------------------------------------
