@@ -241,12 +241,6 @@ def test_t48_mutation_control_a_key_not_derived_from_the_request_duplicates_the_
     assert len(_proposals(coauthor)) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="T48: a coauthor request under a held app-state write lock answers 500 internal_error, not the retryable "
-    "503 storage_busy — the sqlite3 lock error is raised inside the orchestrator's TaskGroup and reaches the app as an "
-    "ExceptionGroup, which the storage_busy handler does not map",
-)
 def test_t48_a_locked_state_is_a_neutral_retryable_answer(coauthor: TestClient) -> None:
     with _write_lock(_state_db(coauthor)):
         refused = _coauthor_ask(coauthor)
