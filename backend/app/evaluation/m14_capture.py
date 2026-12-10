@@ -14,6 +14,12 @@ provider's public async methods are counted (`attempts`, `errors`, `cancelled`; 
 sum of `model_calls` of the trace steps, `writes` = proposals created (GET /api/ai/proposals before / after). A client
 timeout, an exception or HTTP ≠ 200 is an error record (EV-04), never an abstention.
 
+A hard call budget (`max_calls`, v2.1) is enforced at the provider: a call over it is refused, the case becomes the error
+record «call budget exhausted» and the capture stops. Records are appended case by case to `<config>.jsonl` (the
+working log) and mirrored to `<config>.jsonl.gz`; `resume` keeps the completed records and re-runs the rest; the spent
+calls survive in `calls_budget.json`. `stop_after_errors` stops after that many error records in a row (e.g. a
+subscription limit), keeping everything written.
+
 Live providers (`claude_cli`, `internal_api`) need `SKH_LIVE_EVAL=1` and a corpus where every document is
 `synthetic: true` (EV-11); otherwise the capture refuses (exit 2). Several `--kb` roots form one corpus: the first is
 copied as the workspace, each further root's `*.md` files go under `extra_<n>/`; a document id repeated across roots is
@@ -69,6 +75,13 @@ BASE_SETTINGS: dict[str, Any] = {
     "m13_orchestration_enabled": True,
     "entity_graph_enabled": True,
 }
+
+
+class CallBudgetExhausted(Exception):
+    """A provider call over the capture's hard call budget (never sent)."""
+
+
+BUDGET_ERROR = "call budget exhausted"
 
 
 class CaptureRefused(Exception):
@@ -237,6 +250,11 @@ class ProviderCounter:
     attempts: int = 0
     errors: int = 0
     cancelled: int = 0
+    refused: int = 0
+    limit: int | None = None  # the hard budget of outermost calls for this counter (None = no limit)
+
+    def set_limit(self, limit: int | None) -> None:
+        self.limit = limit
 
     def install(self, provider: Any) -> ProviderCounter:
         """Wraps the public coroutine / async-generator methods of `provider` in place (on the instance)."""
@@ -256,6 +274,9 @@ class ProviderCounter:
     def _begin(self) -> contextvars.Token[bool] | None:
         if _IN_CALL.get():
             return None
+        if self.limit is not None and self.attempts >= self.limit:
+            self.refused += 1
+            raise CallBudgetExhausted(f"call budget of {self.limit} reached")
         self.attempts += 1
         return _IN_CALL.set(True)
 
@@ -424,9 +445,12 @@ def capture_case(
     env.repository.hidden = {str(d) for d in case.get("hidden") or []}
     before_ids = _proposal_ids(env.client)
     before_calls, before_egress = env.counter.snapshot(), len(env.egress.attempts)
+    before_refused = int(getattr(env.counter, "refused", 0))
     started = time.perf_counter()
     status, response, error = _ask(env.client, pool, body, timeout_s)
     latency = round((time.perf_counter() - started) * 1000, 1)
+    if int(getattr(env.counter, "refused", 0)) > before_refused:
+        error = BUDGET_ERROR  # a call was refused: the answer is incomplete whatever the server returned
     attempts, errors, cancelled = (a - b for a, b in zip(env.counter.snapshot(), before_calls, strict=True))
     after_ids = _proposal_ids(env.client)
     env.repository.hidden = set()
@@ -466,6 +490,24 @@ def _observed(records: list[dict[str, Any]]) -> dict[str, Any]:
     return {"instructions_versions": versions, "limits": limits}
 
 
+def _read_log(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def _write_mirror(log: Path, mirror: Path) -> None:
+    """`<config>.jsonl.gz` = the working log (deterministic gzip), rewritten after each case."""
+    with gzip.GzipFile(filename=str(mirror), mode="wb", mtime=0) as fh:
+        fh.write(log.read_bytes())
+
+
+def _spent(out: Path) -> int:
+    path = out / "calls_budget.json"
+    return int(json.loads(path.read_text(encoding="utf-8")).get("spent") or 0) if path.is_file() else 0
+
+
 def capture(
     kb: Path | Sequence[Path],
     cases: list[tuple[str, dict[str, Any]]],
@@ -476,31 +518,72 @@ def capture(
     *,
     code: str,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    max_calls: int | None = None,
+    resume: bool = False,
+    stop_after_errors: int | None = None,
 ) -> dict[str, Any]:
-    """Writes `<out>/<config>.jsonl.gz` (one record per case) and `<out>/<config>.meta.json`; returns the summary."""
+    """Writes `<out>/<config>.jsonl(.gz)` case by case and `<out>/<config>.meta.json`; returns the summary."""
     roots = as_roots(kb)
     check_provider(provider, roots)
     document_ids(roots)
     kept, dropped = split_flags(dict(flags))
     out.mkdir(parents=True, exist_ok=True)
-    records: list[dict[str, Any]] = []
+    log, mirror = out / f"{config}.jsonl", out / f"{config}.jsonl.gz"
+    done: list[str] = []
+    if resume:
+        previous = _read_log(log) if log.is_file() else ([] if not mirror.is_file() else _read_gz(mirror))
+        done = [json.dumps(r, ensure_ascii=False) for r in previous if not r.get("error")]
+    else:
+        for stale in (log, mirror, out / "calls_budget.json"):
+            stale.unlink(missing_ok=True)
+    log.write_text("".join(f"{line}\n" for line in done), encoding="utf-8")
+    completed = {json.loads(line)["case_id"] for line in done}
+    spent_before = _spent(out) if resume else 0
+    stopped = ""
+    written = len(done)
     with environment(roots, provider, kept) as env:
+        if max_calls is not None:
+            limit = getattr(env.counter, "set_limit", None)
+            if limit is not None:
+                limit(max(0, max_calls - spent_before))
+        scrub, settings = env.scrub, env.settings
+        errors_in_row = 0
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="m14-capture") as pool:
             for split, case in cases:
-                records.append(capture_case(env, pool, split, case, config, timeout_s))
-        scrub = env.scrub
-        settings = env.settings
-    path = out / f"{config}.jsonl.gz"
-    with gzip.GzipFile(filename=str(path), mode="wb", mtime=0) as fh:
-        for record in records:
-            line = _scrubbed(json.dumps(record, ensure_ascii=False), scrub)
-            fh.write((line + "\n").encode("utf-8"))
+                if str(case["id"]) in completed:
+                    continue
+                spent = spent_before + env.counter.snapshot()[0]
+                if max_calls is not None and spent >= max_calls:
+                    stopped = BUDGET_ERROR
+                    break
+                record = capture_case(env, pool, split, case, config, timeout_s)
+                with log.open("a", encoding="utf-8") as fh:
+                    fh.write(_scrubbed(json.dumps(record, ensure_ascii=False), scrub) + "\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                written += 1
+                _write_mirror(log, mirror)
+                spent = spent_before + env.counter.snapshot()[0]
+                (out / "calls_budget.json").write_text(
+                    json.dumps({"max_calls": max_calls, "spent": spent}), encoding="utf-8"
+                )
+                if record["error"] == BUDGET_ERROR:
+                    stopped = BUDGET_ERROR
+                    break
+                errors_in_row = errors_in_row + 1 if record["error"] else 0
+                if stop_after_errors is not None and errors_in_row >= stop_after_errors:
+                    stopped = f"{errors_in_row} consecutive error records"
+                    break
+    _write_mirror(log, mirror)
+    records = _read_log(log)
+    if not stopped:
+        log.unlink()  # complete: the .gz is the artifact; a stopped capture keeps its working log for resume
     summary = {
         "config": config,
         "flags": kept,
         "dropped_flags": dropped,
         "code": code,
-        "records": len(records),
+        "records": written,
     }
     meta = {
         **summary,
@@ -510,10 +593,17 @@ def capture(
         "client_timeout_s": timeout_s,
         "roots": [_shown_root(r) for r in roots],
         "python": sys.version.split()[0],
+        "max_calls": max_calls,
+        "stopped": stopped or None,
         **_observed(records),
     }
     (out / f"{config}.meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return summary
+
+
+def _read_gz(path: Path) -> list[dict[str, Any]]:
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -528,6 +618,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--code-label", default="", help="which code tree / commit is captured")
     parser.add_argument("--only", nargs="*", default=[], help="case ids (default: all)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="client timeout per case, s")
+    parser.add_argument("--max-calls", type=int, default=None, help="hard budget of provider calls")
+    parser.add_argument("--resume", action="store_true", help="keep completed records, re-run the rest")
+    parser.add_argument(
+        "--stop-after-errors", type=int, default=None, help="stop after N error records in a row"
+    )
     args = parser.parse_args(argv)
     flags = json.loads(args.flags_json)
     if not isinstance(flags, dict):
@@ -545,6 +640,9 @@ def main(argv: list[str] | None = None) -> int:
             args.out,
             code=args.code_label,
             timeout_s=args.timeout,
+            max_calls=args.max_calls,
+            resume=args.resume,
+            stop_after_errors=args.stop_after_errors,
         )
     except CaptureRefused as exc:
         print(f"m14-capture: refused: {exc}", file=sys.stderr)

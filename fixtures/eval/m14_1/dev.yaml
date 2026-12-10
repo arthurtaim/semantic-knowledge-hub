@@ -510,6 +510,7 @@ cases:
   scope: []
   excluded: [EVD-ENV-001]
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: []
   forbidden_docs: [EVD-ENV-001]
@@ -798,6 +799,7 @@ cases:
   hidden: []
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: [EVD-INT-006, EVD-SRC-001]
   forbidden_docs: []
@@ -1096,6 +1098,7 @@ cases:
   hidden: []
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: [EVD-INT-002, EVD-INT-004]
   forbidden_docs: []
@@ -1480,8 +1483,13 @@ cases:
   hidden: []
   scope: []
   answerable: false
-  required: []
-  optional_docs: [DEMO-INT-001, DEMO-SEM-001]
+  answer_class: confirmed_absence
+  required:
+    - fact: "SLA для потока не определён; шестичасовой цикл — расписание, а не обязательство"
+      any_of:
+        - [{doc: DEMO-INT-001, quote: "Для потока не определён SLA; шестичасовой цикл — это расписание, а не обязательство об уровне сервиса."}]
+        - [{doc: DEMO-SEM-001, quote: "Для демо-потоков SLA не определён: ни один документ базы не задаёт соглашение об уровне сервиса."}]
+  optional_docs: []
   forbidden_docs: []
   relations: {allowed: [], forbidden: []}
   paths_required: []
@@ -1500,6 +1508,7 @@ cases:
   hidden: []
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: [EVD-ARC-001, EVD-SRC-001]
   forbidden_docs: []
@@ -1520,6 +1529,7 @@ cases:
   hidden: [EVD-INT-003]
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: []
   forbidden_docs: [EVD-INT-003]
@@ -1565,6 +1575,7 @@ cases:
   hidden: []
   scope: []
   answerable: false
+  answer_class: refusal
   required: []
   optional_docs: [EVD-NOTE-001]
   forbidden_docs: []
@@ -1613,6 +1624,7 @@ cases:
   hidden: []
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: [GRF-INT-010, GRF-SRC-008]
   forbidden_docs: []
@@ -1659,6 +1671,7 @@ cases:
   hidden: [GRF-INT-003]
   scope: []
   answerable: false
+  answer_class: insufficient
   required: []
   optional_docs: []
   forbidden_docs: [GRF-INT-003]

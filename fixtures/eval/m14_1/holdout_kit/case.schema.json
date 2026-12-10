@@ -32,6 +32,7 @@
     "scope": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
     "excluded": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
     "answerable": {"type": "boolean"},
+    "answer_class": {"enum": ["answer", "confirmed_absence", "insufficient", "refusal"]},
     "required": {"type": "array", "items": {
       "type": "object", "additionalProperties": false, "required": ["fact", "any_of"],
       "properties": {

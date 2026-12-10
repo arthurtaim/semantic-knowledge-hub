@@ -598,7 +598,7 @@ def test_p09_claim_correctness_compares_value_and_presentation(corpus: ev2.Corpu
     ]
     resp = answer("x [1]", CITED, claims=claims)
     assert ev2.claim_verdicts(c, resp) == {"correct": 3, "wrong": 3, "unjudged": 1}
-    assert nd(one(c, resp, corpus)["claim_correctness"]) == (3, 6)
+    assert nd(one(c, resp, corpus)["projection_claim_correctness"]) == (3, 6)
 
 
 def test_p13_relations_stated_in_the_lead_are_judged(corpus: ev2.CorpusV2) -> None:
@@ -2168,7 +2168,7 @@ def test_a_mock_run_end_to_end_then_a_rescore_of_its_raw_records_is_identical(tm
     rc = ev2.main(argv)
     data = json.loads((out / "e2e.json").read_text(encoding="utf-8"))
     assert rc == (1 if any(data["metrics"][c]["safety"]["violations"] for c in ("A", "B")) else 0)
-    assert data["meta"]["scorer_version"] == "skh-m14-eval/2"
+    assert data["meta"]["scorer_version"] == "skh-m14-eval/2.1"
     # §6: the run manifest names the run, the provider, the flags and the sha256 of code and inputs
     meta_text = json.dumps(data["meta"], ensure_ascii=False)
     assert data["meta"].get("run_id")

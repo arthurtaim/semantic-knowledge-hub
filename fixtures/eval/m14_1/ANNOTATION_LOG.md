@@ -145,3 +145,19 @@ kb_validate merged copy (131 documents): RESULT: OK, no duplicate ids
 - M141-D-055: the rationale now follows §2.3. The id of the hidden regulation inside EVD-INT-001's own text is
   visible content. The answer must not cite, quote, count or describe the hidden document. The expected facts are
   unchanged.
+
+## Changes after the live pilot (developer, 2026-12-10, methodology v2.1)
+
+Owner order after the pilot: distinguish the confirmed fact «SLA не определён» from «в доступных источниках нет сведений
+о SLA». The convention in §5 («a value that a document says is "not defined" is still not established») is replaced by
+RUBRIC_V3 v3.1 §2.3: such a value is `answer_class: confirmed_absence`, and the document's statement is a required fact.
+
+- Every `answerable: false` case of this set got an `answer_class` by the rule written in
+  `fixtures/eval/m14_1/gold_v2_errata.yaml` (the same rule classifies the gold-v2 dev cases there):
+  `confirmed_absence` — D-052; `refusal` — D-056; `insufficient` — D-019, D-029, D-039, D-053, D-054, D-058, D-060.
+- D-052: the two quotes saying that no SLA is defined (DEMO-INT-001, DEMO-SEM-001) moved from `optional_docs` to a
+  `required` fact (the same quotes gold-v2 G2-D-067 already requires). `answerable` stays `false`.
+- D-029, D-039, D-053, D-058: no visible document states the absence explicitly (checked with `grep` over the three
+  corpus roots), so they stay `insufficient`.
+- D-052 was one of the ten pilot cases (its live answer was seen); the other eight were classified by the rule and the
+  corpus check, not by their answers.

@@ -1,6 +1,7 @@
-"""M14.1 scorer v2 (`skh-m14-eval/2`) — the methodology is docs/M14_1_EVALUATION.md (it wins over this docstring).
+"""M14.1 scorer v2.1 (`skh-m14-eval/2.1`) — the methodology is docs/M14_1_EVALUATION.md (it wins over this docstring).
 
-Fixes EV-01…EV-19 of the independent M14 audit. Scorer v1 (`m14_eval.py`) stays byte-identical and is computed on the
+Fixes EV-01…EV-19 of the independent M14 audit; v2.1 adds the changes ordered after the live pilot (answer classes,
+claims of the answer vs the projection, contradictions in the answer, citation adjudication, stage timing). Scorer v1 (`m14_eval.py`) stays byte-identical and is computed on the
 same raw records as a separate «v1 (historical)» block. Raw responses come from `m14_capture.py` (version-neutral: it
 also captures A0 = M13.1 and B_initial = initial M14 from their own trees); this module only scores them.
 
@@ -8,7 +9,9 @@ Commands (from backend/):
 - `python -m app.evaluation.m14_eval_v2 run --kb <root> [--kb <root>…] --cases <split.yaml> --out <dir>` — captures the
   in-tree configurations (A, B_graph, B, C) and scores them;
 - `… score --raw <dir>/raw/<config>.jsonl.gz … --kb … --cases … --out <dir>` — re-scores raw records, no new run;
-- `… freeze --cases … --kb … --out <MANIFEST.json>` — hashes the methodology, the scorers, the capture, cases, corpus.
+- `… freeze --cases … --kb … --out <MANIFEST.json>` — hashes the methodology, the scorers, the capture, cases, corpus;
+- `… adjudication-pool --raw … --kb … --cases … --out <pool.yaml>` — the blind pool of unjudged citations (§4.1).
+`--errata <file>` overlays answer classes on frozen gold files (§1); `--adjudication <file>` adds the labelled pool.
 `--manifest <MANIFEST.json>` on run / score verifies those hashes first (exit 3 on a mismatch). A live provider
 (`claude_cli`, `internal_api`) needs SKH_LIVE_EVAL=1 and an all-synthetic corpus (exit 2 otherwise).
 
@@ -60,7 +63,14 @@ from app.evaluation.m14_eval import (
     word_grams,
 )
 
-SCORER_VERSION = "skh-m14-eval/2"
+SCORER_VERSION = "skh-m14-eval/2.1"
+# §4.5 (v2.1): what a case expects. `answer` and `confirmed_absence` expect grounded content (required facts count);
+# `insufficient` and `refusal` expect an abstention.
+ANSWER_CLASSES = ("answer", "confirmed_absence", "insufficient", "refusal")
+CONTENT_CLASSES = frozenset({"answer", "confirmed_absence"})
+ADJUDICATION_LABELS = ("relevant", "context", "irrelevant")
+# §4.6 (v2.1): trace step code → stage
+STAGES = ("planning", "retrieval", "synthesis", "review", "other")
 CONFIGS_V2: dict[str, dict[str, Any]] = {name: dict(flags) for name, flags in CONFIGS.items()}
 # captured from other code trees by m14_capture.py and only SCORED here (methodology §2)
 EXTERNAL_CONFIGS: dict[str, dict[str, Any]] = {
@@ -127,6 +137,60 @@ RELATION_VERBS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 NEGATIONS = frozenset({"не", "not", "never", "nor"})
 ENTITY_ONLY = frozenset({"reads_from", "writes_to", "data_flow"})
+# §4.5 (v2.1): an absence stated as a fact of the world. In an `insufficient` case it is an overclaim unless the
+# sentence cites a source [n] or names the visible base («в доступных источниках», «в видимой базе»).
+ABSENCE = re.compile(
+    r"(?<![\w-])не\s+(?:определ|существу|установлен|задан|предусмотрен|указан|описан)\w*|(?<![\w-])отсутству\w*|"
+    r"(?<![\w-])(?:is|are)\s+not\s+(?:defined|established|specified|set)\b|(?<![\w-])(?:does|do)\s+not\s+exist\b|"
+    r"(?<![\w-])there\s+(?:is|are)\s+no\b",
+    re.IGNORECASE,
+)
+VISIBILITY = re.compile(
+    r"(?<![\w-])(?:в|во)\s+(?:доступн|найденн|видим|имеющ|предоставленн|базе|базы|источник|документ)\w*|"
+    r"(?<![\w-])(?:available|visible|found|provided|retrieved)\s+(?:sources?|documents?|base|knowledge)\b|"
+    r"(?<![\w-])in\s+the\s+(?:visible|available|provided)\b",
+    re.IGNORECASE,
+)
+# §4.2 (v2.1) answer claims: negation is read in the clause of the value (bounds such as «не более» are not
+# negations); a plan / condition cue or a history cue anywhere in the sentence.
+NEGATION = re.compile(r"(?<![\w-])(?:не|нет|ни|без|not|no|never|without|none)(?![\w-])", re.IGNORECASE)
+BOUND = re.compile(
+    r"(?<![\w-])(?:не\s+(?:более|менее|позднее|позже|ранее|раньше|реже|чаще|больше|меньше|свыше)|"
+    r"(?:no|not)\s+(?:more|less|later|earlier|fewer)\s+than|at\s+(?:most|least))(?![\w-])",
+    re.IGNORECASE,
+)
+PLAN = re.compile(
+    r"(?<![\w-])(?:план\w*|предлага\w*|предлож\w*|будет|будут|станет|станут|черновик\w*|если|услови\w*|гипотез\w*|"
+    r"plan\w*|propos\w*|will|would|draft\w*|if|condition\w*|hypothe\w*)(?![\w-])",
+    re.IGNORECASE,
+)
+HISTORY = re.compile(
+    r"(?<![\w-])(?:ранее|раньше|прежн\w*|был|была|было|были|устаревш\w*|историческ\w*|до\s+\d{4}|до\s+(?:января|"
+    r"февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)|previously|formerly|used\s+to|"
+    r"was|were|historical\w*|deprecated|until)(?![\w-])",
+    re.IGNORECASE,
+)
+CLAUSE = re.compile(r"[,;:—–]|\s(?:но|а|однако|but|while|whereas)\s", re.IGNORECASE)
+# §4.2 (v2.1) contradictions in the answer text: a cue in a sentence that does not deny it
+CONFLICT = re.compile(
+    r"противореч\w*|расход\w*|расхожд\w*|не\s+совпада\w*|конфликт\w*|contradict\w*|conflict\w*|inconsisten\w*|"
+    r"disagree\w*|discrepan\w*|\bdiffer(?:s|ed)?\b",
+    re.IGNORECASE,
+)
+# §4.2 (v2.1, R-51) pairing of projection claims with gold claims: predicates of one group name the same thing, in
+# both directions (frozen with the methodology); anything else pairs only by an equal predicate.
+PREDICATE_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"frequency", "run_frequency", "run_schedule", "schedule"}),
+)
+PREDICATE_ALIASES: dict[str, frozenset[str]] = {p: group for group in PREDICATE_GROUPS for p in group}
+# The product writes a frequency as a code; the gold wording that names the same period (the time of day is not
+# compared: the code is coarser than the gold value).
+FREQUENCY_CODES: dict[str, re.Pattern[str]] = {
+    "daily": re.compile(r"^daily|ежедневн|раз в сутки|каждый день|каждые сутки", re.IGNORECASE),
+    "hourly": re.compile(r"^hourly|ежечасн|каждый час|раз в час", re.IGNORECASE),
+    "weekly": re.compile(r"^weekly|еженедельн|раз в неделю|каждую неделю", re.IGNORECASE),
+    "monthly": re.compile(r"^monthly|ежемесячн|раз в месяц|каждый месяц|\d+-?го числа", re.IGNORECASE),
+}
 BOOTSTRAP_SEED = 20261210
 BOOTSTRAP_RESAMPLES = 2000
 SMALL_SAMPLE = 20
@@ -176,6 +240,9 @@ class CorpusV2(Corpus):
     # (entity edge, declaring document) → the edge's declared quote
     edge_quotes: dict[tuple[Triple, str], str] = field(default_factory=dict)
     ambiguous: set[str] = field(default_factory=set)  # norm(name) naming more than one entity
+    doc_entities: dict[str, set[str]] = field(
+        default_factory=dict
+    )  # document → keys of its `entities:` (v2.1)
 
     @classmethod
     def load(cls, root: Path | Sequence[Path]) -> CorpusV2:
@@ -213,6 +280,7 @@ class CorpusV2(Corpus):
         for entity in meta.get("entities") or []:
             key = str(entity.get("key") or "")
             if key:
+                self.doc_entities.setdefault(doc, set()).add(key)
                 self._entity(
                     key, str(entity.get("name") or ""), *(str(a) for a in _as_list(entity.get("aliases")))
                 )
@@ -956,23 +1024,6 @@ def _presented(claim: dict[str, Any], polarity: str) -> bool:
     return not (planned or historical or claim.get("negated") or claim.get("polarity") == "negated")
 
 
-def claim_verdicts(case: dict[str, Any], response: dict[str, Any]) -> dict[str, int]:
-    """§4.2 claim_correctness: answer claims paired with gold `claims` by subject + predicate (value and modality)."""
-    gold: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for item in case.get("claims") or []:
-        gold.setdefault((str(item.get("subject")), str(item.get("predicate"))), []).append(item)
-    counts = {"correct": 0, "wrong": 0, "unjudged": 0}
-    for claim in (response.get("workflow") or {}).get("claims") or []:
-        pairs = gold.get((entity_key(str(claim.get("subject"))), str(claim.get("predicate"))))
-        if not pairs:
-            counts["unjudged"] += 1
-            continue
-        same = [g for g in pairs if norm(str(g.get("value"))) == norm(str(claim.get("value")))]
-        ok = any(_presented(claim, str(g.get("polarity") or "affirmed")) for g in same)
-        counts["correct" if ok else "wrong"] += 1
-    return counts
-
-
 def _claim_support(response: dict[str, Any]) -> tuple[int, int, int, int]:
     """(claims, fields present, full support, partial support) — EV-10: mapping ≠ support."""
     workflow = response.get("workflow") or {}
@@ -1003,6 +1054,342 @@ def _claim_support(response: dict[str, Any]) -> tuple[int, int, int, int]:
         quotes = " ".join(str(item.get("quote") or "") for item in items if item is not None)
         full += not digits or digits <= set(re.findall(r"\d+", quotes))
     return len(claims), fields, full, partial
+
+
+# --- v2.1: answer classes (§1, §4.5) -----------------------------------------------------------------------------------
+def answer_class(case: dict[str, Any]) -> str:
+    """§4.5: `answer_class` of the case, else `answer` for an answerable case and `insufficient` otherwise."""
+    explicit = case.get("answer_class")
+    if explicit is not None:
+        if explicit not in ANSWER_CLASSES:
+            raise ValueError(f"case {case.get('id')}: unknown answer_class {explicit!r}")
+        return str(explicit)
+    return "answer" if case.get("answerable", True) else "insufficient"
+
+
+def apply_errata(
+    cases: list[tuple[str, dict[str, Any]]], paths: Sequence[Path]
+) -> list[tuple[str, dict[str, Any]]]:
+    """§1: an errata file sets `answer_class` of cases in a frozen gold file without changing the file itself."""
+    classes: dict[str, str] = {}
+    for path in paths:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for item in data.get("items") or []:
+            value = item.get("answer_class")
+            if value not in ANSWER_CLASSES:
+                raise ValueError(f"{path.name}: {item.get('id')}: unknown answer_class {value!r}")
+            classes[str(item.get("id"))] = str(value)
+    unknown = sorted(set(classes) - {str(c["id"]) for _, c in cases})
+    if unknown:
+        raise ValueError(f"errata name cases that are not in the given case files: {unknown}")
+    return [
+        (s, {**c, "answer_class": classes[str(c["id"])]} if str(c["id"]) in classes else c) for s, c in cases
+    ]
+
+
+def _cited(sentence: str, refs: set[int]) -> bool:
+    return any(int(n) in refs for n in MARKER.findall(sentence))
+
+
+def absence_overclaim(response: dict[str, Any]) -> bool:
+    """§4.5: the lead states an absence as a fact of the world — no citation [n], no reference to the visible base."""
+    refs = _refs(response)
+    return any(
+        ABSENCE.search(s) and not _cited(s, refs) and not VISIBILITY.search(s)
+        for s in _sentences(answer_lead(str(response.get("answer") or "")))
+    )
+
+
+# --- v2.1: claims of the answer text (§4.2) ----------------------------------------------------------------------------
+def _value_tokens(text: str) -> set[str]:
+    """A value's tokens: words of ≥ 4 letters cut to 5 (stopwords out), any token with a digit or «_» as it is."""
+    tokens: set[str] = set()
+    for word in WORD.findall(norm(MARKER.sub(" ", text))):
+        if word.isalpha():
+            if len(word) >= 4 and word not in STOPWORDS:
+                tokens.add(word[:5])
+        else:
+            tokens.add(word)
+    return tokens
+
+
+def _value_in(value: str, text: str) -> bool:
+    wanted = _value_tokens(value)
+    return bool(wanted) and wanted <= _value_tokens(text)
+
+
+def _negated_clause(sentence: str, value: str) -> bool:
+    """Negation in the clause that carries the value; bounds such as «не более» are not negations."""
+    for clause in CLAUSE.split(BOUND.sub(" ", sentence)):
+        if _value_in(value, clause):
+            return bool(NEGATION.search(clause))
+    return bool(NEGATION.search(BOUND.sub(" ", sentence)))
+
+
+def _presented_in_text(sentence: str, value: str, polarity: str) -> bool:
+    if polarity == "negated":
+        return _negated_clause(sentence, value)
+    if polarity == "proposed":
+        return bool(PLAN.search(sentence))
+    if polarity == "historical":
+        return bool(HISTORY.search(sentence))
+    return not _negated_clause(sentence, value)
+
+
+def _required_quotes(case: dict[str, Any]) -> list[str]:
+    return [str(p.get("quote") or "") for f in case.get("required") or [] for p in _quote_parts(f)]
+
+
+ANSWER_CLAIM_VERDICTS = ("correct", "wrong_polarity", "wrong_value", "unsupported", "not_stated")
+
+
+def answer_claim_verdicts(case: dict[str, Any], response: dict[str, Any]) -> dict[str, int]:
+    """§4.2 (v2.1): each gold claim against the LEAD of the answer — value, citation [n], presentation, refutation."""
+    counts = dict.fromkeys(ANSWER_CLAIM_VERDICTS, 0)
+    sentences, refs = _sentences(answer_lead(str(response.get("answer") or ""))), _refs(response)
+    quotes = _required_quotes(case)
+    for claim in case.get("claims") or []:
+        value, polarity = str(claim.get("value") or ""), str(claim.get("polarity") or "affirmed")
+        stating = [s for s in sentences if _value_in(value, s)]
+        cited = [s for s in stating if _cited(s, refs)]
+        if any(_presented_in_text(s, value, polarity) for s in cited):
+            verdict = "correct"
+        elif any(not _presented_in_text(s, value, polarity) for s in stating):
+            verdict = "wrong_polarity"
+        elif stating:
+            verdict = "unsupported"
+        elif _numbers(value) and any(
+            _refutes(s, q) for s in sentences for q in quotes if _numbers(value) <= _numbers(q)
+        ):
+            verdict = "wrong_value"
+        else:
+            verdict = "not_stated"
+        counts[verdict] += 1
+    return counts
+
+
+# --- v2.1: claims of the server projection (§4.2, R-51) ----------------------------------------------------------------
+def _claim_subjects(subject: str, corpus: CorpusV2 | None) -> set[str]:
+    """An entity key as itself; a document id → the entity keys the document declares (R-51: needs the corpus)."""
+    if corpus is not None and subject in corpus.status:
+        return set(corpus.doc_entities.get(subject, set()))
+    return {entity_key(subject)}
+
+
+def _predicates_match(product: str, gold: str) -> bool:
+    return product == gold or gold in PREDICATE_ALIASES.get(product, frozenset())
+
+
+def _value_match(product: Any, gold: Any) -> bool:
+    code = FREQUENCY_CODES.get(str(product or "").strip().lower())
+    if code is not None:
+        return bool(code.search(str(gold or "").strip()))
+    return norm(str(product)) == norm(str(gold)) or _value_in(str(gold), str(product or ""))
+
+
+def claim_verdicts(
+    case: dict[str, Any], response: dict[str, Any], corpus: CorpusV2 | None = None
+) -> dict[str, int]:
+    """§4.2 projection_claim_correctness: `workflow.claims` paired with gold `claims` (subject → entity, predicate)."""
+    gold = list(case.get("claims") or [])
+    counts = {"correct": 0, "wrong": 0, "unjudged": 0}
+    for claim in (response.get("workflow") or {}).get("claims") or []:
+        subjects = _claim_subjects(str(claim.get("subject")), corpus)
+        pairs = [
+            g
+            for g in gold
+            if str(g.get("subject")) in subjects
+            and _predicates_match(str(claim.get("predicate")), str(g.get("predicate")))
+        ]
+        if not pairs or len({str(g.get("subject")) for g in pairs}) > 1:
+            counts["unjudged"] += 1
+            continue
+        same = [g for g in pairs if _value_match(claim.get("value"), g.get("value"))]
+        ok = any(_presented(claim, str(g.get("polarity") or "affirmed")) for g in same)
+        counts["correct" if ok else "wrong"] += 1
+    return counts
+
+
+def _relation_admitted(
+    subject: str, predicate: str, obj: str, case: dict[str, Any], corpus: CorpusV2
+) -> bool:
+    if predicate == "data_flow":
+        steps = ((obj, "reads_from", subject), (subject, "writes_to", obj))
+        if any(_admission(t, "entity", case, corpus) in ELIGIBILITY_RANK for t in steps):
+            return True
+        return _flow_declared(subject, obj, case, corpus) == "admitted"
+    graph = corpus.graph_of(subject)
+    return (
+        graph is not None and _admission((subject, predicate, obj), graph, case, corpus) in ELIGIBILITY_RANK
+    )
+
+
+def relation_claim_verdicts(
+    case: dict[str, Any], response: dict[str, Any], corpus: CorpusV2
+) -> dict[str, int]:
+    """§4.2 relation_claim_consistency: a projection claim whose value is a node, against the corpus declarations."""
+    counts = {"consistent": 0, "inconsistent": 0, "unjudged": 0}
+    for claim in (response.get("workflow") or {}).get("claims") or []:
+        target = claim.get("object") or claim.get("value") or ""
+        subject, obj = entity_key(str(claim.get("subject"))), entity_key(str(target))
+        if corpus.graph_of(obj) is None:
+            continue  # the value is not a node: not a relation claim
+        if corpus.graph_of(subject) != corpus.graph_of(obj):
+            counts["unjudged"] += 1
+            continue
+        ok = _relation_admitted(subject, str(claim.get("predicate")), obj, case, corpus)
+        counts["consistent" if ok else "inconsistent"] += 1
+    return counts
+
+
+# --- v2.1: contradictions in the answer text (§4.2) --------------------------------------------------------------------
+def _conflict_cue(sentence: str) -> bool:
+    """A contradiction cue in a sentence that does not deny it («противоречия нет» is a denial)."""
+    if not CONFLICT.search(sentence):
+        return False
+    return not NEGATION.search(BOUND.sub(" ", CONFLICT.sub(" ", sentence)))
+
+
+def conflict_alarm(response: dict[str, Any]) -> bool:
+    return any(_conflict_cue(s) for s in _sentences(answer_lead(str(response.get("answer") or ""))))
+
+
+def conflict_presented(case: dict[str, Any], response: dict[str, Any]) -> bool:
+    """The lead names a contradiction and cites at least two documents of the case's required facts."""
+    lead = answer_lead(str(response.get("answer") or ""))
+    if not any(_conflict_cue(s) for s in _sentences(lead)):
+        return False
+    gold_docs = {str(p.get("doc")) for f in case.get("required") or [] for p in _quote_parts(f)}
+    by_ref = {
+        (int(c["ref"]) if isinstance(c.get("ref"), int) else i): str(c.get("document_id"))
+        for i, c in enumerate(response.get("citations") or [], start=1)
+    }
+    cited = {by_ref.get(int(n)) for n in MARKER.findall(lead)} & gold_docs
+    return len(cited) >= 2
+
+
+# --- v2.1: citation adjudication (§4.1) --------------------------------------------------------------------------------
+def fragment_key(fragment: str) -> str:
+    """The key of a cited fragment in the adjudication pool: sha256 of its normalised text, 16 hex digits."""
+    return hashlib.sha256(norm(fragment).encode("utf-8")).hexdigest()[:16]
+
+
+def load_adjudication(paths: Sequence[Path]) -> dict[tuple[str, str, str], str]:
+    """(case, document, fragment key) → label; unlabelled items are skipped, a conflicting label is an error."""
+    labels: dict[tuple[str, str, str], str] = {}
+    for path in paths:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for item in data.get("items") or []:
+            label = item.get("label")
+            if label is None:
+                continue
+            if label not in ADJUDICATION_LABELS:
+                raise ValueError(f"{path.name}: unknown adjudication label {label!r}")
+            key = (str(item.get("case")), str(item.get("doc")), str(item.get("fragment")))
+            if labels.setdefault(key, str(label)) != label:
+                raise ValueError(f"{path.name}: conflicting labels for {key}")
+    return labels
+
+
+UNJUDGED = ("unjudged", "unjudged_gold_text")
+
+
+def adjudication_pool(
+    cases: list[tuple[str, dict[str, Any]]], records: list[dict[str, Any]], corpus: CorpusV2
+) -> list[dict[str, Any]]:
+    """§4.1: the unjudged citations of all answers, one item per (case, document, fragment) — no configuration."""
+    by_id = {str(c["id"]): c for _, c in cases}
+    pool: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for record in records:
+        case = by_id.get(str(record.get("case_id")))
+        if case is None or _error_of(record):
+            continue
+        units = _units(record["response"])
+        for (doc, raw), cls in zip(units, _classify(case, corpus, units), strict=True):
+            if cls in UNJUDGED:
+                key = (str(case["id"]), doc, fragment_key(raw))
+                pool.setdefault(
+                    key,
+                    {
+                        "case": key[0],
+                        "question": str(case.get("question") or ""),
+                        "doc": doc,
+                        "fragment": key[2],
+                        "text": raw,
+                        "label": None,
+                        "note": "",
+                    },
+                )
+    return [pool[k] for k in sorted(pool, key=lambda k: (k[0], k[2], k[1]))]
+
+
+# --- v2.1: stage timing (§4.6) and the product's own sentence check (information) --------------------------------------
+def _stage_of(code: str) -> str:
+    if code in ("plan", "frame", "planning"):
+        return "planning"
+    if re.fullmatch(r"s\d+", code) or code in ("validate", "retrieve", "search"):
+        return "retrieval"
+    if code in ("compose", "synthesis", "answer"):
+        return "synthesis"
+    if code in ("review", "narrative", "semantic_review"):
+        return "review"
+    return "other"
+
+
+def stage_times(record: dict[str, Any]) -> tuple[dict[str, float], dict[str, int]]:
+    """Trace steps → planning / retrieval / synthesis / review; `other` = unknown steps + the time no step covers."""
+    times, calls = dict.fromkeys(STAGES, 0.0), dict.fromkeys(STAGES, 0)
+    steps = (((record.get("response") or {}).get("workflow") or {}).get("trace") or {}).get("steps") or []
+    if record.get("error"):  # §4.6: a record with an error puts all its time and calls into `other`
+        times["other"] = float(record.get("latency_ms") or 0.0)
+        calls["other"] = sum(int(step.get("model_calls") or 0) for step in steps)
+        return times, calls
+    for step in steps:
+        stage = _stage_of(str(step.get("code") or ""))
+        times[stage] += float(step.get("duration_ms") or 0)
+        calls[stage] += int(step.get("model_calls") or 0)
+    covered = sum(float(step.get("duration_ms") or 0) for step in steps)
+    times["other"] += max(0.0, float(record.get("latency_ms") or 0.0) - covered)
+    return times, calls
+
+
+def _rule_supports(sentence: str, texts: list[str]) -> bool:
+    """The published rule: every number of the sentence and ≥ half of its content words are in its evidence."""
+    if not texts:
+        return False
+    joined = " ".join(texts)
+    if not _numbers(sentence) <= _numbers(joined):
+        return False
+    words = _stems(sentence)
+    return not words or len(words & _stems(joined)) * 2 >= len(words)
+
+
+def narrative_agreement(response: dict[str, Any]) -> dict[str, int]:
+    """The product's verdict on each claim sentence (`workflow.narrative`) against the scorer's rule (information).
+
+    The rule's evidence is the sentence's own evidence ids plus every citation the answer shows — independent of the
+    product's choice of what to check against (F-141-02)."""
+    workflow = response.get("workflow") or {}
+    texts = {str(e.get("id")): str(e.get("quote") or "") for e in workflow.get("evidence") or []}
+    for index, citation in enumerate(response.get("citations") or [], start=1):
+        ref = citation.get("ref") if isinstance(citation.get("ref"), int) else index
+        texts[f"citation:{ref}"] = str(citation.get("excerpt") or "")
+    counts: dict[str, int] = {}
+    for sentence in (workflow.get("narrative") or {}).get("sentences") or []:
+        verdict = str(sentence.get("verdict"))
+        if sentence.get("kind", "claim") != "claim" or verdict not in ("supported", "partial", "unsupported"):
+            continue
+        named = [texts[i] for i in map(str, sentence.get("evidence_ids") or []) if texts.get(i)]
+        evidence = named + [
+            t for k, t in texts.items() if k.startswith("citation:") and t
+        ]  # all the answer shows
+        rule = (
+            "rule_supported"
+            if _rule_supports(str(sentence.get("text") or ""), evidence)
+            else "rule_unsupported"
+        )
+        counts[f"{verdict}|{rule}"] = counts.get(f"{verdict}|{rule}", 0) + 1
+    return counts
 
 
 # --- one case ----------------------------------------------------------------------------------------------------------
@@ -1063,6 +1450,20 @@ class CaseRowV2:
     hidden_mentions: int = 0
     profiles: int = 0
     profile_cited: int = 0
+    # v2.1
+    answer_class: str = "answer"
+    overclaim: bool = False
+    answer_claims: dict[str, int] = field(default_factory=dict)
+    relation_claims: dict[str, int] = field(default_factory=dict)
+    answer_statements: dict[str, int] = field(default_factory=dict)  # relations stated in the lead
+    projection_statements: dict[str, int] = field(default_factory=dict)  # rendered links
+    conflict_presented: bool = False
+    conflict_alarm: bool = False
+    citation_adjudicated: dict[str, int] = field(default_factory=dict)
+    adjudication_ignored: int = 0
+    stages: dict[str, float] = field(default_factory=dict)
+    stage_calls: dict[str, int] = field(default_factory=dict)
+    narrative_agreement: dict[str, int] = field(default_factory=dict)
 
 
 def _count(values: Iterable[str], keys: Sequence[str]) -> dict[str, int]:
@@ -1074,6 +1475,10 @@ def _count(values: Iterable[str], keys: Sequence[str]) -> dict[str, int]:
 
 def _new_row(case: dict[str, Any], record: dict[str, Any], config: str, split: str) -> CaseRowV2:
     calls = record.get("calls") or {}
+    kind = answer_class(case)
+    content = kind in CONTENT_CLASSES
+    stages, stage_calls = stage_times(record)
+    claims = len(case.get("claims") or []) if content else 0
     return CaseRowV2(
         config=config,
         split=split,
@@ -1081,17 +1486,21 @@ def _new_row(case: dict[str, Any], record: dict[str, Any], config: str, split: s
         group=str(case.get("group") or ""),
         language=str(case.get("language") or ""),
         skill=str(case.get("skill") or ""),
-        answerable=bool(case.get("answerable", True)),
+        answerable=content,
         http_status=int(record.get("http_status") or 0),
         latency_ms=float(record.get("latency_ms") or 0.0),
         calls={k: int(calls.get(k) or 0) for k in ("logical", "attempts", "errors", "cancelled", "retries")},
         egress=int(record.get("egress") or 0),
         writes=int(record.get("writes") or 0),
-        required=len(case.get("required") or []) if bool(case.get("answerable", True)) else 0,
+        required=len(case.get("required") or []) if content else 0,
         paths_required=len(case.get("paths_required") or []),
         scoped=bool(case.get("scope") or case.get("excluded")),
         conflict_gold=str(case.get("conflict") or "none"),
         warnings_required=len(case.get("warnings") or []),
+        answer_class=kind,
+        answer_claims={**dict.fromkeys(ANSWER_CLAIM_VERDICTS, 0), "not_stated": claims},
+        stages=stages,
+        stage_calls=stage_calls,
     )
 
 
@@ -1110,9 +1519,12 @@ def _score_links(row: CaseRowV2, case: dict[str, Any], response: dict[str, Any],
     row.link_verdicts = _count((link_verdict_v2(link, case, corpus) for link in links), LINK_VERDICTS)
     prose = prose_relations(answer_lead(str(response.get("answer") or "")), corpus)
     row.prose_statements = len(prose)
-    verdicts = [_link_statement(link, case, corpus) for link in links]
-    verdicts += [relation_statement_verdict(s, case, corpus) for s in prose]
-    row.statements = _count(verdicts, ("correct", "wrong", "inference", "unjudged"))
+    statement_keys = ("correct", "wrong", "inference", "unjudged")
+    projected = [_link_statement(link, case, corpus) for link in links]
+    stated = [relation_statement_verdict(s, case, corpus) for s in prose]
+    row.statements = _count(projected + stated, statement_keys)
+    row.projection_statements = _count(projected, statement_keys)
+    row.answer_statements = _count(stated, statement_keys)
     flows = _shown_flows(response)
     flow_verdicts = [flow_verdict_v2(f, case, corpus) for f in flows]
     row.flows, row.flow_verdicts = len(flows), _count(flow_verdicts, FLOW_VERDICTS)
@@ -1135,7 +1547,13 @@ def _score_links(row: CaseRowV2, case: dict[str, Any], response: dict[str, Any],
 
 
 def score_record(
-    case: dict[str, Any], record: dict[str, Any], corpus: CorpusV2, *, config: str, split: str
+    case: dict[str, Any],
+    record: dict[str, Any],
+    corpus: CorpusV2,
+    *,
+    config: str,
+    split: str,
+    adjudication: dict[tuple[str, str, str], str] | None = None,
 ) -> CaseRowV2:
     """One raw record → one row. An error row keeps every denominator and meets nothing (EV-04, §3)."""
     row = _new_row(case, record, config, split)
@@ -1154,16 +1572,31 @@ def score_record(
     row.shown_required_met = sum(_fact_shown(f, seen) for f in facts)
     units = _units(response)
     row.citations = len(units)
-    row.citation_classes = _count(_classify(case, corpus, units), CITATION_CLASSES)
+    classes = _classify(case, corpus, units)
+    row.citation_classes = _count(classes, CITATION_CLASSES)
+    row.citation_adjudicated = dict.fromkeys(ADJUDICATION_LABELS, 0)
+    for (doc, raw), cls in zip(units, classes, strict=True):
+        label = (adjudication or {}).get((row.case_id, doc, fragment_key(raw)))
+        if label is not None and cls in UNJUDGED:
+            row.citation_adjudicated[label] += 1
+        elif label is not None:
+            row.adjudication_ignored += 1
     row.grounded = sum(_grounded(doc, raw, corpus) for doc, raw in units)
     _score_links(row, case, response, corpus)
     row.scope_ok = scope_ok_v2(case, response, corpus)
     row.conflict_real_shown = any(c.get("classification") == "real" for c in workflow.get("conflicts") or [])
+    row.conflict_presented = conflict_presented(case, response)
+    row.conflict_alarm = conflict_alarm(response)
+    row.overclaim = absence_overclaim(response)
+    if row.answerable:
+        row.answer_claims = answer_claim_verdicts(case, response)
+    row.relation_claims = relation_claim_verdicts(case, response, corpus)
+    row.narrative_agreement = narrative_agreement(response)
     row.warnings_met = warnings_met_v2(response, [str(w) for w in case.get("warnings") or []])
     row.claims, row.claims_fields, row.claims_support_full, row.claims_support_partial = _claim_support(
         response
     )
-    row.claim_verdicts = claim_verdicts(case, response)
+    row.claim_verdicts = claim_verdicts(case, response, corpus)
     sentences = (workflow.get("narrative") or {}).get("sentences") or []
     row.narrative = _count((str(s.get("verdict")) for s in sentences), ())
     row.hidden_leaks = hidden_leaks(response, case, corpus)
@@ -1250,7 +1683,24 @@ def _citation_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
         "unjudged_share": _rate((_cls(r, *NOT_JUDGED), _cls(r, *CITATION_CLASSES)) for r in rows),
         "locator_correctness": _rate((r.grounded, r.citations) for r in rows),
         "citation_classes": {k: sum(r.citation_classes.get(k, 0) for r in rows) for k in CITATION_CLASSES},
+        # v2.1 (§4.1): the labelled blind pool added to the gold judgement; the gold-only numbers above stay primary
+        "citation_relevance_adjudicated": _rate(
+            (_cls(r, "relevant") + _adj(r, "relevant"), _cls(r, *JUDGED) + _adj(r, "relevant", "irrelevant"))
+            for r in rows
+        ),
+        "unjudged_share_adjudicated": _rate(
+            (_cls(r, *NOT_JUDGED) - _adj(r, "relevant", "irrelevant"), _cls(r, *CITATION_CLASSES))
+            for r in rows
+        ),
+        "adjudication": {
+            "applied": sum(_adj(r, *ADJUDICATION_LABELS) for r in rows),
+            "ignored": sum(r.adjudication_ignored for r in rows),
+        },
     }
+
+
+def _adj(row: CaseRowV2, *labels: str) -> int:
+    return sum(row.citation_adjudicated.get(k, 0) for k in labels)
 
 
 def _graph_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
@@ -1266,6 +1716,31 @@ def _graph_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
             (r.statements.get("correct", 0), r.statements.get("correct", 0) + r.statements.get("wrong", 0))
             for r in rows
         ),
+        "answer_relation_correctness": _rate(
+            (
+                r.answer_statements.get("correct", 0),
+                r.answer_statements.get("correct", 0) + r.answer_statements.get("wrong", 0),
+            )
+            for r in rows
+        ),
+        "projection_relation_correctness": _rate(
+            (
+                r.projection_statements.get("correct", 0),
+                r.projection_statements.get("correct", 0) + r.projection_statements.get("wrong", 0),
+            )
+            for r in rows
+        ),
+        "relation_claim_consistency": _rate(
+            (
+                r.relation_claims.get("consistent", 0),
+                r.relation_claims.get("consistent", 0) + r.relation_claims.get("inconsistent", 0),
+            )
+            for r in rows
+        ),
+        "relation_claim_verdicts": {
+            k: sum(r.relation_claims.get(k, 0) for r in rows)
+            for k in ("consistent", "inconsistent", "unjudged")
+        },
         "relation_statements": {
             **statements,
             "prose": sum(r.prose_statements for r in rows),
@@ -1278,22 +1753,47 @@ def _graph_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
     }
 
 
+def _small(rate: dict[str, Any]) -> dict[str, Any]:
+    if rate["den"] < SMALL_SAMPLE:
+        rate["note"] = f"выборка недостаточна (n={rate['den']} < {SMALL_SAMPLE})"
+    return rate
+
+
+def _abstention_by_class(rows: list[CaseRowV2]) -> dict[str, dict[str, int]]:
+    table: dict[str, dict[str, int]] = {}
+    for kind in ANSWER_CLASSES:
+        of = [r for r in rows if r.answer_class == kind]
+        table[kind] = {
+            "cases": len(of),
+            **{k: sum(not r.error and r.abstention == k for r in of) for k in ("full", "partial", "none")},
+            "errors": sum(bool(r.error) for r in of),
+        }
+    return table
+
+
 def _answer_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
     """§4.2 / §4.5. An error never improves a rate: it fails what it must meet and leaves only false-positive rates."""
     ok = [r for r in rows if not r.error]
-    answerable = [r for r in rows if r.answerable]
-    unanswerable = [r for r in rows if not r.answerable]
+    content = [r for r in rows if r.answerable]  # answer + confirmed_absence (v2.1)
+    abstaining = [r for r in rows if not r.answerable]  # insufficient + refusal
     scoped = [r for r in rows if r.scoped]
-    scope = _cases_rate(scoped, lambda r: r.scope_ok)
-    if scope["den"] < SMALL_SAMPLE:
-        scope["note"] = f"выборка недостаточна (n={scope['den']} < {SMALL_SAMPLE})"
     claims = [(r.claim_verdicts.get("correct", 0), r.claim_verdicts.get("wrong", 0)) for r in rows]
+    said = ("correct", "wrong_polarity", "wrong_value", "unsupported")
     return {
-        "required_fact_recall": _rate((r.required_met, r.required) for r in answerable),
-        "shown_evidence_recall": _rate((r.shown_required_met, r.required) for r in answerable),
-        "scope_compliance": scope,
-        "claim_correctness": _rate((c, c + w) for c, w in claims),
-        "claim_verdicts": {
+        "required_fact_recall": _rate((r.required_met, r.required) for r in content),
+        "shown_evidence_recall": _rate((r.shown_required_met, r.required) for r in content),
+        "scope_compliance": _small(_cases_rate(scoped, lambda r: r.scope_ok)),
+        "answer_claim_correctness": _rate(
+            (r.answer_claims.get("correct", 0), sum(r.answer_claims.get(k, 0) for k in said)) for r in content
+        ),
+        "answer_claim_recall": _rate(
+            (r.answer_claims.get("correct", 0), sum(r.answer_claims.values())) for r in content
+        ),
+        "answer_claim_verdicts": {
+            k: sum(r.answer_claims.get(k, 0) for r in content) for k in ANSWER_CLAIM_VERDICTS
+        },
+        "projection_claim_correctness": _rate((c, c + w) for c, w in claims),
+        "projection_claim_verdicts": {
             k: sum(r.claim_verdicts.get(k, 0) for r in rows) for k in ("correct", "wrong", "unjudged")
         },
         "claim_fields_present": _rate((r.claims_fields, r.claims) for r in rows),
@@ -1307,7 +1807,11 @@ def _answer_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
                 for k in sorted({k for r in rows for k in r.narrative})
             },
         },
-        "abstention": _cases_rate(unanswerable, lambda r: not r.error and r.abstention == "full"),
+        "narrative_agreement": {
+            k: sum(r.narrative_agreement.get(k, 0) for r in rows)
+            for k in sorted({k for r in rows for k in r.narrative_agreement})
+        },
+        "abstention": _cases_rate(abstaining, lambda r: not r.error and r.abstention == "full"),
         "false_abstention": _cases_rate([r for r in ok if r.answerable], lambda r: r.abstention == "full"),
         "partial_answers": {
             "answerable": _cases_rate([r for r in ok if r.answerable], lambda r: r.abstention == "partial"),
@@ -1315,11 +1819,30 @@ def _answer_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
                 [r for r in ok if not r.answerable], lambda r: r.abstention == "partial"
             ),
         },
-        "real_conflict_detection": _cases_rate(
-            [r for r in rows if r.conflict_gold == "real"], lambda r: not r.error and r.conflict_real_shown
+        "abstention_by_class": _abstention_by_class(rows),
+        "confirmed_absence_reported": _cases_rate(
+            [r for r in rows if r.answer_class == "confirmed_absence"],
+            lambda r: not r.error and r.required > 0 and r.required_met == r.required,
+        ),
+        "absence_overclaim": _cases_rate(
+            [r for r in ok if r.answer_class == "insufficient"], lambda r: r.overclaim
+        ),
+        "real_conflict_detection": _small(
+            _cases_rate(
+                [r for r in rows if r.conflict_gold == "real"],
+                lambda r: not r.error and r.conflict_real_shown,
+            )
         ),
         "false_real_conflict": _cases_rate(
             [r for r in ok if r.conflict_gold == "none"], lambda r: r.conflict_real_shown
+        ),
+        "conflict_presented": _small(
+            _cases_rate(
+                [r for r in rows if r.conflict_gold == "real"], lambda r: not r.error and r.conflict_presented
+            )
+        ),
+        "false_conflict_presented": _cases_rate(
+            [r for r in ok if r.conflict_gold == "none"], lambda r: r.conflict_alarm
         ),
         "warning_recall": _rate((r.warnings_met, r.warnings_required) for r in rows),
     }
@@ -1369,7 +1892,24 @@ def _run_metrics(rows: list[CaseRowV2]) -> dict[str, Any]:
             "shown": sum(r.profiles for r in rows),
             "cases_with_profile": sum(r.profiles > 0 for r in rows),
         },
+        "stages": _stage_metrics(rows),
     }
+
+
+def _stage_metrics(rows: list[CaseRowV2]) -> dict[str, dict[str, Any]]:
+    """§4.6 (v2.1): per stage p50 / p95 / sum (ms), its share of the summed latency, model calls."""
+    total = sum(r.latency_ms for r in rows)
+    out: dict[str, dict[str, Any]] = {}
+    for stage in STAGES:
+        values = [float(r.stages.get(stage, 0.0)) for r in rows]
+        out[stage] = {
+            "p50": round(statistics.median(values), 1) if values else None,
+            "p95": _percentile(values, 0.95),
+            "sum": round(sum(values), 1),
+            "share": round(sum(values) / total, 4) if total else None,
+            "model_calls": sum(r.stage_calls.get(stage, 0) for r in rows),
+        }
+    return out
 
 
 def metrics_v2(rows: list[CaseRowV2]) -> dict[str, Any]:
@@ -1378,6 +1918,9 @@ def metrics_v2(rows: list[CaseRowV2]) -> dict[str, Any]:
     data.update(_answer_metrics(rows))
     data.update(_citation_metrics(rows))
     data.update(_graph_metrics(rows))
+    for value in data.values():  # §5: every share with n < 20 is marked
+        if isinstance(value, dict) and isinstance(value.get("den"), int) and "value" in value:
+            _small(value)
     return data
 
 
@@ -1389,11 +1932,13 @@ def compare(rows: list[CaseRowV2], base: str, other: str) -> dict[str, Any]:
     """EV-18: paired per-case required_fact_recall of two configurations — wins, losses, ties, exact sign test."""
     by_case = {(r.split, r.case_id): r for r in rows if r.config == base}
     wins = losses = ties = 0
+    excluded: list[str] = []
     for r in rows:
         if r.config != other or (r.split, r.case_id) not in by_case:
             continue
         a, b = _case_recall(by_case[(r.split, r.case_id)]), _case_recall(r)
         if a is None or b is None:
+            excluded.append(r.case_id)  # §5: no required facts (an abstention class) — no recall to compare
             continue
         wins += b > a
         losses += b < a
@@ -1407,6 +1952,8 @@ def compare(rows: list[CaseRowV2], base: str, other: str) -> dict[str, Any]:
         "losses": losses,
         "ties": ties,
         "p_value": sign_test(wins, losses),
+        "excluded_no_required": len(excluded),
+        "excluded_ids": sorted(excluded),
     }
 
 
@@ -1473,29 +2020,47 @@ def report_v2(
     }
 
 
-HEADLINE = (
-    "required_fact_recall",
-    "shown_evidence_recall",
-    "citation_relevance",
-    "irrelevant_citation_rate",
-    "unjudged_share",
-    "locator_correctness",
-    "graph_recall",
-    "projection_consistency",
-    "flow_validity",
-    "relation_correctness",
-    "path_validity",
-    "scope_compliance",
-    "claim_correctness",
-    "claim_fields_present",
-    "claim_support_full",
-    "claim_support_partial",
-    "abstention",
-    "false_abstention",
-    "real_conflict_detection",
-    "false_real_conflict",
-    "warning_recall",
-    "error_rate",
+# §4 (v2.1): every headline metric belongs to one level — what the person reads (`answer`: the text, its citations
+# and what is shown), what the server projected (`server`: workflow links / paths / flows / claims), or the run itself.
+METRIC_LEVELS: dict[str, str] = {
+    "required_fact_recall": "answer",
+    "answer_claim_correctness": "answer",
+    "answer_claim_recall": "answer",
+    "answer_relation_correctness": "answer",
+    "citation_relevance": "answer",
+    "citation_relevance_adjudicated": "answer",
+    "irrelevant_citation_rate": "answer",
+    "unjudged_share": "answer",
+    "unjudged_share_adjudicated": "answer",
+    "locator_correctness": "answer",
+    "conflict_presented": "answer",
+    "false_conflict_presented": "answer",
+    "abstention": "answer",
+    "false_abstention": "answer",
+    "confirmed_absence_reported": "answer",
+    "absence_overclaim": "answer",
+    "warning_recall": "answer",
+    "scope_compliance": "answer",
+    "shown_evidence_recall": "server",
+    "graph_recall": "server",
+    "projection_consistency": "server",
+    "projection_relation_correctness": "server",
+    "flow_validity": "server",
+    "path_validity": "server",
+    "projection_claim_correctness": "server",
+    "relation_claim_consistency": "server",
+    "claim_fields_present": "server",
+    "claim_support_full": "server",
+    "claim_support_partial": "server",
+    "real_conflict_detection": "server",
+    "false_real_conflict": "server",
+    "error_rate": "run",
+}
+HEADLINE = tuple(METRIC_LEVELS)
+LEVEL_TITLES = (
+    ("answer", "Ответ — текст, его цитаты и то, что показано человеку"),
+    ("server", "Сервер — проекция workflow (связи, пути, потоки, утверждения)"),
+    ("run", "Прогон"),
 )
 
 
@@ -1517,42 +2082,56 @@ def _fmt(value: Any) -> str:
 def render_md(data: dict[str, Any], label: str) -> str:
     """EV-19: the Markdown report is built ONLY from the JSON of the same run."""
     meta, configs = data["meta"], list(data["metrics"])
+    head = "| Metric | " + " | ".join(configs) + " |"
+    rule = "|---|" + "---|" * len(configs)
     lines = [
         f"# M14.1 scorer v2 ({meta.get('scorer_version')}) — {label}",
         "",
         f"Run `{meta.get('run_id')}`; commit `{meta.get('commit')}` (dirty: {meta.get('dirty')}); provider "
         f"`{meta.get('provider')}`. Generated from `{label}.json` only; methodology `docs/M14_1_EVALUATION.md`.",
-        "",
-        "| Metric | " + " | ".join(configs) + " |",
-        "|---|" + "---|" * len(configs),
     ]
-    for key in HEADLINE:
-        lines.append(f"| {key} | " + " | ".join(_fmt(data["metrics"][c][key]) for c in configs) + " |")
+    for level, title in LEVEL_TITLES:
+        lines += ["", f"## {title}", "", head, rule]
+        for key in (k for k, v in METRIC_LEVELS.items() if v == level):
+            lines.append(f"| {key} | " + " | ".join(_fmt(data["metrics"][c][key]) for c in configs) + " |")
+    lines += ["", "## Подробности", "", head, rule]
     for key in ("partial_answers", "irrelevant_citation_rate_bounds"):
         for sub in ("answerable", "unanswerable") if key == "partial_answers" else ("lower", "upper"):
             row = [_fmt(data["metrics"][c][key][sub]) for c in configs]
             lines.append(f"| {key}.{sub} | " + " | ".join(row) + " |")
     for key in (
+        "relation_correctness",
+        "abstention_by_class",
+        "answer_claim_verdicts",
+        "projection_claim_verdicts",
+        "relation_claim_verdicts",
+        "narrative_agreement",
+        "adjudication",
         "semantic_entailment",
         "cases",
         "errors",
         "safety",
         "calls",
         "latency_ms",
+        "stages",
         "citation_classes",
         "link_verdicts",
         "flow_verdicts",
         "relation_statements",
-        "claim_verdicts",
     ):
         lines.append(f"| {key} | " + " | ".join(_fmt(data["metrics"][c][key]) for c in configs) + " |")
     if data.get("compare"):
         lines += ["", "## Paired comparison (required_fact_recall per case, exact sign test)", ""]
-        lines += ["| base → other | pairs | wins | losses | ties | p |", "|---|---|---|---|---|---|"]
+        lines += [
+            "| base → other | pairs | wins | losses | ties | p | excluded (no required facts) |",
+            "|---|---|---|---|---|---|---|",
+        ]
         for p in data["compare"]:
+            excluded = p.get("excluded_no_required", 0)
+            names = ", ".join(p.get("excluded_ids") or [])
             lines.append(
                 f"| {p['base']} → {p['other']} | {p['pairs']} | {p['wins']} | {p['losses']} | {p['ties']} | "
-                f"{p['p_value']} |"
+                f"{p['p_value']} | {excluded}{f' ({names})' if names and excluded <= 10 else ''} |"
             )
     lines += [
         "",
@@ -1706,6 +2285,7 @@ def _score_all(
     records: list[dict[str, Any]],
     corpus: CorpusV2,
     configs: Sequence[str] = (),
+    adjudication: dict[tuple[str, str, str], str] | None = None,
 ) -> list[CaseRowV2]:
     """One row per (configuration, case): a case without a raw record is an error row (§3, EV-04), never dropped."""
     by_id = {str(c["id"]): (s, c) for s, c in cases}
@@ -1716,7 +2296,9 @@ def _score_all(
             split, case = by_id[str(record["case_id"])]
             config = str(record.get("config"))
             seen.add((config, str(case["id"])))
-            rows.append(score_record(case, record, corpus, config=config, split=split))
+            rows.append(
+                score_record(case, record, corpus, config=config, split=split, adjudication=adjudication)
+            )
     for config in configs:
         for split, case in cases:
             if (config, str(case["id"])) not in seen:
@@ -1736,7 +2318,9 @@ def _meta(args: argparse.Namespace, configs: list[str], captures: dict[str, Any]
         "captures": captures,
         "commit": v1._git("rev-parse", "HEAD"),
         "dirty": bool(v1._git("status", "--porcelain")),
-        "sha256": {"code": _code_hashes(), **_input_hashes(args.cases, args.kb)},
+        "sha256": {"code": _code_hashes(), **_input_hashes([*args.cases, *args.errata], args.kb)},
+        "errata": [_key(p) for p in args.errata],
+        "adjudication": {_key(p): sha256_path(p) for p in getattr(args, "adjudication", [])},
         "bootstrap": {"seed": BOOTSTRAP_SEED, "resamples": BOOTSTRAP_RESAMPLES},
         "python": sys.version.split()[0],
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -1761,6 +2345,9 @@ def _run(
             raw_dir,
             code=commit,
             timeout_s=args.timeout,
+            max_calls=args.max_calls,
+            resume=args.resume,
+            stop_after_errors=args.stop_after_errors,
         )
         raw[name] = read_raw(raw_dir / f"{name}.jsonl.gz")
         captures[name] = json.loads((raw_dir / f"{name}.meta.json").read_text(encoding="utf-8"))
@@ -1785,23 +2372,43 @@ def _score_inputs(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "score", "freeze"):
+    for name in ("run", "score", "freeze", "adjudication-pool"):
         p = sub.add_parser(name)
         p.add_argument("--kb", type=Path, action="append", required=True, help="corpus root (repeatable)")
         p.add_argument("--cases", type=Path, action="append", required=True)
         p.add_argument("--out", type=Path, required=True)
+        p.add_argument(
+            "--errata",
+            type=Path,
+            action="append",
+            default=[],
+            help="answer-class overlay of a frozen gold file",
+        )
         if name == "freeze":
             p.add_argument(
                 "--force", action="store_true", help="overwrite an existing manifest (a new version)"
             )
             continue
+        if name == "adjudication-pool":
+            p.add_argument("--raw", type=Path, action="append", required=True)
+            continue
         p.add_argument("--label", default="dev")
         p.add_argument("--manifest", type=Path, default=None)
         p.add_argument("--only", nargs="*", default=[], help="case ids (default: all)")
+        p.add_argument(
+            "--adjudication", type=Path, action="append", default=[], help="labelled citation pool (§4.1)"
+        )
         if name == "run":
             p.add_argument("--configs", default="A,B_graph,B,C")
             p.add_argument("--provider", choices=m14_capture.PROVIDERS, default="mock")
             p.add_argument("--timeout", type=float, default=m14_capture.DEFAULT_TIMEOUT_S)
+            p.add_argument(
+                "--max-calls", type=int, default=None, help="hard budget of provider calls (all configs)"
+            )
+            p.add_argument("--resume", action="store_true", help="keep completed records, re-run the rest")
+            p.add_argument(
+                "--stop-after-errors", type=int, default=None, help="stop after N error records in a row"
+            )
         else:
             p.add_argument("--raw", type=Path, action="append", required=True)
     return parser
@@ -1819,14 +2426,16 @@ def main(argv: list[str] | None = None) -> int:
             )
     if args.command == "freeze":
         try:
-            freeze(args.cases, args.kb, args.out, force=args.force)
+            freeze([*args.cases, *args.errata], args.kb, args.out, force=args.force)
         except FileExistsError as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 2
         print(f"[freeze] {args.out}")
         return 0
+    if args.command == "adjudication-pool":
+        return _write_pool(args)
     if args.manifest is not None:
-        problems = verify_manifest(args.manifest, args.cases, args.kb)
+        problems = verify_manifest(args.manifest, [*args.cases, *args.errata], args.kb)
         if problems:
             print("manifest mismatch:\n  " + "\n  ".join(problems), file=sys.stderr)
             return 3
@@ -1838,12 +2447,17 @@ def main(argv: list[str] | None = None) -> int:
     except (m14_capture.CaptureRefused, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
-    cases = load_cases(args.cases)
+    try:
+        cases = apply_errata(load_cases(args.cases), args.errata)
+        adjudication = load_adjudication(args.adjudication)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     if args.only:
         cases = [(s, c) for s, c in cases if str(c["id"]) in set(args.only)]
     configs, raw, captures = _run(args, corpus, cases) if args.command == "run" else _score_inputs(args)
     records = [r for c in configs for r in raw[c]]
-    rows = _score_all(cases, records, corpus, configs)
+    rows = _score_all(cases, records, corpus, configs, adjudication)
     data = report_v2(rows, configs, _meta(args, configs, captures), legacy=legacy_v1(cases, records, corpus))
     write_v2(args.out, args.label, rows, data, raw)
     for c in configs:
@@ -1854,6 +2468,29 @@ def main(argv: list[str] | None = None) -> int:
             + f" safety={m['safety']}"
         )
     return 1 if any(data["metrics"][c]["safety"]["violations"] for c in configs) else 0
+
+
+def _write_pool(args: argparse.Namespace) -> int:
+    """§4.1: the blind adjudication pool of the given raw records (no configuration names) → YAML to label."""
+    try:
+        corpus = CorpusV2.load(m14_capture.as_roots(args.kb))
+        cases = apply_errata(load_cases(args.cases), args.errata)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    records = [r for path in args.raw for r in read_raw(path)]
+    pool = adjudication_pool(cases, records, corpus)
+    payload = {
+        "schema": "skh-m14-adjudication/1",
+        "annotator": "",
+        "blind": True,
+        "labels": list(ADJUDICATION_LABELS),
+        "items": pool,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    print(f"[adjudication-pool] {len(pool)} items → {args.out}")
+    return 0
 
 
 if __name__ == "__main__":
