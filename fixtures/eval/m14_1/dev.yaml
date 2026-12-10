@@ -2,6 +2,7 @@
 # Corpus: fixtures/knowledge + fixtures/m14/knowledge + fixtures/m14/evidence (synthetic only).
 # How it was made, per-group counts and the 20 % self-review: ANNOTATION_LOG.md next to this file.
 version: "skh-m14-gold/3"
+split: m141-dev
 cases:
 
 # ───────────────────────────── text ─────────────────────────────

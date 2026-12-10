@@ -11,7 +11,7 @@ COMPOSE_MOCK = FRONTEND_PORT=5174 docker compose -p skh-mock -f docker-compose.y
 CLAUDE_TEST_ENV ?= deploy/claude-test/claude-test.env
 COMPOSE_CLAUDE_TEST = docker compose -p semantic-kb-claude-test --env-file $(CLAUDE_TEST_ENV) -f docker-compose.yml -f docker-compose.claude-test.yml
 
-.PHONY: assistant-eval m14-eval m14-bench discovery-eval docs-check docs-impact core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
+.PHONY: assistant-eval m14-eval m14-eval-v1-history m14-eval-freeze m14-bench discovery-eval docs-check docs-impact core-only-check setup backend frontend dev test test-backend test-frontend lint e2e e2e-gitlab gitlab-mock up down logs reset-workspace check \
 	mock-kb-validate mock-kb-sync knowledge-eval knowledge-demo knowledge-eval-live work-eval \
 	preflight preflight-integration integration-up test-live readiness mock-up mock-down mock-e2e mock-readiness mock-logs \
 	claude-test-up claude-test-down claude-test-ps claude-test-logs claude-test-check claude-test-restart-worker
@@ -84,9 +84,25 @@ discovery-eval: ## M10 relationship discovery on 70 labelled synthetic examples 
 assistant-eval: ## M13: the M12 assistant (flag off) vs the M13 workflow skills (flag on) on the synthetic SYN corpus — 46 gold + 9 adversarial request cases, mock, no network → reports/m13/eval/; exit 1 if an M13 case fails
 	cd backend && ../$(PY) -m app.evaluation.assistant_eval --kb ../fixtures/m13/knowledge --cases ../fixtures/m13/eval --mode both --label after --out ../reports/m13/eval
 
-m14-eval: ## M14: configurations A / B_graph / B / C on gold-v2 (80 dev + 40 holdout, reported separately), mock, no network → reports/m14/eval/; exit 1 on a hidden leak, a write, egress, a cited profile or an error
-	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/dev.yaml --configs A,B_graph,B,C --label dev --out ../reports/m14/eval
-	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/holdout.yaml --configs A,B_graph,B,C --label holdout --out ../reports/m14/eval
+# M14.1 scorer v2 (docs/M14_1_EVALUATION.md): the corpus is the union of these roots (repo-relative; a missing one is skipped)
+M14_EVAL_KB ?= fixtures/knowledge fixtures/m14/knowledge $(wildcard fixtures/m14/evidence)
+M14_EVAL_KB_ARGS = $(foreach k,$(M14_EVAL_KB),--kb ../$(k))
+M14_EVAL_CASES ?= fixtures/eval/m14_gold_v2/dev.yaml fixtures/eval/m14_1/dev.yaml
+M14_EVAL_CASES_ARGS = $(foreach c,$(M14_EVAL_CASES),--cases ../$(c))
+M14_EVAL_MANIFEST ?= reports/m14.1/eval/MANIFEST.dev.json
+M14_EVAL_PROVIDER ?= mock
+
+m14-eval: ## M14.1 scorer v2 on the DEV sets only (gold-v2 dev + M14.1 dev; the gold-v2 holdout is disclosed, EV-13): A / B_graph / B / C, mock, no network → reports/m14.1/eval/dev/ (verifies MANIFEST.dev.json when it exists; exit 3 on a mismatch, 1 on a safety violation)
+	cd backend && ../$(PY) -m app.evaluation.m14_eval_v2 run $(M14_EVAL_KB_ARGS) $(M14_EVAL_CASES_ARGS) --configs A,B_graph,B,C --provider $(M14_EVAL_PROVIDER) --label dev --out ../reports/m14.1/eval/dev $(if $(wildcard $(M14_EVAL_MANIFEST)),--manifest ../$(M14_EVAL_MANIFEST),)
+
+m14-eval-v1-history: ## Scorer v1 (historical M14 numbers, dev + holdout) → OUT=<temp dir>, never reports/m14/eval (those files are history)
+	@test -n "$(OUT)" || (echo "set OUT=<a temporary directory>; reports/m14/eval is historical and never rewritten" && exit 2)
+	@case "$(abspath $(OUT))/" in "$(abspath reports/m14)/"*) echo "refused: OUT must not be under reports/m14" && exit 2;; esac
+	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/dev.yaml --configs A,B_graph,B,C --label dev --out $(abspath $(OUT))
+	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/holdout.yaml --configs A,B_graph,B,C --label holdout --out $(abspath $(OUT))
+
+m14-eval-freeze: ## M14.1 (EV-12): sha256 of the methodology, scorers, capture, both dev case files and every corpus root → $(M14_EVAL_MANIFEST) (commit it alone, before the first comparative run; refuses to overwrite unless FORCE=1)
+	cd backend && ../$(PY) -m app.evaluation.m14_eval_v2 freeze $(M14_EVAL_KB_ARGS) $(M14_EVAL_CASES_ARGS) --out ../$(M14_EVAL_MANIFEST) $(if $(FORCE),--force,)
 
 m14-bench: ## M14 load probe (M14.1 method): audit series S1–S6 + hub/cycle, base (BASE_TREE=…) / M14 off / on, cold and warm, neighbour latency, loadavg (local, mock; tens of minutes) → reports/m14.1/perf/bench.jsonl
 	mkdir -p reports/m14.1/perf
