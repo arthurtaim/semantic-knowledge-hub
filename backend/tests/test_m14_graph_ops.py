@@ -156,12 +156,14 @@ def test_pf06_building_a_projection_of_same_named_entities_is_linear() -> None:
         return [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(n)]
 
     def once(many: list[Entity]) -> float:
-        started = time.perf_counter()
+        started = time.process_time()
         _egraph(many, [])
-        return time.perf_counter() - started
+        return time.process_time() - started
 
-    # Interleaved best-of-7: CPU-frequency or neighbour drift hits both sizes alike instead of one of them; the
-    # collector's pauses are noise, not the build's complexity. The bound (2.2 per doubling) is the audit card's.
+    # The build's own CPU time, not the wall clock: other processes on the machine (a parallel test run, a mutation
+    # campaign) do not enter the ratio (M14.1 F-141-01). Interleaved best-of-7: CPU-frequency drift hits both sizes
+    # alike; the collector's pauses are noise, not the build's complexity. The bound (2.2 per doubling) is the audit
+    # card's and is not changed.
     eight, sixteen = entities(8000), entities(16000)
     small = large = float("inf")
     gc.collect()
