@@ -219,6 +219,14 @@ class DiscoveryCandidateStore:
                 (run_id, actor, mode, json.dumps(scope), now),
             )
 
+    def set_run_scope(self, run_id: str, documents: list[str]) -> None:
+        """M14.1 SEC-09: the documents a whole-base run READ (every approved document of the reader's snapshot then — they
+        decided which ones it processed): its dependencies, in the same list form older code reads (no schema change)."""
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE rd_runs SET scope_json = ? WHERE id = ?", (json.dumps(sorted(documents)), run_id)
+            )
+
     def set_run(self, run_id: str, **fields: Any) -> None:
         if not fields:
             return

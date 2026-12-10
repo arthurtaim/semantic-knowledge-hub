@@ -37,6 +37,7 @@ from app.domain.models import DocStatus, DocumentRecord, UserContext
 from app.domain.proposals import DraftCreate, ProposalDetail
 from app.errors import ApiError
 from app.services import entity_declarations as decl
+from app.services.dependencies import scan_documents
 from app.services.entity_graph import EntityGraph, EntityGraphService
 from app.services.relationship_discovery.conflicts import Claim as _Claim
 from app.services.relationship_discovery.conflicts import firm_ref as _firm_ref
@@ -119,12 +120,35 @@ def run_documents(run: dict[str, Any], sources: set[str]) -> set[str]:
     return scope | note_documents(run.get("note")) | sources
 
 
+def run_reads(docs: list[DocumentRecord], graph: EntityGraph, snapshot: KnowledgeSnapshot) -> set[str]:
+    """Every document a run's extraction READS besides the ones it processes (M14.1 SEC-09): the declarations of every
+    verified entity (the registry resolves — and its longest-match pattern shadows — mentions with all their names)
+    and every document a processed text names (the registry skips a token that is a document id of the snapshot, so
+    a hidden one would be read as a mention instead). Over-reading only withholds more."""
+    ids = {d.casefold(): d for d in snapshot.documents}
+    reads = {d.id for d in docs}
+    reads.update(
+        ref.document_id
+        for ent in graph.entities.values()
+        if ent.status == "verified"
+        for ref in ent.provenance
+    )
+    for doc in docs:
+        named, complete = scan_documents(
+            doc.body, lambda token: ids.get(token.casefold()), limit=len(doc.body) + 1
+        )
+        reads.update(named if complete else ids.values())
+    return reads
+
+
 def run_hides_a_document(documents: set[str], snapshot: KnowledgeSnapshot) -> bool:
     return any(snapshot.get(d) is None for d in documents)
 
 
 def _visible_run(run: dict[str, Any], sources: set[str], snapshot: KnowledgeSnapshot) -> dict[str, Any]:
-    if not run_hides_a_document(run_documents(run, sources), snapshot):
+    # a whole-base run stored before M14.1 (SEC-09) has counts but no record of the documents it read: fail closed
+    unknown_reads = (run.get("scope_json") or "[]") == "[]" and int(run.get("documents_total") or 0) > 0
+    if not unknown_reads and not run_hides_a_document(run_documents(run, sources), snapshot):
         return {**run, "withheld": False}
     return {**run, **dict.fromkeys(RUN_COUNTS, 0), "note": RUN_WITHHELD_NOTE, "withheld": True}
 
@@ -461,6 +485,11 @@ class RelationshipDiscoveryService:
             )
             if len(docs) > self.limits.max_documents:
                 notes.append(f"Обработаны первые {self.limits.max_documents} документов (лимит прогона).")
+        # SEC-09: the counts stand on every document this run READ (a whole-base run: every approved one decided what
+        # was processed and counted); stored before any is processed, so a run that stops half-way is covered too
+        self.store.set_run_scope(
+            run_id, sorted(set(document_ids or [d.id for d in docs]) | run_reads(docs, graph, snapshot))
+        )
         docs = docs[: self.limits.max_documents]
         use_model = mode in ("model", "auto") and self.model_available
         if mode == "model" and not self.model_available:
