@@ -69,13 +69,9 @@ def _named_by(egraph: EntityGraph | None, ids: set[str], doc_ok: ops.DocOk) -> l
     out: set[str] = set()
     for item in ids:
         ent = egraph.entities.get(item)
-        lead = ops.name_source(ent) if ent is not None else None
-        if (
-            ent is not None
-            and lead is not None
-            and ops.display_name(egraph, item, doc_ok) == ent.canonical_name
-        ):
-            out.add(lead.document_id)
+        source = ops.admitted_name_source(ent, doc_ok) if ent is not None else None
+        if source is not None:
+            out.add(source.document_id)
     return sorted(out)
 
 

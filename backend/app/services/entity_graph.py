@@ -102,6 +102,9 @@ class Entity:
     synthetic: bool
     provenance: tuple[EvidenceRef, ...]
     ontology_version: str = ONTOLOGY_VERSION
+    # (document id, frontmatter field, declared name) of every declaration: the name a reader's request shows comes
+    # from the best ADMITTED declaration, which need not be the lead one (M14.1 SA5)
+    names: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -416,6 +419,10 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             synthetic=any(d.synthetic or d.is_demo for d, _ in sources),
             provenance=tuple(
                 _mention(doc, f"entities[{decl.index}]", (decl.name, decl.key))
+                for (doc, _), decl in sorted(zip(sources, decls, strict=True), key=lambda x: x[0][0].id)
+            ),
+            names=tuple(
+                (doc.id, f"entities[{decl.index}]", decl.name)
                 for (doc, _), decl in sorted(zip(sources, decls, strict=True), key=lambda x: x[0][0].id)
             ),
         )

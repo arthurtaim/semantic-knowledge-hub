@@ -260,8 +260,8 @@ class _Builder:
         if ent is None:
             return entity_id
         name = graph_ops.display_name(self.egraph, entity_id, self.doc_ok)
-        lead = graph_ops.name_source(ent)
-        if lead is not None and name == ent.canonical_name and (doc := self.snapshot.get(lead.document_id)):
+        source = graph_ops.admitted_name_source(ent, self.doc_ok)
+        if source is not None and (doc := self.snapshot.get(source.document_id)):
             self.named.setdefault(doc.id, doc)
         return name
 

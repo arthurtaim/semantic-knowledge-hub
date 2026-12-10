@@ -299,16 +299,31 @@ def name_source(entity: Entity) -> EvidenceRef | None:
     return min(entity.provenance, key=lambda r: (-STATUS_RANK[_entity_status(r.status)], r.document_id))
 
 
+def admitted_name_source(entity: Entity, declared_ok: DocOk | None) -> EvidenceRef | None:
+    """The declaration that gives the entity its name as the reader's request admits it: M9's rule (best status, then
+    the lowest document id) over the declarations in an included status. None when no declaration is admitted."""
+    refs = [r for r in entity.provenance if declared_ok is None or declared_ok(r.document_id)]
+    if not refs:
+        return None
+    return min(refs, key=lambda r: (-STATUS_RANK[_entity_status(r.status)], r.document_id))
+
+
 def display_name(graph: EntityGraph, entity_id: str, declared_ok: DocOk | None = None) -> str:
-    """The entity's name as the reader's request admits it: the canonical name when the declaration that gives it is
-    in an included status, else the key (a name a left-out draft gave is never shown)."""
+    """The entity's name as the reader's request admits it: the name of the best admitted declaration, else the key
+    (a name a left-out draft gave is never shown, and a left-out draft never hides an admitted name — M14.1 SA5)."""
     ent = graph.entities.get(entity_id)
     if ent is None:
         return entity_id
-    lead = name_source(ent)
-    if declared_ok is None or lead is None or declared_ok(lead.document_id):
+    if declared_ok is None:
         return ent.canonical_name
-    return ent.key
+    source = admitted_name_source(ent, declared_ok)
+    if source is None:
+        return ent.key
+    declared = {(doc_id, fld): name for doc_id, fld, name in ent.names}
+    if (source.document_id, source.field) in declared:
+        return declared[(source.document_id, source.field)]
+    lead = name_source(ent)
+    return ent.canonical_name if lead is not None and lead == source else ent.key
 
 
 def entity_admitted(graph: EntityGraph, entity_id: str, declared_ok: DocOk | None) -> bool:

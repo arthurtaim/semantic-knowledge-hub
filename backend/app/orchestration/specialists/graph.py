@@ -260,14 +260,11 @@ def _name_documents(
         | {e for flow in out.flows for e in (flow.source, flow.via, flow.target)}
     ):
         ent = egraph.entities.get(ent_id)
-        lead = ops.name_source(ent) if ent is not None else None
-        if (
-            ent is not None
-            and lead is not None
-            and ops.display_name(egraph, ent_id, doc_ok) == ent.canonical_name
-        ):
-            named[ent_id] = lead.document_id
-            out.names.setdefault(labels.get(ent_id, ent.canonical_name), set()).add(lead.document_id)
+        source = ops.admitted_name_source(ent, doc_ok) if ent is not None else None
+        if ent is not None and source is not None:
+            named[ent_id] = source.document_id
+            shown = labels.get(ent_id) or ops.display_name(egraph, ent_id, doc_ok)
+            out.names.setdefault(shown, set()).add(source.document_id)
     for link in out.links:
         if link.graph == "entity":
             link.named_by = sorted({named[e] for e in (link.source, link.target) if e in named})

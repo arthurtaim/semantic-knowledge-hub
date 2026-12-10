@@ -256,6 +256,26 @@ OPEN_STATUSES = ("suggested", "partially_applied")  # a repeat of the same M13 r
 WITHHELD_MESSAGE = "Источник предложения больше недоступен вам: содержание предложения скрыто."
 
 
+# The two server-built summaries of `explain_relation` (unchanged since M5.6.3) and its graph link: a row saved before
+# M14.1 records the two documents it explains only there (M14.1 mutation survivor PD1–PD3)
+_RELATION_SUMMARY_RE = re.compile(
+    r"^(?:Между (?P<a>\S+) и (?P<b>\S+) нет связей в базе|(?P<c>\S+) и (?P<d>\S+) связаны через )"
+)
+_GRAPH_FOCUS_RE = re.compile(r"[?&]focus=(?P<id>[^&]+)")
+
+
+def relation_ends(proposal: AiProposal) -> set[str] | None:
+    """The two documents an `explain_relation` proposal names; None when its summary is in no known form (the caller
+    fails closed: the server cannot tell which documents the row names)."""
+    found = _RELATION_SUMMARY_RE.match(proposal.summary)
+    if found is None:
+        return None
+    ends = {v for v in found.groupdict().values() if v}
+    if proposal.graph_link and (focus := _GRAPH_FOCUS_RE.search(proposal.graph_link)):
+        ends.add(focus.group("id"))
+    return ends
+
+
 def proposal_dependencies(proposal: AiProposal) -> set[str]:
     """Every knowledge document the proposal names or relies on (its target, pinned sources, item targets, quoted
     evidence, proposed related ids, its generation inputs). The target of a draft proposal is the reader's own draft —
@@ -272,10 +292,14 @@ def proposal_dependencies(proposal: AiProposal) -> set[str]:
             # only the NEW suggestions: `proposed` repeats the draft's own current values (review P2-4)
             had = set(item.current) if isinstance(item.current, list) else set()
             deps.update(str(v) for v in item.proposed if isinstance(v, str) and v not in had)
+    if proposal.kind == "explain_relation":
+        deps.update(relation_ends(proposal) or ())
     return {d for d in deps if d}
 
 
 def hides_a_dependency(proposal: AiProposal, snapshot: KnowledgeSnapshot) -> bool:
+    if proposal.kind == "explain_relation" and relation_ends(proposal) is None:
+        return True  # the documents the row names cannot be read from it: fail closed
     return any(snapshot.get(d) is None for d in proposal_dependencies(proposal))
 
 
