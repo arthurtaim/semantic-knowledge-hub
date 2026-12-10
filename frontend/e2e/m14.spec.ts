@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -181,8 +181,17 @@ test.describe("M14 graph evidence (flags on, mock provider)", () => {
 
     const original = readFileSync(E2E_DOC, "utf-8");
     try {
-      // the source document leaves the statuses the dialog was answered from (the reader's view of it is revoked)
+      // A status change is not a loss of access: the history re-checks what the reader can SEE (docs/API_CONTRACTS.md,
+      // conversation history), so the stored answer stays, with the note that the base has changed since (M14.1: the
+      // first version of this test expected «draft» to withhold it — the E2E stack has no ACL to revoke).
       writeFileSync(E2E_DOC, original.replace(/^status: approved$/m, "status: draft"));
+      await sync(page);
+      await page.goto(dialog);
+      await expect(page.getByText(/Ответ дан по поколению g\d+; база с тех пор обновлена/)).toBeVisible();
+      expect(asks).toBe(1);
+
+      // the source leaves the reader's snapshot (deleted — the single-user stack's form of a revoked view)
+      rmSync(E2E_DOC);
       await sync(page);
       await page.goto(dialog);
       await expect(page.getByText("Ответ скрыт: часть его источников вам сейчас недоступна.")).toBeVisible();
