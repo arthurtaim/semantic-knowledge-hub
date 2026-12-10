@@ -626,15 +626,15 @@ def _akin(a: set[str], b: set[str]) -> bool:
 
 
 def _subject_rank(ctx: StepContext, labels: dict[str, str]) -> Callable[[str], int]:
-    """Order for a capped fork: entities whose shown name shares a word with more of the frame's subjects come first
-    (the subjects are the model's reading of the question). A stable sort — with no match the graph order stays."""
-    subjects = (
-        [_stems(s) for s in (getattr(ctx.frame, "subjects", []) or [])] if ctx.frame is not None else []
-    )
+    """Order for a capped fork: entities whose shown name shares more content words with the frame's subjects (the
+    model's reading of the question) come first; a frame without subjects (the rules frame of a provider that does not
+    plan) falls back to the question's own words. The score counts the name's words — one generic word («система»)
+    never outweighs two. A stable sort — with no match the graph order stays; ordering only, never admission."""
+    subjects = list(getattr(ctx.frame, "subjects", []) or []) if ctx.frame is not None else []
+    words = set().union(*(_stems(s) for s in subjects)) if subjects else _stems(ctx.question)
 
     def rank(entity: str) -> int:
-        name = _stems(labels.get(entity, entity))
-        return -sum(1 for s in subjects if _akin(s, name))
+        return -sum(1 for w in _stems(labels.get(entity, entity)) if _akin({w}, words))
 
     return rank
 

@@ -164,3 +164,24 @@ def test_f14103_an_ambiguous_end_is_named_and_never_reached_by_a_walk(
     assert not {"chain_walk", "chain_extension"} & set(_reasons(body))
     assert _chains(body) == [] and not [x for x in body["workflow"]["links"] if x["direction"] == "path"]
     assert any("неоднозначн" in line and "DWH Mirror" in line for line in body["answer"].splitlines())
+
+
+def test_f14103_without_a_model_frame_the_fork_follows_the_questions_own_words(client: TestClient) -> None:
+    """The mock plans nothing: the rules frame says `path` but names no subjects. At the three-way fork above DWH
+    (shop, BI, warehouse) the ends the question's own words name («склад» → «Складская система WMS») come first —
+    ordering only; before, the cap kept the shop and BI and the asked chain was never searched."""
+    body = _ask(client, QUESTION)
+    assert body["workflow"]["frame"]["goal"] == "path" and body["workflow"]["frame"]["subjects"] == 0
+    assert CHAIN in _chains(body)
+
+
+def test_f14103_the_fork_order_counts_shared_words_so_a_generic_word_does_not_tie() -> None:
+    """«Система учёта» shares one generic word with the question, «Складская система WMS» two: the warehouse comes
+    first. Ordering only — both stay candidates."""
+    from types import SimpleNamespace
+
+    from app.orchestration.specialists.graph import _subject_rank
+
+    ctx: Any = SimpleNamespace(frame=None, question="Через какие системы остатки склада попадают в DWH?")
+    labels = {"a": "Система учёта", "b": "Складская система WMS", "c": "Касса магазина"}
+    assert sorted(labels, key=_subject_rank(ctx, labels)) == ["b", "a", "c"]
