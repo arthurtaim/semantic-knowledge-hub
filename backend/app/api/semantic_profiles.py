@@ -5,10 +5,11 @@ cannot see answers 404 exactly like an unknown id (no trace of its existence, co
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Path
 
+from app.adapters.ai.base import AIProviderError, ProfileGenerationAIProvider
 from app.api.deps import get_container
 from app.authz import Action, require
 from app.container import Container
@@ -68,4 +69,53 @@ async def get_profile(
     profile = await store.fetch(subject, snapshot, egraph)
     if profile is None:
         raise not_found
+    return profile
+
+
+@router.post("/{profile_id}/generate", response_model=ProfileInfo)
+async def generate_profile(
+    # generation costs a model call: the permission of asking the assistant, checked first
+    user: Annotated[UserContext, Depends(require(Action.ask_assistant))],
+    container: Annotated[Container, Depends(get_container)],
+    store: Annotated[sp.ProfileStore, Depends(_store)],
+    profile_id: Annotated[str, Path(max_length=80)],
+) -> ProfileInfo:
+    """M14.1 SM-03 (experiment `llm/1`): ONE model call over the verified quotes of the reader's own extractive build.
+    The result is kept only if every input is still what the reader sees after the call (fail-closed)."""
+    if not container.settings.m14_semantic_profile_generation_enabled:
+        raise ApiError(
+            503,
+            "feature_disabled",
+            "Генерация паспорта моделью (M14.1, эксперимент) выключена: M14_SEMANTIC_PROFILE_GENERATION_ENABLED=false.",
+        )
+    provider = container.ai
+    if not getattr(provider, "supports_profile_generation", False):
+        raise ApiError(503, "generation_unsupported", "Текущий провайдер модели не составляет паспорта.")
+    not_found = ApiError(404, "profile_not_found", "Паспорт не найден.")
+    snapshot = await container.knowledge.snapshot(user)
+    egraph = await container.entity_graph.current_for(
+        snapshot, container.knowledge.generation_label(snapshot)
+    )
+    subject = store.subject(profile_id, egraph)
+    if subject is None:
+        raise not_found
+    try:
+        profile, key = await store.generate(
+            subject, snapshot, egraph, cast(ProfileGenerationAIProvider, provider)
+        )
+    except AIProviderError as exc:
+        raise ApiError(
+            502, "generation_failed", "Модель не составила паспорт; показан извлечённый паспорт."
+        ) from exc
+    if profile is None:
+        raise not_found
+    if key is not None:
+        fresh = await container.knowledge.snapshot(
+            user
+        )  # access and actuality re-checked before the result is kept
+        if not sp.still_visible(profile, fresh, store.actuality):
+            raise ApiError(
+                409, "sources_changed", "Источники паспорта изменились во время генерации; повторите."
+            )
+        store.keep(key, profile)
     return profile

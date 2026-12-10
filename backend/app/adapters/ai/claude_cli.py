@@ -40,6 +40,7 @@ from app.adapters.ai.base import (
     ContextPassage,
     GapAssessmentRequest,
     OnboardingSuggestRequest,
+    ProfileGenerationRequest,
     ProviderAnswer,
     QualityReviewRequest,
     QueryRewriteRequest,
@@ -226,6 +227,8 @@ class ClaudeCodeCLIProvider:
     supports_workflow_planning = True  # M13: one small planning call (app/orchestration/plan.py validates)
     # M14.1 ER-02: one structured answer review (app/orchestration/narrative.py validates)
     supports_answer_review = True
+    # M14.1 SM-03: one structured profile generation (app/services/semantic_profiles.py validates)
+    supports_profile_generation = True
 
     def __init__(
         self,
@@ -368,6 +371,20 @@ class ClaudeCodeCLIProvider:
 
         return await self._collect(
             answer_review_system_prompt(), build_answer_review_message(request, max_chars), self._timeout
+        )
+
+    async def generate_profile(self, request: ProfileGenerationRequest, *, max_chars: int) -> str:
+        """M14.1 SM-03: ONE structured profile generation run from verified quotes; the raw reply (validated by the
+        server)."""
+        from app.adapters.ai.profile_protocol import (
+            build_profile_generation_message,
+            profile_generation_system_prompt,
+        )
+
+        return await self._collect(
+            profile_generation_system_prompt(request.aspects),
+            build_profile_generation_message(request, max_chars),
+            self._timeout,
         )
 
     async def assess_evidence_gap(self, request: GapAssessmentRequest, *, max_chars: int) -> str:

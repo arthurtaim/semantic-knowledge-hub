@@ -1496,7 +1496,14 @@ projection that a failed rebuild left on an older generation fails `unavailable`
 reader cannot see is `404 profile_not_found`, exactly like an unknown id; `503 entity_graph_stale` (M14.1 GR-09) while the
 entity graph of the current generation is not built (a profile never stands on an older projection). The API reads every status the reader sees
 (unapproved / deprecated edges labelled `hypothesis` / `historical`); a profile in an answer reads only the statuses the
-request included. `manifest[]` also lists the documents that gave the entity names shown.
+request included. `manifest[]` also lists the documents that gave the entity names shown, each with its `status` and
+the analyst's «Актуальность» (`actuality`, `assessed_revision`, `actuality_version`; M14.1 SM-01, SM-06); the profile also
+carries `aggregate` (a domain), `projection` (ontology version), `statuses`, and for `llm/1` `generator` and
+`rejected_claims`. `POST /api/semantic-profiles/{profile_id}/generate` (M14.1 SM-03, `ask_assistant`, flag
+`M14_SEMANTIC_PROFILE_GENERATION_ENABLED`) → `ProfileInfo` with `algorithm: "llm/1"` (claims with `generated: true` and
+`evidence[]`): one model call over the reader's own extractive quotes; `503 feature_disabled` / `503
+generation_unsupported` (the provider cannot), `502 generation_failed`, `409 sources_changed` (an input changed during
+the call; nothing kept).
 
 **PRE-05 withheld derived results (no flag).** When a document a stored result depends on is no longer in the
 reader's snapshot (access revoked or deleted — not told apart), the result is withheld on every path that serves it

@@ -36,6 +36,9 @@ class ProfileClaimInfo(BaseModel):
     modality: ProfileModality
     source: ProfileSourceInfo | None = None
     experimental: bool = False  # tags and aliases: a signal, never membership
+    # M14.1 SM-03 (`llm/1`): a model-written claim — every quote it stands on (`source` is the first); never evidence
+    generated: bool = False
+    evidence: list[ProfileSourceInfo] = Field(default_factory=list)
 
 
 class ProfileManifestEntry(BaseModel):
@@ -70,6 +73,10 @@ class ProfileInfo(BaseModel):
     # the reader sees) — inputs the reader may know; internal fingerprints are never exposed
     projection: str | None = None
     statuses: list[str] = Field(default_factory=list)
+    # M14.1 SM-03: `llm/1` only — the provider and prompt version that wrote the claims, and how many of the model's
+    # claims the server dropped (an unknown quote, aspect or modality, no quote)
+    generator: str | None = None
+    rejected_claims: int = 0
 
 
 class ProfileListItem(BaseModel):

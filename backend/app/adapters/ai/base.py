@@ -468,6 +468,27 @@ class AnswerReviewAIProvider(Protocol):
     async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str: ...
 
 
+@dataclass(frozen=True)
+class ProfileGenerationRequest:
+    """M14.1 SM-03 (experiment `llm/1`): ONE structured generation of a semantic profile from the verified quotes of
+    the reader's own extractive build. Everything here is DATA; the server parses the reply strictly
+    (app/services/semantic_profiles.py): only listed aspects, modalities and quote ids count; a claim without a quote
+    is dropped. The model never adds a source, raises a modality or decides what the reader may see."""
+
+    label: str  # the subject as the reader sees it
+    kind: str  # system | domain
+    aspects: tuple[str, ...]  # the aspects a claim may have
+    quotes: tuple[tuple[str, str, str], ...]  # (Q1…, document id, verbatim quote)
+
+
+class ProfileGenerationAIProvider(Protocol):
+    """Optional capability (M14.1 SM-03): the raw reply of one profile generation; the server parses and validates."""
+
+    supports_profile_generation: bool
+
+    async def generate_profile(self, request: ProfileGenerationRequest, *, max_chars: int) -> str: ...
+
+
 class WorkflowPlanningAIProvider(Protocol):
     """Optional capability (M13): the raw reply of one planning call; the server parses and validates it."""
 

@@ -177,6 +177,7 @@ class MockAIProvider:
     supports_workflow_planning = False  # M13: the default plan of the skill runs
     # M14.1: the extractive mock text restates its quotes — the server checks it
     supports_answer_review = False
+    supports_profile_generation = False  # M14.1 SM-03: generation needs a model
 
     async def answer(
         self, question: str, passages: list[ContextPassage], options: AnswerOptions

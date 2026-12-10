@@ -25,6 +25,8 @@ from typing import Any
 
 import yaml
 
+from app.adapters.ai.base import ProfileGenerationAIProvider, ProfileGenerationRequest
+from app.adapters.ai.profile_protocol import PROMPT_VERSION
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import PREDICATE_LABELS, normalize_label
 from app.domain.models import DocStatus, DocumentRecord
@@ -43,6 +45,23 @@ from app.services.entity_graph import EntityGraph, EntityRelation
 from app.services.offload import off_loop_read
 
 ALGORITHM = "extractive/1"
+GENERATED_ALGORITHM = "llm/1"  # M14.1 SM-03: model-written claims over the extractive build's verified quotes
+GENERATION_CHARS = 12_000  # the bounded data block of one generation call
+GENERATED_ASPECTS: dict[str, tuple[str, ...]] = {
+    "system": (
+        "purpose",
+        "boundary",
+        "constraint",
+        "characteristic_entities",
+        "positive_signal",
+        "exclusion",
+    ),
+    "domain": ("purpose", "boundary", "characteristic_entities", "positive_signal", "exclusion"),
+}
+GENERATED_MODALITIES: frozenset[str] = frozenset(
+    {"asserted", "conditional", "negated", "historical", "hypothesis"}
+)
+GENERATED_FIELDS: frozenset[str] = frozenset({"aspect", "text", "modality", "evidence"})
 SCHEMA_VERSION = 1
 MAX_DOCS = 8  # primary documents read per profile (09 §6)
 MAX_CLAIMS = 24
@@ -467,6 +486,8 @@ class ProfileStore:
         self.scopes = scopes  # M14.1 SM-05: people-declared experimental domain scopes (a configured file)
         self.actuality = actuality  # M14.1 SM-01: the analysts' assessments are an input of every profile
         self._cache: OrderedDict[tuple[str, str, str], ProfileInfo | None] = OrderedDict()
+        # M14.1 SM-03: `llm/1` profiles generated on an explicit request, under the same reader-visible inputs key
+        self._generated: OrderedDict[tuple[str, str, str], ProfileInfo] = OrderedDict()
         self._lock = threading.Lock()  # builds run in the read lane's threads (M14.1 PF-08)
         self.builds = 0
 
@@ -483,8 +504,14 @@ class ProfileStore:
     def get(
         self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
     ) -> ProfileInfo | None:
-        key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed, self.actuality), ALGORITHM)
+        inputs = _inputs(subject, snapshot, egraph, allowed, self.actuality)
+        key = (subject.profile_id, inputs, ALGORITHM)
         with self._lock:
+            generated = self._generated.get((subject.profile_id, inputs, GENERATED_ALGORITHM))
+            if (
+                generated is not None
+            ):  # a generation for exactly these inputs — any change of them is a new key
+                return generated
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
@@ -496,6 +523,44 @@ class ProfileStore:
             if len(self._cache) > self._size:
                 self._cache.popitem(last=False)
         return profile
+
+    async def generate(
+        self,
+        subject: Subject,
+        snapshot: KnowledgeSnapshot,
+        egraph: EntityGraph,
+        provider: ProfileGenerationAIProvider,
+        allowed: Statuses = None,
+    ) -> tuple[ProfileInfo | None, tuple[str, str, str] | None]:
+        """M14.1 SM-03: ONE model call on an explicit request. The model reads only the verified quotes of the
+        reader's own extractive build (never another profile); the reply is validated here. Returns the profile and
+        the key to `keep` it under after the caller re-checked its inputs — None when there is nothing to generate
+        from (the extractive profile is returned as is)."""
+        base = await self.fetch(subject, snapshot, egraph, allowed)
+        if base is None or base.algorithm != ALGORITHM:
+            return base, None
+        quoted = [c for c in base.claims if c.source is not None and c.source.kind == "quote"]
+        if not quoted:
+            return base, None
+        quotes = {f"Q{i + 1}": c for i, c in enumerate(quoted)}
+        request = ProfileGenerationRequest(
+            label=base.label,
+            kind=base.kind,
+            aspects=GENERATED_ASPECTS[base.kind],
+            quotes=tuple((qid, c.source.document_id or "", c.text) for qid, c in quotes.items() if c.source),
+        )
+        reply = await provider.generate_profile(request, max_chars=GENERATION_CHARS)
+        claims, rejected = parse_generated(reply, quotes, base.kind)
+        label = getattr(provider, "mode", "") or type(provider).__name__
+        profile = _generated_profile(base, claims, rejected, f"{label}; {PROMPT_VERSION}")
+        inputs = _inputs(subject, snapshot, egraph, allowed, self.actuality)
+        return profile, (subject.profile_id, inputs, GENERATED_ALGORITHM)
+
+    def keep(self, key: tuple[str, str, str], profile: ProfileInfo) -> None:
+        with self._lock:
+            self._generated[key] = profile
+            if len(self._generated) > self._size:
+                self._generated.popitem(last=False)
 
     def subject(self, profile_id: str, egraph: EntityGraph) -> Subject | None:
         return next((s for s in subjects(egraph, self.scopes) if s.profile_id == profile_id), None)
@@ -559,6 +624,110 @@ def mentioned(
         if subject not in found and any(_names_whole(normalize_label(n), text) for n in subject.names):
             found.append(subject)
     return found[:MAX_PER_ANSWER]
+
+
+def _json_object(reply: str) -> Any:
+    start, end = reply.find("{"), reply.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        return json.loads(reply[start : end + 1])
+    except ValueError:
+        return None
+
+
+def parse_generated(
+    reply: str, quotes: dict[str, ProfileClaimInfo], kind: str
+) -> tuple[list[ProfileClaimInfo], int]:
+    """The model's claims that pass the server's checks, and how many it dropped. A claim needs a listed aspect and
+    modality, a short text and at least one listed quote id; its modality is never above its quotes: a claim standing
+    only on quotes of an outdated / unclear source is at most `historical` / `hypothesis`. This checks STRUCTURE and
+    traceability — it does not prove that the quotes entail the text (09 §3.3)."""
+    data = _json_object(reply)
+    items = data.get("claims") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return [], 1
+    out: list[ProfileClaimInfo] = []
+    rejected = 0
+    for item in items[: MAX_CLAIMS * 2]:
+        aspect = item.get("aspect") if isinstance(item, dict) else None
+        text = item.get("text") if isinstance(item, dict) else None
+        modality = item.get("modality") if isinstance(item, dict) else None
+        evidence = item.get("evidence") if isinstance(item, dict) else None
+        ids = list(dict.fromkeys(evidence)) if isinstance(evidence, list) else []
+        if (
+            not isinstance(item, dict)
+            or set(item) - GENERATED_FIELDS
+            or aspect not in GENERATED_ASPECTS[kind]
+            or not isinstance(text, str)
+            or not text.strip()
+            or modality not in GENERATED_MODALITIES
+            or not ids
+            or any(not isinstance(q, str) or q not in quotes for q in ids)
+            or len(out) >= MAX_CLAIMS
+        ):
+            rejected += 1
+            continue
+        stood_on = [quotes[q] for q in ids]
+        final: ProfileModality = modality
+        if modality == "asserted" and all(q.modality != "asserted" for q in stood_on):
+            final = "historical" if any(q.modality == "historical" for q in stood_on) else "hypothesis"
+        sources = [q.source for q in stood_on if q.source is not None]
+        out.append(
+            ProfileClaimInfo(
+                claim_id=f"g{len(out) + 1}",
+                aspect=aspect,
+                text=" ".join(text.split())[:CLAIM_CHARS],
+                modality=final,
+                source=sources[0],
+                evidence=sources,
+                generated=True,
+            )
+        )
+    return out, rejected
+
+
+def _generated_profile(
+    base: ProfileInfo, claims: list[ProfileClaimInfo], rejected: int, generator: str
+) -> ProfileInfo:
+    """`llm/1`: the model's validated claims replace the extractive quotes; the declared edges and the experimental
+    signals stay as they are (graph facts are never written by a model); a required aspect no asserted claim states
+    is a gap. Same manifest: the model read nothing the extractive build did not."""
+    kept = [c for c in base.claims if c.source is None or c.source.kind != "quote"]
+    kept = [c for c in kept if c.aspect != "gap"]
+    present = {c.aspect for c in claims if c.modality == "asserted"}
+    gaps = [a for a in REQUIRED[base.kind] if a not in present]
+    all_claims = claims + kept
+    all_claims += [
+        ProfileClaimInfo(
+            claim_id=f"gap{i + 1}",
+            aspect="gap",
+            text=f"Модель не нашла в цитатах утверждения об аспекте {a}.",
+            modality="unknown",
+        )
+        for i, a in enumerate(gaps)
+    ]
+    body = json.dumps(
+        {
+            "base": base.artifact_revision,
+            "claims": [c.model_dump() for c in all_claims],
+            "algorithm": GENERATED_ALGORITHM,
+            "generator": generator,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return base.model_copy(
+        update={
+            "algorithm": GENERATED_ALGORITHM,
+            "claims": all_claims,
+            "gaps": gaps,
+            "state": "incomplete" if gaps else "usable",
+            "artifact_revision": hashlib.sha256(body.encode()).hexdigest()[:16],
+            "generator": generator,
+            "rejected_claims": rejected,
+        }
+    )
 
 
 def _names_whole(name: str, text: str) -> bool:

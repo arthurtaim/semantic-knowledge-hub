@@ -190,6 +190,9 @@ class Settings(BaseSettings):
     # M14.1 SM-05: a YAML file of experimental domain scopes people declared (id, label, names, documents ≤ 8); unset:
     # no domain profiles. The synthetic demo scopes are fixtures/m14/profile_scopes.yaml.
     m14_semantic_profile_scopes_file: Path | None = None
+    # M14.1 SM-03 (experiment `llm/1`): POST /api/semantic-profiles/{id}/generate — ONE model call on an explicit request,
+    # over the verified quotes of the reader's own extractive build. Off: no model call for profiles at all.
+    m14_semantic_profile_generation_enabled: bool = False
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)
