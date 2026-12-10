@@ -1082,6 +1082,8 @@ export interface SemanticProfileClaim {
     section: string | null;
     edge_id: string | null;
     declared_in: string[];
+    /** M14.1 SM-01: the analyst's «Актуальность» that limits the claim (outdated / needs_clarification) */
+    actuality?: string | null;
   } | null;
   experimental: boolean;
 }
@@ -1096,10 +1098,22 @@ export interface SemanticProfile {
   schema_version: number;
   artifact_revision: string;
   experimental: boolean;
+  /** M14.1 SM-02: a domain profile is an aggregate of the scope's documents, not a description of the domain */
+  aggregate?: boolean;
   derived: true;
   claims: SemanticProfileClaim[];
   gaps: string[];
-  manifest: { document_id: string; revision: string }[];
+  /** M14.1 SM-01, SM-06: the document's status and the analyst's «Актуальность» as the profile read them */
+  manifest: {
+    document_id: string;
+    revision: string;
+    status?: string | null;
+    actuality?: string | null;
+    assessed_revision?: string | null;
+    actuality_version?: number | null;
+  }[];
+  projection?: string | null;
+  statuses?: string[];
 }
 
 /** M14.1 ER-02: one sentence of the model-written text and what stands behind it. «model» is the answer review's

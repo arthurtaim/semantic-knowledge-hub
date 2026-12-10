@@ -66,7 +66,7 @@ from app.services.query_rewrite import QueryRewriter, RewriteSettings
 from app.services.relationship_discovery.service import DiscoveryLimits, RelationshipDiscoveryService
 from app.services.relationship_discovery.store import DiscoveryCandidateStore
 from app.services.search import SearchService
-from app.services.semantic_profiles import ProfileStore
+from app.services.semantic_profiles import ProfileStore, load_scopes
 from app.services.skills import AssistantSkillService
 from app.services.template_hub import TemplateHubService
 from app.services.template_studio import TemplateStudioService
@@ -644,7 +644,10 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
     m14 = settings.m14_graph_evidence_enabled and settings.m13_orchestration_enabled
     m14_entity_graph = entity_graph if m14 and settings.entity_graph_enabled else None
     profiles = (
-        ProfileStore(actuality=knowledge.actuality_store)
+        ProfileStore(
+            actuality=knowledge.actuality_store,
+            scopes=load_scopes(settings.m14_semantic_profile_scopes_file),
+        )
         if m14_entity_graph is not None and settings.m14_semantic_profiles_enabled
         else None
     )

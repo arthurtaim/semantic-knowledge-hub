@@ -427,8 +427,13 @@ const ASPECT_TEXT: Record<string, string> = {
   typical_relation: "связь",
   alias_signal: "другие названия",
   tag_signal: "метки",
-  contrast: "смежная область",
+  member_purpose: "назначение документа области",
   gap: "пробел",
+};
+// M14.1 SM-01: why a claim is not asserted — the analyst's assessment of its source
+const ACTUALITY_MARK: Record<string, string> = {
+  outdated: "источник отмечен аналитиком как неактуальный",
+  needs_clarification: "источник требует уточнения",
 };
 const MODALITY_TEXT: Record<string, string> = {
   asserted: "",
@@ -440,7 +445,11 @@ const MODALITY_TEXT: Record<string, string> = {
 };
 
 function ProfileClaimItem({ claim }: { claim: SemanticProfileClaim }) {
-  const marks = [MODALITY_TEXT[claim.modality], claim.experimental ? "экспериментальный признак" : ""].filter(Boolean);
+  const marks = [
+    MODALITY_TEXT[claim.modality],
+    claim.experimental ? "экспериментальный признак" : "",
+    claim.source?.actuality ? ACTUALITY_MARK[claim.source.actuality] ?? "" : "",
+  ].filter(Boolean);
   const docs = claim.source?.document_id ? [claim.source.document_id] : (claim.source?.declared_in ?? []);
   return (
     <li>
@@ -478,6 +487,7 @@ function ProfilesSection({ result }: { result: WorkflowResult }) {
           <summary>
             {profile.label}
             {profile.experimental ? " (экспериментальная область)" : ""}
+            {profile.aggregate ? " — сводка документов области, не описание области" : ""}
             {profile.state === "incomplete" ? " — неполный" : ""}
           </summary>
           <ul className="workflow__list">

@@ -39,9 +39,17 @@ def _hide(client: TestClient, *ids: str) -> None:
     client.app.state.container.knowledge._repository.hidden = set(ids)  # type: ignore[attr-defined]
 
 
+SCOPES = Path(__file__).resolve().parents[2] / "fixtures" / "m14" / "profile_scopes.yaml"  # M14.1 SM-05
+
+
 @pytest.fixture
 def on(client_factory: Callable[..., TestClient], full_workspace: Path) -> TestClient:
-    return _client(client_factory, full_workspace, m14_semantic_profiles_enabled=True)
+    return _client(
+        client_factory,
+        full_workspace,
+        m14_semantic_profiles_enabled=True,
+        m14_semantic_profile_scopes_file=SCOPES,
+    )
 
 
 def _profile(client: TestClient, profile_id: str) -> dict[str, Any]:
@@ -125,7 +133,14 @@ def test_a_system_profile_quotes_approved_sources_verbatim_and_maps_edges_by_eli
     )  # deprecated ≠ current
     tags = [c for c in profile["claims"] if c["aspect"] in ("tag_signal", "alias_signal")]
     assert tags and all(c["modality"] == "hypothesis" and c["experimental"] for c in tags)
-    manifest_keys = {"document_id", "revision", "actuality", "assessed_revision", "actuality_version"}  # SM-01
+    manifest_keys = {
+        "document_id",
+        "revision",
+        "status",
+        "actuality",
+        "assessed_revision",
+        "actuality_version",
+    }  # M14.1 SM-01, SM-06
     assert len(profile["manifest"]) <= 8 and all(
         set(m) == manifest_keys and m["actuality"] is None for m in profile["manifest"]
     )
@@ -135,8 +150,8 @@ def test_a_domain_profile_is_experimental_and_bounded(on: TestClient) -> None:
     profile = _profile(on, "derived:domain:process-metadata")
     assert profile["subject_ref"] == "exp:domain:process-metadata" and profile["experimental"] is True
     assert 1 <= len(profile["manifest"]) <= 8
-    contrast = [c for c in profile["claims"] if c["aspect"] == "contrast"]
-    assert contrast and all(c["source"] is None and c["modality"] == "hypothesis" for c in contrast)
+    # M14.1 SM-02: no «contrast» claim without a source (it was a sourceless hypothesis before)
+    assert not [c for c in profile["claims"] if c["aspect"] == "contrast"]
 
 
 # --- revocation and change: two worlds, fail closed ----------------------------------------------------------------------

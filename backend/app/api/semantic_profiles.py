@@ -54,15 +54,17 @@ async def get_profile(
     store: Annotated[sp.ProfileStore, Depends(_store)],
     profile_id: Annotated[str, Path(max_length=80)],
 ) -> ProfileInfo:
-    subject = sp.BY_ID.get(profile_id)
     not_found = ApiError(404, "profile_not_found", "Паспорт не найден.")
-    if subject is None:
-        raise not_found
     snapshot = await container.knowledge.snapshot(user)
     # M14.1 GR-09: a profile never stands on an older generation's projection
     egraph = await container.entity_graph.current_for(
         snapshot, container.knowledge.generation_label(snapshot)
     )
+    subject = store.subject(
+        profile_id, egraph
+    )  # M14.1 SM-05: subjects come from the projection and declared scopes
+    if subject is None:
+        raise not_found
     profile = await store.fetch(subject, snapshot, egraph)
     if profile is None:
         raise not_found

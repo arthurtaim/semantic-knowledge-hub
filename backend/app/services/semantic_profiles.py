@@ -20,7 +20,10 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import PREDICATE_LABELS, normalize_label
@@ -79,51 +82,47 @@ class Subject:
     label: str
     core: tuple[str, ...] = ()  # domains: the documents of the experimental scope (R5 §3.3), at most MAX_DOCS
     names: tuple[str, ...] = ()  # domains: the labels people gave the experimental scope (mention match only)
-    contrast: tuple[str, ...] = ()  # domains: neighbouring scopes — navigation, never evidence
 
 
-SUBJECTS: tuple[Subject, ...] = (
-    Subject("derived:system:SYS-ARIS", "system", "ent:system:SYS-ARIS", "ARIS"),
-    Subject("derived:system:SYS-CATIA", "system", "ent:system:SYS-CATIA", "CATIA"),
-    Subject("derived:system:SYS-CAT", "system", "ent:system:SYS-CAT", "Data Catalog"),
-    Subject(
-        "derived:domain:process-metadata",
-        "domain",
-        "exp:domain:process-metadata",
-        "Процессные метаданные",
-        core=(
-            "DEMO-SRC-002",
-            "DEMO-INT-001",
-            "DEMO-INT-002",
-            "DEMO-INT-003",
-            "DEMO-INT-013",
-            "DEMO-SEM-002",
-            "DEMO-SEM-005",
-            "DEMO-SEM-009",
-        ),
-        names=("процессные метаданные", "метаданные процессов", "process metadata"),
-        contrast=("derived:domain:product-structure",),
-    ),
-    Subject(
-        "derived:domain:product-structure",
-        "domain",
-        "exp:domain:product-structure",
-        "Структура изделий",
-        core=("DEMO-SRC-003", "DEMO-INT-004", "DEMO-INT-005", "DEMO-SEM-003", "DEMO-SEM-010"),
-        names=("структура изделий", "метаданные изделий", "product structure"),
-        contrast=("derived:domain:process-metadata",),
-    ),
-    Subject(
-        "derived:domain:reference-master-data",
-        "domain",
-        "exp:domain:reference-master-data",
-        "Справочники и мастер-данные",
-        core=("DEMO-SRC-004", "DEMO-SRC-005", "DEMO-SRC-006", "DEMO-INT-006", "DEMO-INT-007", "DEMO-SEM-008"),
-        names=("справочники и мастер-данные", "мастер-данные", "master data", "reference data"),
-        contrast=("derived:domain:process-metadata", "derived:domain:product-structure"),
-    ),
-)
-BY_ID: dict[str, Subject] = {s.profile_id: s for s in SUBJECTS}
+SYSTEM_PREFIX = "ent:system:"
+SCOPE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+# the document type whose sections describe ONE source system (the «Source System Profile» template): only such a
+# document, declaring the system, gives the system's purpose / boundary / constraints (M14.1 SM-02)
+SYSTEM_DOC_TYPE = "source"
+
+
+def system_subject(entity_id: str, label: str) -> Subject:
+    """M14.1 SM-05: a system profile for every system entity of the reader's projection — never a fixed list."""
+    return Subject(f"derived:system:{entity_id[len(SYSTEM_PREFIX) :]}", "system", entity_id, label)
+
+
+def load_scopes(path: Path | None) -> tuple[Subject, ...]:
+    """M14.1 SM-05: experimental domain scopes are DATA people declared (09 §2: an explicit experimental scoped id),
+    read from a configured file — never ids in this module. No file: no domain profiles."""
+    if path is None:
+        return ()
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    scopes: list[Subject] = []
+    for item in data.get("scopes") or []:
+        scope_id, label = str(item.get("id") or ""), str(item.get("label") or "").strip()
+        if not SCOPE_ID.match(scope_id) or not label:
+            raise ValueError(f"profile scope needs an id [a-z0-9-] and a label: {scope_id!r}")
+        scopes.append(
+            Subject(
+                f"derived:domain:{scope_id}",
+                "domain",
+                f"exp:domain:{scope_id}",
+                label[:80],
+                core=tuple(str(d) for d in item.get("documents") or [])[:MAX_DOCS],
+                names=tuple(str(n) for n in item.get("names") or [] if str(n).strip()),
+            )
+        )
+    return tuple(scopes)
+
+
+def subjects(egraph: EntityGraph, scopes: tuple[Subject, ...] = ()) -> list[Subject]:
+    systems = sorted(e.id for e in egraph.entities.values() if e.id.startswith(SYSTEM_PREFIX))
+    return [system_subject(e, egraph.entities[e].canonical_name) for e in systems] + list(scopes)
 
 
 def _lead(text: str) -> str:
@@ -169,6 +168,7 @@ class _Builder:
         self.snapshot = snapshot
         self.egraph = egraph
         self.doc_ok = _doc_ok(snapshot, allowed)
+        self.allowed = allowed
         self.read: dict[str, DocumentRecord] = {}
         self.named: dict[str, DocumentRecord] = {}  # documents whose declarations gave a shown entity name
         self.claims: list[ProfileClaimInfo] = []
@@ -208,14 +208,16 @@ class _Builder:
         found = self._assessment(document_id)
         return found.status if found is not None and found.status in ACTUALITY_MODALITY else None
 
-    def _sections(self, docs: list[DocumentRecord]) -> None:
+    def _sections(
+        self, docs: list[DocumentRecord], aspects: tuple[tuple[str, str], ...] = SECTION_ASPECTS
+    ) -> None:
         for doc in docs:
             if (
                 doc.status != DocStatus.approved
             ):  # drafts never raise a status; deprecated is not a current rule
                 continue
             limit = self._limit(doc.id)
-            for prefix, aspect in SECTION_ASPECTS:
+            for prefix, aspect in aspects:
                 section = next((s for s in doc.sections if s.heading.casefold().startswith(prefix)), None)
                 if section is None or not section.text.strip():
                     continue
@@ -295,6 +297,8 @@ class _Builder:
             text = (
                 f"Источник аспекта {aspect} аналитик отметил как неактуальный или требующий уточнения."
                 if aspect in limited
+                else f"Для области не задано людьми: {aspect} (паспорт области — агрегат её документов)."
+                if self.subject.kind == "domain"
                 else f"В доступных документах не найдено: {aspect}."
             )
             self._add("gap", text, "unknown", None)
@@ -303,10 +307,11 @@ class _Builder:
     def _entry(self, doc: DocumentRecord) -> ProfileManifestEntry:
         found = self._assessment(doc.id)
         if found is None:
-            return ProfileManifestEntry(document_id=doc.id, revision=doc.revision)
+            return ProfileManifestEntry(document_id=doc.id, revision=doc.revision, status=doc.status.value)
         return ProfileManifestEntry(
             document_id=doc.id,
             revision=doc.revision,
+            status=doc.status.value,
             actuality=found.status,
             assessed_revision=found.assessed_revision,
             actuality_version=found.version,
@@ -324,8 +329,11 @@ class _Builder:
         )
         self._read(declaring + touching)
         own = [self.read[d] for d in declaring if d in self.read]
+        # M14.1 SM-02: an integration or dataset document that DECLARES the system to reference it describes itself,
+        # not the system — only a source-system profile gives the system's aspects
+        about = [d for d in own if d.type.value == SYSTEM_DOC_TYPE]
         label = self._name(ent.id)
-        self._sections(own)
+        self._sections(about)
         self._edges(relations)
         lead = graph_ops.name_source(ent)
         if ent.aliases and own and lead is not None and self.doc_ok(lead.document_id):
@@ -345,25 +353,34 @@ class _Builder:
         return self._finish(label or self.subject.label)
 
     def domain(self) -> ProfileInfo | None:
+        """M14.1 SM-02: a domain profile is an AGGREGATE of the documents people put into the scope — each member's
+        purpose is shown as that document's purpose (`member_purpose`), never as the domain's; the domain's own purpose
+        and boundary stay gaps unless a person documents them. No neighbouring-scope «contrast» without a source."""
         self._read(list(self.subject.core[:MAX_DOCS]))
         if not self.read:
             return None
         docs = list(self.read.values())
-        self._sections(docs)
+        self._sections(docs, aspects=(("назначение", "member_purpose"),))
         self._tags(docs)
-        for other in self.subject.contrast:
-            self._add("contrast", f"Смежная область: {BY_ID[other].label}", "hypothesis", None)
         return self._finish(self.subject.label)
 
     def _finish(self, label: str) -> ProfileInfo:
         gaps = self._gaps()
         used = {**self.read, **{k: v for k, v in self.named.items() if k not in self.read}}
         manifest = [self._entry(d) for d in used.values()]
+        # M14.1 SM-06: the inputs a reader may see — the ontology the build stood on and the statuses it admitted.
+        # The projection's generation is in the cache key only: a counter that differs between two worlds with the
+        # same visible content must not change the artifact (two worlds)
+        projection = self.egraph.ontology_version
+        statuses = sorted(self.allowed) if self.allowed is not None else []
         body = json.dumps(
             {
                 "manifest": [m.model_dump() for m in manifest],
                 "claims": [c.model_dump() for c in self.claims],
                 "algorithm": ALGORITHM,
+                "schema_version": SCHEMA_VERSION,
+                "projection": projection,
+                "statuses": statuses,
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -378,9 +395,12 @@ class _Builder:
             schema_version=SCHEMA_VERSION,
             artifact_revision=hashlib.sha256(body.encode()).hexdigest()[:16],
             experimental=self.subject.kind == "domain",
+            aggregate=self.subject.kind == "domain",
             claims=self.claims,
             gaps=gaps,
             manifest=manifest,
+            projection=projection,
+            statuses=statuses,
         )
 
 
@@ -437,8 +457,14 @@ def _inputs(
 class ProfileStore:
     """Bounded in-memory cache of built profiles, keyed by the reader-visible inputs (never by subject id alone)."""
 
-    def __init__(self, size: int = CACHE_SIZE, actuality: ActualityStore | None = None) -> None:
+    def __init__(
+        self,
+        size: int = CACHE_SIZE,
+        actuality: ActualityStore | None = None,
+        scopes: tuple[Subject, ...] = (),
+    ) -> None:
         self._size = size
+        self.scopes = scopes  # M14.1 SM-05: people-declared experimental domain scopes (a configured file)
         self.actuality = actuality  # M14.1 SM-01: the analysts' assessments are an input of every profile
         self._cache: OrderedDict[tuple[str, str, str], ProfileInfo | None] = OrderedDict()
         self._lock = threading.Lock()  # builds run in the read lane's threads (M14.1 PF-08)
@@ -471,9 +497,12 @@ class ProfileStore:
                 self._cache.popitem(last=False)
         return profile
 
+    def subject(self, profile_id: str, egraph: EntityGraph) -> Subject | None:
+        return next((s for s in subjects(egraph, self.scopes) if s.profile_id == profile_id), None)
+
     def all(self, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> list[ProfileListItem]:
         items: list[ProfileListItem] = []
-        for subject in SUBJECTS:
+        for subject in subjects(egraph, self.scopes):
             profile = self.get(subject, snapshot, egraph)
             if profile is not None:
                 items.append(
@@ -494,6 +523,7 @@ def mentioned(
     egraph: EntityGraph,
     snapshot: KnowledgeSnapshot | None = None,
     allowed: Statuses = None,
+    scopes: tuple[Subject, ...] = (),
 ) -> list[Subject]:
     """The subjects a question names: a system by the reader's own entity labels (resolved, never guessed), a domain
     by the labels people gave the experimental scope. At most MAX_PER_ANSWER, in the order of the text. With the
@@ -518,18 +548,21 @@ def mentioned(
             else egraph.by_label.get(norm, [])
         )
         for ent_id in named:
-            subject = next((s for s in SUBJECTS if s.subject_ref == ent_id), None)
-            if subject is not None and subject not in found and len(named) == 1:
+            if not ent_id.startswith(SYSTEM_PREFIX) or len(named) != 1:
+                continue
+            subject = system_subject(ent_id, egraph.entities[ent_id].canonical_name)
+            if subject not in found:
                 found.append(subject)
     text = normalize_label(question)
-    for subject in SUBJECTS:
-        if (
-            subject.kind == "domain"
-            and subject not in found
-            and any(normalize_label(n) in text for n in subject.names)
-        ):
+    for subject in scopes:
+        # M14.1 SM-04: a scope label is named as whole words, never as a substring of another word
+        if subject not in found and any(_names_whole(normalize_label(n), text) for n in subject.names):
             found.append(subject)
     return found[:MAX_PER_ANSWER]
+
+
+def _names_whole(name: str, text: str) -> bool:
+    return bool(name) and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
 
 
 def still_visible(

@@ -1,0 +1,17 @@
+# M14.E1 experimental domain scopes (docs/M14_SEMANTIC_PROFILES.md, M14.1 SM-05). SYNTHETIC: the documents are the
+# demo base (fixtures/knowledge). A scope is data people declare — the code holds no document ids. A domain profile is
+# an aggregate of these documents: their purposes are shown as theirs, never as the domain's purpose.
+synthetic: true
+scopes:
+  - id: process-metadata
+    label: Процессные метаданные
+    names: [процессные метаданные, метаданные процессов, process metadata]
+    documents: [DEMO-SRC-002, DEMO-INT-001, DEMO-INT-002, DEMO-INT-003, DEMO-INT-013, DEMO-SEM-002, DEMO-SEM-005, DEMO-SEM-009]
+  - id: product-structure
+    label: Структура изделий
+    names: [структура изделий, метаданные изделий, product structure]
+    documents: [DEMO-SRC-003, DEMO-INT-004, DEMO-INT-005, DEMO-SEM-003, DEMO-SEM-010]
+  - id: reference-master-data
+    label: Справочники и мастер-данные
+    names: [справочники и мастер-данные, мастер-данные, master data, reference data]
+    documents: [DEMO-SRC-004, DEMO-SRC-005, DEMO-SRC-006, DEMO-INT-006, DEMO-INT-007, DEMO-SEM-008]

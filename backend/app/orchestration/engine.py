@@ -276,7 +276,7 @@ class WorkflowOrchestrator:
             return []
         found = [
             await store.fetch(s, snapshot, egraph, allowed)
-            for s in profiles.mentioned(question, egraph, snapshot, allowed)
+            for s in profiles.mentioned(question, egraph, snapshot, allowed, store.scopes)
         ]
         # M14.1 ER-01: a profile that stands on a source the question excludes is not used at all
         return [p for p in found if p is not None and not _stands_on(p, excluded)]
@@ -301,7 +301,7 @@ class WorkflowOrchestrator:
         except ApiError:
             return ()
         notes: list[str] = []
-        for subject in profiles.mentioned(question, egraph, snapshot, allowed):
+        for subject in profiles.mentioned(question, egraph, snapshot, allowed, store.scopes):
             profile = await store.fetch(subject, snapshot, egraph, allowed)
             if profile is None:
                 continue

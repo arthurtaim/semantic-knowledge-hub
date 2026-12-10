@@ -41,6 +41,7 @@ class ProfileClaimInfo(BaseModel):
 class ProfileManifestEntry(BaseModel):
     document_id: str
     revision: str
+    status: str | None = None  # M14.1 SM-06: the document's publication status as the profile read it
     # M14.1 SM-01: the analyst's «Актуальность» of the document as the profile read it (None: never assessed); a new
     # assessment or comment is a new version, so a profile built before it is never served as current
     actuality: str | None = None
@@ -58,11 +59,17 @@ class ProfileInfo(BaseModel):
     schema_version: int = 1
     artifact_revision: str
     experimental: bool = False
+    # M14.1 SM-02: a domain profile is an aggregate of the documents people put into the scope, not a description
+    aggregate: bool = False
     derived: Literal[True] = True
     claims: list[ProfileClaimInfo] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     # every document READ to build it (cited or not), as this reader sees it — never a document they cannot see
     manifest: list[ProfileManifestEntry] = Field(default_factory=list)
+    # M14.1 SM-06: the entity ontology version and the document statuses the build admitted ([]: all
+    # the reader sees) — inputs the reader may know; internal fingerprints are never exposed
+    projection: str | None = None
+    statuses: list[str] = Field(default_factory=list)
 
 
 class ProfileListItem(BaseModel):
