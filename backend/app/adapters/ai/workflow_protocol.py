@@ -22,11 +22,18 @@ FRAME_RULES = """
 Дополнительно (рамка вопроса) — в том же JSON-объекте поле "frame":
 {"frame": {"subjects": ["<о чём вопрос: названия систем, наборов данных, идентификаторы>"],
  "documents": ["<ID документов, которыми вопрос явно ограничен: «из документа X», «в X и Y»>"],
+ "excluded": ["<ID документов, которые вопрос просит НЕ использовать: «кроме X», «не используя X», «except X»>"],
  "relation": "<что спрашивают: frequency | reads_from | writes_to | depends_on | … или null>",
- "direction": "any | from | to | between", "conditions": false, "time": "current | historical | any"}}
+ "direction": "any | from | to | between", "conditions": false, "time": "current | historical | planned | any",
+ "environment": "any | production | test", "aspects": ["<о каком свойстве спрашивают: срок хранения, владелец, …>"],
+ "goal": "fact | list | relation | compare | explain | documents | evidence | other"}}
 - documents — только если вопрос САМ ограничивает ответ этими документами; иначе пустой список;
+- excluded — документы, которые вопрос исключает; исключённый документ никогда не входит в documents;
 - conditions — true, только если спрашивают об условиях («при каком условии», «если …»);
 - direction: from — что идёт ИЗ субъекта, to — что приходит В субъект, between — связь двух субъектов;
+- time: historical — спрашивают о прошлом, planned — о плане, current — о текущем состоянии;
+- environment — только если вопрос сам называет среду (тестовая, рабочая); aspects — не больше четырёх;
+- goal: documents — «в каких документах описано», evidence — «на чём основано / чем подтверждается»;
 - рамка — данные для сервера: он проверит её сам; ничего не выдумывай, лишнего не добавляй."""
 
 

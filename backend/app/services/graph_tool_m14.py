@@ -279,6 +279,14 @@ async def _run(
             derived, flow_work = ops.derived_flows(
                 egraph, start, eligible=eligible, declared_ok=doc_ok, basis=basis
             )
+            # M14.1 ER-03: only the flows whose data goes from / to the start (a flow through it: both)
+            if args.flow_direction != "any":
+                derived = [
+                    d
+                    for d in derived
+                    if d.via == start or (d.source if args.flow_direction == "from" else d.target) == start
+                ]
+                effective["flow_direction"] = args.flow_direction
             flows = [d.as_dict() for d in derived[:10]]
             # M14.1 GR-15: how many there were, so a cut list says «показаны N из M» (a stopped count is a lower bound)
             flow_count = {"total_derived_flows": len(derived), "derived_flows_truncated": flow_work.truncated}

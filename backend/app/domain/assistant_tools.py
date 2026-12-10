@@ -143,6 +143,8 @@ class GraphInspectArgs(_Args):
     predicates: list[EntityPredicate] | None = Field(default=None, min_length=1, max_length=6)
     # path: «linked» (any edge either way), a data flow (data edges with the data) or a dependency (depends_on along it)
     mode: Literal["connected", "flow", "dependency"] = "connected"
+    # neighbors of graph=entity (M14.1 ER-03): only the derived flows whose DATA goes from / to the start entity
+    flow_direction: Literal["any", "from", "to"] = "any"
     item_id: Annotated[str, Field(min_length=3, max_length=300)] | None = (
         None  # evidence_lookup / diagnostics
     )
@@ -177,6 +179,8 @@ class GraphInspectArgs(_Args):
             raise ValueError("relations are document-graph relation types; use predicates for graph=entity")
         if not entity and self.predicates:
             raise ValueError("predicates are entity-graph predicates; use relations for graph=document")
+        if self.flow_direction != "any" and not (entity and self.operation == "neighbors"):
+            raise ValueError("flow_direction applies to neighbors of graph=entity only")
         return self
 
     def uses_m14(self) -> bool:
@@ -185,6 +189,7 @@ class GraphInspectArgs(_Args):
             self.operation in GRAPH_OPS_M14
             or self.graph != "document"
             or self.mode != "connected"
+            or self.flow_direction != "any"
             or self.include_unapproved
             or any(
                 v is not None
@@ -406,12 +411,14 @@ GRAPH_INSPECT_M14_DESCRIPTION = (
     "сущность, отдельно от документов-доказательств связей), evidence_lookup (точная опора связи или сущности по id), "
     "diagnostics (конфликты, неоднозначности). direction у связи — направление хранимой стрелки (от субъекта "
     "объявления к объекту), а не направление данных: куда идут данные, говорит только meaning=data_flow. "
-    "relations — только для graph=document, predicates — только для graph=entity. "
+    "relations — только для graph=document, predicates — только для graph=entity. flow_direction (neighbors графа "
+    "сущностей): from — выведенные потоки, где данные идут ИЗ сущности, to — В сущность. "
     "По умолчанию только связи утверждённых документов; "
     "include_unapproved=true добавляет черновые и устаревшие с пометкой. Путь — не причинность; ссылка — не "
     "зависимость; «не найдено в пределах обхода» — не «связи нет».\n"
     'arguments M14: {"operation": "resolve|neighbors|path|entity_documents|evidence_lookup|diagnostics", '
     f'"graph": "document|entity", "label": "…", "kind": "{_KINDS}", "scope": "…", "entity_id": "ent:kind:KEY", '
     f'"target_entity_id": "ent:kind:KEY", "predicates": ["{_PREDICATES}"], "mode": "connected|flow|dependency", '
+    '"flow_direction": "any|from|to", '
     '"item_id": "id связи или сущности", "include_unapproved": false, "cursor": 0}'
 )

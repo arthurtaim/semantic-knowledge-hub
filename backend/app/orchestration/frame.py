@@ -11,7 +11,20 @@ only READ the question (named document ids, the asked predicate, a condition cue
 
 The frame only NARROWS what an answer shows (focus) — it never adds evidence, never changes a quote, never resolves a
 conflict and never widens the reader's scope.
-"""
+
+M14.1 (order §10.1–10.2; ER-01, ER-03, ER-04, ER-08). The frame separates what the reader EXPLICITLY bounded from what
+the server only infers:
+- `documents` — the explicit scope of the quotes: the reader's choice («@»), a document the question binds with a scope
+  word («из X», «в документе X», «согласно X», «only X») or that the model's frame names as a scope;
+- `focus` — documents the question names without bounding the answer («Куда пишет поток X?»): searched first, never a
+  filter;
+- `excluded` — documents the question EXCLUDES («кроме X», «не используя X», «за исключением X», «except / ignoring /
+  other than / without X»): never used — not quoted, not a link, not a flow, not a conflict side, not a profile input.
+  The server reads the exclusion cue itself, whoever proposed the frame: an excluded document never becomes the scope;
+- `direction` (from / to), `time` (current / historical / planned), `environment` (production / test) and `aspects`
+  (what the answer must cover: «срок хранения», «владелец» …) steer the retrieval and the claims' context;
+- `goal` — the kind of question (fact, list, relation, compare, explain), for the structured trace.
+The model never changes access: every document of the frame is checked against the reader's snapshot."""
 
 from __future__ import annotations
 
@@ -28,6 +41,7 @@ from app.orchestration.specialists.research import DOC_ID_RE, FREQUENCY_CUES
 
 MAX_SUBJECTS = 4
 MAX_FRAME_DOCUMENTS = 8
+MAX_ASPECTS = 4
 # the predicates a frame may name: the typed claim the server reads (frequency) and the graph predicates of both graphs
 FRAME_PREDICATES = frozenset({"frequency", *ENTITY_PREDICATES, *DOCUMENT_RELATIONS})
 # a question ABOUT conditions («при каком условии», «если …», «в каком случае»); not «ли» / «может» — those make any
@@ -57,6 +71,259 @@ def exclusive_scope(question: str, documents: Iterable[str]) -> bool:
     return False
 
 
+# M14.1 ER-01: a cue that EXCLUDES the documents right after it (a list joined by «,», «и», «and», «or»). «без» alone is
+# too wide («без ошибок»), so only «без учёта / без использования» count.
+_EXCLUSION_CUE = re.compile(
+    r"(?i)(?<![\w-])(?:кроме|помимо|за\s+исключением|исключая|не\s+используя|не\s+учитывая|не\s+опираясь\s+на|"
+    r"без\s+уч[её]та|без\s+использования|игнорируя|except(?:\s+for)?|excluding|ignoring|other\s+than|besides|"
+    r"apart\s+from|without(?:\s+using)?|not\s+using)(?![\w-])"
+)
+# a word that binds a scope to the document right after it: «из X», «в документе X», «согласно X», «from X»
+_SCOPE_CUE = re.compile(
+    r"(?i)(?<![\w-])(?:из|в|во|по|согласно|на\s+основании|from|in|according\s+to|per|based\s+on)(?![\w-])"
+)
+_BINDING_WORDS = frozenset(
+    {
+        "документ",
+        "документа",
+        "документе",
+        "документов",
+        "документам",
+        "документах",
+        "документы",
+        "документу",
+        "источника",
+        "источник",
+        "источников",
+        "the",
+        "document",
+        "documents",
+        "doc",
+        "docs",
+        "source",
+        "sources",
+    }
+)
+_LIST_WORDS = frozenset({",", "и", "или", "and", "or", "&"})
+_TOKEN = re.compile(r"[\w-]+|,|&")
+
+
+def _bound_after(question: str, cue: re.Pattern[str], ids: Iterable[str]) -> list[str]:
+    """The named ids a cue binds: right after it, past at most three binding words, then a list of ids."""
+    wanted = set(ids)
+    found: list[str] = []
+    for match in cue.finditer(question):
+        tokens = _TOKEN.findall(question[match.end() : match.end() + 200])
+        binding = 0
+        took = False
+        for token in tokens:
+            if token in wanted:
+                found.append(token)
+                took = True
+                continue
+            low = token.casefold()
+            if took and low in _LIST_WORDS:
+                continue
+            if not took and low in _BINDING_WORDS and binding < 3:
+                binding += 1
+                continue
+            break
+    return list(dict.fromkeys(found))
+
+
+def excluded_documents(question: str, ids: Iterable[str]) -> list[str]:
+    """The ids the question excludes («кроме X», «не используя X и Y», «except X»): read by the server itself."""
+    return _bound_after(question, _EXCLUSION_CUE, ids)
+
+
+def question_excluded(question: str, snapshot: KnowledgeSnapshot) -> frozenset[str]:
+    """The visible documents the question itself excludes — before any frame exists (the plan call, the profiles
+    given to it): an excluded source reaches the model in no form (ER-01)."""
+    named = list(dict.fromkeys(DOC_ID_RE.findall(question)))
+    return frozenset(_visible(excluded_documents(question, named), snapshot))
+
+
+# --- direction, time, environment and aspects of the question (rules; the model's frame says the same in its own way) --
+_TO_CUE = re.compile(
+    r"(?i)(?<![\w-])(?:откуда|кто\s+(?:\w+\s+){0,2}?(?:переда[её]т|отправляет|пишет|записывает|загружает|поставляет|"
+    r"присылает|выгружает)|из\s+как\w+\s+(?:систем|источник)\w*|источник\w*\s+данных\s+для|"
+    r"who\s+(?:sends|writes|feeds|loads)|where\s+does\s+\S+(?:\s+\S+){0,3}\s+come\s+from|upstream|sources?\s+of|"
+    r"feeds?\s+into)(?![\w-])"
+)
+_FROM_CUE = re.compile(
+    r"(?i)(?<![\w-])(?:куда|кому|потребител\w*|получател\w*|при[её]мник\w*|downstream|consumers?\s+of|targets?\s+of|"
+    r"where\s+does\s+\S+(?:\s+\S+){0,3}\s+(?:send|write|go))(?![\w-])"
+)
+_PLANNED_QUESTION_RE = re.compile(
+    r"(?i)(?<![\w-])(будет|будут|планиру\w*|запланирован\w*|после\s+миграции|в\s+будущем|will|planned|future)(?![\w-])"
+)
+_PRODUCTION_RE = re.compile(
+    r"(?i)(?<![\w-])(рабоч\w*\s+контур\w*|промышленн\w*|продуктив\w*|в\s+проде|production|prod)(?![\w-])"
+)
+_TEST_RE = re.compile(
+    r"(?i)(?<![\w-])(тестов\w*\s+(?:сред\w*|контур\w*|стенд\w*|окружени\w*)|test\s+(?:environment|env|stand)|staging|"
+    r"sandbox|песочниц\w*)(?![\w-])"
+)
+# What an answer must cover, in both languages (ER-08): an aspect is asked when the question names one of its cues, and
+# covered when a verified quote names one. Stems of `app.domain.text.stem`; the labels are what the answer says.
+FREQUENCY_ASPECT = "частота обновления"
+ASPECTS: dict[str, tuple[str, ...]] = {
+    "срок хранения": (
+        "срок хранения",
+        "хранится",
+        "хранит",
+        "хранение",
+        "хранения",
+        "retention",
+        "retain",
+        "retained",
+        "stored for",
+        "kept for",
+    ),
+    "владелец": ("владелец", "владельца", "владельцем", "ответственный", "owner", "owned", "ownership"),
+    "формат": ("формат", "формате", "format", "json", "csv", "xml", "parquet", "avro"),
+    "атрибуты": (
+        "атрибут",
+        "атрибуты",
+        "поле",
+        "поля",
+        "колонка",
+        "колонки",
+        "attribute",
+        "attributes",
+        "field",
+        "fields",
+        "column",
+        "columns",
+    ),
+    "ограничения": (
+        "ограничение",
+        "ограничения",
+        "лимит",
+        "constraint",
+        "constraints",
+        "limit",
+        "limits",
+        "restriction",
+    ),
+    "SLA": ("sla", "доступность", "availability", "rpo", "rto"),
+    "назначение": ("назначение", "предназначен", "зачем", "purpose", "intended"),
+    "повторная попытка": ("повтор", "повторная", "повторной", "retry", "retries"),
+    "объём": ("объём", "объем", "размер", "volume", "size"),
+    # a stated frequency value answers it too (the claims of `claims.py`): «ежедневно», «каждый час»
+    FREQUENCY_ASPECT: (
+        "как часто",
+        "частота",
+        "периодичность",
+        "расписание",
+        "ежедневно",
+        "еженедельно",
+        "ежечасно",
+        "ежемесячно",
+        "каждый час",
+        "каждый день",
+        "how often",
+        "frequency",
+        "schedule",
+        "daily",
+        "weekly",
+        "hourly",
+        "monthly",
+    ),
+}
+
+
+def _stems(text: str) -> set[str]:
+    return {stem(t) for t in tokenize(text)}
+
+
+_ASPECT_STEMS: dict[str, tuple[frozenset[str], ...]] = {
+    label: tuple(frozenset(_stems(cue)) for cue in cues) for label, cues in ASPECTS.items()
+}
+
+
+def asked_aspects(question: str) -> list[str]:
+    """The aspects of the lexicon the question asks about (a cue's every stem is in the question)."""
+    stems = _stems(question)
+    return [label for label, cues in _ASPECT_STEMS.items() if any(cue and cue <= stems for cue in cues)][
+        :MAX_ASPECTS
+    ]
+
+
+def canonical_aspects(aspects: Iterable[str]) -> list[str]:
+    """A model's free-text aspect that names a lexicon aspect («update frequency», «период хранения») becomes it:
+    the server compares aspects by the lexicon, whoever named them."""
+    out: list[str] = []
+    for aspect in aspects:
+        for label in asked_aspects(aspect) or [aspect]:
+            if label not in out:
+                out.append(label)
+    return out[:MAX_ASPECTS]
+
+
+def aspect_covered(aspect: str, texts: Iterable[str]) -> bool:
+    """A text names the aspect: one of its lexicon cues, or — for a model's free-text aspect — every content stem of it."""
+    cues = _ASPECT_STEMS.get(aspect) or (frozenset(_stems(aspect)),)
+    for text in texts:
+        stems = _stems(text)
+        if any(cue and cue <= stems for cue in cues):
+            return True
+    return False
+
+
+def question_direction(question: str) -> Literal["any", "from", "to"]:
+    to, from_ = _TO_CUE.search(question) is not None, _FROM_CUE.search(question) is not None
+    return "to" if to and not from_ else "from" if from_ and not to else "any"
+
+
+def question_environment(question: str) -> Literal["any", "production", "test"]:
+    prod, test = _PRODUCTION_RE.search(question) is not None, _TEST_RE.search(question) is not None
+    return "production" if prod and not test else "test" if test and not prod else "any"
+
+
+# documents: which documents describe / declare something; evidence: what a statement or a link stands on (ER-09)
+Goal = Literal["fact", "list", "relation", "compare", "explain", "documents", "evidence", "other"]
+
+_GOAL_RULES: tuple[tuple[Goal, re.Pattern[str]], ...] = (
+    (
+        "evidence",
+        re.compile(
+            r"(?i)(?<![\w-])(?:на\s+ч[её]м\s+основан\w*|чем\s+подтвержда\w*|откуда\s+(?:это\s+)?известно|"
+            r"как\w*\s+основани\w*|где\s+(?:это\s+)?объявлен\w*|какое\s+подтверждени\w*|what\s+supports|"
+            r"evidence\s+(?:for|of)|where\s+is\s+\S+(?:\s+\S+){0,3}\s+declared|basis\s+(?:for|of))(?![\w-])"
+        ),
+    ),
+    (
+        "documents",
+        re.compile(
+            r"(?i)(?<![\w-])(?:в\s+каких\s+документах|как\w*\s+документ\w*\s+(?:описыва\w*|объявля\w*|упомина\w*)|"
+            r"где\s+(?:описан\w*|документирован\w*)|which\s+documents|where\s+is\s+\S+(?:\s+\S+){0,3}\s+"
+            r"(?:described|documented))(?![\w-])"
+        ),
+    ),
+    (
+        "compare",
+        re.compile(
+            r"(?i)(?<![\w-])(?:сравни\w*|чем\s+отлича\w*|расхожд\w*|compare|difference|differ)(?![\w-])"
+        ),
+    ),
+    ("explain", re.compile(r"(?i)(?<![\w-])(?:объясни\w*|почему|зачем|explain|why)(?![\w-])")),
+    ("list", re.compile(r"(?i)(?<![\w-])(?:перечисли\w*|список|list|enumerate)(?![\w-])")),
+)
+
+
+def question_goal(question: str) -> Goal:
+    """The kind of question by its own cue words (the model's frame may name it instead); «other» when none."""
+    for goal, cue in _GOAL_RULES:
+        if cue.search(question):
+            return goal
+    return "other"
+
+
+Time = Literal["current", "historical", "planned", "any"]
+Environment = Literal["any", "production", "test"]
+
+
 class FrameDraft(BaseModel):
     """What a model may propose inside its plan (`"frame": {...}`). Bounded; nothing else."""
 
@@ -64,12 +331,16 @@ class FrameDraft(BaseModel):
 
     subjects: list[str] = Field(default_factory=list, max_length=MAX_SUBJECTS)
     documents: list[str] = Field(default_factory=list, max_length=MAX_FRAME_DOCUMENTS)
+    excluded: list[str] = Field(default_factory=list, max_length=MAX_FRAME_DOCUMENTS)
     relation: str | None = Field(default=None, max_length=40)
     direction: Literal["any", "from", "to", "between"] = "any"
     conditions: bool = False
-    time: Literal["current", "historical", "any"] = "current"
+    time: Time = "current"
+    environment: Environment = "any"
+    aspects: list[str] = Field(default_factory=list, max_length=MAX_ASPECTS)
+    goal: Goal = "other"
 
-    @field_validator("subjects")
+    @field_validator("subjects", "aspects")
     @classmethod
     def _short(cls, value: list[str]) -> list[str]:
         return [" ".join(v.split())[:80] for v in value if v and v.strip()]
@@ -83,18 +354,40 @@ class QuestionFrame(BaseModel):
     source: Literal["model", "rules"] = "rules"
     subjects: list[str] = Field(default_factory=list)
     documents: list[str] = Field(default_factory=list)  # the explicit scope: visible document ids only
+    focus: list[str] = Field(default_factory=list)  # named, searched first, never a filter (M14.1 ER-01)
+    excluded: list[str] = Field(default_factory=list)  # never used, in no form (M14.1 ER-01, order §10.1)
     relation: str | None = None
     direction: Literal["any", "from", "to", "between"] = "any"
     conditions: bool = False
-    time: Literal["current", "historical", "any"] = "current"
+    time: Time = "current"
+    environment: Environment = "any"
+    aspects: list[str] = Field(default_factory=list)
+    goal: Goal = "other"
     exclusive: bool = (
         False  # the reader bounded the answer to `documents` («только по X»): read from the question
     )
 
-    def with_question(self, question: str) -> QuestionFrame:
-        """The exclusivity cue is read from the question by the server, whoever proposed the frame."""
+    def with_question(self, question: str, snapshot: KnowledgeSnapshot | None = None) -> QuestionFrame:
+        """The cues the server reads from the question itself, whoever proposed the frame: exclusivity, and the
+        documents the question EXCLUDES — an excluded document is never the scope or the focus (ER-01)."""
+        named = list(dict.fromkeys(DOC_ID_RE.findall(question)))
+        ids = [*named, *self.documents, *self.focus, *self.excluded]
+        cued = excluded_documents(question, ids)
+        excluded = (
+            _visible([*self.excluded, *cued], snapshot)
+            if snapshot is not None
+            else [*dict.fromkeys([*self.excluded, *cued])]
+        )
+        documents = [d for d in self.documents if d not in excluded]
         return self.model_copy(
-            update={"exclusive": self.exclusive or exclusive_scope(question, self.documents)}
+            update={
+                "excluded": excluded,
+                "documents": documents,
+                "focus": [d for d in self.focus if d not in excluded and d not in documents],
+                "exclusive": self.exclusive or exclusive_scope(question, documents),
+                # the question's own cue names the goal when the model named none
+                "goal": self.goal if self.goal != "other" else question_goal(question),
+            }
         )
 
     def describe(self) -> dict[str, object]:
@@ -103,10 +396,15 @@ class QuestionFrame(BaseModel):
             "source": self.source,
             "subjects": len(self.subjects),
             "documents": len(self.documents),
+            "focus": len(self.focus),
+            "excluded": len(self.excluded),
             "relation": self.relation,
             "direction": self.direction,
             "conditions": self.conditions,
             "time": self.time,
+            "environment": self.environment,
+            "aspects": len(self.aspects),
+            "goal": self.goal,
             "exclusive": self.exclusive,
         }
 
@@ -132,31 +430,55 @@ def checked_frame(
     except ValidationError:
         return None
     relation = draft.relation if draft.relation in FRAME_PREDICATES else None
+    excluded = _visible(draft.excluded, snapshot)
     return QuestionFrame(
         source="model",
         subjects=draft.subjects,
-        documents=_visible([*chosen, *draft.documents], snapshot),
+        documents=[d for d in _visible([*chosen, *draft.documents], snapshot) if d not in excluded],
+        excluded=excluded,
         relation=relation,
         direction=draft.direction,
         conditions=draft.conditions,
         time=draft.time,
+        environment=draft.environment,
+        aspects=canonical_aspects(draft.aspects),
+        goal=draft.goal,
     )
 
 
 def rule_frame(question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[str] = ()) -> QuestionFrame:
-    """The deterministic frame when no model frame is available: document ids the question names (and the reader
-    chose) bound the scope; the predicate is «frequency» when the question asks it; a condition / history cue is read
-    from the question. Subjects are the named identifiers that are not documents."""
+    """The deterministic frame when no model frame is available. The reader's choice and the documents the question
+    binds with a scope word («из X», «согласно X», «only X») bound the quotes; other named documents are a focus; the
+    documents an exclusion cue binds are excluded (ER-01). The predicate is «frequency» when the question asks it;
+    condition, history / plan, environment, direction and aspect cues are read from the question. Subjects are the
+    named identifiers that are not documents."""
     named = list(dict.fromkeys(DOC_ID_RE.findall(question)))
-    documents = _visible([*chosen, *named], snapshot)
+    excluded = _visible(excluded_documents(question, named), snapshot)
+    bound = [d for d in _bound_after(question, _SCOPE_CUE, named) if d not in excluded]
+    only = [d for d in named if d not in excluded and exclusive_scope(question, [d])]
+    documents = [d for d in _visible([*chosen, *bound, *only], snapshot) if d not in excluded]
+    focus = [d for d in _visible(named, snapshot) if d not in excluded and d not in documents]
     subjects = [n for n in named if snapshot.get(n) is None][:MAX_SUBJECTS]
     stems = {stem(t) for t in tokenize(question)}
+    time: Time = (
+        "historical"
+        if _HISTORY_QUESTION_RE.search(question)
+        else "planned"
+        if _PLANNED_QUESTION_RE.search(question)
+        else "current"
+    )
     return QuestionFrame(
         source="rules",
         subjects=subjects,
         documents=documents,
+        focus=focus,
+        excluded=excluded,
         relation="frequency" if stems & FREQUENCY_CUES else None,
+        direction=question_direction(question),
         conditions=_CONDITION_QUESTION_RE.search(question) is not None,
-        time="historical" if _HISTORY_QUESTION_RE.search(question) else "current",
+        time=time,
+        environment=question_environment(question),
+        aspects=asked_aspects(question),
+        goal=question_goal(question),
         exclusive=exclusive_scope(question, documents),
     )

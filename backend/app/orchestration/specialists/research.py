@@ -12,7 +12,7 @@ import re
 
 from app.domain.models import DocumentRecord
 from app.domain.text import FUNCTION_WORDS, stem, tokenize
-from app.orchestration.claims import claims_of
+from app.orchestration.claims import about_subjects, claims_of
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, Excluded, StepContext, StepOutput
 from app.services.assistant import prepare_passage_text
@@ -53,6 +53,9 @@ QUOTES_PER_DOCUMENT = 2
 # A2: a comparison needs the OTHER statements about the same subject — one extra authorized search per subject of a
 # typed claim (at most two subjects, counted against the workflow's tool budget).
 MAX_EXPANSION_SUBJECTS = 2
+# M14.1 ER-09 / §10: an aspect the question asks (retention, owner) that no quote covers gets one more authorized search
+# — at most two aspects, only when needed, counted against the same tool budget
+MAX_ASPECT_SEARCHES = 2
 # words that ask about the typed predicate «frequency»: a sentence that states a frequency answers them
 FREQUENCY_CUES = frozenset(
     stem(w)
@@ -132,6 +135,8 @@ def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool
 
 async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
+    if ctx.excluded:
+        out.reasons.append("excluded_sources")  # the question excluded sources: `ctx.doc` never returns them
     goal_is_model_phrased = step.goal and step.goal not in ctx.question
     terms = question_terms(ctx.question, step.goal if goal_is_model_phrased else "")
     named = [i for i in dict.fromkeys(DOC_ID_RE.findall(ctx.question)) if ctx.snapshot.get(i) is not None]
@@ -196,6 +201,7 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
                 Candidate(key=f"{step.id}:{doc.id}:{n}", document_id=doc.id, quote=quote, statement=quote)
             )
     await _expand_by_subject(ctx, step, out, ordered)
+    await _search_aspects(ctx, step, out)
     if not out.candidates:
         out.unknowns.append("В доступных вам утверждённых документах подходящих утверждений не найдено.")
     return out
@@ -228,6 +234,7 @@ async def _expand_by_subject(
                 subjects.append(claim.subject)
     quoted = {(c.document_id, c.quote) for c in out.candidates}
     for subject in subjects[:MAX_EXPANSION_SUBJECTS]:
+        out.reasons.append("subject_expansion")
         result = await ctx.call(
             "knowledge_search", {"operation": "search", "query": subject, "limit": MAX_DOCUMENTS}
         )
@@ -268,3 +275,59 @@ async def _expand_by_subject(
                         statement=quote,
                     )
                 )
+
+
+async def _search_aspects(ctx: StepContext, step: PlannedStep, out: StepOutput) -> None:
+    """The frame's aspects that no quote about the question's subject covers: one more authorized search per aspect
+    (subject + aspect), and the sentences of the hits about the subject that name the aspect. Not covered after it:
+    the answer says so (`claims.uncovered`) instead of answering from a nearby sentence."""
+    from app.orchestration.frame import aspect_covered  # the frame module imports this one
+
+    frame = ctx.frame
+    aspects: list[str] = list(getattr(frame, "aspects", None) or []) if frame is not None else []
+    if not aspects:
+        return
+    subjects: list[str] = list(getattr(frame, "subjects", None) or [])
+    quoted = {(c.document_id, c.quote) for c in out.candidates}
+    covering = [c.quote for c in out.candidates if about_subjects(ctx.snapshot.get(c.document_id), subjects)]
+    missing = [a for a in aspects if not aspect_covered(a, covering)]
+    for aspect in missing[:MAX_ASPECT_SEARCHES]:
+        out.reasons.append("aspect_search")
+        query = " ".join([*subjects[:2], aspect])[:300]
+        result = await ctx.call(
+            "knowledge_search", {"operation": "search", "query": query, "limit": MAX_DOCUMENTS}
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: поиск по аспектам вопроса выполнен не полностью.")
+            return
+        if result.outcome != "ok":
+            continue
+        for doc_id in dict.fromkeys(p.document_id for p in result.passages):
+            doc = ctx.doc(doc_id)  # eligible, visible and not excluded by the question
+            if doc is None or not about_subjects(doc, subjects):
+                continue
+            await prepare([doc])
+            fresh = [
+                sentence
+                for section in prepared(doc).sections
+                for sentence in section.sentences
+                if (doc.id, sentence) not in quoted and aspect_covered(aspect, [sentence])
+            ][:QUOTES_PER_DOCUMENT]
+            if not fresh:
+                continue
+            if not ctx.budget.add_source(doc.id):
+                out.partial = True
+                out.notes.append("Достигнут предел числа источников.")
+                return
+            for n, quote in enumerate(fresh, 1):
+                quoted.add((doc.id, quote))
+                out.candidates.append(
+                    Candidate(
+                        key=f"{step.id}:{doc.id}:a{len(quoted)}{n}",
+                        document_id=doc.id,
+                        quote=quote,
+                        statement=quote,
+                    )
+                )
+            break  # one document that answers the aspect is enough

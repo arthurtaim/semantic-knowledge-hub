@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from app.domain.workflow import QUOTE_KINDS, ClaimInfo, LinkInfo, WorkflowResult
 from app.orchestration.claims import claims_of
-from app.orchestration.frame import QuestionFrame
+from app.orchestration.frame import FREQUENCY_ASPECT, QuestionFrame
 
 
 def _norm(text: str) -> str:
@@ -41,10 +41,46 @@ def _used(result: WorkflowResult) -> set[str]:
     return used
 
 
+def exclude_documents(result: WorkflowResult, excluded: set[str]) -> None:
+    """M14.1 ER-01 (order §10.1): a document the reader excluded is used in NO form — not quoted (even as a conflict
+    side), not a link end or declaration, not a step of a path (the path goes whole), not a premise, gap or outline
+    support. The steps never fetched it; this is the safety net over what reached the result anyway."""
+    if not excluded:
+        return
+    dropped = {e.id for e in result.evidence if e.document_id in excluded}
+    dropped |= {e.id for e in result.evidence if e.kind == "inference" and set(e.premises) & dropped}
+    links = []
+    for link in result.links:
+        declared = [d for d in link.declared_in if d not in excluded]
+        ends = {link.source, link.target}
+        if (link.declared_in and not declared) or (link.graph != "entity" and ends & excluded):
+            continue
+        link.declared_in = declared
+        if link.evidence_id in dropped:
+            link.evidence_id = None
+        links.append(link)
+    kept = {id(link) for link in links}
+    gone = {link.path_id for link in result.links if link.path_id and id(link) not in kept}
+    result.links = [link for link in links if not (link.path_id and link.path_id in gone)]
+    result.paths = [path for path in result.paths if path.path_id not in gone]
+    result.evidence = [e for e in result.evidence if e.id not in dropped]
+    result.conflicts = [c for c in result.conflicts if not set(c.evidence_ids) & dropped]
+    result.gaps = [
+        g for g in result.gaps if g.document_id not in excluded and not set(g.evidence_ids) & dropped
+    ]
+    result.claims = [
+        c for c in result.claims if c.evidence_id not in dropped and c.document_id not in excluded
+    ]
+    if result.outline is not None:
+        for section in result.outline.sections:
+            section.evidence_ids = [i for i in section.evidence_ids if i not in dropped]
+
+
 def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
     """Leaves out the quotes outside the frame; returns how many (added to `unfocused_evidence`). An exclusive scope
     («только по X») also leaves out the links declared outside it — and so the quotes that only supported them; a
-    shown conflict keeps its sides."""
+    shown conflict keeps its sides. A document the reader excluded goes first, in every form (ER-01)."""
+    exclude_documents(result, set(frame.excluded))
     scope = set(frame.documents)
     if frame.exclusive and scope:
 
@@ -103,6 +139,19 @@ def consistent_flows(result: WorkflowResult) -> None:
     result.derived_flows = [f for f in result.derived_flows if f.edge_ids and set(f.edge_ids) <= shown]
 
 
+def _other_context(claim: ClaimInfo, frame: QuestionFrame) -> bool:
+    """The claim states another environment, or a plan, than the one the question asks about (ER-04), or an aspect
+    the question does not ask about (ER-08)."""
+    if frame.environment == "production" and claim.environment == "test":
+        return True
+    if frame.environment == "test" and claim.environment == "production":
+        return True
+    if frame.time == "current" and claim.time == "planned":
+        return True
+    # ER-08: the question asks about other aspects (retention, owner): a stated frequency answers none of them
+    return bool(frame.aspects) and claim.predicate == "frequency" and FREQUENCY_ASPECT not in frame.aspects
+
+
 def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
     """The M14 claim contract on the text claims, plus one claim per graph link and per derived flow."""
     by_id = {e.id: e for e in result.evidence}
@@ -120,7 +169,16 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
         claim.claim_id = f"C{n}"
         claim.evidence_ids = [claim.evidence_id] if claim.evidence_id else []
         claim.polarity = "negated" if claim.negated else "affirmed"
-        claim.modality = "conditional" if claim.conditional else "actual"
+        # M14.1 ER-04: the past is historical, a plan is planned — never the current state
+        claim.modality = (
+            "conditional"
+            if claim.conditional
+            else "historical"
+            if claim.time == "historical"
+            else "planned"
+            if claim.time == "planned"
+            else "actual"
+        )
         if claim.subject is None:
             claim.kind, claim.mapping, claim.support = "uncertainty", "partial", "partial"
         elif claim.conditional:
@@ -133,10 +191,15 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
             claim.mapping, claim.support = "insufficient", "unsupported"
         if claim.evidence_id in real_sides:
             claim.kind = "conflict"
-        if status == "deprecated":
+        if status == "deprecated" or (
+            claim.time == "historical" and (frame is None or frame.time != "historical")
+        ):
             claim.scope_relation = "historical_context"
-        elif scope and claim.document_id not in scope and claim.evidence_id in sides:
-            claim.scope_relation = "external_conflict"
+        elif scope and claim.document_id not in scope:
+            # ER-11: outside the explicit frame — a conflict side shown with it, or a link's support: never in scope
+            claim.scope_relation = "external_conflict" if claim.evidence_id in sides else "out_of_scope"
+        elif frame is not None and _other_context(claim, frame):
+            claim.scope_relation = "out_of_scope"
         else:
             claim.scope_relation = "in_scope"
     for link in result.links:

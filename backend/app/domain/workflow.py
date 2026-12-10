@@ -74,6 +74,17 @@ class WorkflowPlanDraft(BaseModel):
 # --- the result (server output) ---------------------------------------------------------------------------------------
 
 
+# M14.1 ER-09: why a step did more than its fixed sequence — codes only (no question text, no document id)
+StepReason = Literal[
+    "aspect_search",  # an asked aspect was not covered: one more authorized search for it
+    "subject_expansion",  # the other statements about a claim's subject (a possible conflict's other side)
+    "evidence_lookup",  # a graph link without a quote: its declaring document's sentence was looked up
+    "entity_documents",  # the question asks which documents describe an entity
+    "direction_filter",  # the question asks one data direction: the other one was left out
+    "excluded_sources",  # the question excluded sources: they were used in no form
+]
+
+
 class WorkflowStepInfo(BaseModel):
     """A step of the plan as it ran (no payloads, no quotes)."""
 
@@ -89,6 +100,7 @@ class WorkflowStepInfo(BaseModel):
     sources: int = 0
     duration_ms: int = 0
     note: str | None = None  # a short server note («бюджет исчерпан», «инструмент недоступен»)
+    reasons: list[StepReason] = Field(default_factory=list)  # M14.1 ER-09
 
 
 class EvidenceItem(BaseModel):
@@ -148,12 +160,20 @@ class ClaimInfo(BaseModel):
     kind: ClaimKind | None = None
     object: str | None = None  # the other end of a relation claim
     polarity: Literal["affirmed", "negated", "unknown"] | None = None
-    modality: Literal["actual", "conditional", "planned", "unknown"] | None = None
+    modality: Literal["actual", "conditional", "planned", "historical", "unknown"] | None = None
     mapping: ClaimMapping | None = None
     support: Literal["supported", "partial", "unsupported", "unknown"] | None = None
-    scope_relation: Literal["in_scope", "external_conflict", "historical_context"] | None = None
+    # out_of_scope (M14.1 ER-11 / ER-04): outside the explicit frame of documents, or another environment / a plan
+    # when the question asks about the current production state — shown as context, never the answer
+    scope_relation: Literal["in_scope", "external_conflict", "historical_context", "out_of_scope"] | None = (
+        None
+    )
     evidence_ids: list[str] = Field(default_factory=list)
     derivation_edge_ids: list[str] = Field(default_factory=list)
+    # M14.1 ER-04: the context the claim's own sentence states (a typed claim of the server)
+    time: Literal["current", "historical", "planned"] | None = None
+    environment: Literal["any", "production", "test"] | None = None
+    quantified: bool = False
 
 
 class ConflictItem(BaseModel):
@@ -214,6 +234,7 @@ class TraceStepInfo(BaseModel):
     tools: list[str] = Field(default_factory=list)  # A6: tool names only
     model_calls: int = 0
     sources: int = 0
+    reasons: list[StepReason] = Field(default_factory=list)  # M14.1 ER-09: why the step did more (codes only)
 
 
 class WorkflowTrace(BaseModel):

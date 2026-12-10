@@ -41,6 +41,7 @@ SEARCH_LIMIT = 6
 MAX_MENTIONS = 3  # M14: labels of the question resolved against the entity graph
 MAX_ENTITIES = 2
 MAX_FLOWS = 6
+MAX_LOOKUPS = 3  # M14.1 ER-09: links whose support the question asks about and that carry no verbatim quote
 
 
 def _affirms(sentence: str) -> bool:
@@ -69,6 +70,8 @@ async def _focus(
     focus: list[DocumentRecord] = []
     unresolved: set[str] = set()
     for word in dict.fromkeys(DOC_ID_RE.findall(ctx.question)):
+        if word in ctx.excluded:  # M14.1 ER-01: the reader excluded it — never a focus
+            continue
         doc = ctx.snapshot.get(word)
         if doc is not None:
             focus.append(doc)
@@ -77,7 +80,7 @@ async def _focus(
         if re.fullmatch(r"[A-Z]+-[A-Z]+-\d{3}", word):
             out.unknowns.append(f"Документ {word} не найден в доступном вам каталоге.")
     for doc in ctx.documents:
-        if all(d.id != doc.id for d in focus):
+        if doc.id not in ctx.excluded and all(d.id != doc.id for d in focus):
             focus.append(doc)
     if focus or not search:
         return focus[:MAX_FOCUS]
@@ -91,7 +94,11 @@ async def _focus(
     if result.outcome != "ok":
         out.notes.append("Поиск по базе недоступен.")
         return []
-    hits = [d for i in dict.fromkeys(p.document_id for p in result.passages) if (d := ctx.snapshot.get(i))]
+    hits = [
+        d
+        for i in dict.fromkeys(p.document_id for p in result.passages)
+        if i not in ctx.excluded and (d := ctx.snapshot.get(i))
+    ]
     if named_only and unresolved:
         hits = [d for d in hits if _names(d, unresolved)]
         if not hits:
@@ -267,14 +274,24 @@ def _name_documents(
         flow.named_by = sorted({named[e] for e in (flow.source, flow.via, flow.target) if e in named})
 
 
+_INLINE_MARKUP_RE = re.compile(r"[`*_]{1,3}")
+
+
 def _relation_quote(ctx: StepContext, egraph: Any, link: LinkDraft) -> tuple[str, str] | None:
-    """The quote a declaration of the relation carries (an exact span of an eligible declaring document)."""
+    """The quote a declaration of the relation carries (an exact span of an eligible declaring document) — in the form
+    the document's text holds it: the span is cut from the markdown source, the section text has no inline markup
+    (`SYS-CATIA` in backticks), and a span the validator cannot find would leave the link without its quote."""
     for rel in egraph.relations:
         if rel.id != link.edge_id:
             continue
         for ref in rel.evidence:
-            if ref.excerpt and len(ref.excerpt) >= MIN_QUOTE_CHARS and ctx.doc(ref.document_id) is not None:
-                return ref.document_id, ref.excerpt
+            doc = ctx.doc(ref.document_id) if ref.excerpt else None
+            if doc is None or not ref.excerpt:
+                continue
+            for form in dict.fromkeys((ref.excerpt, _INLINE_MARKUP_RE.sub("", ref.excerpt))):
+                quote = " ".join(form.split())
+                if len(quote) >= MIN_QUOTE_CHARS and prepared(doc).section_of(quote) is not None:
+                    return doc.id, quote
     return None
 
 
@@ -364,19 +381,39 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
     )
 
 
+def _way(ctx: StepContext) -> str:
+    """The data direction the question asks (M14.1 ER-03): «from» (where X sends), «to» (who sends to X), or «any»."""
+    way = getattr(ctx.frame, "direction", "any") if ctx.frame is not None else "any"
+    return way if way in ("from", "to") else "any"
+
+
+def _along(edge: dict[str, Any], entity: str, way: str) -> bool:
+    """The edge carries data the way the question asks — by the DATA direction (`flow`), never by the stored arrow:
+    `I reads_from X` and `I writes_to X` both point at X, yet the data leaves X in the first and enters it in the
+    second (GR-17). An edge that carries no data answers no directional question."""
+    if way == "any":
+        return True
+    flow = edge.get("flow")
+    if not isinstance(flow, dict):
+        return False
+    return str(flow.get("to" if way == "to" else "from")) == entity
+
+
 async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str, str], entity: str) -> None:
-    result = await ctx.call(
-        "graph_inspect",
-        {
-            "operation": "neighbors",
-            "graph": "entity",
-            "entity_id": entity,
-            "direction": "both",
-            "depth": 1,
-            "limit": MAX_LINKS,
-            "include_unapproved": not ctx.approved_only,  # labelled; narrowed to what the reader admitted below
-        },
-    )
+    way = _way(ctx)
+    args: dict[str, Any] = {
+        "operation": "neighbors",
+        "graph": "entity",
+        "entity_id": entity,
+        "direction": "both",
+        "depth": 1,
+        "limit": MAX_LINKS,
+        "include_unapproved": not ctx.approved_only,  # labelled; narrowed to what the reader admitted below
+    }
+    if way != "any":
+        args["flow_direction"] = way
+        out.reasons.append("direction_filter")
+    result = await ctx.call("graph_inspect", args)
     if result is None:
         out.partial = True
         out.notes.append("Бюджет вызовов исчерпан: связи сущности не проверены.")
@@ -393,10 +430,19 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
     ]
     # the server fact lists every edge it read: with a partial inclusion it would name what the reader left out — the
     # links below carry their own provenance (edge id, declaring documents, revisions)
-    if result.fact is not None and all(_admit(ctx, e, admitted) == e for e in returned):
+    off_way = any(
+        isinstance(e, dict) and not _along(e, entity, way) for e in result.payload.get("edges") or []
+    )
+    if (
+        result.fact is not None
+        and not off_way  # a directional answer never shows the fact listing edges that go the other way
+        and all(_admit(ctx, e, admitted) == e for e in returned)
+    ):
         out.facts.append(result.fact)
     seen: set[str] = set()
     for raw in result.payload.get("edges") or []:
+        if isinstance(raw, dict) and not _along(raw, entity, way):
+            continue
         if (edge := _admit(ctx, raw, admitted)) is not None:
             link = _m14_link(edge, "out" if edge.get("traversal") == "out" else "in", labels)
             seen.add(link.edge_id or "")
@@ -443,7 +489,14 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
             f"({', '.join(str(r) for r in truncation.get('reasons') or [])})."
         )
     if not out.links:
-        out.unknowns.append(f"У «{labels.get(entity, entity)}» в доступном вам графе сущностей нет связей.")
+        name = labels.get(entity, entity)
+        out.unknowns.append(
+            f"Потоков данных в «{name}» в доступном вам графе сущностей не найдено."
+            if way == "to"
+            else f"Потоков данных из «{name}» в доступном вам графе сущностей не найдено."
+            if way == "from"
+            else f"У «{name}» в доступном вам графе сущностей нет связей."
+        )
 
 
 async def _entities(
@@ -497,11 +550,18 @@ async def _entities(
                 f"«{mention}» неоднозначно — в доступном вам графе сущностей несколько совпадений: {names}. "
                 "Сервер не выбирает сам: уточните, о какой сущности речь."
             )
+    goal = getattr(ctx.frame, "goal", "other") if ctx.frame is not None else "other"
+    documented = False
     if len(resolved) >= MAX_ENTITIES:
         await _entity_path(ctx, out, labels, resolved[0], resolved[1])
     elif resolved:
         await _entity_neighbours(ctx, out, labels, resolved[0])
+    # «в каких документах описан X»: the declaring documents, not the links
+    if goal == "documents" and resolved:
+        documented = await _entity_documents(ctx, out, resolved[:MAX_ENTITIES])
     _name_documents(ctx, egraph, out, labels, named_ids | set(resolved[:MAX_ENTITIES]))
+    # the declaring documents' text is prepared off the event loop before their spans are matched (PF-03)
+    await prepare(ctx.doc(i) for link in out.links[:MAX_LINKS] for i in link.declared_in)
     for n, link in enumerate(out.links[:MAX_LINKS], 1):
         found = _relation_quote(ctx, egraph, link)
         if found is not None and ctx.budget.add_source(found[0]):
@@ -512,9 +572,95 @@ async def _entities(
                 link.candidate_key = next(
                     c.key for c in out.candidates if c.quote == found[1] and c.document_id == found[0]
                 )
-    if ambiguous or out.links or out.paths or out.flows:
+    if goal == "evidence":  # «на чём основана связь»: what each link without a quote stands on
+        await _lookup_support(ctx, step, out, labels)
+    if ambiguous or out.links or out.paths or out.flows or documented:
         return "answered"
     return "empty" if resolved else "no"
+
+
+async def _entity_documents(ctx: StepContext, out: StepOutput, entities: list[str]) -> bool:
+    """The documents that declare each entity (`entity_documents`). The server fact is shown only when every document
+    it lists is one the reader admitted and did not exclude — otherwise it would name what the question left out."""
+    found = False
+    for entity in entities:
+        out.reasons.append("entity_documents")
+        result = await ctx.call(
+            "graph_inspect",
+            {
+                "operation": "entity_documents",
+                "graph": "entity",
+                "entity_id": entity,
+                "include_unapproved": not ctx.approved_only,
+            },
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: документы сущности не проверены.")
+            return found
+        if result.outcome != "ok":
+            continue
+        rows = [r for r in result.payload.get("documents") or [] if isinstance(r, dict)]
+        if (
+            rows
+            and result.fact is not None
+            and all(ctx.doc(str(r.get("document_id"))) is not None for r in rows)
+        ):
+            out.facts.append(result.fact)
+            found = True
+    return found
+
+
+async def _lookup_support(
+    ctx: StepContext, step: PlannedStep, out: StepOutput, labels: dict[str, str]
+) -> None:
+    """For the links without a verbatim quote (at most MAX_LOOKUPS), `evidence_lookup` says what they stand on: a span
+    of an eligible declaring document becomes a quote candidate; a structured declaration (a metadata field, no text)
+    is said as such — never presented as a quote."""
+    bare = [link for link in out.links if link.graph == "entity" and link.edge_id and not link.candidate_key]
+    for n, link in enumerate(bare[:MAX_LOOKUPS], 1):
+        out.reasons.append("evidence_lookup")
+        result = await ctx.call(
+            "graph_inspect",
+            {
+                "operation": "evidence_lookup",
+                "graph": "entity",
+                "item_id": link.edge_id,
+                "include_unapproved": not ctx.approved_only,
+            },
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: опора связей проверена не полностью.")
+            return
+        if result.outcome != "ok":
+            continue
+        rows = [
+            r
+            for r in result.payload.get("evidence") or []
+            if isinstance(r, dict) and ctx.doc(str(r.get("document_id"))) is not None
+        ]
+        spans = [
+            r
+            for r in rows
+            if r.get("support") == "verbatim" and len(str(r.get("excerpt") or "")) >= MIN_QUOTE_CHARS
+        ]
+        if spans and ctx.budget.add_source(str(spans[0]["document_id"])):
+            doc_id, quote = str(spans[0]["document_id"]), str(spans[0]["excerpt"])
+            link.candidate_key = f"{step.id}:support:{n}"
+            out.candidates.append(Candidate(link.candidate_key, doc_id, quote, quote))
+        elif rows:
+            where = ", ".join(
+                f"{r.get('document_id')} (поле {r.get('field')})"
+                if r.get("field")
+                else str(r.get("document_id"))
+                for r in rows[:3]
+            )
+            source, target = labels.get(link.source, link.source), labels.get(link.target, link.target)
+            out.unknowns.append(
+                f"Связь «{source}» → «{target}»: дословной цитаты нет — она объявлена структурированно в метаданных "
+                f"{where}."
+            )
 
 
 async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:

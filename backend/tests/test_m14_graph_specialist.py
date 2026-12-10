@@ -257,10 +257,15 @@ def test_an_m14_answer_carries_its_frame_and_graph_claims(m14_client: TestClient
         "source": "rules",
         "subjects": 0,
         "documents": 0,
+        "focus": 0,
+        "excluded": 0,
         "relation": None,
-        "direction": "any",
+        "direction": "to",  # M14.1 ER-03: «отправляет … в X» asks for the data coming INTO X
         "conditions": False,
         "time": "current",
+        "environment": "any",
+        "aspects": 0,
+        "goal": "other",
         "exclusive": False,
     }
     graph_claims = [c for c in workflow["claims"] if c["derivation_edge_ids"]]

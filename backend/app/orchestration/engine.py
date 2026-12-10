@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRequest
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.config import Settings
-from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, UserContext
+from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, SystemFact, UserContext
 from app.domain.profiles import ProfileInfo
 from app.domain.status_labels import status_label
 from app.domain.workflow import (
@@ -46,7 +46,7 @@ from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import STATE_NOTES, compose
 from app.orchestration.evidence_map import apply_frame, consistent_flows, map_claims
 from app.orchestration.focus import apply_focus, question_focus
-from app.orchestration.frame import checked_frame, rule_frame
+from app.orchestration.frame import checked_frame, question_excluded, rule_frame
 from app.orchestration.graph_check import (
     forget_lost,
     graph_now,
@@ -254,7 +254,12 @@ class WorkflowOrchestrator:
         ]
 
     async def _found_profiles(
-        self, question: str, snapshot: KnowledgeSnapshot, generation: str, allowed: frozenset[str]
+        self,
+        question: str,
+        snapshot: KnowledgeSnapshot,
+        generation: str,
+        allowed: frozenset[str],
+        excluded: frozenset[str] = frozenset(),
     ) -> list[ProfileInfo]:
         store = self._services.get("profiles")
         egraphs = self._services.get("entity_graph")
@@ -268,7 +273,8 @@ class WorkflowOrchestrator:
             await store.fetch(s, snapshot, egraph, allowed)
             for s in profiles.mentioned(question, egraph, snapshot, allowed)
         ]
-        return [p for p in found if p is not None]
+        # M14.1 ER-01: a profile that stands on a source the question excludes is not used at all
+        return [p for p in found if p is not None and not _stands_on(p, excluded)]
 
     async def _profile_notes(
         self,
@@ -277,6 +283,7 @@ class WorkflowOrchestrator:
         generation: str,
         allowed: frozenset[str],
         read: set[str] | None = None,
+        excluded: frozenset[str] = frozenset(),
     ) -> tuple[str, ...]:
         """M14.E1: one bounded note per profile the question names (purpose and boundary leads) for the plan call;
         `read` gets every document those profiles read (M14.1 SEC-03: the plan stands on them)."""
@@ -295,6 +302,8 @@ class WorkflowOrchestrator:
                 continue
             if read is not None:
                 read.update(entry.document_id for entry in profile.manifest)
+            if _stands_on(profile, excluded):
+                continue  # M14.1 ER-01: the plan call never sees what an excluded source says
             # the leads go to the model: neutralised like every retrieved passage (an instruction in a source is data)
             leads = [
                 prepare_passage_text(c.text)[0] for c in profile.claims if c.aspect in ("purpose", "boundary")
@@ -394,6 +403,7 @@ class WorkflowOrchestrator:
             output = outputs.get(step.id)
             if output is not None:
                 info.sources = len({c.document_id for c in output.candidates})
+                info.reasons = list(dict.fromkeys(output.reasons))
                 info.state = "partial" if (output.partial or ctx.refused) else "completed"
                 if output.notes and info.note is None:
                     info.note = output.notes[0][:200]
@@ -454,8 +464,11 @@ class WorkflowOrchestrator:
         yield {"type": "status", "stage": "retrieving"}
         statuses = frozenset(s.value for s in allowed)
         profile_docs: set[str] = set()  # M14.1 SEC-03: what the profiles given to the plan read
+        cue_excluded = (
+            question_excluded(plan.request.question, snapshot) if self.m14_evidence else frozenset()
+        )
         profile_notes = await self._profile_notes(
-            plan.request.question, snapshot, generation, statuses, read=profile_docs
+            plan.request.question, snapshot, generation, statuses, read=profile_docs, excluded=cue_excluded
         )
         steps, plan_source, rejected, plan_ms, frame_raw = await self._plan(
             skill, plan, budget, profile_notes
@@ -465,7 +478,7 @@ class WorkflowOrchestrator:
             (
                 checked_frame(frame_raw, snapshot, chosen_ids)
                 or rule_frame(plan.request.question, snapshot, chosen_ids)
-            ).with_question(plan.request.question)
+            ).with_question(plan.request.question, snapshot)
             if self.m14_evidence
             else None
         )
@@ -502,6 +515,7 @@ class WorkflowOrchestrator:
                 services=self._services,
                 generation=generation,
                 skill_version=skill.version,
+                frame=frame,
             )
             for s in steps
         }
@@ -533,6 +547,7 @@ class WorkflowOrchestrator:
                         tool_calls=info.tool_calls,
                         tools=info.tools,
                         sources=info.sources,
+                        reasons=info.reasons,
                     )
                 )
             if not in_time:
@@ -545,8 +560,13 @@ class WorkflowOrchestrator:
         validate_started = self._clock()
         ordered = [(s.id, c) for s in steps if s.id in outputs for c in outputs[s.id].candidates]
         current = None if lost else await self._current(user, budget, operation_id)
+        excluded_ids = frozenset(frame.excluded) if frame is not None else frozenset()
         found_profiles = (
-            [] if lost else await self._found_profiles(plan.request.question, snapshot, generation, statuses)
+            []
+            if lost
+            else await self._found_profiles(
+                plan.request.question, snapshot, generation, statuses, excluded_ids
+            )
         )
         profile_docs.update(e.document_id for p in found_profiles for e in p.manifest)
         if lost or (current is not None and reads_lost(workflow_reads(plan, outputs, profile_docs), current)):
@@ -579,7 +599,15 @@ class WorkflowOrchestrator:
         )
         result = self._assemble(skill, steps, infos, outputs, verified, allowed, generation, budget)
         result.state = state or self._state(infos, verified, outputs, declarations_answer=self.m14)
-        step_facts = [f for s in steps if s.id in outputs for f in outputs[s.id].facts]
+        step_facts = [
+            f
+            for s in steps
+            if s.id in outputs
+            for f in outputs[s.id].facts
+            if not _fact_stands_on(
+                f, excluded_ids
+            )  # M14.1 ER-01: a count over an excluded source is not shown
+        ]
         # M14 T33: links, derived flows and graph facts are re-checked against what the reader sees NOW
         graph_seen = await graph_now(
             snapshot,
@@ -679,7 +707,25 @@ class WorkflowOrchestrator:
                 for i in dict.fromkeys(c.document_id for _s, c in ordered)
                 if (d := snapshot.get(i)) is not None
             ]
-            unknowns += uncovered(plan.request.question, verified.items, read, snapshot)
+            unknowns += uncovered(
+                plan.request.question,
+                verified.items,
+                read,
+                snapshot,
+                aspects=frame.aspects if frame is not None else (),
+                subjects=frame.subjects if frame is not None else (),
+            )
+        if excluded_ids:
+            # the reader named these sources: saying they were left out tells nothing new — only the ones the reader
+            # still sees are named (SEC-07)
+            if names := ", ".join(sorted(x for x in excluded_ids if graph_seen.visible(x))):
+                notes.append(f"Не использовались по вашему запросу: {names}.")
+            if result.state == "insufficient_evidence" or not (
+                any(e.kind in QUOTE_KINDS for e in result.evidence) or result.links
+            ):
+                unknowns.append(
+                    "Разрешённых доказательств недостаточно: источники, которые вы исключили, не использовались."
+                )
         facts = [
             f.model_copy(update={"ref": f"F{n}"})
             for n, f in enumerate(recheck_facts(step_facts, graph_seen), 1)
@@ -1086,3 +1132,16 @@ class WorkflowOrchestrator:
                 )
             return None, "Модель недоступна: ответ составлен сервером по проверенным фрагментам."
         return response, None
+
+
+def _stands_on(profile: ProfileInfo, excluded: frozenset[str]) -> bool:
+    return bool(excluded) and any(entry.document_id in excluded for entry in profile.manifest)
+
+
+def _fact_stands_on(fact: SystemFact, excluded: frozenset[str]) -> bool:
+    """A server fact computed over a source the question excludes (its declared dependencies, the documents that
+    named its entities, any alternative it could stand on)."""
+    if not excluded:
+        return False
+    docs = {*(fact.depends_on or []), *fact.named_by, *(d for group in fact.depends_any for d in group)}
+    return not docs.isdisjoint(excluded)

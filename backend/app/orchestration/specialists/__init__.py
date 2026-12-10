@@ -14,7 +14,7 @@ from typing import Any
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.assistant_tools import ToolArgumentError, validate_call
 from app.domain.models import AskRequest, DocStatus, DocumentRecord, SystemFact, UserContext
-from app.domain.workflow import ConflictClass, GapCategory, NextAction, OutlineInfo
+from app.domain.workflow import ConflictClass, GapCategory, NextAction, OutlineInfo, StepReason
 from app.orchestration.limits import Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep
 from app.services.assistant_tools import (
@@ -150,6 +150,9 @@ class StepOutput:
     proposal_id: str | None = None
     notes: list[str] = field(default_factory=list)
     partial: bool = False
+    reasons: list[StepReason] = field(
+        default_factory=list
+    )  # M14.1 ER-09: why the step searched / looked up more
     # M14 (review P2-1): entity name shown in free text (unknowns) -> the documents that gave it; a name whose document
     # the reader lost or that changed before the answer leaves takes the text that shows it along
     names: dict[str, set[str]] = field(default_factory=dict)
@@ -170,6 +173,9 @@ class StepContext:
     prior: dict[str, StepOutput] = field(default_factory=dict)  # outputs of the steps this one depends on
     generation: str = ""  # index generation label of the pinned snapshot
     skill_version: str = ""
+    # M14.1 (order §10.2): the checked question frame steers the steps — direction, time, aspects, focus; the
+    # documents it EXCLUDES are absent for every step (not quoted, not a link end or declaration, not searched)
+    frame: Any = None
     calls: int = 0
     refused: int = 0
     tools: list[str] = field(default_factory=list)  # names of the tools called (trace; no arguments)
@@ -208,17 +214,26 @@ class StepContext:
         self._cids[0] += len(result.passages)
         return result
 
+    @property
+    def excluded(self) -> frozenset[str]:
+        """The documents the reader excluded in the question («кроме X», «не используя X») — M14.1 ER-01."""
+        return frozenset(self.frame.excluded) if self.frame is not None else frozenset()
+
     def doc(self, document_id: str) -> DocumentRecord | None:
-        """A document of the pinned reader snapshot in an eligible status; None otherwise (hidden = absent)."""
+        """A document of the pinned reader snapshot in an eligible status; None otherwise (hidden = absent). A document
+        the reader excluded is absent too: no step uses it, in no form."""
         doc = self.snapshot.get(document_id)
-        if doc is None or doc.status not in self.tool_context.allowed_statuses:
+        if doc is None or doc.status not in self.tool_context.allowed_statuses or doc.id in self.excluded:
             return None
         return doc
 
     def visible_ineligible(self, document_id: str) -> DocumentRecord | None:
-        """A document the reader CAN see but that is not eligible as evidence here (draft, deprecated, …)."""
+        """A document the reader CAN see but that is not eligible as evidence here (draft, deprecated, …). An excluded
+        document is neither: the reader left it out, its status is no reason."""
         doc = self.snapshot.get(document_id)
-        return doc if doc is not None and doc.status not in self.tool_context.allowed_statuses else None
+        if doc is None or doc.id in self.excluded:
+            return None
+        return doc if doc.status not in self.tool_context.allowed_statuses else None
 
     @property
     def approved_only(self) -> bool:

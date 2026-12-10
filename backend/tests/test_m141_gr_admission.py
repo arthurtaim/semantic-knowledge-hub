@@ -224,7 +224,9 @@ def test_gr14_a_flow_described_only_in_text_is_quoted_when_the_graph_has_no_path
 def test_gr15_a_cut_list_of_derived_flows_says_how_many_were_shown(client: TestClient) -> None:
     body = _ask(client, "Кто передаёт данные в «Хранилище данных DWH»?")
     flows = body["workflow"]["derived_flows"]
-    total = 10  # 8 shops and ERP into DWH, DWH into BI (the draft WMS → DWH is left out)
+    # 8 shops and ERP into DWH (the draft WMS → DWH is left out); DWH → BI goes the other way: the question asks who
+    # SENDS into DWH, and the frame direction narrows the flows (M14.1 ER-03)
+    total = 9
     assert flows
     if len(flows) < total:
         assert f"показаны {len(flows)} из {total}" in body["answer"], body["answer"]
