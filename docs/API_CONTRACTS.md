@@ -1445,7 +1445,9 @@ except for the defect fixes marked «no flag».
 **`graph_inspect` (in-app tool, only while `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on).**
 New operations `resolve`, `neighbors`, `entity_documents`, `evidence_lookup`, `diagnostics`, and `path` over
 `graph: document | entity`; new arguments `graph`, `label`, `kind`, `scope`, `entity_id`, `target_entity_id`,
-`predicates`, `mode` (`connected` | `flow` | `dependency`, M14.1), `item_id`, `include_unapproved`, `cursor`. Every edge
+`predicates`, `mode` (`connected` | `flow` | `dependency`, M14.1), `flow_direction` (`any` | `from` | `to`, M14.1
+ER-03: `neighbors` of `graph: entity` only — the flows whose DATA goes from / into the node; a flow through it keeps both
+edges; any other operation or graph refuses it), `item_id`, `include_unapproved`, `cursor`. Every edge
 row carries `edge_id`, `graph`, `from`, `to`, `predicate`, `label`, `kind`, `flow` (data direction — only for a data-flow
 predicate; `depends_on` has none since M14.1), `dependency` (M14.1: `{from, to}` only for `depends_on`), `eligibility`
 (`verified` | `declared_unapproved` | `historical`), `confirmed`, `declared_in`, `revisions`, `fields`; a stopped walk
@@ -1478,9 +1480,11 @@ projection that a failed rebuild left on an older generation fails `unavailable`
 | `derived_flows[]` | `DerivedFlowInfo` | S → I → T derived from two edges of one integration; `derived: true`, both edges are in `links` |
 | `dropped_links` | int | links / flows dropped at the re-check before the answer because a declaration the reader still sees CHANGED (T33; also with M14 off). A LOST document withholds the whole answer (`state: sources_changed`, M14.1 SEC-03), so no counter stands on what the reader lost |
 | `out_of_scope_links` | int | links left out because an exclusive document frame («только по X») bounds the answer |
-| `frame` | object \| null | the checked question frame: codes and counts, no question text |
-| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote). A document-graph link claim's `mapping` is `declaration` even with a quote (M14.1 GR-08: the quote only names the other document); an entity link's quote is its declaration's excerpt (`direct`) |
+| `frame` | object \| null | the checked question frame: codes and counts, no question text. M14.1 adds the counts `focus`, `excluded`, `aspects` and the codes `environment` (`any` \| `production` \| `test`), `goal` (`fact` \| `list` \| `relation` \| `compare` \| `explain` \| `documents` \| `evidence` \| `other`); `time` adds `planned` |
+| `steps[].reasons`, `trace.steps[].reasons` | string[] | M14.1 ER-09: why a step ran an extra read operation — `aspect_search`, `subject_expansion`, `evidence_lookup`, `entity_documents`, `direction_filter`, `excluded_sources` (codes only). A trace step `review` (M14.1 ER-02) carries `state` = `<narrative.state>/<narrative.review>` and its model calls |
+| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids`; M14.1: `time`, `environment`, `quantified`, `modality: historical`, `scope_relation: out_of_scope` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote). A document-graph link claim's `mapping` is `declaration` even with a quote (M14.1 GR-08: the quote only names the other document); an entity link's quote is its declaration's excerpt (`direct`) |
 | `evidence[].actuality`, `support` | | the analyst's «Актуальность» of that revision; the kind of support (`verbatim`, `structured_declaration`, `graph_edge`, `inference`) |
+| `narrative` | object \| null | M14.1 ER-02: the model-written text checked against the verified quotes — `state` (`checked` \| `issues` \| `unchecked`), `review` (`not_needed` \| `done` \| `unavailable` \| `failed`: whether the one structured review call ran), `sentences[]` with `index`, `text` (≤ 300 characters, no markers), `verdict` (`supported` \| `partial` \| `unsupported` \| `contradicted` \| `unchecked`), `checked_by` (`server` \| `model` \| `none`), `evidence_ids`, `support` (`any` \| `all`), `claim_kind`, `context` (the review's reading — never a typed relation). A model verdict is an interpretation, not proof. Absent without M14 or without model text |
 | `profiles[]`, `suppressed_profiles` | `ProfileInfo`, int | M14.E1 only (below) |
 
 **Semantic profiles (M14.E1 experiment; `docs/M14_SEMANTIC_PROFILES.md`).** `GET /api/semantic-profiles` →

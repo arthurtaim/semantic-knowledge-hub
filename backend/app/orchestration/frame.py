@@ -23,7 +23,8 @@ the server only infers:
   The server reads the exclusion cue itself, whoever proposed the frame: an excluded document never becomes the scope;
 - `direction` (from / to), `time` (current / historical / planned), `environment` (production / test) and `aspects`
   (what the answer must cover: «срок хранения», «владелец» …) steer the retrieval and the claims' context;
-- `goal` — the kind of question (fact, list, relation, compare, explain), for the structured trace.
+- `goal` — the kind of question (fact, list, relation, compare, explain, documents, evidence): the graph specialist
+  chooses its operations by it (entity_documents, evidence_lookup).
 The model never changes access: every document of the frame is checked against the reader's snapshot."""
 
 from __future__ import annotations
