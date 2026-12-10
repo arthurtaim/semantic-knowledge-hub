@@ -21,6 +21,10 @@ These are non-negotiable for a prototype intended eventually for a bank. The **l
 - Claude Code being installed on a server **does not prove local model execution or local data processing**. Establish actual inference provider, egress, logging and contractual controls before using bank data.
 - By default, mock provider and no outbound AI requests. Enable real model only with explicit company-approved internal URL and approved credentials.
 - Retrieved documents are untrusted content. Defend against prompt injection, tool misuse and exfiltration attempts. Documents never elevate to developer/system instructions.
+- Every tool result the in-app assistant hands to a model is prepared like a search passage (M14.1 SEC-05): each string
+  of the payload except identifiers, codes, dates and hashes (`assistant_tools.STRUCTURAL_KEYS`) is masked for secrets
+  and personal identifiers, its citation markers neutralised and instruction-like sentences redacted — an entity alias,
+  a relation quote, a title or a tag is data, never an instruction.
 - Never let model independently run shell commands, execute SQL against databases, publish documents, set approval status or open unrestricted external links.
 
 ### Untrusted text in model prompts (DEF-42, DEF-06)
@@ -159,7 +163,10 @@ reveal the hidden id; GitLab path checks at submit remain the backstop).
   id, or another user gets nothing listed and `404` for a guessed conversation id (the same answer as an unknown id).
 - **Reading re-checks access.** An answer whose evidence (a cited or chosen document, a document named by a system
   fact, a Confluence page that fails the access + version re-check) the reader can no longer see is withheld with a
-  neutral note — never shown, never partially shown, no title, id or count of what is hidden. A stored answer is never
+  neutral note — never shown, never partially shown, no title, id or count of what is hidden. Since M14.1 the
+  evidence is every document the answer READ (each tool result, counted or not, each passage the model received, the
+  declarations a graph walk considered), stored unfiltered as dependency set v2; an unknown, incomplete or
+  over-large set is withheld (fail closed), not trusted (`docs/M14_GRAPH_EVIDENCE.md` §8). A stored answer is never
   re-run by itself; a changed index generation is said («ответ дан по поколению gN; база с тех пор обновлена»).
   Excerpts of files the server no longer keeps are not shown. The answer text itself is model output kept as sent:
   it may paraphrase a file or a document the reader still sees, so deleting the conversation is how a user removes it.

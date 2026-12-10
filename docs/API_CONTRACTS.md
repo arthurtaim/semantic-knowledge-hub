@@ -547,7 +547,10 @@ generating → validating and `final` (no `delta`).
 **M13 workflow skills** (only while `M13_ORCHESTRATION_ENABLED` is on; `docs/M13_AI_ASSISTANT.md` §3–§3f): the
 answer carries an additive `workflow: WorkflowResult | null` (steps, verified evidence, claims, conflicts, gaps, links,
 outline, next actions, scope, redacted `trace`); `/ask/stream` additionally sends `workflow_started`, `step_started`,
-`step_completed` / `step_failed`, `evidence_checked` and `workflow_completed` before `final`. A6 adds `tools: string[]`
+`step_completed` / `step_failed`, `evidence_checked` and `workflow_completed` before `final` (M14.1: a step event carries
+only `{id, task, state}`; a classic `tool_result` event has `result_count` and `fact_ref` null — the answer's re-checked
+`steps` / `tool_steps` carry them; a new `WorkflowState` `sources_changed` withholds the whole answer when a document the
+workflow read was lost before it ended). A6 adds `tools: string[]`
 (names of the read-only tools a step used — never arguments or text) to every step and trace step. Evidence kinds:
 `verified_fact` is a verbatim quote of an APPROVED document; `unapproved_quote` (DEF-M13-001) is a verbatim quote of a
 draft / in_review / deprecated document the reader allowed with `include_drafts` / `include_deprecated` — same checks,
@@ -1460,7 +1463,7 @@ statuses, and an entity name a left-out declaration gives is shown as its key. F
 | `links[].flow_from`, `flow_to`, `path` | | direction of the data; number of the path (1…3) |
 | `links[].named_by`, `derived_flows[].named_by` | string[] | documents whose declarations gave the entity names shown; re-checked like declarations, a dependency of a stored answer |
 | `derived_flows[]` | `DerivedFlowInfo` | S → I → T derived from two edges of one integration; `derived: true`, both edges are in `links` |
-| `dropped_links` | int | links / flows dropped at the re-check before the answer (T33; also with M14 off) |
+| `dropped_links` | int | links / flows dropped at the re-check before the answer because a declaration the reader still sees CHANGED (T33; also with M14 off). A LOST document withholds the whole answer (`state: sources_changed`, M14.1 SEC-03), so no counter stands on what the reader lost |
 | `out_of_scope_links` | int | links left out because an exclusive document frame («только по X») bounds the answer |
 | `frame` | object \| null | the checked question frame: codes and counts, no question text |
 | `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote) |
@@ -1490,6 +1493,26 @@ again; nothing is deleted, and it reads in full when access returns:
 | Bulk import items | `withheld: true`, only the reader's own file; diagnostic `source_withheld`; batch `counts.withheld`; confirm skips the file |
 | Relationship discovery runs | `withheld: true`: counts and note withheld |
 | Any list filtered by a hidden `document_id` | an empty list, `total: 0` (no existence oracle) |
+
+**M14.1 dependency model (no flag).** A stored result depends on every document whose declarations it READ — the
+documents it shows, and also the ones it only counted, considered, resolved a name with or checked for existence —
+so that a reader cannot tell «revoked later» from «hidden from the start» (two worlds). Additive fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system_facts[].depends_on` | string[] \| null | every document the tool read for this fact (null: an answer stored before M14.1) |
+| `system_facts[].depends_any` | string[][] | groups of which at least one document must stay visible |
+| `system_facts[].depends_overflow` | bool | more than 5000 dependencies: the fact is withheld after any revocation |
+| AI proposal `base.read_documents` | string[] | the documents the generator read (generation inputs) |
+
+A stored conversation turn keeps its dependency set (version 2: documents, Confluence pages, attachments, `any_of`,
+`complete`). A turn stored before M14.1 is served only if it carries no M14 graph fact, and its list row shows no
+source count. An unknown version, an incomplete set or a fact without `depends_on` in a v2 turn → withheld.
+A relationship-discovery run records in `scope_json` the documents it processed (a whole-base run: every approved
+one), the declarations of every verified entity its registry used and the documents its texts name; a whole-base run
+stored without that record and with counts is withheld. In the classic tool loop a document read during the answer
+and hidden before it ends stops the answer with the note «часть прочитанных источников стала недоступна во время
+ответа»: no final text, only facts that still hold, no step result counts.
 
 **Graph defects (no flag).** `GraphEdge.verified` (`confirmed` in tool rows) is true only when an approved document
 declares the edge (PRE-08); the M13 `path` reports truncation instead of «no path» (PRE-10).
