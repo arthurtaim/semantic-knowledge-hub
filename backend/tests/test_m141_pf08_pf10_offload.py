@@ -196,6 +196,9 @@ def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
     a neighbour coroutine keeps ticking through the whole build (several ticks, none delayed by the build)."""
     loop_cpu, gap, ticks, took = _neighbour_while_a_hub_profile_builds(world)
     assert loop_cpu <= 0.05, loop_cpu
+    # relative to the fetch as well: on a fast quiet machine a whole build on the loop can take under 0.05 s of CPU,
+    # but it is then ≈ the fetch's wall time, while off the loop the loop thread spends ~1 % of it (M14.1 F-141-11)
+    assert loop_cpu <= took / 4, (loop_cpu, took)
     assert ticks >= 2, (
         ticks,
         took,
@@ -208,7 +211,9 @@ def test_pf08_mutation_control_a_profile_built_on_the_loop_stalls_the_neighbour(
 ) -> None:
     """Control (M14.1 independent pass): the read lane replaced by an inline call on the loop — the loop thread does
     the build and the neighbour cannot tick during it (one tick, spanning the whole build). Measured: off the loop 5
-    ticks, longest extra delay 0.04 s; inline 1 tick, loop CPU 0.11 s."""
+    ticks, longest extra delay 0.04 s; inline 1 tick, loop CPU 0.11 s. On a quiet machine (M14.1 F-141-11): off the
+    loop 3 ticks, loop CPU 0.0003 s of a 0.038 s fetch; inline 1 tick, loop CPU 0.042 s of a 0.042 s fetch — under the
+    absolute 0.05 s, so the relative bound is the one that holds at every machine speed."""
 
     async def inline(fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
         return fn(*args, **kwargs)
@@ -216,7 +221,7 @@ def test_pf08_mutation_control_a_profile_built_on_the_loop_stalls_the_neighbour(
     monkeypatch.setattr(sp, "off_loop_read", inline)
     loop_cpu, gap, ticks, took = _neighbour_while_a_hub_profile_builds(world)
     assert ticks < 2 or gap > NEIGHBOUR_GAP, (loop_cpu, gap, ticks, took)  # the neighbour assertions catch it
-    assert loop_cpu > 0.05, loop_cpu  # and so does the loop-CPU bound
+    assert loop_cpu > took / 4, (loop_cpu, took)  # and so does the loop-CPU bound
 
 
 # --- PF-10: the document graph has its own lane --------------------------------------------------------------------
