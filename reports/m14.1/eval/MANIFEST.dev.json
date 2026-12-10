@@ -1,21 +1,22 @@
 {
   "schema": "skh-m14-eval-manifest/1",
-  "scorer_version": "skh-m14-eval/2",
+  "scorer_version": "skh-m14-eval/2.1",
   "code": {
-    "methodology": "45fd0f6c41297ee6d42dc57afcf16c2607264a55eeef402835e42d7ea5918ecf",
-    "scorer_v2": "b5aa1b05d1e71d36bb733852a7c3b15234cad8609f93c2e82092cf4bcf576360",
-    "capture": "d74a5ae27d12d7e13990990346f8eb79f2c66d98c9486368c43fd00a5ca9d74c",
+    "methodology": "3858d982d34a968a739aaf125f7c6a542152d843813144c5ad3379f0db0b861b",
+    "scorer_v2": "146fd6362ca02736d462d45047fd247578e9efb320a6463ad46dfc15e7fcaecf",
+    "capture": "07d022e075493ad636870b9c3e1d8cd7a759ccf3239e9e597a27e4956191abf0",
     "scorer_v1": "848d29f59683ba5c7d8f30f486273412a8e73c9c86c0adecc4ec47cfbfc63794"
   },
   "cases": {
     "fixtures/eval/m14_gold_v2/dev.yaml": "9d194b8bfda6f9fef4bb5280eaa6e224cf7193bdaefcf0bc26c99b46e8bf0c63",
-    "fixtures/eval/m14_1/dev.yaml": "4ac0f7e014414fb76293ac35155b7666a4e4b43e1ab4ece67a1bce50cdbec7b6"
+    "fixtures/eval/m14_1/dev.yaml": "0268c7857b24d07e906341f4297a403d22ccd554fab60d2c264441798cc0f443",
+    "fixtures/eval/m14_1/gold_v2_errata.yaml": "ae3ba0c1385022d7b5444a7ae741cb4cd8dab42a692844069fb46c904ed36d56"
   },
   "corpus": {
     "fixtures/knowledge": "2b11226b9600207e52e722e1299d6422a302230d6cd4be766db726659aca7ebe",
     "fixtures/m14/knowledge": "82e30449369ff715127db17140c6e89a83b126b54fdd6279d8896a409cbac804",
     "fixtures/m14/evidence": "6889b8676d43b8e49e1aaf3c67918d1b03568ffe40e4c7d61249813bbbaa346a"
   },
-  "commit": "cd833701f8d8b63fc9b956a3efccbfdb561b4205",
-  "frozen_at": "2026-12-10T12:45:32+00:00"
+  "commit": "16eb18914063f6556d6ac999adfd840b81682161",
+  "frozen_at": "2026-12-10T22:16:02+00:00"
 }
