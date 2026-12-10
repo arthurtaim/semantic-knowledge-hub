@@ -141,7 +141,36 @@ def recheck_links(result: WorkflowResult, now: GraphNow) -> None:
         and now.names_hold(flow.named_by)
     ]
     result.dropped_links += (len(result.links) - len(kept)) + (len(result.derived_flows) - len(flows))
+    standing = {id(link) for link in kept}
+    # a path that lost an edge here is «not confirmed whole», even when nothing of it is left
+    broken = {link.path_id for link in result.links if link.path_id and id(link) not in standing}
+    for path in result.paths:
+        if path.path_id in broken:
+            path.complete = path.confirmed = False
     result.links, result.derived_flows = kept, flows
+    settle_paths(result)
+
+
+def settle_paths(result: WorkflowResult) -> None:
+    """M14.1 GR-03 (order §9.2): a path is one unit. A path that lost an edge (the re-check dropped it) is no longer a
+    path: it is marked incomplete and unconfirmed, and its remaining edges stay only as standalone facts — never shown
+    as a shorter «path». A path none of whose edges is shown any more (focus or a frame left it out whole) goes."""
+    by_path: dict[str, list[Any]] = {}
+    for link in result.links:
+        if link.path_id:
+            by_path.setdefault(link.path_id, []).append(link)
+    paths = []
+    for path in result.paths:
+        links = by_path.get(path.path_id, [])
+        if not links and path.complete:
+            continue
+        if len(links) != len(path.edge_ids) or {link.edge_id for link in links} != set(path.edge_ids):
+            path.complete = False
+            path.confirmed = False
+            for link in links:
+                link.path_id, link.path, link.direction = None, None, "out"
+        paths.append(path)
+    result.paths = paths
 
 
 def _dependencies_hold(fact: SystemFact, now: GraphNow) -> bool:

@@ -21,7 +21,7 @@ from typing import Any
 
 from app.domain.models import DocumentRecord
 from app.orchestration.plan import PlannedStep
-from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, StepContext, StepOutput
+from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, PathDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
     DOC_ID_RE,
     _score,
@@ -112,7 +112,12 @@ def _link(row: dict[str, object], direction: str) -> LinkDraft:
 
 
 def _m14_link(
-    edge: dict[str, Any], direction: str, labels: dict[str, str], *, path: int | None = None
+    edge: dict[str, Any],
+    direction: str,
+    labels: dict[str, str],
+    *,
+    path: int | None = None,
+    path_id: str | None = None,
 ) -> LinkDraft:
     """A link from an M14 edge row (`graph_ops.Edge.as_dict`, possibly with `traversal`)."""
     flow = edge.get("flow")
@@ -133,7 +138,83 @@ def _m14_link(
         revisions=[str(r) for r in edge.get("revisions") or []],
         flow=(str(flow["from"]), str(flow["to"])) if isinstance(flow, dict) else None,
         path=path,
+        path_id=path_id,
     )
+
+
+MEANING_RANK = {"data_flow": 0, "dependency": 1, "connected": 2}
+
+
+def _take_paths(
+    out: StepOutput,
+    payload: dict[str, Any],
+    labels: dict[str, str],
+    *,
+    asked: tuple[str, str],
+    reverse: bool,
+) -> int:
+    """The paths of one `graph_inspect path` result as typed paths (M14.1 order §9.2), confirmed first, then by meaning
+    and length; a path already taken (same id) is not repeated. Returns how many were added."""
+    rows = [r for r in payload.get("paths") or [] if isinstance(r, dict) and r.get("path_id")]
+    rows.sort(
+        key=lambda r: (not r.get("confirmed"), MEANING_RANK.get(str(r.get("meaning")), 3), r.get("length", 0))
+    )
+    truncation = payload.get("truncation")
+    reasons = (
+        [str(r) for r in truncation.get("reasons") or []] if isinstance(truncation, dict) else []
+    )  # GR-10: a cut list of paths says so (the reason and how many were found)
+    total = payload.get("total_paths")
+    added = 0
+    for row in rows:
+        pid = str(row["path_id"])
+        if any(p.path_id == pid for p in out.paths):
+            continue
+        edges = [e for e in row.get("edges") or [] if isinstance(e, dict)]
+        number = len(out.paths) + 1
+        out.paths.append(
+            PathDraft(
+                path_id=pid,
+                graph=str(row.get("graph") or "document"),
+                meaning=str(row.get("meaning") or "connected"),
+                asked_from=asked[0],
+                asked_to=asked[1],
+                reverse=reverse,
+                nodes=[str(n) for n in row.get("nodes") or []],
+                edge_ids=[str(e.get("edge_id")) for e in edges],
+                traversal=[str(e.get("traversal") or "out") for e in edges],
+                eligibility=str(row.get("eligibility") or "verified"),
+                truncation=reasons,
+                found=int(total) if isinstance(total, int) else None,
+                shown=len(rows),
+            )
+        )
+        for edge in edges:
+            out.links.append(_m14_link(edge, "path", labels, path=number, path_id=pid))
+        added += 1
+    return added
+
+
+async def _paths_confirmed_first(
+    ctx: StepContext,
+    out: StepOutput,
+    result: Any,
+    args: dict[str, Any],
+    labels: dict[str, str],
+    *,
+    asked: tuple[str, str],
+    reverse: bool,
+) -> None:
+    """M14.1 GR-11 (T11): with drafts included, a short draft path must not hide a longer confirmed one — when the
+    widened search found an unconfirmed path, the same search over approved declarations only runs too, and its paths
+    come first; the draft paths follow, labelled."""
+    rows = [r for r in result.payload.get("paths") or [] if isinstance(r, dict)]
+    if args.get("include_unapproved") and any(not r.get("confirmed") for r in rows):
+        strict = await ctx.call("graph_inspect", {**args, "include_unapproved": False})
+        if strict is not None and strict.outcome == "ok" and strict.payload.get("status") == "found":
+            if strict.fact is not None:
+                out.facts.append(strict.fact)
+            _take_paths(out, strict.payload, labels, asked=asked, reverse=reverse)
+    _take_paths(out, result.payload, labels, asked=asked, reverse=reverse)
 
 
 def _doc_ok(ctx: StepContext) -> ops.DocOk:
@@ -207,24 +288,26 @@ def _admit(ctx: StepContext, edge: object, admitted: frozenset[str]) -> dict[str
 
 
 async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str], a: str, b: str) -> None:
+    """A data flow a → b, then b → a, then any connection — and the answer SAYS which one it is (M14.1 GR-01): a flow
+    found the other way is named as reverse, a connection found after both flows were searched in full is named as
+    connectivity with the statement that no flow was found."""
     name_a, name_b = labels.get(a, a), labels.get(b, b)
     attempts = ((a, b, "flow"), (b, a, "flow"), (a, b, "connected"))
     # the tool bounds the search by the statuses the reader included (review P2-5): an edge only a left-out draft
     # declares never joins a path, so whatever the reader admitted may
     widened = _admitted(ctx) != ops.ELIGIBLE_DEFAULT
     failed = False  # an attempt that did not run to its end (timeout, error): «not checked», never «no path» (P2-7)
+    absent: list[str] = []  # the flow directions searched in full without a path
     for n, (x, y, mode) in enumerate(attempts, 1):
-        result = await ctx.call(
-            "graph_inspect",
-            {
-                "operation": "path",
-                "graph": "entity",
-                "entity_id": x,
-                "target_entity_id": y,
-                "mode": mode,
-                "include_unapproved": widened,
-            },
-        )
+        args = {
+            "operation": "path",
+            "graph": "entity",
+            "entity_id": x,
+            "target_entity_id": y,
+            "mode": mode,
+            "include_unapproved": widened,
+        }
+        result = await ctx.call("graph_inspect", args)
         if result is None:
             out.partial = True
             out.notes.append("Бюджет вызовов исчерпан: путь между сущностями не проверен.")
@@ -237,11 +320,21 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
         if decisive and result.fact is not None:
             out.facts.append(result.fact)
         if status == "found":
-            for number, found in enumerate(result.payload.get("paths") or [], 1):
-                for edge in found.get("edges") or []:
-                    if isinstance(edge, dict):
-                        out.links.append(_m14_link(edge, "path", labels, path=number))
+            await _paths_confirmed_first(ctx, out, result, args, labels, asked=(a, b), reverse=x != a)
+            limit = ops.DEFAULT_CAPS.path_length
+            if mode == "flow" and x != a and "forward" in absent:
+                out.unknowns.append(
+                    f"Потока данных из «{name_a}» в «{name_b}» в доступном вам графе сущностей не найдено (до {limit} "
+                    f"шагов); найден поток в обратном направлении — из «{name_b}» в «{name_a}»."
+                )
+            elif mode == "connected" and absent == ["forward", "reverse"]:
+                out.unknowns.append(
+                    f"Потока данных между «{name_a}» и «{name_b}» в доступном вам графе сущностей не найдено ни в одном "
+                    f"направлении (до {limit} шагов); показана только связность — она не означает движения данных."
+                )
             return
+        if status == "not_found" and mode == "flow":
+            absent.append("forward" if x == a else "reverse")
         if status == "not_found_within_bounds":  # T31: a cut search is not «no link»
             out.partial = True
             out.unknowns.append(
@@ -390,18 +483,6 @@ async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> boo
     return bool(resolved) or ambiguous
 
 
-def _path_links(payload: dict[str, Any], m14: bool) -> list[LinkDraft]:
-    """The edges of a found document path: the M13 payload (`edges`) or the M14 one (`paths[].edges`)."""
-    if not m14:
-        return [_link(e, "path") for e in payload.get("edges") or [] if isinstance(e, dict)]
-    links: list[LinkDraft] = []
-    for number, found in enumerate(payload.get("paths") or [], 1):
-        for edge in found.get("edges") or []:
-            if isinstance(edge, dict):
-                links.append(_m14_link(edge, "path", {}, path=number))
-    return links
-
-
 async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
     m14 = bool(ctx.services.get("m14"))
@@ -418,17 +499,30 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
     links: list[LinkDraft] = []
     if len(focus) == 2:
         a, b = focus
-        result = await ctx.call(
-            "graph_inspect", {"operation": "path", "document_id": a.id, "target_id": b.id}
-        )
+        args: dict[str, Any] = {"operation": "path", "document_id": a.id, "target_id": b.id}
+        if (
+            m14
+        ):  # M14.1 GR-06: the path is bounded by the statuses the reader included, as every M14 graph call
+            args["include_unapproved"] = _admitted(ctx) != ops.ELIGIBLE_DEFAULT
+        result = await ctx.call("graph_inspect", args)
         if result is None:
             out.partial = True
             out.notes.append("Бюджет вызовов исчерпан: путь не проверен.")
         elif result.outcome == "ok":
             if result.fact is not None:
                 out.facts.append(result.fact)
-            if result.payload.get("path_found"):
-                links += _path_links(result.payload, m14)
+            if result.payload.get("path_found") and m14:
+                taken = StepOutput()  # typed paths (M14.1 GR-02); their links join the document links below
+                await _paths_confirmed_first(ctx, taken, result, args, {}, asked=(a.id, b.id), reverse=False)
+                out.facts += taken.facts
+                base = len(out.paths)
+                for path in taken.paths:
+                    out.paths.append(path)
+                for link in taken.links:
+                    link.path = (link.path or 0) + base
+                    links.append(link)
+            elif result.payload.get("path_found"):
+                links += [_link(e, "path") for e in result.payload.get("edges") or [] if isinstance(e, dict)]
             elif result.payload.get("search_truncated") or result.payload.get("status") == (
                 "not_found_within_bounds"
             ):  # T31: a cut search is not «no link»
@@ -458,14 +552,18 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
                     links.append(_link(row, str(row.get("direction") or "out")))
             if not links:
                 out.unknowns.append(f"У документа {doc.id} в доступном графе нет связей.")
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, str]] = set()
     # the first preparation of each revision runs off the event loop (PF-03)
     await prepare(ctx.doc(end) for link in links[:MAX_LINKS] for end in (link.source, link.target))
-    for n, link in enumerate(links[:MAX_LINKS], 1):
-        key = (link.source, link.target, link.relation)
+    for n, link in enumerate(links, 1):
+        # an edge shared by two paths belongs to both (M14.1 GR-02): the path is part of the key
+        key = (link.path_id or "", link.source, link.target, link.relation)
         if key in seen:
             continue
         seen.add(key)
+        if n > MAX_LINKS:  # a path is never cut (its links are bounded by the path caps); only quotes are
+            out.links.append(link)
+            continue
         quote, quoted_id = None, None
         source, target = ctx.doc(link.source), ctx.doc(link.target)
         if source is not None and (quote := _mentioning(source, link.target)):

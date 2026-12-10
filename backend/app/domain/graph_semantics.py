@@ -7,9 +7,13 @@ Every M14 graph answer therefore carries three directions, never one:
 
 * `declared` — the stored arrow (subject → object, declaring document → target);
 * `traversal` — how a walk passed the edge (`out` along the arrow, `in` against it);
-* `flow` — the direction of data / dependency the predicate denotes, or none: a `references` link (WikiLink,
-  `related_ids`), a structural predicate (`has_attribute`, `describes` …) has no flow, and a path over such edges means
-  «connected», never «flows» or «depends».
+* `flow` — the direction of DATA the predicate denotes (`data_flow` kind only), or none;
+* `dependency` — the direction of a functional dependency (`depends_on`: the dependent → what it depends on), or none.
+
+Four meanings never merge (M14.1 GR-04, order §9.1): a data flow (consumes / produces / derived_from, reads_from /
+writes_to), a functional dependency (depends_on — NOT a data flow: «A depends on B» says nothing about where data goes),
+a structural relation (has_attribute, describes, constrains …) and navigational connectivity (a `references` link —
+WikiLink, `related_ids`). A path over mixed or structural edges means «connected», never «flows» or «depends».
 
 Nothing here is inferred: a path is a chain of declared edges, a derived flow S→I→T is a labelled conclusion from two
 edges (both shown), and no predicate is treated as transitive into a new edge. M10 uses the same table for its
@@ -23,12 +27,14 @@ from typing import Literal
 
 DirectionKind = Literal["data_flow", "dependency", "structural", "reference", "supersession"]
 Flow = Literal["forward", "reverse", "none"]
+PathMeaning = Literal["data_flow", "dependency", "connected"]
 
 
 @dataclass(frozen=True)
 class PredicateSemantics:
     kind: DirectionKind
     flow: Flow  # forward: along the stored arrow; reverse: against it; none: no data / dependency direction
+    # (`kind` tells which of the two the direction is: only a `data_flow` predicate moves data)
     label: str  # Russian label for the UI and the answer text
 
 
@@ -70,13 +76,26 @@ def semantics(graph: Literal["document", "entity"], predicate: str) -> Predicate
     return table.get(predicate, UNKNOWN)
 
 
-def flow_ends(
-    graph: Literal["document", "entity"], predicate: str, source: str, target: str
-) -> tuple[str, str] | None:
-    """(from, to) of the data / dependency the edge denotes, or None when the predicate has no flow."""
-    sem = semantics(graph, predicate)
+def _ends(sem: PredicateSemantics, source: str, target: str) -> tuple[str, str] | None:
     if sem.flow == "forward":
         return source, target
     if sem.flow == "reverse":
         return target, source
     return None
+
+
+def flow_ends(
+    graph: Literal["document", "entity"], predicate: str, source: str, target: str
+) -> tuple[str, str] | None:
+    """(from, to) of the DATA the edge moves, or None when the predicate moves no data (a dependency, a structural
+    relation, a reference — M14.1 GR-04)."""
+    sem = semantics(graph, predicate)
+    return _ends(sem, source, target) if sem.kind == "data_flow" else None
+
+
+def dependency_ends(
+    graph: Literal["document", "entity"], predicate: str, source: str, target: str
+) -> tuple[str, str] | None:
+    """(dependent, what it depends on) of a dependency edge (`depends_on`), or None for any other predicate."""
+    sem = semantics(graph, predicate)
+    return _ends(sem, source, target) if sem.kind == "dependency" else None

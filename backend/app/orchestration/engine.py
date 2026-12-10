@@ -33,6 +33,7 @@ from app.domain.workflow import (
     NextAction,
     OutlineInfo,
     OutlineSection,
+    PathInfo,
     ScopeStatement,
     TraceStepInfo,
     WorkflowResult,
@@ -53,6 +54,7 @@ from app.orchestration.graph_check import (
     needs_entities,
     recheck_facts,
     recheck_links,
+    settle_paths,
 )
 from app.orchestration.limits import PLAN_TIMEOUT_SECONDS, Budget, WorkflowLimits
 from app.orchestration.plan import PlannedStep, PlanRejected, default_plan, levels, plan_frame, validate_plan
@@ -594,6 +596,7 @@ class WorkflowOrchestrator:
             plan.request.question, snapshot, (d.id for d in plan.documents), links=about_links
         )
         apply_focus(result, focus, snapshot)
+        settle_paths(result)  # a path left out by focus goes whole
         if frame is not None:  # M14: the frame narrows the answer (BL-Q1), then every claim gets its mapping
             apply_frame(result, frame)
             consistent_flows(result)
@@ -755,6 +758,8 @@ class WorkflowOrchestrator:
         gaps: list[GapItem] = []
         links: list[LinkInfo] = []
         flows: list[DerivedFlowInfo] = []
+        paths: list[PathInfo] = []  # M14.1: one numbering across the steps — never two «Путь 1» (GR-02)
+        path_number: dict[str, int] = {}
         next_actions: list[NextAction] = []
         outline = None
         for step in steps:
@@ -801,6 +806,29 @@ class WorkflowOrchestrator:
                         evidence_ids=[verified.by_key[k] for k in gap.candidate_keys if k in verified.by_key],
                     )
                 )
+            for path in output.paths:
+                if path.path_id in path_number:
+                    continue
+                path_number[path.path_id] = len(paths) + 1
+                paths.append(
+                    PathInfo(
+                        path_id=path.path_id,
+                        number=path_number[path.path_id],
+                        graph=cast(Any, path.graph),
+                        meaning=cast(Any, path.meaning),
+                        asked_from=path.asked_from,
+                        asked_to=path.asked_to,
+                        reverse=path.reverse,
+                        nodes=list(path.nodes),
+                        edge_ids=list(path.edge_ids),
+                        traversal=cast(Any, list(path.traversal)),
+                        eligibility=cast(Any, path.eligibility),
+                        confirmed=path.eligibility == "verified",
+                        truncation=list(path.truncation),
+                        found=path.found,
+                        shown=path.shown,
+                    )
+                )
             for link in output.links:
                 links.append(
                     LinkInfo(
@@ -822,7 +850,8 @@ class WorkflowOrchestrator:
                         revisions=list(link.revisions),
                         flow_from=link.flow[0] if link.flow else None,
                         flow_to=link.flow[1] if link.flow else None,
-                        path=link.path,
+                        path=path_number.get(link.path_id) if link.path_id else link.path,
+                        path_id=link.path_id,
                         named_by=list(link.named_by),
                     )
                 )
@@ -866,6 +895,7 @@ class WorkflowOrchestrator:
             conflicts=conflicts,
             gaps=gaps,
             links=links,
+            paths=paths,
             derived_flows=flows,
             outline=outline,
             next_actions=next_actions,

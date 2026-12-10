@@ -87,6 +87,26 @@ class LinkDraft:
     flow: tuple[str, str] | None = None
     path: int | None = None
     named_by: list[str] = field(default_factory=list)  # documents that gave the entity names shown
+    path_id: str | None = None  # M14.1: the path (`PathDraft.path_id`) this link is an edge of
+
+
+@dataclass
+class PathDraft:
+    """M14.1 (order §9.2): a found path — its edges are the step's `links` with this `path_id`, in walk order."""
+
+    path_id: str
+    graph: str
+    meaning: str  # data_flow | dependency | connected
+    asked_from: str
+    asked_to: str
+    reverse: bool
+    nodes: list[str]
+    edge_ids: list[str]
+    traversal: list[str]
+    eligibility: str
+    truncation: list[str] = field(default_factory=list)
+    found: int | None = None
+    shown: int = 1
 
 
 @dataclass
@@ -121,6 +141,7 @@ class StepOutput:
     excluded: list[Excluded] = field(default_factory=list)
     links: list[LinkDraft] = field(default_factory=list)
     flows: list[FlowDraft] = field(default_factory=list)  # M14
+    paths: list[PathDraft] = field(default_factory=list)  # M14.1
     facts: list[SystemFact] = field(
         default_factory=list
     )  # server facts of the tools (graph), shown as provenance

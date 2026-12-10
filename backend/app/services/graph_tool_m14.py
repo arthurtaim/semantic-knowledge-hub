@@ -337,15 +337,25 @@ async def _run(
         labels = _labels(
             args.graph, snapshot, egraph, {a, b, *(s.end for s in steps), *(s.start for s in steps)}, doc_ok
         )
-        paths = [
-            {
-                "length": len(p),
-                "meaning": "flow" if args.mode == "flow" else "connected",
-                "confirmed": all(s.edge.eligibility == "verified" for s in p),
-                "edges": [s.as_dict() for s in p],
-            }
-            for p in searched.paths
-        ]
+        graph_kind: ops.GraphKind = "entity" if egraph is not None else "document"
+        paths = []
+        for p in searched.paths:
+            # what the path STATES, read from its edges whatever mode found it (M14.1 GR-01/GR-04): a mixed chain found
+            # in `connected` mode is connectivity, a chain of data edges walked with the data is a flow
+            meaning = ops.path_meaning(p)
+            eligibility = ops.path_eligibility(p)
+            paths.append(
+                {
+                    "path_id": ops.path_id(graph_kind, meaning, p),
+                    "graph": graph_kind,
+                    "length": len(p),
+                    "meaning": meaning,
+                    "eligibility": eligibility,
+                    "confirmed": eligibility == "verified",
+                    "nodes": [a, *(s.end for s in p)],
+                    "edges": [s.as_dict() for s in p],
+                }
+            )
         f = fact(
             "path",
             f"Путь {labels.get(a, a)} → {labels.get(b, b)}",
@@ -360,6 +370,8 @@ async def _run(
             path_found=searched.status == "found",
             mode=args.mode,
             paths=paths,
+            # M14.1 GR-10: how many shortest paths exist, so a cut list can say «3 of 5»
+            total_paths=searched.total,
             truncation=searched.work.as_dict(),
         )
         if searched.status == "not_found_within_bounds":

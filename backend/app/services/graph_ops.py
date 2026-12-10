@@ -19,6 +19,7 @@ minimal length found by one layered BFS — never an enumeration of all simple p
 
 from __future__ import annotations
 
+import hashlib
 import re
 import weakref
 from collections import deque
@@ -29,13 +30,13 @@ from typing import Literal, Protocol
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import entity_id as make_entity_id
 from app.domain.entities import normalize_label
-from app.domain.graph_semantics import flow_ends, semantics
+from app.domain.graph_semantics import PathMeaning, dependency_ends, flow_ends, semantics
 from app.services import graph as g
 from app.services.entity_graph import STATUS_RANK, Entity, EntityGraph, EntityRelation, EvidenceRef
 
 GraphKind = Literal["document", "entity"]
 Eligibility = Literal["verified", "declared_unapproved", "historical"]
-PathMode = Literal["connected", "flow"]
+PathMode = Literal["connected", "flow", "dependency"]
 Direction = Literal["out", "in", "both"]
 Traversal = Literal["out", "in"]
 
@@ -133,6 +134,7 @@ class Edge:
     def as_dict(self) -> dict[str, object]:
         sem = semantics(self.graph, self.predicate)
         ends = flow_ends(self.graph, self.predicate, self.source, self.target)
+        needs = dependency_ends(self.graph, self.predicate, self.source, self.target)
         return {
             "edge_id": self.id,
             "graph": self.graph,
@@ -141,7 +143,9 @@ class Edge:
             "predicate": self.predicate,
             "label": sem.label,
             "kind": sem.kind,
+            # data moves only along a data-flow predicate; a dependency has its own direction (M14.1 GR-04)
             "flow": {"from": ends[0], "to": ends[1]} if ends else None,
+            "dependency": {"from": needs[0], "to": needs[1]} if needs else None,
             "eligibility": self.eligibility,
             "confirmed": self.eligibility == "verified",
             "declared_in": list(self.declared_in),
@@ -722,13 +726,44 @@ class PathResult:
     paths: list[list[Step]]
     mode: PathMode
     work: Work
+    # how many shortest paths the search found (≥ len(paths); more than `caps.paths` → `path_count_limit`), M14.1 GR-10
+    total: int = 0
 
 
 def _passes(step: Step, mode: PathMode) -> bool:
+    """`flow`: only a data-flow edge walked WITH the data; `dependency`: only `depends_on` walked from the dependent to
+    what it depends on; `connected`: any edge either way. The modes never mix (M14.1 GR-04)."""
     if mode == "connected":
         return True
-    ends = flow_ends(step.edge.graph, step.edge.predicate, step.edge.source, step.edge.target)
-    return ends is not None and ends == (step.start, step.end)  # walk WITH the data / dependency
+    edge = step.edge
+    ends = (flow_ends if mode == "flow" else dependency_ends)(
+        edge.graph, edge.predicate, edge.source, edge.target
+    )
+    return ends is not None and ends == (step.start, step.end)
+
+
+def path_meaning(path: list[Step]) -> PathMeaning:
+    """What a found path states (order §9.1): a data flow when every edge moves data the way the walk goes, a dependency
+    when every edge is `depends_on` walked along its arrow, otherwise only connectivity — a mixed chain never becomes a
+    flow or a dependency."""
+    if path and all(_passes(s, "flow") for s in path):
+        return "data_flow"
+    if path and all(_passes(s, "dependency") for s in path):
+        return "dependency"
+    return "connected"
+
+
+def path_id(graph: GraphKind, meaning: PathMeaning, path: list[Step]) -> str:
+    """A stable id of a path: its graph, its meaning and its edges in walk order (the same path in another answer gets
+    the same id; a path of another graph or meaning never does)."""
+    key = "|".join([graph, meaning, *(f"{s.edge.id}>{s.traversal}" for s in path)])
+    return "path:" + hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def path_eligibility(path: list[Step]) -> Eligibility:
+    """The weakest admission of the path's edges: a path is confirmed only when every edge is."""
+    order = {"verified": 2, "declared_unapproved": 1, "historical": 0}
+    return min((s.edge.eligibility for s in path), key=lambda e: order[e], default="verified")
 
 
 def paths_between(
@@ -793,7 +828,8 @@ def paths_between(
             count[node] = sum(
                 count.get(s.start, 0) for s in parents.get(node, []) if dist.get(s.start) == dist[node] - 1
             )
-    if count.get(target, 0) > caps.paths:
+    total = count.get(target, 0)
+    if total > caps.paths:
         work.stop("path_count_limit")
     paths: list[list[Step]] = []
 
@@ -808,7 +844,7 @@ def paths_between(
                 unwind(step.start, [*tail, step])
 
     unwind(target, [])
-    return PathResult("found", paths, mode, work)
+    return PathResult("found", paths, mode, work, total=max(total, len(paths)))
 
 
 # --- derived data flows (entity graph) ------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import type {
   GapItem,
   GraphEligibility,
   WorkflowLink,
+  WorkflowPath,
   WorkflowResult,
   WorkflowState,
   WorkflowStepState,
@@ -265,6 +266,36 @@ const ELIGIBILITY_TEXT: Record<GraphEligibility, string> = {
   historical: "историческая: объявлена в устаревшем документе",
 };
 
+/** M14.1 GR-16: a reference is connectivity — said where it was written, never «подтверждена». */
+const REFERENCE_TEXT: Record<GraphEligibility, string> = {
+  verified: "ссылка из утверждённого документа",
+  declared_unapproved: "ссылка из неутверждённого документа",
+  historical: "ссылка из устаревшего документа",
+};
+
+const GRAPH_TEXT: Record<WorkflowPath["graph"], string> = { entity: "граф сущностей", document: "граф документов" };
+
+/** M14.1 (GR-01, GR-02, GR-10, GR-11): the heading of one path — graph, meaning and direction, admission, cut. */
+function pathHeading(path: WorkflowPath, names: Map<string, string>, cut: boolean): string {
+  const a = names.get(path.nodes[0] ?? "") ?? `«${path.nodes[0] ?? "?"}»`;
+  const b = names.get(path.nodes[path.nodes.length - 1] ?? "") ?? `«${path.nodes[path.nodes.length - 1] ?? "?"}»`;
+  const meaning =
+    path.meaning === "data_flow"
+      ? `поток данных${path.reverse ? " в обратном направлении" : ""}: из ${a} в ${b}`
+      : path.meaning === "dependency"
+        ? `зависимость: ${a} зависит от ${b} (не поток данных)`
+        : `связность: ${a} и ${b} связаны цепочкой связей — не поток данных и не зависимость`;
+  const admission = path.confirmed
+    ? path.meaning === "connected"
+      ? "все связи из утверждённых документов"
+      : "подтверждён"
+    : path.eligibility === "historical"
+      ? "не подтверждён: есть связь из устаревшего документа"
+      : "не подтверждён: есть связь из неутверждённого документа";
+  const more = cut && path.found != null && path.found > path.shown ? ` · показаны ${path.shown} из ${path.found}` : "";
+  return `Путь ${path.number} · ${GRAPH_TEXT[path.graph]} · ${meaning} · ${admission}${more}`;
+}
+
 function graphName(link: WorkflowLink, id: string): string {
   if (id === link.source) return `«${link.source_label ?? link.source}»`;
   if (id === link.target) return `«${link.target_label ?? link.target}»`;
@@ -281,7 +312,10 @@ function GraphLinkItem({ link }: { link: WorkflowLink }) {
       {link.eligibility ? (
         <span className={`workflow__eligibility workflow__eligibility--${link.eligibility}`}>
           {" "}
-          · {ELIGIBILITY_TEXT[link.eligibility]}
+          ·{" "}
+          {link.graph === "document" && link.relation === "references"
+            ? REFERENCE_TEXT[link.eligibility]
+            : ELIGIBILITY_TEXT[link.eligibility]}
         </span>
       ) : null}
       {link.declared_in && link.declared_in.length > 0 ? (
@@ -303,7 +337,14 @@ function GraphLinkItem({ link }: { link: WorkflowLink }) {
 
 function GraphLinks({ result }: { result: WorkflowResult }) {
   const rows: ReactNode[] = [];
-  let pathNumber: number | null = null;
+  let currentPath: string | null = null;
+  const paths = new Map((result.paths ?? []).map((p) => [p.path_id, p]));
+  const names = new Map<string, string>();
+  for (const link of result.links) {
+    names.set(link.source, `«${link.source_label ?? link.source}»`);
+    names.set(link.target, `«${link.target_label ?? link.target}»`);
+  }
+  const searches = new Set<string>(); // a cut is said once per search
   result.links.forEach((link, index) => {
     const key = `${link.edge_id ?? link.source}-${link.target}-${index}`;
     if (!link.edge_id) {
@@ -315,16 +356,34 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
       );
       return;
     }
-    if (link.direction === "path" && link.path != null && link.path !== pathNumber) {
-      pathNumber = link.path;
+    const pathKey = link.path_id ?? (link.path != null ? `n${link.path}` : null);
+    if (link.direction === "path" && pathKey != null && pathKey !== currentPath) {
+      currentPath = pathKey;
+      const path = link.path_id ? paths.get(link.path_id) : undefined;
+      let heading = `Путь ${link.path ?? ""} — цепочка объявленных связей, не причинность`;
+      if (path) {
+        const search = [path.graph, path.asked_from, path.asked_to, path.found ?? "", path.shown].join("|");
+        heading = `${pathHeading(path, names, !searches.has(search))} — цепочка объявленных связей, не причинность`;
+        searches.add(search);
+      }
       rows.push(
-        <li key={`path-${link.path}`} className="workflow__path-heading">
-          Путь {link.path} — цепочка объявленных связей, не причинность
+        <li key={`path-${pathKey}`} className="workflow__path-heading">
+          {heading}
         </li>,
       );
     }
     rows.push(<GraphLinkItem key={key} link={link} />);
   });
+  for (const path of result.paths ?? []) {
+    if (!path.complete) {
+      rows.push(
+        <li key={`broken-${path.path_id}`} className="workflow__explain">
+          Путь {path.number} ({GRAPH_TEXT[path.graph]}) не подтверждён целиком: часть его связей изменилась во время
+          ответа; оставшиеся связи показаны как отдельные факты, а не как путь.
+        </li>,
+      );
+    }
+  }
   const flows = result.derived_flows ?? [];
   const dropped = result.dropped_links ?? 0;
   const outOfScope = result.out_of_scope_links ?? 0;

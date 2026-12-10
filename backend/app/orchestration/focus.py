@@ -222,7 +222,10 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
     conflicts = [c for c in result.conflicts if selector.conflict_about(c, relevant)]
     sides = {i for c in conflicts for i in c.evidence_ids}
     keep |= sides  # both sides of every conflict that is shown
-    links = [link for link in result.links if selector.link_about(link, relevant)]
+    about = {id(link) for link in result.links if selector.link_about(link, relevant)}
+    # a path is one unit (M14.1 GR-03): when one of its edges is about the question, all of them stay
+    whole = {link.path_id for link in result.links if link.path_id and id(link) in about}
+    links = [link for link in result.links if id(link) in about or (link.path_id and link.path_id in whole)]
     for link in links:
         if link.evidence_id:
             keep.add(link.evidence_id)

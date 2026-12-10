@@ -232,7 +232,9 @@ def test_t10_structural_predicates_never_join_a_flow_path() -> None:
 def test_t09_a_dependency_chain_is_a_path_of_two_edges_not_a_direct_edge() -> None:
     graph = _dgraph([("SYN-A", "depends_on", "SYN-B", "SYN-A"), ("SYN-B", "depends_on", "SYN-C", "SYN-B")])
     adj = ops.doc_adjacency(graph, predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
-    found = ops.paths_between(adj, "SYN-A", "SYN-C", mode="flow")
+    # M14.1 GR-04: a dependency chain is found as a DEPENDENCY, never as a data flow
+    assert ops.paths_between(adj, "SYN-A", "SYN-C", mode="flow").status == "not_found"
+    found = ops.paths_between(adj, "SYN-A", "SYN-C", mode="dependency")
     assert found.status == "found" and [(s.start, s.end) for s in found.paths[0]] == [
         ("SYN-A", "SYN-B"),
         ("SYN-B", "SYN-C"),
@@ -294,9 +296,10 @@ def test_t44_a_dense_diamond_returns_at_most_three_paths_and_says_there_are_more
     edges = [("SYN-S", "depends_on", f"SYN-M{i:02d}", "SYN-S") for i in range(width)]
     edges += [(f"SYN-M{i:02d}", "depends_on", "SYN-T", f"SYN-M{i:02d}") for i in range(width)]
     adj = ops.doc_adjacency(_dgraph(edges), predicates=None, eligible=ops.ELIGIBLE_DEFAULT)
-    found = ops.paths_between(adj, "SYN-S", "SYN-T", mode="flow")
+    found = ops.paths_between(adj, "SYN-S", "SYN-T", mode="dependency")  # M14.1 GR-04: not «flow»
     assert found.status == "found" and len(found.paths) == 3 and all(len(p) == 2 for p in found.paths)
     assert "path_count_limit" in found.work.reasons
+    assert found.total == width  # M14.1 GR-10: how many there are, so the answer can say «3 of 30»
 
 
 def test_t44_a_high_fan_out_hub_is_bounded_by_the_work_caps() -> None:

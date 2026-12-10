@@ -21,7 +21,7 @@ is a `derived` claim backed by both of its edges. Status (approved / draft …) 
 
 from __future__ import annotations
 
-from app.domain.workflow import QUOTE_KINDS, ClaimInfo, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, ClaimInfo, LinkInfo, WorkflowResult
 from app.orchestration.claims import claims_of
 from app.orchestration.frame import QuestionFrame
 
@@ -47,13 +47,20 @@ def apply_frame(result: WorkflowResult, frame: QuestionFrame) -> int:
     shown conflict keeps its sides."""
     scope = set(frame.documents)
     if frame.exclusive and scope:
+
+        def declared_inside(link: LinkInfo) -> bool:
+            return bool(scope & (set(link.declared_in) if link.graph == "entity" else {link.source}))
+
+        # a path is one unit (M14.1 GR-03): one edge declared outside the frame takes the whole path out
+        outside = {link.path_id for link in result.links if link.path_id and not declared_inside(link)}
         inside = [
             link
             for link in result.links
-            if scope & (set(link.declared_in) if link.graph == "entity" else {link.source})
+            if declared_inside(link) and not (link.path_id and link.path_id in outside)
         ]
         result.out_of_scope_links += len(result.links) - len(inside)
         result.links = inside
+        result.paths = [path for path in result.paths if path.path_id not in outside]
     used = _used(result)
     quotes = [e for e in result.evidence if e.kind in QUOTE_KINDS and e.quote]
     drop: set[str] = set()

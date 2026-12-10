@@ -18,7 +18,7 @@ from app.domain.models import (
     SystemFact,
 )
 from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING
-from app.domain.workflow import QUOTE_KINDS, EvidenceItem, LinkInfo, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, EvidenceItem, LinkInfo, PathInfo, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import actuality_warnings, excerpt_display
 
@@ -109,6 +109,44 @@ ELIGIBILITY_LABEL = {
 }
 
 
+# M14.1 GR-16 (T08): a reference is connectivity — it is never «подтверждена», only said where it was written
+REFERENCE_LABEL = {
+    "verified": "ссылка из утверждённого документа",
+    "declared_unapproved": "ссылка из неутверждённого документа",
+    "historical": "ссылка из устаревшего документа",
+}
+GRAPH_NAME = {"entity": "граф сущностей", "document": "граф документов"}
+
+
+def _path_header(path: PathInfo, names: dict[str, str], *, cut: bool) -> str:
+    """M14.1 (order §9.2, GR-01/GR-02/GR-10/GR-11): the header of one path — its number, graph, meaning and direction,
+    admission, and (once per search) how many paths the search cut."""
+    a = names.get(path.nodes[0], path.nodes[0]) if path.nodes else "?"
+    b = names.get(path.nodes[-1], path.nodes[-1]) if path.nodes else "?"
+    if path.meaning == "data_flow":
+        meaning = f"поток данных{' в обратном направлении' if path.reverse else ''}: из {a} в {b}"
+    elif path.meaning == "dependency":
+        meaning = f"зависимость: {a} зависит от {b} через цепочку «зависит от» (это не поток данных)"
+    else:
+        meaning = (
+            f"связность: {a} и {b} связаны цепочкой объявленных связей — это не поток данных и не зависимость"
+        )
+    if path.confirmed and path.meaning == "connected":  # connectivity is never «подтверждена» (GR-16)
+        admission = "все связи объявлены в утверждённых документах"
+    elif path.confirmed:
+        admission = "подтверждён: все связи объявлены в утверждённых документах"
+    elif path.eligibility == "historical":
+        admission = "не подтверждён: в пути есть связь из устаревшего документа"
+    else:
+        admission = "не подтверждён: в пути есть связь из неутверждённого документа"
+    line = f"Путь {path.number} · {GRAPH_NAME[path.graph]} · {meaning} · {admission}"
+    if cut and path.found is not None and path.found > path.shown:
+        line += f" · показаны {path.shown} из {path.found} кратчайших путей"
+    elif cut and set(path.truncation) - {"path_count_limit"}:
+        line += " · обход остановлен на пределе: другие пути не исключены"
+    return line + " — цепочка объявленных связей; путь не означает причинность и не является новой связью:"
+
+
 def _m14_link_line(link: LinkInfo) -> str:
     """An M14 link: the declared arrow with its predicate, eligibility, declaring documents and the data direction."""
     names = {
@@ -120,7 +158,8 @@ def _m14_link_line(link: LinkInfo) -> str:
         predicate = f"{link.relation} — ссылка, а не объявленная зависимость"
     line = f"{names[link.source]} —{predicate}→ {names[link.target]}"
     if link.eligibility:
-        line += f" · {ELIGIBILITY_LABEL[link.eligibility]}"
+        reference = link.graph == "document" and link.relation == "references"
+        line += f" · {(REFERENCE_LABEL if reference else ELIGIBILITY_LABEL)[link.eligibility]}"
     if link.declared_in:
         line += f" ({', '.join(link.declared_in)})"
     if link.flow_from and link.flow_to:
@@ -260,16 +299,29 @@ def compose(
     if result.links:
         lines += ["", "Связи (граф знаний по вашему снимку базы):"]
         via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}
-        path_number: int | None = None
+        current_path: str | None = None
+        paths = {p.path_id: p for p in result.paths}
+        shown_names = {
+            end: f"«{label or end}»"
+            for link in result.links
+            for end, label in ((link.source, link.source_label), (link.target, link.target_label))
+        }
+        searches: set[tuple[object, ...]] = set()  # a cut is said once per search, on its first path
         for link in result.links:
             link_ref = f" {ref(link.evidence_id)}" if link.evidence_id and link.evidence_id in ref_of else ""
             if link.edge_id is not None:  # M14: a stored edge with its declaration and eligibility
-                if link.direction == "path" and link.path != path_number:
-                    path_number = link.path
-                    lines.append(
-                        f"Путь {link.path} — цепочка объявленных связей; путь не означает причинность и не "
-                        "является новой связью:"
-                    )
+                if link.direction == "path" and link.path_id != current_path:
+                    current_path = link.path_id
+                    path = paths.get(link.path_id or "")
+                    if path is not None:
+                        search = (path.graph, path.asked_from, path.asked_to, path.found, path.shown)
+                        lines.append(_path_header(path, shown_names, cut=search not in searches))
+                        searches.add(search)
+                    else:
+                        lines.append(
+                            f"Путь {link.path} — цепочка объявленных связей; путь не означает причинность и не "
+                            "является новой связью:"
+                        )
                 lines.append(f"— {_m14_link_line(link)}{link_ref}.")
                 continue
             if link.declared:
@@ -278,6 +330,12 @@ def compose(
                 via = ", ".join(via_label.get(v, v) for v in link.via) or "ссылка"
                 kind = f"references ({via}) — ссылка, а не объявленная зависимость"
             lines.append(f"— {link.source} → {link.target} · {kind}{link_ref}.")
+        for path in result.paths:
+            if not path.complete:  # M14.1 GR-03: a path that lost an edge is not a path any more
+                lines.append(
+                    f"Не подтверждён целиком: путь {path.number} ({GRAPH_NAME[path.graph]}) — часть его связей "
+                    "изменилась во время ответа; оставшиеся связи показаны выше как отдельные факты, а не как путь."
+                )
         incoming: dict[str, list[str]] = {}
         for link in result.links:
             if link.direction == "in" and link.graph == "document":

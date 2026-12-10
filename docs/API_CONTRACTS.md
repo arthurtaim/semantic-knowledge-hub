@@ -1445,8 +1445,9 @@ except for the defect fixes marked «no flag».
 **`graph_inspect` (in-app tool, only while `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on).**
 New operations `resolve`, `neighbors`, `entity_documents`, `evidence_lookup`, `diagnostics`, and `path` over
 `graph: document | entity`; new arguments `graph`, `label`, `kind`, `scope`, `entity_id`, `target_entity_id`,
-`predicates`, `mode` (`connected` | `flow`), `item_id`, `include_unapproved`, `cursor`. Every edge row carries
-`edge_id`, `graph`, `from`, `to`, `predicate`, `label`, `kind`, `flow`, `eligibility`
+`predicates`, `mode` (`connected` | `flow` | `dependency`, M14.1), `item_id`, `include_unapproved`, `cursor`. Every edge
+row carries `edge_id`, `graph`, `from`, `to`, `predicate`, `label`, `kind`, `flow` (data direction — only for a data-flow
+predicate; `depends_on` has none since M14.1), `dependency` (M14.1: `{from, to}` only for `depends_on`), `eligibility`
 (`verified` | `declared_unapproved` | `historical`), `confirmed`, `declared_in`, `revisions`, `fields`; a stopped walk
 carries `truncated`, `reasons`, `visited`, `examined_edges`, and `beyond_depth` (a neighbourhood of the requested depth
 has further edges — said, not a truncation). `include_unapproved` widens only up to the statuses the reader's request
@@ -1454,6 +1455,9 @@ included; every edge, candidate, document row, evidence row and diagnostic stand
 statuses, and an entity name a left-out declaration gives is shown as its key. Flag off: the new operations fail
 `operation_unavailable`. A new system fact source `skh_entity_graph` and fact item kind `entity` appear in answers;
 `system_facts[].named_by` (additive) lists the documents whose declarations gave the entity names a fact shows.
+A `path` result (M14.1) carries `total_paths` (shortest paths found) and per path `path_id`, `graph`, `length`,
+`meaning` (`data_flow` | `dependency` | `connected`, read from the edges — was `flow` | `connected` by search mode),
+`eligibility`, `confirmed`, `nodes`, `edges`.
 
 **`WorkflowResult` (answers of M13 skills, M14 on).**
 
@@ -1463,7 +1467,8 @@ statuses, and an entity name a left-out declaration gives is shown as its key. F
 | `links[].direction` | adds `flow` | an edge of a derived data flow |
 | `links[].edge_id`, `label`, `source_label`, `target_label` | string | the stored edge and its Russian labels |
 | `links[].eligibility`, `declared_in`, `revisions` | | how far the edge is confirmed; only documents the reader still sees |
-| `links[].flow_from`, `flow_to`, `path` | | direction of the data; number of the path (1…3) |
+| `links[].flow_from`, `flow_to`, `path` | | direction of the data (data-flow predicates only, M14.1); number of the path |
+| `links[].path_id`, `paths[]` | string, `PathInfo` | M14.1: the path a link is an edge of; each path as an object — `path_id`, `number` (one numbering across the answer), `graph`, `meaning` (`data_flow` \| `dependency` \| `connected`), `asked_from`, `asked_to`, `reverse`, `nodes`, `edge_ids`, `traversal`, `eligibility`, `confirmed`, `complete` (false: lost an edge at the re-check — its other edges are then standalone links), `truncation`, `found`, `shown` |
 | `links[].named_by`, `derived_flows[].named_by` | string[] | documents whose declarations gave the entity names shown; re-checked like declarations, a dependency of a stored answer |
 | `derived_flows[]` | `DerivedFlowInfo` | S → I → T derived from two edges of one integration; `derived: true`, both edges are in `links` |
 | `dropped_links` | int | links / flows dropped at the re-check before the answer because a declaration the reader still sees CHANGED (T33; also with M14 off). A LOST document withholds the whole answer (`state: sources_changed`, M14.1 SEC-03), so no counter stands on what the reader lost |

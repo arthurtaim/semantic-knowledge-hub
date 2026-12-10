@@ -981,10 +981,35 @@ export interface WorkflowLink {
   /** Which way the data goes, when the predicate carries data. */
   flow_from?: string | null;
   flow_to?: string | null;
-  /** Number (1…3) of the path a `path` link belongs to. */
+  /** Number of the path a `path` link belongs to (`WorkflowPath.number`). */
   path?: number | null;
+  /** M14.1: the path (`WorkflowPath.path_id`) this link is an edge of. */
+  path_id?: string | null;
   /** M14: documents whose declarations gave the entity names shown (re-checked server-side; not rendered). */
   named_by?: string[];
+}
+
+/** M14.1: a found path as one object. Its edges are the links with this `path_id`, in walk order. `meaning`: a data flow,
+ *  a dependency (depends_on — not a data flow) or only connectivity; never merged across graphs. A path that lost an edge
+ *  during the answer is `complete: false` — its other edges are shown as standalone links. */
+export interface WorkflowPath {
+  path_id: string;
+  number: number;
+  graph: "document" | "entity";
+  meaning: "data_flow" | "dependency" | "connected";
+  asked_from: string;
+  asked_to: string;
+  reverse: boolean;
+  nodes: string[];
+  edge_ids: string[];
+  traversal: ("out" | "in")[];
+  eligibility: GraphEligibility;
+  confirmed: boolean;
+  complete: boolean;
+  truncation: string[];
+  /** How many shortest paths the search found (≥ shown). */
+  found?: number | null;
+  shown: number;
 }
 
 /** verified — declared in an approved document; declared_unapproved — only in a draft / in review; historical — in a
@@ -1077,6 +1102,8 @@ export interface WorkflowResult {
   links: WorkflowLink[];
   /** M14: derived data flows (absent in answers without M14). */
   derived_flows?: DerivedFlow[];
+  /** M14.1: the found paths, each a typed object (absent in older answers). */
+  paths?: WorkflowPath[];
   /** M14: links / flows dropped because the reader lost a source during the answer. */
   dropped_links?: number;
   /** M14: links an exclusive document frame («только по X») left out — counted, not silently gone */

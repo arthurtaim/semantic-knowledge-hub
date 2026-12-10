@@ -141,7 +141,8 @@ class GraphInspectArgs(_Args):
     entity_id: EntityIdArg | None = None  # neighbors / path / entity_documents / diagnostics (entity graph)
     target_entity_id: EntityIdArg | None = None  # path (entity graph)
     predicates: list[EntityPredicate] | None = Field(default=None, min_length=1, max_length=6)
-    mode: Literal["connected", "flow"] = "connected"  # path: «linked» vs data / dependency flow
+    # path: «linked» (any edge either way), a data flow (data edges with the data) or a dependency (depends_on along it)
+    mode: Literal["connected", "flow", "dependency"] = "connected"
     item_id: Annotated[str, Field(min_length=3, max_length=300)] | None = (
         None  # evidence_lookup / diagnostics
     )
@@ -395,13 +396,14 @@ GRAPH_INSPECT_M14_DESCRIPTION = (
     "интеграции, датасеты, атрибуты — связи читает из / записывает в / предоставляет / представляет / содержит / "
     "применяется к). Операции: resolve (имя, ключ или псевдоним → сущность; несколько совпадений — ambiguous, не "
     "выбирай сам), neighbors (соседи сущности или документа), path (до 3 кратчайших путей; mode=flow — только по "
-    "направлению данных/зависимости, connected — просто «связаны»), entity_documents (документы, которые объявляют "
+    "направлению данных, dependency — только depends_on от зависимого к тому, от чего он зависит, connected — просто "
+    "«связаны»; у каждого пути есть смысл meaning: data_flow / dependency / connected), entity_documents (документы, которые объявляют "
     "сущность, отдельно от документов-доказательств связей), evidence_lookup (точная опора связи или сущности по id), "
     "diagnostics (конфликты, неоднозначности). По умолчанию только связи утверждённых документов; "
     "include_unapproved=true добавляет черновые и устаревшие с пометкой. Путь — не причинность; ссылка — не "
     "зависимость; «не найдено в пределах обхода» — не «связи нет».\n"
     'arguments M14: {"operation": "resolve|neighbors|path|entity_documents|evidence_lookup|diagnostics", '
     f'"graph": "document|entity", "label": "…", "kind": "{_KINDS}", "scope": "…", "entity_id": "ent:kind:KEY", '
-    f'"target_entity_id": "ent:kind:KEY", "predicates": ["{_PREDICATES}"], "mode": "connected|flow", '
+    f'"target_entity_id": "ent:kind:KEY", "predicates": ["{_PREDICATES}"], "mode": "connected|flow|dependency", '
     '"item_id": "id связи или сущности", "include_unapproved": false, "cursor": 0}'
 )

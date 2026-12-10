@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import type { WorkflowLink, WorkflowResult } from "../api/types";
+import type { WorkflowLink, WorkflowPath, WorkflowResult } from "../api/types";
 import { WorkflowPanel } from "../components/WorkflowPanel";
 import { FACT_SOURCE_SHORT, FACT_SOURCE_TITLE } from "../lib/systemFacts";
 import { researchAnswer } from "./m13Fixtures";
@@ -126,5 +126,123 @@ describe("M14 graph links in the assistant result", () => {
   it("names the entity graph as a system source", () => {
     expect(FACT_SOURCE_TITLE.skh_entity_graph).toBe("По данным графа сущностей SKH");
     expect(FACT_SOURCE_SHORT.skh_entity_graph).toBe("граф сущностей SKH");
+  });
+});
+
+/* M14.1 (order §9.2; GR-01, GR-02, GR-03, GR-10, GR-11, GR-16): a path is a typed object — its heading names the graph,
+   the meaning and direction, the admission and how much the search cut; paths of two graphs are never one «Путь 1»; a
+   reference is never «подтверждена»; a path that lost an edge is said to be broken. */
+function path(over: Partial<WorkflowPath>): WorkflowPath {
+  return {
+    path_id: "path:a",
+    number: 1,
+    graph: "entity",
+    meaning: "data_flow",
+    asked_from: "ent:system:SYS-ARIS",
+    asked_to: "ent:system:SYS-CAT",
+    reverse: false,
+    nodes: ["ent:system:SYS-ARIS", "ent:integration:INT-ARIS-CAT", "ent:system:SYS-CAT"],
+    edge_ids: ["rel:1", "rel:2"],
+    traversal: ["in", "out"],
+    eligibility: "verified",
+    confirmed: true,
+    complete: true,
+    truncation: [],
+    found: 1,
+    shown: 1,
+    ...over,
+  };
+}
+
+describe("M14.1 typed paths in the assistant result", () => {
+  const flowLinks = [
+    edge({ path_id: "path:a" }),
+    edge({
+      edge_id: "rel:2",
+      target: "ent:system:SYS-CAT",
+      target_label: "Data Catalog",
+      relation: "writes_to",
+      label: "записывает в",
+      flow_from: "ent:integration:INT-ARIS-CAT",
+      flow_to: "ent:system:SYS-CAT",
+      path_id: "path:a",
+    }),
+  ];
+  const docLink = edge({
+    source: "DEMO-ARC-001",
+    target: "DEMO-SRC-001",
+    source_label: null,
+    target_label: null,
+    relation: "references",
+    declared: false,
+    graph: "document",
+    edge_id: "edge:ref",
+    label: null,
+    flow_from: null,
+    flow_to: null,
+    declared_in: ["DEMO-ARC-001"],
+    path: 2,
+    path_id: "path:b",
+  });
+
+  it("heads each path with its graph, meaning and admission — two graphs never share «Путь 1»", () => {
+    const links = show({
+      ...base,
+      links: [...flowLinks, docLink],
+      paths: [
+        path({}),
+        path({
+          path_id: "path:b",
+          number: 2,
+          graph: "document",
+          meaning: "connected",
+          nodes: ["DEMO-ARC-001", "DEMO-SRC-001"],
+          edge_ids: ["edge:ref"],
+          traversal: ["out"],
+        }),
+      ],
+    });
+    const headings = within(links)
+      .getAllByRole("listitem")
+      .filter((item) => item.className.includes("workflow__path-heading"))
+      .map((item) => item.textContent ?? "");
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).toContain("Путь 1 · граф сущностей · поток данных: из «ARIS» в «Data Catalog» · подтверждён");
+    expect(headings[1]).toContain("Путь 2 · граф документов · связность");
+    expect(headings[1]).not.toContain("поток данных:");
+    expect(headings[1]).not.toContain("подтверждён");
+  });
+
+  it("never labels a reference as confirmed", () => {
+    const links = show({ ...base, links: [docLink], paths: [] });
+    expect(links).toHaveTextContent("ссылка из утверждённого документа");
+    expect(links).not.toHaveTextContent("подтверждена");
+  });
+
+  it("names a reverse flow, an unconfirmed path and a cut list", () => {
+    const links = show({
+      ...base,
+      links: flowLinks,
+      paths: [
+        path({ reverse: true, confirmed: false, eligibility: "declared_unapproved", found: 5, shown: 3 }),
+      ],
+    });
+    expect(links).toHaveTextContent("поток данных в обратном направлении");
+    expect(links).toHaveTextContent("не подтверждён: есть связь из неутверждённого документа");
+    expect(links).toHaveTextContent("показаны 3 из 5");
+  });
+
+  it("says a path that lost an edge is not confirmed whole", () => {
+    const links = show({
+      ...base,
+      links: [edge({ direction: "out", path: null, path_id: null })],
+      paths: [path({ complete: false, confirmed: false })],
+    });
+    expect(links).toHaveTextContent("Путь 1 (граф сущностей) не подтверждён целиком");
+    expect(
+      within(links)
+        .getAllByRole("listitem")
+        .filter((item) => item.className.includes("workflow__path-heading")),
+    ).toHaveLength(0);
   });
 });

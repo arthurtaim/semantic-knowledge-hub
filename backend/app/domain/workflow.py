@@ -263,10 +263,40 @@ class LinkInfo(BaseModel):
     revisions: list[str] = Field(default_factory=list)
     flow_from: str | None = None  # the direction of the data, when the predicate carries data
     flow_to: str | None = None
-    path: int | None = None  # number of the path (1…3) a `path` link belongs to
+    path: int | None = None  # number of the path a `path` link belongs to (`PathInfo.number`)
+    path_id: str | None = None  # M14.1 GR-02: the path (`PathInfo.path_id`) this link is an edge of
     # M14 (review P2-1): the documents whose declarations gave the entity names shown (`source_label`/`target_label`);
     # the link stands on them like on its declarations — re-checked before the answer, a dependency of a stored one
     named_by: list[str] = Field(default_factory=list)
+
+
+class PathInfo(BaseModel):
+    """M14.1 (order §9.2; GR-01, GR-02, GR-03, GR-10, GR-11): a found path as one typed object. Its edges are the
+    `WorkflowResult.links` with this `path_id`, in walk order.
+
+    `meaning` is what the path states — `data_flow` (every edge moves data the way the walk goes), `dependency` (every
+    edge is `depends_on` along its arrow) or `connected` (anything else: a mixed or structural chain, a reference) —
+    never merged across graphs or modes. `asked_from` / `asked_to` are the ends of the question; `reverse` says the path
+    runs the other way (a data flow from `asked_to` to `asked_from`). `confirmed` only when every edge is declared in an
+    approved document AND the path is whole: a path that lost an edge at the re-check is `complete=False` and its other
+    edges are shown as standalone facts, never as a path. `found` / `shown` / `truncation` say how much the search cut."""
+
+    path_id: str
+    number: int
+    graph: Literal["document", "entity"]
+    meaning: Literal["data_flow", "dependency", "connected"]
+    asked_from: str
+    asked_to: str
+    reverse: bool = False
+    nodes: list[str] = Field(default_factory=list)
+    edge_ids: list[str] = Field(default_factory=list)
+    traversal: list[Literal["out", "in"]] = Field(default_factory=list)
+    eligibility: Literal["verified", "declared_unapproved", "historical"] = "verified"
+    confirmed: bool = True
+    complete: bool = True
+    truncation: list[str] = Field(default_factory=list)
+    found: int | None = None  # shortest paths of this search (≥ shown)
+    shown: int = 1
 
 
 class DerivedFlowInfo(BaseModel):
@@ -297,6 +327,7 @@ class WorkflowResult(BaseModel):
     conflicts: list[ConflictItem] = Field(default_factory=list)
     gaps: list[GapItem] = Field(default_factory=list)
     links: list[LinkInfo] = Field(default_factory=list)
+    paths: list[PathInfo] = Field(default_factory=list)  # M14.1 GR-02: the found paths, each a typed object
     derived_flows: list[DerivedFlowInfo] = Field(default_factory=list)  # M14
     # M14.E1: derived semantic profiles of the subjects the question names — «производное знание», never citations;
     # a profile that lost an input during the answer is suppressed whole and only counted
