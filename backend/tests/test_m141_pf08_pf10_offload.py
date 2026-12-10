@@ -99,7 +99,8 @@ def test_pf08_a_hub_profile_looks_only_at_relations_its_read_documents_declare(
 ) -> None:
     snapshot, egraph = world
     calls = _edge_views(monkeypatch)
-    subject = sp.BY_ID[CAT_PROFILE]
+    subject = sp.ProfileStore().subject(CAT_PROFILE, egraph)  # M14.1 SM-05: subjects come from the projection
+    assert subject is not None
     plain = sp.build_profile(subject, snapshot, egraph)
     plain_views = calls[0]
     calls[0] = 0
@@ -157,6 +158,8 @@ def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
     snapshot, egraph = world
     hub = _with_hub(egraph, 64_000)
     store = sp.ProfileStore()
+    subject = store.subject(CAT_PROFILE, egraph)
+    assert subject is not None
 
     async def scenario() -> tuple[float, float]:
         started = time.thread_time()
@@ -170,7 +173,7 @@ def test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds(
                 gaps.append(time.perf_counter() - tick - 0.005)
 
         ticking = asyncio.create_task(neighbour())
-        profile = await store.fetch(sp.BY_ID[CAT_PROFILE], snapshot, hub)
+        profile = await store.fetch(subject, snapshot, hub)
         done.set()
         await ticking
         assert profile is not None
