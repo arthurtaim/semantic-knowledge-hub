@@ -1,8 +1,8 @@
 # M14.1 — реестр исправлений (remediation ledger)
 
-Объект аудита: `b16b88b` (база `d190988`); состояние ветки на момент реестра: `5f04fe6`. Машиночитаемая версия — [`REMEDIATION_LEDGER.yaml`](REMEDIATION_LEDGER.yaml), полноту и ссылки проверяет `backend/tests/test_m141_remediation_ledger.py`.
+Объект аудита: `b16b88b` (база `d190988`); состояние ветки на момент реестра: `f8cb40d`. Машиночитаемая версия — [`REMEDIATION_LEDGER.yaml`](REMEDIATION_LEDGER.yaml), полноту и ссылки проверяет `backend/tests/test_m141_remediation_ledger.py`.
 
-- Одна запись на каждую из 90 карточек реестра аудита (`reports/m14/audit/M14_AUDIT_DEFECTS.md` в материалах аудита) и отдельный список новых находок M14.1 (F-141-01 … F-141-09).
+- Одна запись на каждую из 90 карточек реестра аудита (`reports/m14/audit/M14_AUDIT_DEFECTS.md` в материалах аудита) и отдельный список новых находок M14.1 (F-141-01 … F-141-11).
 - **Статусы выставлены разработчиком.** `FIXED_PENDING_REAUDIT` значит: есть коммит в `b16b88b..HEAD`, который по сообщению коммита или рабочему журналу разработчика исправляет карточку, и хотя бы один тест её закрепляет. Закрытие карточки — только решением повторного аудита; у каждой записи `reaudit_required: true`.
 - **Серьёзность — аудитора** и не менялась. У новых находок `audit_severity` пуст, `suggested_severity` — предложение разработчика.
 - Где доказательство неполно или неоднозначно, статус консервативный (`PARTIAL` / `OPEN`), а остаток назван в примечании. Правила разработчика (R-xx) записаны в рабочем журнале разработчика; ссылки на них — для сверки.
@@ -20,7 +20,7 @@
 
 Класс серьёзности — по первому слову поля аудита (например, «P1 при ACL / P3 демо» → P1, «P2 (P1, если достижимо)» → P2); точная формулировка — в таблицах ниже.
 
-Новые находки M14.1: F-141-01 — `FIXED_PENDING_REAUDIT`, F-141-02 — `FIXED_PENDING_REAUDIT`, F-141-03 — `FIXED_PENDING_REAUDIT`, F-141-04 — `FIXED_PENDING_REAUDIT`, F-141-05 — `FIXED_PENDING_REAUDIT`, F-141-06 — `FIXED_PENDING_REAUDIT`, F-141-07 — `FIXED_PENDING_REAUDIT`, F-141-08 — `FIXED_PENDING_REAUDIT`, F-141-09 — `FIXED_PENDING_REAUDIT`.
+Новые находки M14.1: F-141-01 — `FIXED_PENDING_REAUDIT`, F-141-02 — `FIXED_PENDING_REAUDIT`, F-141-03 — `FIXED_PENDING_REAUDIT`, F-141-04 — `FIXED_PENDING_REAUDIT`, F-141-05 — `FIXED_PENDING_REAUDIT`, F-141-06 — `FIXED_PENDING_REAUDIT`, F-141-07 — `FIXED_PENDING_REAUDIT`, F-141-08 — `FIXED_PENDING_REAUDIT`, F-141-09 — `FIXED_PENDING_REAUDIT`, F-141-10 — `FIXED_PENDING_REAUDIT`, F-141-11 — `FIXED_PENDING_REAUDIT`.
 
 ## RC-1. Неполный учёт зависимостей производных результатов (provenance)
 
@@ -88,7 +88,7 @@
 
 | ID | Серьёзность | Статус | Коммиты | Ключевой тест | Примечание |
 |---|---|---|---|---|---|
-| PF-02 | P1 | `FIXED_PENDING_REAUDIT` | `d05c6f3` | `test_m141_pf02_singleflight.py::test_concurrent_cold_requests_build_the_projection_once` | Single-flight сборки проекции графа сущностей; отменённый читатель не отменяет общую сборку. |
+| PF-02 | P1 | `FIXED_PENDING_REAUDIT` | `d05c6f3`, `f8cb40d` | `test_m141_pf02_singleflight.py::test_concurrent_cold_requests_build_the_projection_once` | Single-flight сборки проекции графа сущностей; отменённый читатель не отменяет общую сборку. Критерий соседа (≤ 2 с) на холодном S5 (хаб 16k) до f8cb40d не выполнялся: запрос 12,7–13,1 с, сосед 10,9–11,6 с (reports/m14.1/perf/BENCH_d8ebb3c.md); причина — поиск противоречий O(текст × имена), F-141-10. После f8cb40d: запрос p95 2,32–2,92 с, сосед max 0,99–1,23 с при c=1…8 (BENCH_AFTER_F14110.md). |
 | PF-06 | P2 | `FIXED_PENDING_REAUDIT` | `d05c6f3` | `test_m14_graph_ops.py::test_pf06_building_a_projection_of_same_named_entities_is_linear` | by_label линеен, таймер T45 охватывает сборку. Метод замера теста менялся (89e0f92, 99ac01c, 03a192f — CPU-время, F-141-01); граница 2,2 не менялась. |
 | PF-10 | P3 | `FIXED_PENDING_REAUDIT` | `c2c1f40` | `test_m141_pf08_pf10_offload.py::test_pf10_the_document_graph_never_queues_behind_authoring_parses` | Граф документов строится в «полосе чтения» (≤2), не за потоками авторинга; отдельный постоянный пул не создан (R-19). |
 
@@ -200,3 +200,5 @@
 | F-141-07 | P3 | `FIXED_PENDING_REAUDIT` | `789181d` | `test_storage_busy.py::test_a_task_group_is_storage_busy_only_when_every_error_in_it_is_a_lock` | Ошибка блокировки SQLite внутри группы задач оркестратора давала 500 вместо повторяемого 503 storage_busy. Группа — storage_busy, только если каждая её ошибка — блокировка; смешанная группа остаётся 500. Ничего не записывается, повтор даёт одно предложение. RED → GREEN. |
 | F-141-08 | P3 | `FIXED_PENDING_REAUDIT` | `a1bdcbc` | `test_m141_te_profiles.py::test_e21_a_profile_generation_is_counted_as_derived` | Генерация паспорта моделью (llm/1) не учитывалась счётчиком derived. Учётный дефект: вызов генерации выполняется под metering.purpose(derived). RED → GREEN. |
 | F-141-09 | P3 | `FIXED_PENDING_REAUDIT` | `d9f90b9` | `m141TeGraphCard.test.tsx::shows the revision of the declaration the link was checked at` | Карточка связи не показывала ревизию объявления, по которой связь проверена. Интерфейс: «объявлено в X (ревизия sha256:…)», ревизии сопоставлены с declared_in. RED → GREEN. |
+| F-141-10 | P2 | `FIXED_PENDING_REAUDIT` | `f8cb40d` | `test_m141_f14110_contradiction_scan.py::test_f14110_the_build_grows_linearly_when_documents_and_names_grow_together` | Поиск противоречий при сборке графа сущностей квадратичен (текст × имена); сосед ждёт ~11 с на холодном хабе 16k. Сборка 16k: 11,81 → 2,42–2,60 с CPU, поиск 10,48 → ~1 с; правило поиска, пары и порядок замечаний те же. Линейность RED 2,74/2,87/2,86 → GREEN (граница 2,2, метод PF-06); три охранных теста зелёные на старом и новом коде; два контроля (окна не находят ничего, пары не срабатывают) → RED. Сосед читал документ ~11 с из-за передач GIL при обновлении файлового снимка — поведение базы, не меняется. Уровень предложен разработчиком. |
+| F-141-11 | — | `FIXED_PENDING_REAUDIT` | `f8cb40d` | `test_m141_pf08_pf10_offload.py::test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds` | Негативный контроль PF-08 зависел от скорости машины: встроенная в цикл сборка < 0,05 с CPU на тихой машине. Контроль падал и на старом коде (0,042–0,047 с при пороге 0,05). Основной тест получил относительную границу (CPU цикла ≤ ¼ времени выборки, вместе с абсолютной), контроль проверяет её; вне цикла 0,0003 с из 0,038 с, в цикле 0,042 с из 0,042 с. Ни одна граница не ослаблена. Уровень разработчиком не предложен. |

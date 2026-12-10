@@ -58,7 +58,7 @@ ALLOWED_STATUSES = frozenset(
         "NOT_REPRODUCED",
     }
 )
-NEW_FINDING_IDS = tuple(f"F-141-{n:02d}" for n in range(1, 10))
+NEW_FINDING_IDS = tuple(f"F-141-{n:02d}" for n in range(1, 12))
 
 
 @pytest.fixture(scope="module")

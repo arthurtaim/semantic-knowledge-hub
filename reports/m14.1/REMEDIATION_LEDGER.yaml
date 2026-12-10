@@ -6,7 +6,7 @@
 schema: skh-m14.1-remediation/1
 audited_sha: b16b88b
 base_sha: d190988
-head_sha: 5f04fe6
+head_sha: f8cb40d
 groups:
   RC-1: Неполный учёт зависимостей производных результатов (provenance)
   RC-2: Счётчики и диагностика различают два мира
@@ -604,12 +604,17 @@ cards:
   reaudit_required: true
   commits:
   - d05c6f3
+  - f8cb40d
   tests:
   - backend/tests/test_m141_pf02_singleflight.py::test_concurrent_cold_requests_build_the_projection_once
   - backend/tests/test_m141_pf02_singleflight.py::test_a_cancelled_waiter_neither_cancels_the_build_nor_loses_its_result
   - backend/tests/test_m141_pf02_singleflight.py::test_a_new_key_builds_again
+  - backend/tests/test_m141_f14110_contradiction_scan.py::test_f14110_the_build_grows_linearly_when_documents_and_names_grow_together
   rulings: []
-  notes: Single-flight сборки проекции графа сущностей; отменённый читатель не отменяет общую сборку.
+  notes: 'Single-flight сборки проекции графа сущностей; отменённый читатель не отменяет общую сборку. Критерий соседа (≤
+    2 с) на холодном S5 (хаб 16k) до f8cb40d не выполнялся: запрос 12,7–13,1 с, сосед 10,9–11,6 с (reports/m14.1/perf/BENCH_d8ebb3c.md);
+    причина — поиск противоречий O(текст × имена), F-141-10. После f8cb40d: запрос p95 2,32–2,92 с, сосед max 0,99–1,23 с
+    при c=1…8 (BENCH_AFTER_F14110.md).'
 - id: PF-06
   title: '`entity_graph.py:192` — O(N²); таймер T45 стартует после сборки'
   audit_severity: P2
@@ -1760,3 +1765,42 @@ new_findings:
   - frontend/src/__tests__/m141TeGraphCard.test.tsx::shows the revision of the declaration the link was checked at
   rulings: []
   notes: 'Интерфейс: «объявлено в X (ревизия sha256:…)», ревизии сопоставлены с declared_in. RED → GREEN.'
+- id: F-141-10
+  title: Поиск противоречий при сборке графа сущностей квадратичен (текст × имена); сосед ждёт ~11 с на холодном хабе 16k
+  audit_severity: null
+  suggested_severity: P2
+  audit_check: null
+  origin: M14.1, нагрузочный прогон (S5, PF-02)
+  root_cause_group: null
+  status: FIXED_PENDING_REAUDIT
+  reaudit_required: true
+  commits:
+  - f8cb40d
+  tests:
+  - backend/tests/test_m141_f14110_contradiction_scan.py::test_f14110_the_build_grows_linearly_when_documents_and_names_grow_together
+  - backend/tests/test_m141_f14110_contradiction_scan.py::test_f14110_a_denial_among_thousands_of_names_is_found_as_in_a_small_world
+  - backend/tests/test_m141_f14110_contradiction_scan.py::test_f14110_a_denial_of_a_load_relation_is_found_and_the_others_are_not_flagged
+  - backend/tests/test_m141_f14110_contradiction_scan.py::test_f14110_a_denial_in_a_text_whose_case_fold_changes_length_is_still_found
+  rulings: []
+  notes: 'Сборка 16k: 11,81 → 2,42–2,60 с CPU, поиск 10,48 → ~1 с; правило поиска, пары и порядок замечаний те же. Линейность
+    RED 2,74/2,87/2,86 → GREEN (граница 2,2, метод PF-06); три охранных теста зелёные на старом и новом коде; два контроля
+    (окна не находят ничего, пары не срабатывают) → RED. Сосед читал документ ~11 с из-за передач GIL при обновлении файлового
+    снимка — поведение базы, не меняется. Уровень предложен разработчиком.'
+- id: F-141-11
+  title: 'Негативный контроль PF-08 зависел от скорости машины: встроенная в цикл сборка < 0,05 с CPU на тихой машине'
+  audit_severity: null
+  suggested_severity: null
+  audit_check: null
+  origin: M14.1, регрессия после F-141-10
+  root_cause_group: null
+  status: FIXED_PENDING_REAUDIT
+  reaudit_required: true
+  commits:
+  - f8cb40d
+  tests:
+  - backend/tests/test_m141_pf08_pf10_offload.py::test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds
+  - backend/tests/test_m141_pf08_pf10_offload.py::test_pf08_mutation_control_a_profile_built_on_the_loop_stalls_the_neighbour
+  rulings: []
+  notes: Контроль падал и на старом коде (0,042–0,047 с при пороге 0,05). Основной тест получил относительную границу (CPU
+    цикла ≤ ¼ времени выборки, вместе с абсолютной), контроль проверяет её; вне цикла 0,0003 с из 0,038 с, в цикле 0,042 с
+    из 0,042 с. Ни одна граница не ослаблена. Уровень разработчиком не предложен.
