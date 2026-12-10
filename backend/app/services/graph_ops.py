@@ -22,9 +22,9 @@ from __future__ import annotations
 import re
 import weakref
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Protocol
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import entity_id as make_entity_id
@@ -36,6 +36,7 @@ from app.services.entity_graph import STATUS_RANK, Entity, EntityGraph, EntityRe
 GraphKind = Literal["document", "entity"]
 Eligibility = Literal["verified", "declared_unapproved", "historical"]
 PathMode = Literal["connected", "flow"]
+Direction = Literal["out", "in", "both"]
 Traversal = Literal["out", "in"]
 
 ELIGIBLE_DEFAULT: frozenset[str] = frozenset({"verified"})
@@ -52,6 +53,10 @@ class Caps:
     visited: int = 200
     examined: int = 500
     page: int = 50
+    # M14.1 PF-01: raw incident edges LOOKED AT, the filtered ones included (a predicate, a direction, a status the
+    # request left out). An edge view is built only for a considered edge, so this bounds the real work of a call
+    # whatever the degree of a hub.
+    considered: int = 5000
 
 
 DEFAULT_CAPS = Caps()
@@ -62,6 +67,7 @@ class Work:
     caps: Caps
     visited: int = 0
     examined: int = 0
+    considered: int = 0
     reasons: list[str] = field(default_factory=list)
     # a neighbourhood has more beyond the REQUESTED depth: the question's own bound, not a cut search (review P2-6)
     beyond_depth: bool = False
@@ -76,6 +82,14 @@ class Work:
             self.stop("edge_limit")
             return False
         self.examined += 1
+        return True
+
+    def consider(self) -> bool:
+        """Count one incident edge looked at — before its view is built or a filter drops it (M14.1 PF-01)."""
+        if self.considered >= self.caps.considered:
+            self.stop("edge_limit")
+            return False
+        self.considered += 1
         return True
 
     def visit(self) -> bool:
@@ -95,6 +109,8 @@ class Work:
             "reasons": list(self.reasons),
             "visited": self.visited,
             "examined_edges": self.examined,
+            # `considered` is NOT shown: it counts edges the request's statuses filtered out, and a counter of them
+            # would tell a world with such a document from a world without it (M14.1 SEC-03 / GR-05)
             "beyond_depth": self.beyond_depth,
         }
 
@@ -191,7 +207,43 @@ class Basis:
         return out
 
 
-Adjacency = Callable[[str], Iterable[Step]]
+class Adjacency(Protocol):
+    """The admitted steps from a node, lazily, in a stable order. Every incident edge looked at is counted on `work`
+    BEFORE its view is built or a filter drops it; the iteration ends once the considered-edge bound is reached."""
+
+    def __call__(self, node: str, work: Work, direction: Direction = "both") -> Iterator[Step]: ...
+
+
+# M14.1 PF-01: the incident edges of a node sorted by id, once per projection object (held weakly: a cache never keeps
+# an old projection alive); the projections' own adjacency lists keep their order
+_ORDERED: list[tuple[weakref.ref[object], dict[tuple[str, str], tuple[object, ...]]]] = []
+
+
+def _ordered_cache(graph: object) -> dict[tuple[str, str], tuple[object, ...]]:
+    for ref, cached in _ORDERED:
+        if ref() is graph:
+            return cached
+    fresh: dict[tuple[str, str], tuple[object, ...]] = {}
+    _ORDERED[:] = [(weakref.ref(graph), fresh)] + [(r, c) for r, c in _ORDERED[:7] if r() is not None]
+    return fresh
+
+
+def _incident[E: (g.GraphEdge, EntityRelation)](
+    graph: object, adjacency: dict[str, list[E]], side: str, node: str
+) -> Sequence[E]:
+    cache = _ordered_cache(graph)
+    found = cache.get((side, node))
+    if found is not None:
+        return found  # type: ignore[return-value]
+    ordered: tuple[E, ...] = tuple(sorted(adjacency.get(node) or [], key=lambda e: e.id))
+    cache[(side, node)] = ordered
+    return ordered
+
+
+def _sides(direction: Direction) -> tuple[Literal["out", "in"], ...]:
+    return ("out", "in") if direction == "both" else (direction,)
+
+
 # whether a declaring document is in a status the reader's own request included (None: no narrowing)
 DocOk = Callable[[str], bool]
 
@@ -225,8 +277,14 @@ def admitted_status(graph: EntityGraph, entity_id: str, declared_ok: DocOk | Non
         return None
     if declared_ok is None:
         return ent.status
-    ranks = [STATUS_RANK[_entity_status(r.status)] for r in ent.provenance if declared_ok(r.document_id)]
-    return _RANK_STATUS[max(ranks)] if ranks else None
+    best = -1
+    for ref in ent.provenance:
+        rank = STATUS_RANK[_entity_status(ref.status)]
+        if rank > best and declared_ok(ref.document_id):
+            best = rank
+            if best == STATUS_RANK["verified"]:
+                break  # nothing ranks higher
+    return _RANK_STATUS[best] if best >= 0 else None
 
 
 def name_source(entity: Entity) -> EvidenceRef | None:
@@ -282,7 +340,11 @@ def doc_edge(edge: g.GraphEdge, graph: g.CanonicalGraph) -> Edge:
 
 
 def entity_edge(
-    rel: EntityRelation, declared_ok: DocOk | None = None, graph: EntityGraph | None = None
+    rel: EntityRelation,
+    declared_ok: DocOk | None = None,
+    graph: EntityGraph | None = None,
+    *,
+    status_of: Callable[[str], str | None] | None = None,
 ) -> Edge | None:
     """The stored relation as an edge. With `declared_ok` it stands only on its declarations in an included status
     (None: none is), and its status is never better than the projection's own nor than those admitted declarations
@@ -295,7 +357,9 @@ def entity_edge(
         ranks = [STATUS_RANK[rel.status], max(STATUS_RANK[_entity_status(e.status)] for e in evidence)]
         if graph is not None:
             for end in (rel.subject_id, rel.object_id):
-                end_status = admitted_status(graph, end, declared_ok)
+                end_status = (
+                    status_of(end) if status_of is not None else admitted_status(graph, end, declared_ok)
+                )
                 if end_status is None:
                     return None
                 ranks.append(STATUS_RANK[end_status])
@@ -347,22 +411,20 @@ def doc_adjacency(
             return None
         return view
 
-    def adjacent(node: str) -> Iterable[Step]:
+    def adjacent(node: str, work: Work, direction: Direction = "both") -> Iterator[Step]:
         node_id = g.doc_node_id(node)
-        for edge in sorted(graph.out_adj.get(node_id, ()), key=lambda e: e.id):
-            if (
-                edge.target.startswith("doc:")
-                and (predicates is None or edge.type in predicates)
-                and (view := admitted(edge)) is not None
-            ):
-                yield Step(view, "out")
-        for edge in sorted(graph.in_adj.get(node_id, ()), key=lambda e: e.id):
-            if (
-                edge.source.startswith("doc:")
-                and (predicates is None or edge.type in predicates)
-                and (view := admitted(edge)) is not None
-            ):
-                yield Step(view, "in")
+        for side in _sides(direction):
+            incident = _incident(graph, graph.out_adj if side == "out" else graph.in_adj, side, node_id)
+            for edge in incident:
+                if not work.consider():
+                    return
+                other = edge.target if side == "out" else edge.source
+                if (
+                    other.startswith("doc:")
+                    and (predicates is None or edge.type in predicates)
+                    and (view := admitted(edge)) is not None
+                ):
+                    yield Step(view, side)
 
     return adjacent
 
@@ -378,19 +440,31 @@ def entity_adjacency(
     """With `declared_ok`, an edge stands only on its declarations in an included status (its `declared_in` and
     revisions are narrowed to them) and leads only to entities such a declaration names (review P2-5)."""
 
+    # M14.1 PF-01: an end's admitted status is computed once per adjacency, not once per edge — a hub declared in
+    # every document made each of its edge views re-scan all its declarations (O(degree · declarations))
+    statuses: dict[str, str | None] = {}
+
+    def status_of(entity_id: str) -> str | None:
+        if entity_id not in statuses:
+            statuses[entity_id] = admitted_status(graph, entity_id, declared_ok)
+        return statuses[entity_id]
+
     def admitted(rel: EntityRelation) -> Edge | None:
         if basis is not None:
             basis.entity_relation(rel)
-        view = entity_edge(rel, declared_ok, graph)
+        view = entity_edge(rel, declared_ok, graph, status_of=status_of)
         return view if view is not None and view.eligibility in eligible else None
 
-    def adjacent(node: str) -> Iterable[Step]:
-        for rel in sorted(graph.out_adj.get(node, ()), key=lambda r: r.id):
-            if (predicates is None or rel.predicate in predicates) and (view := admitted(rel)) is not None:
-                yield Step(view, "out")
-        for rel in sorted(graph.in_adj.get(node, ()), key=lambda r: r.id):
-            if (predicates is None or rel.predicate in predicates) and (view := admitted(rel)) is not None:
-                yield Step(view, "in")
+    def adjacent(node: str, work: Work, direction: Direction = "both") -> Iterator[Step]:
+        for side in _sides(direction):
+            incident = _incident(graph, graph.out_adj if side == "out" else graph.in_adj, side, node)
+            for rel in incident:
+                if not work.consider():
+                    return
+                if (predicates is None or rel.predicate in predicates) and (
+                    view := admitted(rel)
+                ) is not None:
+                    yield Step(view, side)
 
     return adjacent
 
@@ -596,7 +670,7 @@ def neighbourhood(
     adjacent: Adjacency,
     start: str,
     *,
-    direction: Literal["out", "in", "both"] = "both",
+    direction: Direction = "both",
     hops: int = 1,
     caps: Caps = DEFAULT_CAPS,
     cursor: int = 0,
@@ -612,9 +686,9 @@ def neighbourhood(
     steps: list[Step] = []
     edge_seen: set[str] = set()
     frontier = deque([(start, 0)])
-    while frontier:
+    while frontier and not work.truncated:
         node, level = frontier.popleft()
-        stepped = [s for s in adjacent(node) if direction == "both" or s.traversal == direction]
+        stepped = adjacent(node, work, direction)  # lazy: an edge is counted before its view is built (PF-01)
         if level >= hops:
             if any(s.end not in seen for s in stepped):
                 work.beyond_depth = True
@@ -685,14 +759,14 @@ def paths_between(
     depth = 0
     while layer and not found and work.truncated is False:
         if depth >= length:
-            if any(s.end not in dist for n in layer for s in adjacent(n) if _passes(s, mode)):
+            if any(s.end not in dist for n in layer for s in adjacent(n, work) if _passes(s, mode)):
                 work.stop("depth_limit")
             break
         nxt: list[str] = []
         for node in layer:
-            for step in adjacent(node):
+            for step in adjacent(node, work):
                 if not _passes(step, mode):
-                    continue
+                    continue  # skipped, but counted: the adjacency considered it (PF-01)
                 if not work.examine():
                     break
                 other = step.end
@@ -788,7 +862,7 @@ def derived_flows(
         basis=basis,
     )
     integrations: list[str] = []
-    for step in adjacent(entity):
+    for step in adjacent(entity, work):
         if not work.examine():
             break
         # the entity is the integration itself (out), or the dataset / system an integration reads or writes (in)
@@ -797,9 +871,7 @@ def derived_flows(
     for integration in dict.fromkeys(integrations):
         reads: list[Edge] = []
         writes: list[Edge] = []
-        for step in adjacent(integration):
-            if step.traversal != "out":
-                continue
+        for step in adjacent(integration, work, "out"):
             if not work.examine():
                 break
             (reads if step.edge.predicate == "reads_from" else writes).append(step.edge)

@@ -6,6 +6,7 @@ Graphs are built directly from the projection dataclasses — no knowledge base,
 
 from __future__ import annotations
 
+import gc
 import time
 
 import pytest
@@ -154,10 +155,14 @@ def test_pf06_building_a_projection_of_same_named_entities_is_linear() -> None:
     def build(n: int) -> float:
         many = [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(n)]
         best = float("inf")
-        for _ in range(3):
-            started = time.perf_counter()
-            _egraph(many, [])
-            best = min(best, time.perf_counter() - started)
+        gc.disable()  # the collector's pauses are noise, not the build's complexity
+        try:
+            for _ in range(5):
+                started = time.perf_counter()
+                _egraph(many, [])
+                best = min(best, time.perf_counter() - started)
+        finally:
+            gc.enable()
         return best
 
     small, large = build(8000), build(16000)
