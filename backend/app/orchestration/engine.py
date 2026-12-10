@@ -64,6 +64,7 @@ from app.services.assistant import AskExtras, AssistantService, prepare_passage_
 from app.services.assistant_tools import SystemToolExecutor, ToolContext
 from app.services.dependencies import Dependencies
 from app.services.knowledge import KnowledgeService
+from app.services.prepared_text import lay_out, prepare
 
 if TYPE_CHECKING:
     from app.services.skills import AskPlan
@@ -160,8 +161,12 @@ class WorkflowOrchestrator:
             logger.warning(
                 "workflow snapshot did not answer within the budget (%.1f s)", self.limits.wall_seconds
             )
+            # M14.1 PF-04: the cause is not known — a slow repository or a server busy with other requests
             raise ApiError(
-                504, "workflow_timeout", "База знаний не ответила за время процесса. Повторите запрос позже."
+                504,
+                "workflow_timeout",
+                "Не удалось начать ответ за время процесса: база знаний отвечала медленно или сервер был занят. "
+                "Повторите запрос позже.",
             ) from None
 
     def budget_contract(self) -> dict[str, float]:
@@ -547,6 +552,7 @@ class WorkflowOrchestrator:
                 "Источники не успели пройти повторную проверку до конца времени процесса: цитаты не показаны."
             )
         else:
+            await prepare(snapshot.get(c.document_id) for _step, c in ordered)  # off the event loop (PF-03)
             verified = verify(ordered, snapshot, current, allowed)
             unchecked_note = None
         yield {
@@ -669,6 +675,11 @@ class WorkflowOrchestrator:
             f.model_copy(update={"ref": f"F{n}"})
             for n, f in enumerate(recheck_facts(step_facts, graph_seen), 1)
         ]
+        # the layout of the cited documents' excerpts is built off the event loop (PF-03), within the deadline (PF-04)
+        laid_out = await lay_out(
+            (d.body for i in verified.items if (d := snapshot.get(i.document_id or "")) is not None),
+            within=budget.hard_remaining(),
+        )
         response = compose(
             result,
             snapshot=snapshot,
@@ -682,6 +693,7 @@ class WorkflowOrchestrator:
             instructions_version=self._assistant.instructions_version,
             generation=generation,
             actuality=self._knowledge.source_actuality,
+            laid_out=laid_out.__contains__,
         )
         response.proposal = await self._proposal_ref(user, outputs)
         logger.info(

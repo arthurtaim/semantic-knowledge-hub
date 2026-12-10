@@ -26,8 +26,9 @@ from app.domain.templates import PLACEHOLDER
 from app.domain.workflow import NextAction
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, Excluded, GapDraft, StepContext, StepOutput
-from app.orchestration.specialists.research import DOC_ID_RE, _score, question_terms, sentences
+from app.orchestration.specialists.research import DOC_ID_RE, _score, question_terms
 from app.services.assistant import MIN_QUOTE_CHARS
+from app.services.prepared_text import prepare, prepared
 from app.services.quality_review import _broken, _sections
 
 MAX_DOCUMENTS = 4  # documents examined for gaps (named first)
@@ -102,8 +103,8 @@ def _document_gaps(
             found.append(GapDraft("missing_in_visible_kb", topic, finding.statement, doc.id, keys))
         for note in notes:
             found.append(GapDraft("not_checked", "полнота разделов по шаблону", note, doc.id))
-    for section in doc.sections:
-        for sentence in sentences(section.text):
+    for section in prepared(doc).sections:
+        for sentence in section.sentences:
             if sentence in quoted or not (UNDEFINED_RE.search(sentence) or PLACEHOLDER in sentence):
                 continue
             if not explicit and _score(f"{section.heading} {sentence}", terms) == 0:
@@ -184,6 +185,7 @@ async def knowledge_gaps(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
     terms = question_terms(ctx.question)
     docs, named = _focus(ctx, out)
+    await prepare(docs)  # off the event loop (PF-03)
     for doc in docs:
         _document_gaps(ctx, out, step, doc, doc.id in named, terms)
     _drafts(ctx, out, terms)

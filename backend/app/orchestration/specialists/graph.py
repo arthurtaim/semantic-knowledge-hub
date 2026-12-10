@@ -27,10 +27,10 @@ from app.orchestration.specialists.research import (
     _score,
     best_quotes,
     question_terms,
-    sentences,
 )
 from app.services import graph_ops as ops
 from app.services.assistant import MIN_QUOTE_CHARS
+from app.services.prepared_text import prepare, prepared
 
 MAX_FOCUS = 2
 MAX_LINKS = 12
@@ -41,12 +41,9 @@ MAX_FLOWS = 6
 
 
 def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
-    wanted = re.compile(rf"(?<![\w-]){re.escape(other_id)}(?![\w-])")
-    for section in doc.sections:
-        for sentence in sentences(section.text):
-            if len(sentence) >= MIN_QUOTE_CHARS and wanted.search(sentence):
-                return sentence
-    return None
+    """The first quotable sentence of the document that names `other_id` (M14.1 PF-03: an index of the revision's
+    prepared sentences, built once — was a full re-preparation of the document per call)."""
+    return prepared(doc).mentioning(other_id)
 
 
 def _names(doc: DocumentRecord, words: set[str]) -> bool:
@@ -462,6 +459,8 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
             if not links:
                 out.unknowns.append(f"У документа {doc.id} в доступном графе нет связей.")
     seen: set[tuple[str, str, str]] = set()
+    # the first preparation of each revision runs off the event loop (PF-03)
+    await prepare(ctx.doc(end) for link in links[:MAX_LINKS] for end in (link.source, link.target))
     for n, link in enumerate(links[:MAX_LINKS], 1):
         key = (link.source, link.target, link.relation)
         if key in seen:
@@ -482,6 +481,7 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
         eligible = ctx.doc(doc.id)
         if eligible is None or not ctx.budget.add_source(eligible.id):
             continue
+        await prepare([eligible], scoring=True)
         for k, quote in enumerate(best_quotes(eligible, terms, 1, named=True), 1):
             if all(c.quote != quote for c in out.candidates):
                 out.candidates.append(Candidate(f"{step.id}:{eligible.id}:{k}", eligible.id, quote, quote))

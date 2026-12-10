@@ -152,20 +152,26 @@ def test_t45_thousands_of_same_named_entities_resolve_bounded() -> None:
 def test_pf06_building_a_projection_of_same_named_entities_is_linear() -> None:
     """M14.1 PF-06: N entities that share one name — doubling N at most ~doubles the build (was O(N²))."""
 
-    def build(n: int) -> float:
-        many = [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(n)]
-        best = float("inf")
-        gc.disable()  # the collector's pauses are noise, not the build's complexity
-        try:
-            for _ in range(5):
-                started = time.perf_counter()
-                _egraph(many, [])
-                best = min(best, time.perf_counter() - started)
-        finally:
-            gc.enable()
-        return best
+    def entities(n: int) -> list[Entity]:
+        return [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(n)]
 
-    small, large = build(8000), build(16000)
+    def once(many: list[Entity]) -> float:
+        started = time.perf_counter()
+        _egraph(many, [])
+        return time.perf_counter() - started
+
+    # Interleaved best-of-7: CPU-frequency or neighbour drift hits both sizes alike instead of one of them; the
+    # collector's pauses are noise, not the build's complexity. The bound (2.2 per doubling) is the audit card's.
+    eight, sixteen = entities(8000), entities(16000)
+    small = large = float("inf")
+    gc.collect()
+    gc.disable()
+    try:
+        for _ in range(7):
+            small = min(small, once(eight))
+            large = min(large, once(sixteen))
+    finally:
+        gc.enable()
     assert large / small <= 2.2, (small, large)
 
 

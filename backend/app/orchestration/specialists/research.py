@@ -15,11 +15,10 @@ from app.domain.text import FUNCTION_WORDS, stem, tokenize
 from app.orchestration.claims import claims_of
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, Excluded, StepContext, StepOutput
-from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text
+from app.services.assistant import prepare_passage_text
+from app.services.prepared_text import prepare, prepared, quotable_sentences
 
 DOC_ID_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,12}){1,3}\b")
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
-_REDACTED = "[фрагмент скрыт"
 # Verbs of the request itself («процитируй», «сравни», …): they say what to do, not what to look for.
 _REQUEST_STEMS = frozenset(
     stem(w)
@@ -101,25 +100,23 @@ def _score(text: str, terms: set[str]) -> int:
 
 
 def sentences(text: str) -> list[str]:
-    prepared, _suspicious = prepare_passage_text(text)
-    out = []
-    for raw in _SENTENCE_SPLIT.split(prepared):
-        sentence = " ".join(raw.split()).strip(" |")
-        if len(sentence) >= MIN_QUOTE_CHARS and _REDACTED not in sentence and not sentence.startswith("|"):
-            out.append(sentence)
-    return out
+    """The quotable sentences of any text (a document section is better served by `prepared_text.prepared`)."""
+    return quotable_sentences(prepare_passage_text(text)[0])
 
 
 def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool) -> list[str]:
+    """Over the document revision's prepared sentences (M14.1 PF-03: stems and claims computed once per revision)."""
     scored: list[tuple[int, int, str]] = []
     order = 0
     asks_frequency = bool(terms & FREQUENCY_CUES)
-    for section in doc.sections:
-        heading_score = _score(section.heading, terms)
-        for sentence in sentences(section.text):
+    prep = prepared(doc)
+    for si, section in enumerate(prep.sections):
+        heading_score = len(section.heading_stems & terms)
+        stems = section.stems if section.sentences else []
+        for k, sentence in enumerate(section.sentences):
             order += 1
-            score = _score(sentence, terms) + heading_score
-            if asks_frequency and claims_of(sentence):
+            score = len(stems[k] & terms) + heading_score
+            if asks_frequency and prep.claims(si, k, claims_of):
                 score += 2  # the sentence states what was asked (a typed frequency claim)
             if score > 0 or (named and order == 1):
                 scored.append((score, -order, sentence))
@@ -187,6 +184,9 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
             out.partial = True
             out.notes.append("Достигнут предел числа источников.")
             break
+        await prepare(
+            [doc], scoring=True
+        )  # the first preparation of a revision runs off the event loop (PF-03)
         quotes = best_quotes(doc, terms, QUOTES_PER_DOCUMENT, named=doc_id in named or doc in ctx.documents)
         if not quotes:
             continue
@@ -203,9 +203,13 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
 
 def _claim_sentences(doc: DocumentRecord, subject: str) -> list[str]:
     found: list[str] = []
-    for section in doc.sections:
-        for sentence in sentences(section.text):
-            if any(c.subject and c.subject.casefold() == subject.casefold() for c in claims_of(sentence)):
+    prep = prepared(doc)
+    for si, section in enumerate(prep.sections):
+        for k, sentence in enumerate(section.sentences):
+            if any(
+                c.subject and c.subject.casefold() == subject.casefold()
+                for c in prep.claims(si, k, claims_of)
+            ):
                 found.append(sentence)
                 if len(found) >= QUOTES_PER_DOCUMENT:
                     return found
@@ -246,6 +250,7 @@ async def _expand_by_subject(
             doc = ctx.doc(doc_id)
             if doc is None:
                 continue
+            await prepare([doc])
             fresh = [q for q in _claim_sentences(doc, subject) if (doc.id, q) not in quoted]
             if not fresh:
                 continue

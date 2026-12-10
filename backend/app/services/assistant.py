@@ -19,6 +19,7 @@ from app.adapters.ai.base import (
     AnswerComplete,
     AnswerDelta,
     AnswerOptions,
+    CitedEvidence,
     ContextPassage,
     ConversationTurn,
     ProviderAnswer,
@@ -355,6 +356,7 @@ class AssistantService:
             result = await self._provider.answer(req.question, prepared.passages, prepared.options)
         else:
             result = self._no_passages_result(prepared)
+        await self._lay_out(result.evidence, prepared.sources)
         return self._record(user, req, prepared, self._finish(req, prepared, result), extras)
 
     async def ask_stream(
@@ -415,6 +417,7 @@ class AssistantService:
                         raise AIProviderError("ai_invalid_response", "Провайдер не вернул ответ.")
                     result = final
                 yield {"type": "status", "stage": "validating"}
+            await self._lay_out(result.evidence, prepared.sources)
             response = self._record(user, req, prepared, self._finish(req, prepared, result), extras)
         except AIProviderError as exc:
             logger.info("ask_stream failed mode=%s code=%s", self._provider.mode, exc.code)
@@ -544,6 +547,8 @@ class AssistantService:
                     + ", ".join(unknown[:5])
                     + ") — ссылки отброшены."
                 )
+            excerpt_sources = await self._excerpt_sources(user, passages, prepared.sources)
+            await self._lay_out(final.answer.evidence, excerpt_sources)
             response = self._validated_response(
                 final.answer,
                 passages,
@@ -552,7 +557,7 @@ class AssistantService:
                 prepared.scopes,
                 prepared.unmatched,
                 trusted_text=False,
-                sources=await self._excerpt_sources(user, passages, prepared.sources),
+                sources=excerpt_sources,
                 facts=used,
                 general_knowledge=final.general_knowledge,
                 insufficient_text=self._tools_insufficient_text(steps_failed),
@@ -1205,6 +1210,14 @@ class AssistantService:
             + (f" (не встречаются: {listed})" if listed else "")
             + ". Ассистент не делает предположений о том, чего нет в документах."
         )
+
+    @staticmethod
+    async def _lay_out(evidence: list[CitedEvidence], sources: dict[str, tuple[str, str | None]]) -> None:
+        """M14.1 PF-03: the Markdown layout of the documents the answer cites is built in a worker thread before the
+        citations are checked (a 500 KB document took ~1.3 s to parse in the event loop for one excerpt)."""
+        from app.services.prepared_text import lay_out
+
+        await lay_out(sources[e.cid][0] for e in evidence if e.cid in sources)
 
     def _validated_response(
         self,

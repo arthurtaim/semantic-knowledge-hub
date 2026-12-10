@@ -65,7 +65,11 @@ ActualityLookup = Callable[[DocumentRecord], SourceActuality | None]
 
 
 def citation_for(
-    item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int, actuality: ActualityLookup | None = None
+    item: EvidenceItem,
+    snapshot: KnowledgeSnapshot,
+    ref: int,
+    actuality: ActualityLookup | None = None,
+    laid_out: Callable[[str], bool] | None = None,
 ) -> Citation | None:
     doc = snapshot.get(item.document_id or "")
     if doc is None or item.quote is None:
@@ -88,7 +92,12 @@ def citation_for(
         source_kind="gitlab_approved" if doc.source == "gitlab" else "local_markdown",
         source_id=f"{doc.source}:{doc.id}",
         fragment_id=anchor,
-        excerpt_parts=excerpt_display((doc.body, anchor), item.quote),
+        # M14.1 PF-04: a body whose layout did not finish within the deadline keeps its plain excerpt
+        excerpt_parts=(
+            excerpt_display((doc.body, anchor), item.quote)
+            if laid_out is None or laid_out(doc.body)
+            else None
+        ),
         actuality=actuality(doc) if actuality is not None else None,
     )
 
@@ -133,6 +142,7 @@ def compose(
     instructions_version: str | None,
     generation: str | None,
     actuality: ActualityLookup | None = None,
+    laid_out: Callable[[str], bool] | None = None,
 ) -> AskResponse:
     citations: list[Citation] = []
     narrative = ""
@@ -159,12 +169,12 @@ def compose(
         )
         if (
             index is not None
-            and (whole := citation_for(item, snapshot, citations[index].ref, actuality)) is not None
+            and (whole := citation_for(item, snapshot, citations[index].ref, actuality, laid_out)) is not None
         ):
             citations[index] = whole
             ref_of[item.id] = whole.ref
             continue
-        citation = citation_for(item, snapshot, len(citations) + 1, actuality)
+        citation = citation_for(item, snapshot, len(citations) + 1, actuality, laid_out)
         if citation is not None:
             citations.append(citation)
             ref_of[item.id] = citation.ref

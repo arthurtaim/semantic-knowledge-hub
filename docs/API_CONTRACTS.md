@@ -497,7 +497,10 @@ selection sent to an M13 workflow skill (`details.unsupported`, outside its `des
 `404 document_not_found` (chosen document or selection document not visible); `422 selection_not_found` (the
 selected text is not verbatim in the document / section, or the anchor does not exist); `403 forbidden`; `422
 invalid_request` (validation); M13: `504 workflow_timeout` — the knowledge snapshot did not answer within the workflow
-budget. Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on the stream): `429 ai_busy`
+budget (M14.1 PF-04: the message no longer blames the knowledge base alone — a server busy with other requests gives
+the same symptom). M14.1 PF-05: when the client closes the connection before the answer is ready, `/ask` cancels the
+work (worker threads stop at their next checkpoint) and ends with `499` that nobody receives; the chat turn is stored
+as interrupted, as for a closed stream. Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on the stream): `429 ai_busy`
 (the single model worker is busy with another request — there is no queue), `503` unavailable, `502` invalid answer
 or upstream error.
 
