@@ -25,6 +25,7 @@ from typing import Any
 
 import yaml
 
+from app.adapters.ai import metering
 from app.adapters.ai.base import ProfileGenerationAIProvider, ProfileGenerationRequest
 from app.adapters.ai.profile_protocol import PROMPT_VERSION
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -549,7 +550,8 @@ class ProfileStore:
             aspects=GENERATED_ASPECTS[base.kind],
             quotes=tuple((qid, c.source.document_id or "", c.text) for qid, c in quotes.items() if c.source),
         )
-        reply = await provider.generate_profile(request, max_chars=GENERATION_CHARS)
+        with metering.purpose("derived"):  # Semantic Memory generation: the meter's `derived` counter (E21)
+            reply = await provider.generate_profile(request, max_chars=GENERATION_CHARS)
         claims, rejected = parse_generated(reply, quotes, base.kind)
         label = getattr(provider, "mode", "") or type(provider).__name__
         profile = _generated_profile(base, claims, rejected, f"{label}; {PROMPT_VERSION}")

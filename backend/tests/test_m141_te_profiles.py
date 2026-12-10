@@ -180,11 +180,6 @@ def test_e21_a_generation_is_one_logical_model_call_and_a_warm_read_is_none(gen:
     assert (meter.logical, meter.by_method) == (1, {"generate_profile": 1})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="E21: the llm/1 profile generation is not run under metering.purpose('derived'): the meter's `derived` "
-    "counter (documented in adapters/ai/metering.py as the Semantic Memory generation requests) stays 0",
-)
 def test_e21_a_profile_generation_is_counted_as_derived(gen: TestClient) -> None:
     _script(gen, lambda _r: _claims("ARIS — репозиторий моделей бизнес-процессов."))
     meter = _metered(gen)
