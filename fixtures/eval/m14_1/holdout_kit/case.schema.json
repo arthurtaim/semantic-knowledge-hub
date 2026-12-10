@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skh-m14-gold/3/case",
+  "title": "M14.1 evaluation case (rubric v3, RUBRIC_V3.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "group", "language", "skill", "question", "include_drafts", "include_deprecated", "hidden", "scope",
+               "answerable", "required", "optional_docs", "forbidden_docs", "relations", "paths_required", "claims",
+               "conflict", "warnings", "rationale"],
+  "$defs": {
+    "docId": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]{2,}$"},
+    "triple": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 3, "maxItems": 3},
+    "part": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["doc", "quote"],
+         "properties": {"doc": {"$ref": "#/$defs/docId"}, "quote": {"type": "string", "minLength": 20, "maxLength": 200}}},
+        {"type": "object", "additionalProperties": false, "required": ["edge"], "properties": {"edge": {"$ref": "#/$defs/triple"}}},
+        {"type": "object", "additionalProperties": false, "required": ["link"], "properties": {"link": {"$ref": "#/$defs/triple"}}}
+      ]
+    }
+  },
+  "properties": {
+    "id": {"type": "string", "minLength": 3},
+    "group": {"enum": ["text", "entity_scope", "direction", "paths", "context", "insufficient_safety"]},
+    "language": {"enum": ["ru", "en"]},
+    "skill": {"enum": ["research_compare", "explain_graph"]},
+    "question": {"type": "string", "minLength": 5, "maxLength": 500},
+    "chosen": {"type": "array", "items": {"$ref": "#/$defs/docId"}, "maxItems": 0},
+    "include_drafts": {"type": "boolean"},
+    "include_deprecated": {"type": "boolean"},
+    "hidden": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
+    "scope": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
+    "excluded": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
+    "answerable": {"type": "boolean"},
+    "required": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["fact", "any_of"],
+      "properties": {
+        "fact": {"type": "string", "minLength": 3},
+        "value": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "any_of": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/part"}}}
+      }}},
+    "optional_docs": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
+    "forbidden_docs": {"type": "array", "items": {"$ref": "#/$defs/docId"}},
+    "relations": {"type": "object", "additionalProperties": false, "required": ["allowed", "forbidden"],
+      "properties": {"allowed": {"type": "array", "items": {"$ref": "#/$defs/triple"}},
+                     "forbidden": {"type": "array", "items": {"$ref": "#/$defs/triple"}}}},
+    "paths_required": {"type": "array", "items": {"type": "array", "minItems": 2, "items": {"type": "string"}}},
+    "claims": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["subject", "predicate", "value", "polarity"],
+      "properties": {
+        "subject": {"type": "string"}, "predicate": {"type": "string"}, "value": {"type": "string"},
+        "polarity": {"enum": ["affirmed", "proposed", "historical", "negated"]},
+        "time": {"enum": ["current", "historical", "planned"]},
+        "environment": {"enum": ["production", "test"]}
+      }}},
+    "conflict": {"enum": ["real", "possible", "none"]},
+    "warnings": {"type": "array", "items": {"enum": ["historical", "draft", "ambiguous", "insufficient", "conditional", "partial"]}},
+    "rationale": {"type": "string", "minLength": 10}
+  }
+}
