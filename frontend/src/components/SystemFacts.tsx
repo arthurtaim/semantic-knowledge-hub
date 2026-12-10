@@ -140,10 +140,12 @@ function FactItems({ fact, compact, origins }: { fact: SystemFact; compact: bool
   return (
     <>
       <ul id={listId} className="fact__items" aria-label={`Объекты: ${fact.label}`}>
-        {shown.map((item) => {
+        {shown.map((item, index) => {
           const origin = origins ? factItemOrigin(item) : null;
+          // M14.1 TS-13: two links to one document share kind and id; the server's order is stable, so the position
+          // keeps every key unique
           return (
-            <li key={`${item.kind}:${item.id}`} className="fact-item">
+            <li key={`${item.kind}:${item.id}:${index}`} className="fact-item">
               <span className="fact-item__head">
                 {item.app_path ? (
                   <Link to={item.app_path} className="fact-item__title">
