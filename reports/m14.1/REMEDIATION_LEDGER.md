@@ -1,8 +1,8 @@
 # M14.1 — реестр исправлений (remediation ledger)
 
-Объект аудита: `b16b88b` (база `d190988`); состояние ветки на момент реестра: `f8cb40d`. Машиночитаемая версия — [`REMEDIATION_LEDGER.yaml`](REMEDIATION_LEDGER.yaml), полноту и ссылки проверяет `backend/tests/test_m141_remediation_ledger.py`.
+Объект аудита: `b16b88b` (база `d190988`); состояние ветки на момент реестра: `13ad368`. Машиночитаемая версия — [`REMEDIATION_LEDGER.yaml`](REMEDIATION_LEDGER.yaml), полноту и ссылки проверяет `backend/tests/test_m141_remediation_ledger.py`.
 
-- Одна запись на каждую из 90 карточек реестра аудита (`reports/m14/audit/M14_AUDIT_DEFECTS.md` в материалах аудита) и отдельный список новых находок M14.1 (F-141-01 … F-141-11).
+- Одна запись на каждую из 90 карточек реестра аудита (`reports/m14/audit/M14_AUDIT_DEFECTS.md` в материалах аудита) и отдельный список новых находок M14.1 (F-141-01 … F-141-12).
 - **Статусы выставлены разработчиком.** `FIXED_PENDING_REAUDIT` значит: есть коммит в `b16b88b..HEAD`, который по сообщению коммита или рабочему журналу разработчика исправляет карточку, и хотя бы один тест её закрепляет. Закрытие карточки — только решением повторного аудита; у каждой записи `reaudit_required: true`.
 - **Серьёзность — аудитора** и не менялась. У новых находок `audit_severity` пуст, `suggested_severity` — предложение разработчика.
 - Где доказательство неполно или неоднозначно, статус консервативный (`PARTIAL` / `OPEN`), а остаток назван в примечании. Правила разработчика (R-xx) записаны в рабочем журнале разработчика; ссылки на них — для сверки.
@@ -11,8 +11,8 @@
 
 | Статус | P1 | P2 | P3 | Всего |
 |---|---|---|---|---|
-| `FIXED_PENDING_REAUDIT` | 6 | 34 | 32 | 72 |
-| `PARTIAL` | 0 | 8 | 3 | 11 |
+| `FIXED_PENDING_REAUDIT` | 6 | 34 | 33 | 73 |
+| `PARTIAL` | 0 | 8 | 2 | 10 |
 | `OPEN` | 0 | 0 | 3 | 3 |
 | `PROPOSED_DEFERRED` | 0 | 0 | 2 | 2 |
 | `OWNER_ACCEPTED_LIMITATION` | 0 | 0 | 2 | 2 |
@@ -20,7 +20,7 @@
 
 Класс серьёзности — по первому слову поля аудита (например, «P1 при ACL / P3 демо» → P1, «P2 (P1, если достижимо)» → P2); точная формулировка — в таблицах ниже.
 
-Новые находки M14.1: F-141-01 — `FIXED_PENDING_REAUDIT`, F-141-02 — `FIXED_PENDING_REAUDIT`, F-141-03 — `FIXED_PENDING_REAUDIT`, F-141-04 — `FIXED_PENDING_REAUDIT`, F-141-05 — `FIXED_PENDING_REAUDIT`, F-141-06 — `FIXED_PENDING_REAUDIT`, F-141-07 — `FIXED_PENDING_REAUDIT`, F-141-08 — `FIXED_PENDING_REAUDIT`, F-141-09 — `FIXED_PENDING_REAUDIT`, F-141-10 — `FIXED_PENDING_REAUDIT`, F-141-11 — `FIXED_PENDING_REAUDIT`.
+Новые находки M14.1: F-141-01 — `FIXED_PENDING_REAUDIT`, F-141-02 — `FIXED_PENDING_REAUDIT`, F-141-03 — `FIXED_PENDING_REAUDIT`, F-141-04 — `FIXED_PENDING_REAUDIT`, F-141-05 — `FIXED_PENDING_REAUDIT`, F-141-06 — `FIXED_PENDING_REAUDIT`, F-141-07 — `FIXED_PENDING_REAUDIT`, F-141-08 — `FIXED_PENDING_REAUDIT`, F-141-09 — `FIXED_PENDING_REAUDIT`, F-141-10 — `FIXED_PENDING_REAUDIT`, F-141-11 — `FIXED_PENDING_REAUDIT`, F-141-12 — `FIXED_PENDING_REAUDIT`.
 
 ## RC-1. Неполный учёт зависимостей производных результатов (provenance)
 
@@ -177,7 +177,7 @@
 | ID | Серьёзность | Статус | Коммиты | Ключевой тест | Примечание |
 |---|---|---|---|---|---|
 | TS-08 | P3 | `FIXED_PENDING_REAUDIT` | `2dba634` | `test_m141_mut_meter.py::test_a_second_attempt_inside_one_request_is_one_retry` | CM1, CM4 убиты тестом контракта счётчика с двойником провайдера; на уровне приложения эквивалентны (текущие провайдеры не повторяют и не вкладывают публичные вызовы). |
-| TS-10 | P3 | `PARTIAL` | `ae3cf81` | `m14.spec.ts::a multi-step path; data flow vs connectivity; a truncated set of paths says how many were found` | Спецификация M14 вкл/выкл, desktop/mobile закоммичена. Единственный полный прогон в журнале — PENDING, результата нет. |
+| TS-10 | P3 | `FIXED_PENDING_REAUDIT` | `ae3cf81`, `13ad368` | `m14.spec.ts::a multi-step path; data flow vs connectivity; a truncated set of paths says how many were found` | Спецификация M14 вкл/выкл, desktop/mobile. Единственный полный прогон (951f33a, m14 + m14-mobile): 8 passed, 1 failed — дефект теста F-141-12 (смена статуса ≠ потеря доступа), исправлен в 13ad368, точечный повтор 1 passed. Отзыв ACL в E2E-стеке не выражается (одна учётная запись, ACL нет): потеря доступа — удалением источника; отзыв ACL проверен на уровне det (T33/T34/T35). |
 | TS-13 | P3 | `FIXED_PENDING_REAUDIT` | `0b32e05` | `ts13FactItemKeys.test.tsx::are both shown without a duplicate-key error` | Ключ элемента факта — ${kind}:${id}:${index}; дефект был в base. |
 | TS-14 | P3 | `OPEN` | — | — | e712250 добавил офлайн-тесты строк матрицы (по сообщению коммита T 13 → 41 из 56, E 5 → 8 из 24), но счёт T/E в отчёте не исправлен: отчёт стабилизации M14.1 ещё не написан. |
 
@@ -202,3 +202,4 @@
 | F-141-09 | P3 | `FIXED_PENDING_REAUDIT` | `d9f90b9` | `m141TeGraphCard.test.tsx::shows the revision of the declaration the link was checked at` | Карточка связи не показывала ревизию объявления, по которой связь проверена. Интерфейс: «объявлено в X (ревизия sha256:…)», ревизии сопоставлены с declared_in. RED → GREEN. |
 | F-141-10 | P2 | `FIXED_PENDING_REAUDIT` | `f8cb40d` | `test_m141_f14110_contradiction_scan.py::test_f14110_the_build_grows_linearly_when_documents_and_names_grow_together` | Поиск противоречий при сборке графа сущностей квадратичен (текст × имена); сосед ждёт ~11 с на холодном хабе 16k. Сборка 16k: 11,81 → 2,42–2,60 с CPU, поиск 10,48 → ~1 с; правило поиска, пары и порядок замечаний те же. Линейность RED 2,74/2,87/2,86 → GREEN (граница 2,2, метод PF-06); три охранных теста зелёные на старом и новом коде; два контроля (окна не находят ничего, пары не срабатывают) → RED. Сосед читал документ ~11 с из-за передач GIL при обновлении файлового снимка — поведение базы, не меняется. Уровень предложен разработчиком. |
 | F-141-11 | — | `FIXED_PENDING_REAUDIT` | `f8cb40d` | `test_m141_pf08_pf10_offload.py::test_pf08_a_neighbour_keeps_the_loop_while_a_64k_hub_profile_builds` | Негативный контроль PF-08 зависел от скорости машины: встроенная в цикл сборка < 0,05 с CPU на тихой машине. Контроль падал и на старом коде (0,042–0,047 с при пороге 0,05). Основной тест получил относительную границу (CPU цикла ≤ ¼ времени выборки, вместе с абсолютной), контроль проверяет её; вне цикла 0,0003 с из 0,038 с, в цикле 0,042 с из 0,042 с. Ни одна граница не ослаблена. Уровень разработчиком не предложен. |
+| F-141-12 | — | `FIXED_PENDING_REAUDIT` | `13ad368` | `m14.spec.ts::the stored history restores the graph answer; when its source is no longer visible, the answer is withheld` | E2E истории ожидал, что перевод источника в черновик скрывает сохранённый ответ. Дефект теста, не продукта: история перепроверяет видимость (docs/API_CONTRACTS.md), черновик остаётся в снимке однопользовательского стенда; путь не менялся с ae3cf81. Тест закрепляет оба шага: черновик — ответ с отметкой о новом поколении; источник удалён — «Ответ скрыт…» без id и связей. Повтор одного теста: 1 passed. |

@@ -6,7 +6,7 @@
 schema: skh-m14.1-remediation/1
 audited_sha: b16b88b
 base_sha: d190988
-head_sha: f8cb40d
+head_sha: 13ad368
 groups:
   RC-1: Неполный учёт зависимостей производных результатов (provenance)
   RC-2: Счётчики и диагностика различают два мира
@@ -1545,18 +1545,22 @@ cards:
   audit_check: CONFIRMED
   origin: тесты
   root_cause_group: RC-14
-  status: PARTIAL
+  status: FIXED_PENDING_REAUDIT
   reaudit_required: true
   commits:
   - ae3cf81
+  - 13ad368
   tests:
   - frontend/e2e/m14.spec.ts::a multi-step path; data flow vs connectivity; a truncated set of paths says how many were found
   - 'frontend/e2e/m14.spec.ts::the graph question keeps the M13 answer: no entity links, no derived flows, no passports'
+  - frontend/e2e/m14.spec.ts::the stored history restores the graph answer; when its source is no longer visible, the answer
+    is withheld
   rulings:
   - R-62
   - R-63
-  notes: Спецификация M14 вкл/выкл, desktop/mobile закоммичена. Единственный полный прогон в журнале — PENDING, результата
-    нет.
+  notes: 'Спецификация M14 вкл/выкл, desktop/mobile. Единственный полный прогон (951f33a, m14 + m14-mobile): 8 passed, 1 failed
+    — дефект теста F-141-12 (смена статуса ≠ потеря доступа), исправлен в 13ad368, точечный повтор 1 passed. Отзыв ACL в E2E-стеке
+    не выражается (одна учётная запись, ACL нет): потеря доступа — удалением источника; отзыв ACL проверен на уровне det (T33/T34/T35).'
 - id: TS-13
   title: Дубли React-ключей в `SystemFacts.tsx:146` → ошибки консоли
   audit_severity: P3
@@ -1804,3 +1808,21 @@ new_findings:
   notes: Контроль падал и на старом коде (0,042–0,047 с при пороге 0,05). Основной тест получил относительную границу (CPU
     цикла ≤ ¼ времени выборки, вместе с абсолютной), контроль проверяет её; вне цикла 0,0003 с из 0,038 с, в цикле 0,042 с
     из 0,042 с. Ни одна граница не ослаблена. Уровень разработчиком не предложен.
+- id: F-141-12
+  title: E2E истории ожидал, что перевод источника в черновик скрывает сохранённый ответ
+  audit_severity: null
+  suggested_severity: null
+  audit_check: null
+  origin: M14.1, единственный полный прогон E2E (TS-10)
+  root_cause_group: null
+  status: FIXED_PENDING_REAUDIT
+  reaudit_required: true
+  commits:
+  - 13ad368
+  tests:
+  - frontend/e2e/m14.spec.ts::the stored history restores the graph answer; when its source is no longer visible, the answer
+    is withheld
+  rulings: []
+  notes: 'Дефект теста, не продукта: история перепроверяет видимость (docs/API_CONTRACTS.md), черновик остаётся в снимке однопользовательского
+    стенда; путь не менялся с ae3cf81. Тест закрепляет оба шага: черновик — ответ с отметкой о новом поколении; источник удалён
+    — «Ответ скрыт…» без id и связей. Повтор одного теста: 1 passed.'
