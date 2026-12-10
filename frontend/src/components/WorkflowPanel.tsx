@@ -14,7 +14,7 @@ import type {
   WorkflowStepState,
   WorkflowTask,
 } from "../api/types";
-import { docStatusLabel, pluralRu } from "../lib/labels";
+import { docStatusLabel, pluralRu, shortRevision } from "../lib/labels";
 
 /*
  * M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md §6): what a workflow skill did and found — verified quotes,
@@ -322,12 +322,17 @@ function GraphLinkItem({ link }: { link: WorkflowLink }) {
         <span>
           {" "}
           · объявлено в{" "}
-          {link.declared_in.map((id, index) => (
-            <span key={id}>
-              {index > 0 ? ", " : ""}
-              <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
-            </span>
-          ))}
+          {link.declared_in.map((id, index) => {
+            // T51: the revision of the declaration the link was checked at (aligned with `declared_in`)
+            const revision = link.revisions?.length === link.declared_in?.length ? link.revisions?.[index] : undefined;
+            return (
+              <span key={id}>
+                {index > 0 ? ", " : ""}
+                <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
+                {revision ? <span title={revision}> (ревизия {shortRevision(revision)})</span> : null}
+              </span>
+            );
+          })}
         </span>
       ) : null}
       {link.flow_from && link.flow_to ? ` · данные: ${graphName(link, link.flow_from)} → ${graphName(link, link.flow_to)}` : ""}

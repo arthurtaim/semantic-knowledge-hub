@@ -102,9 +102,8 @@ describe("M14.1 TE: the declaration behind a link (T51)", () => {
     expect(item).toHaveTextContent("подтверждена: объявлена в утверждённом документе");
   });
 
-  // T51 (product gap, UI): the card of a declared link never shows the revision of the declaration it was checked at
-  // (`revisions` is in the response, WorkflowPanel does not render it). Expected to FAIL until the revision is shown.
-  it.fails("shows the revision of the declaration the link was checked at", () => {
+  // T51 (M14.1): the card of a declared link shows the revision of the declaration it was checked at.
+  it("shows the revision of the declaration the link was checked at", () => {
     const region = show({ ...base, links: [link({})], derived_flows: [] });
     const item = flowItem(region, "«Касса в хранилище» — читает из → «Касса»");
     expect(item.textContent ?? "").toContain(REVISION.slice("sha256:".length, "sha256:".length + 8));
