@@ -81,7 +81,19 @@ describe("M14.E1 semantic profiles in the answer", () => {
   it("counts a profile suppressed during the answer and shows nothing of it", () => {
     show({ ...base, profiles: [], suppressed_profiles: 1 });
     const section = screen.getByRole("region", { name: "Паспорта — производное знание" });
-    expect(section).toHaveTextContent("Паспорт не показан: доступ к его источникам изменился во время ответа.");
+    // M14.1: a lost input withholds the whole answer (SEC-03) — the count means a changed revision or assessment
+    expect(section).toHaveTextContent(
+      "Паспорт не показан: его документы-источники или их оценка актуальности изменились во время ответа.",
+    );
+    expect(section).not.toHaveTextContent("доступ");
+  });
+
+  it("counts several suppressed profiles with the same meaning", () => {
+    show({ ...base, profiles: [], suppressed_profiles: 2 });
+    const section = screen.getByRole("region", { name: "Паспорта — производное знание" });
+    expect(section).toHaveTextContent(
+      "Не показано паспортов: 2 — их документы-источники или их оценка актуальности изменились во время ответа.",
+    );
   });
 
   it("an answer without profiles has no such section", () => {

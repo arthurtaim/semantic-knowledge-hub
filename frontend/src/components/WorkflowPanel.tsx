@@ -406,8 +406,9 @@ function GraphLinks({ result }: { result: WorkflowResult }) {
       ) : null}
       {dropped > 0 ? (
         <p className="workflow__explain">
-          Не показано {dropped} {pluralRu(dropped, "связь", "связи", "связей")}: доступ к их источникам изменился во время
-          ответа.
+          {/* M14.1: a lost document withholds the whole answer (SEC-03); this count is changed sources or no re-check */}
+          Не показано {dropped} {pluralRu(dropped, "связь", "связи", "связей")}: их документы-источники изменились во
+          время ответа или их не удалось перепроверить.
         </p>
       ) : null}
       {outOfScope > 0 ? (
@@ -507,8 +508,8 @@ function ProfilesSection({ result }: { result: WorkflowResult }) {
       {suppressed > 0 ? (
         <p className="workflow__explain">
           {suppressed === 1
-            ? "Паспорт не показан: доступ к его источникам изменился во время ответа."
-            : `Не показано паспортов: ${suppressed} — доступ к их источникам изменился во время ответа.`}
+            ? "Паспорт не показан: его документы-источники или их оценка актуальности изменились во время ответа."
+            : `Не показано паспортов: ${suppressed} — их документы-источники или их оценка актуальности изменились во время ответа.`}
         </p>
       ) : null}
     </section>

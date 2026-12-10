@@ -94,13 +94,17 @@ describe("M14 graph links in the assistant result", () => {
     });
     expect(links).toHaveTextContent("Потоки данных — вывод сервера из двух объявленных связей, а не связь графа");
     expect(links).toHaveTextContent("«ARIS» → «ARIS → Catalog» → «Data Catalog»");
-    expect(links).toHaveTextContent("Не показано 2 связи: доступ к их источникам изменился во время ответа.");
+    // M14.1: a lost document withholds the whole answer (SEC-03) — the count means changed sources or no re-check
+    expect(links).toHaveTextContent(
+      "Не показано 2 связи: их документы-источники изменились во время ответа или их не удалось перепроверить.",
+    );
+    expect(links).not.toHaveTextContent("доступ");
   });
 
   it("counts the links an exclusive document frame left out, even when none is left", () => {
     const links = show({ ...base, links: [], derived_flows: [], out_of_scope_links: 3 });
     expect(links).toHaveTextContent("Вне заданной рамки документов не показано: 3 связи.");
-    expect(links).not.toHaveTextContent("доступ к их источникам изменился");
+    expect(links).not.toHaveTextContent("изменились во время ответа");
   });
 
   it("keeps an M13 link (no edge id) exactly as before", () => {
