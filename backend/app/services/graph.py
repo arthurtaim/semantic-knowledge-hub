@@ -30,7 +30,7 @@ from app.domain.models import (
     RelationType,
     UserContext,
 )
-from app.services.offload import off_loop
+from app.services.offload import off_loop_read
 
 if TYPE_CHECKING:
     from app.services.knowledge import KnowledgeService
@@ -555,8 +555,9 @@ class GraphService:
         generation: str,
         templates: dict[str, tuple[str, int]],
     ) -> CanonicalGraph:
-        # off the event loop (PRE-09): the projection walks every relation of every visible document
-        built = await off_loop(build_canonical_graph, snapshot, generation, templates)
+        # off the event loop (PRE-09): the projection walks every relation of every visible document; on the read
+        # lane, never queued behind the authoring parses (M14.1 PF-10)
+        built = await off_loop_read(build_canonical_graph, snapshot, generation, templates)
         self._cache = (key, built)
         return built
 

@@ -88,8 +88,9 @@ m14-eval: ## M14: configurations A / B_graph / B / C on gold-v2 (80 dev + 40 hol
 	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/dev.yaml --configs A,B_graph,B,C --label dev --out ../reports/m14/eval
 	cd backend && ../$(PY) -m app.evaluation.m14_eval --kb ../fixtures/knowledge --cases ../fixtures/eval/m14_gold_v2/holdout.yaml --configs A,B_graph,B,C --label holdout --out ../reports/m14/eval
 
-m14-bench: ## M14 load probe: hub / cycle / ~500 KB document, M13 vs M14, concurrency 1/2/4/8, neighbour latency (local, mock; several minutes) → reports/m14/eval/bench.jsonl
-	cd backend && ../$(PY) -m app.evaluation.m14_bench --out ../reports/m14/eval/bench.jsonl
+m14-bench: ## M14 load probe (M14.1 method): audit series S1–S6 + hub/cycle, base (BASE_TREE=…) / M14 off / on, cold and warm, neighbour latency, loadavg (local, mock; tens of minutes) → reports/m14.1/perf/bench.jsonl
+	mkdir -p reports/m14.1/perf
+	cd backend && ../$(PY) -m app.evaluation.m14_bench --out ../reports/m14.1/perf/bench.jsonl $(if $(BASE_TREE),--base-tree $(BASE_TREE),) $(if $(SCENARIOS),--scenarios $(SCENARIOS),)
 
 knowledge-demo: ## Five lifecycle demos (add/update/delete/relation/template) + example answer traces → reports/knowledge-eval/
 	cd backend && ../$(PY) -m app.evaluation.lifecycle_demo --out ../reports/knowledge-eval

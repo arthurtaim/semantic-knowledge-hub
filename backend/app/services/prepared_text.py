@@ -28,6 +28,7 @@ from app.domain.markdown import section_blocks
 from app.domain.models import DocumentRecord
 from app.domain.text import stem, tokenize
 from app.services import assistant
+from app.services.offload import READ_SLOTS
 
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
 REDACTED = "[фрагмент скрыт"
@@ -37,10 +38,9 @@ _RUN = re.compile(r"[\w-]+")
 
 MAX_QUOTE_CHARS = 600  # the length of an evidence statement (`EvidenceItem.statement`)
 CACHE_CHARS = 24_000_000  # source characters held (≈ 4× in memory): ~48 documents at the 512 KiB maximum
-PREPARE_THREADS = 2  # first preparations running at once; the others wait their turn in their worker thread
 
 _lock = threading.Lock()
-_slots = threading.BoundedSemaphore(PREPARE_THREADS)
+_slots = READ_SLOTS  # the read lane (offload.py): first preparations share its bound with the other reader-side builds
 _cache: OrderedDict[tuple[str, str], PreparedDocument] = OrderedDict()
 _held = 0
 
@@ -232,7 +232,7 @@ def is_prepared(doc: DocumentRecord) -> bool:
 
 
 async def prepare(docs: Iterable[DocumentRecord | None], *, scoring: bool = False) -> None:
-    """Prepare in a worker thread the records not held yet, at most `PREPARE_THREADS` at once: the event loop only
+    """Prepare in a worker thread the records not held yet, at most `READ_WORKERS` at once (the read lane): the event loop only
     waits. `scoring`: also the term stems `research.best_quotes` scores with. A cancelled caller (its deadline, a
     disconnected client) stops the worker at the next section; nothing half-built is kept (M14.1 PF-04 / PF-05)."""
     unique = {(d.id, d.revision): d for d in docs if d is not None}

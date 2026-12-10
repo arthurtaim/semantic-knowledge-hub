@@ -276,6 +276,9 @@ No new authority, services, queues or flags (`docs/M13_1_STABILIZATION.md`, «Г
 - status words everywhere — `app/domain/status_labels.py`, `frontend/src/lib/labels.ts`;
 - evidence focus before the synthesis — `orchestration/focus.py`;
 - PRE-03: heavy authoring parsing runs off the event loop in a two-thread pool `skh-authoring` (`services/offload.py`).
+- M14.1 PF-03/PF-08/PF-10: reader-side derived data (the document graph, semantic profiles, the prepared text of a
+  document revision) is built in the read lane `offload.off_loop_read` — default-executor threads, at most two builds at
+  once, never queued behind the authoring parses and never in the event loop.
 
 Accepted limitations and debt (TD-AUD-02R, PRE-05, AUD-03, BL-Q1 — the last one in
 `reports/m13.1/QUALITY_EVALUATION.md`) are listed in `docs/M13_1_STABILIZATION.md` «Ограничения». PRE-05, AUD-03 and

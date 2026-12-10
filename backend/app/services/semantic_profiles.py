@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +36,7 @@ from app.domain.profiles import (
 )
 from app.services import graph_ops
 from app.services.entity_graph import EntityGraph, EntityRelation
+from app.services.offload import off_loop_read
 
 ALGORITHM = "extractive/1"
 SCHEMA_VERSION = 1
@@ -213,7 +215,10 @@ class _Builder:
         return name
 
     def _edges(self, relations: list[EntityRelation]) -> None:
-        for rel in sorted(relations, key=lambda r: r.id):
+        # only a relation that a document this profile READ declares can give a claim (`declared` below): the others
+        # cost a scan, never an edge view each — a hub of 16k flows made 16k views (M14.1 PF-08)
+        used = [r for r in relations if any(e.document_id in self.read for e in r.evidence)]
+        for rel in sorted(used, key=lambda r: r.id):
             edge = graph_ops.entity_edge(rel, self.doc_ok, self.egraph)
             if edge is None:
                 continue  # no declaration in a status the reader included
@@ -362,20 +367,34 @@ class ProfileStore:
     def __init__(self, size: int = CACHE_SIZE) -> None:
         self._size = size
         self._cache: OrderedDict[tuple[str, str, str], ProfileInfo | None] = OrderedDict()
+        self._lock = threading.Lock()  # builds run in the read lane's threads (M14.1 PF-08)
         self.builds = 0
+
+    async def fetch(
+        self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
+    ) -> ProfileInfo | None:
+        """`get` in the read lane: the key (every relation of the subject) and the build never run in the event loop
+        (M14.1 PF-08 — a cold profile of a 16k-relation hub held the loop for seconds)."""
+        return await off_loop_read(self.get, subject, snapshot, egraph, allowed)
+
+    async def fetch_all(self, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> list[ProfileListItem]:
+        return await off_loop_read(self.all, snapshot, egraph)
 
     def get(
         self, subject: Subject, snapshot: KnowledgeSnapshot, egraph: EntityGraph, allowed: Statuses = None
     ) -> ProfileInfo | None:
         key = (subject.profile_id, _inputs(subject, snapshot, egraph, allowed), ALGORITHM)
-        if key in self._cache:
-            self._cache.move_to_end(key)
-            return self._cache[key]
+        with self._lock:
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key]
+        # built outside the lock: two threads may build the same key once each — a pure function, same result
         profile = build_profile(subject, snapshot, egraph, allowed)
-        self.builds += 1
-        self._cache[key] = profile
-        if len(self._cache) > self._size:
-            self._cache.popitem(last=False)
+        with self._lock:
+            self.builds += 1
+            self._cache[key] = profile
+            if len(self._cache) > self._size:
+                self._cache.popitem(last=False)
         return profile
 
     def all(self, snapshot: KnowledgeSnapshot, egraph: EntityGraph) -> list[ProfileListItem]:

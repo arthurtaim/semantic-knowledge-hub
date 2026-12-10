@@ -40,7 +40,7 @@ async def list_profiles(
 ) -> list[ProfileListItem]:
     snapshot = await container.knowledge.snapshot(user)
     egraph = await container.entity_graph.graph_for(snapshot, container.knowledge.generation_label(snapshot))
-    return store.all(snapshot, egraph)
+    return await store.fetch_all(snapshot, egraph)
 
 
 @router.get("/{profile_id}", response_model=ProfileInfo)
@@ -57,7 +57,7 @@ async def get_profile(
         raise not_found
     snapshot = await container.knowledge.snapshot(user)
     egraph = await container.entity_graph.graph_for(snapshot, container.knowledge.generation_label(snapshot))
-    profile = store.get(subject, snapshot, egraph)
+    profile = await store.fetch(subject, snapshot, egraph)
     if profile is None:
         raise not_found
     return profile

@@ -259,11 +259,10 @@ class WorkflowOrchestrator:
         if store is None or egraphs is None or not self.m14:
             return []
         egraph = await egraphs.graph_for(snapshot, generation)
-        return [
-            p
-            for s in profiles.mentioned(question, egraph)
-            if (p := store.get(s, snapshot, egraph, allowed)) is not None
+        found = [
+            await store.fetch(s, snapshot, egraph, allowed) for s in profiles.mentioned(question, egraph)
         ]
+        return [p for p in found if p is not None]
 
     async def _profile_notes(
         self,
@@ -282,7 +281,7 @@ class WorkflowOrchestrator:
         egraph = await egraphs.graph_for(snapshot, generation)
         notes: list[str] = []
         for subject in profiles.mentioned(question, egraph):
-            profile = store.get(subject, snapshot, egraph, allowed)
+            profile = await store.fetch(subject, snapshot, egraph, allowed)
             if profile is None:
                 continue
             if read is not None:
