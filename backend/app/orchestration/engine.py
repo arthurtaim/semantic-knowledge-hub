@@ -687,7 +687,7 @@ class WorkflowOrchestrator:
             # M14.1 ER-02: the model's text against the quotes
             if synthesis is not None and self.m14_evidence:
                 review_started = self._clock()
-                reviewed = await self._check_narrative(plan, synthesis, focused, result, budget)
+                reviewed = await self._check_narrative(plan, synthesis, focused, result, budget, excluded_ids)
                 if result.narrative is not None:
                     trace_steps.append(
                         TraceStepInfo(
@@ -1103,16 +1103,21 @@ class WorkflowOrchestrator:
         items: list[EvidenceItem],
         result: WorkflowResult,
         budget: Budget,
+        excluded: frozenset[str] = frozenset(),
     ) -> bool:
         """M14.1 ER-02: the model-written text against the verified quotes (orchestration/narrative.py) — the server
         settles what it can; ONE structured review call only for the sentences it could not settle, when the provider
-        offers it and the budget allows. Returns whether the review call ran."""
+        offers it and the budget allows. Returns whether the review call ran. F-141-02: the verified set is the
+        workflow's quotes plus the answer's own citations of those documents (never an excluded one)."""
         if synthesis.confidence == "insufficient_evidence" or not synthesis.citations:
             return False  # the model's text is not shown (compose)
+        items = narrative.verified_evidence(items, list(synthesis.citations), excluded)
         sentences = narrative.check(synthesis.answer, list(synthesis.citations), items)
         if not sentences:
             return False
-        asked = [s for s in sentences if s.verdict == "unchecked"][: narrative.MAX_REVIEW_SENTENCES]
+        asked = [s for s in sentences if s.kind == "claim" and s.verdict == "unchecked"][
+            : narrative.MAX_REVIEW_SENTENCES
+        ]
         review: Literal["not_needed", "done", "unavailable", "failed"] = "not_needed"
         ran = False
         provider = self.provider
@@ -1125,7 +1130,7 @@ class WorkflowOrchestrator:
                 review = "unavailable"
             else:
                 ran = True
-                quotes = narrative.review_quotes(items)
+                quotes = narrative.review_quotes(items, asked)
                 request = AnswerReviewRequest(
                     question=plan.request.question[:300],
                     sentences=tuple((f"S{n}", s.text) for n, s in enumerate(asked, 1)),

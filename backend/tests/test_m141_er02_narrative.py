@@ -430,3 +430,97 @@ def test_compose_a_text_the_quotes_deny_lowers_the_confidence_and_lists_the_sent
     assert response.confidence == "partial"
     assert "— «SYN-FEEDY обновляется ежедневно» — противоречит цитатам [1]." in response.answer
     assert NARRATIVE_ISSUES_WARNING in response.warnings
+
+
+# --- F-141-02 (live pilot): one verified evidence set; claims apart from headings, structure and questions ------------
+RETRY = "При сбое источника делается до 5 повторных попыток, затем сообщение уходит в dlq.feedy."
+
+
+def _cite(ref: int, doc: str, excerpt: str) -> Citation:
+    return _citation(ref, doc, excerpt)
+
+
+def test_f14102_the_review_set_joins_the_workflow_quotes_and_the_answers_own_admissible_citations() -> None:
+    """A citation of the answer is a server-verified excerpt of a document the workflow verified: it joins the set the
+    text is checked against. A citation of a document outside the workflow's documents, or of an excluded one, never
+    does — the check widens nothing."""
+    cites = [
+        _cite(1, "SYNE-INT-812", RETRY),
+        _cite(2, "SYNE-OTHER-1", "Чужой фрагмент."),
+        _cite(3, "SYNE-INT-811", HISTORY),
+    ]
+    joined = narrative.verified_evidence(ITEMS, cites, excluded={"SYNE-INT-811"})
+    texts = {(e.document_id, e.quote) for e in joined}
+    assert ("SYNE-INT-812", RETRY) in texts  # the answer's own verified excerpt
+    assert ("SYNE-INT-812", HOURLY) in texts  # the workflow quote stays
+    assert not any(e.document_id == "SYNE-OTHER-1" for e in joined)  # not a document the workflow verified
+    assert not any(
+        e.document_id == "SYNE-INT-811" for e in joined
+    )  # excluded by the reader: neither side enters
+    assert all(e.id.startswith("citation:") for e in joined if e.quote == RETRY)
+
+
+def test_f14102_headings_questions_and_structure_are_not_claims() -> None:
+    text = (
+        "## Что определено вместо SLA:\n"
+        "Что известно по смежным параметрам в доступных вам документах SKH:\n"
+        "- SYN-FEEDY обновляется ежечасно по текущему регламенту [1].\n"
+        "| Поток | Частота |\n"
+        "Какой SLA нужен заказчику?\n"
+    )
+    kinds = [(s.kind, s.text[:20]) for s in narrative.sentences_of(text)]
+    assert [k for k, _ in kinds] == ["heading", "heading", "claim", "structure", "question"]
+    checked = narrative.check(text, CITES, ITEMS)
+    assert [s.verdict for s in checked if s.kind == "claim"] == ["supported"]
+    assert all(s.verdict == "unchecked" and s.checked_by == "none" for s in checked if s.kind != "claim")
+    assert (
+        narrative.summary(checked, "not_needed").state == "checked"
+    )  # non-claims never make «issues» / «unchecked»
+
+
+@pytest.fixture
+def kb_retry(kb: Path) -> Path:
+    doc = kb / "er" / "SYNE-INT-812.md"
+    doc.write_text(doc.read_text(encoding="utf-8").rstrip("\n") + f" {RETRY}\n", encoding="utf-8")
+    return kb
+
+
+def test_f14102_a_sentence_backed_by_the_answers_citation_reaches_the_review_with_that_excerpt(
+    client_factory: Callable[..., TestClient], kb_retry: Path
+) -> None:
+    """The live pilot's case: the model quotes a sentence of a verified passage that is not one of the workflow quotes;
+    the review must see that excerpt (it said «цитаты этого не говорят» because it never got it)."""
+    client = _client(client_factory, kb_retry)
+    provider: Any = client.app.state.container.assistant.provider  # type: ignore[attr-defined]
+
+    async def answer(question: str, passages: list[ContextPassage], options: Any = None) -> ProviderAnswer:
+        passage = next(p for p in passages if "dlq.feedy" in p.text)
+        return ProviderAnswer(
+            answer=(
+                f"Что известно о сбоях:\nВ регламенте сказано: «до 5 повторных попыток, затем сообщение уходит в "
+                f"dlq.feedy» [{passage.cid}]."
+            ),
+            confidence="supported",
+            evidence=[CitedEvidence(cid=passage.cid, quote=RETRY)],
+        )
+
+    calls: list[AnswerReviewRequest] = []
+
+    async def review_answer(request: AnswerReviewRequest, *, max_chars: int) -> str:
+        calls.append(request)
+        quote_id = next((q for q, _d, t in request.quotes if "dlq.feedy" in t), None)
+        if quote_id is None:  # the pilot's failure: the excerpt never reached the review
+            return json.dumps({"sentences": [{"id": "S1", "verdict": "unsupported", "evidence": []}]})
+        return json.dumps({"sentences": [{"id": "S1", "verdict": "supported", "evidence": [quote_id]}]})
+
+    provider.answer = answer
+    provider.supports_answer_review = True
+    provider.review_answer = review_answer
+    body = _ask(client)
+    assert len(calls) == 1
+    assert [text for _sid, text in calls[0].sentences] == [
+        "В регламенте сказано: «до 5 повторных попыток, затем сообщение уходит в dlq.feedy»."
+    ]  # the heading is not sent
+    assert any(RETRY in t for _q, _d, t in calls[0].quotes)
+    check = body["workflow"]["narrative"]
+    assert check["state"] == "checked" and NARRATIVE_ISSUES_WARNING not in body["warnings"]

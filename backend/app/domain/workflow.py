@@ -116,9 +116,12 @@ class NarrativeSentenceInfo(BaseModel):
 
     index: int
     text: str  # the sentence as the answer shows it (no citation markers), at most 300 characters
+    # M14.1 F-141-02: only a «claim» is judged; a heading, a table row or a question is listed and never judged
+    kind: Literal["claim", "heading", "question", "structure"] = "claim"
     verdict: NarrativeVerdict
     checked_by: Literal["server", "model", "none"] = "none"
-    evidence_ids: list[str] = Field(default_factory=list)  # verified evidence ids the sentence stands on
+    # verified evidence ids the sentence stands on; `citation:<n>` — the answer's own verified citation [n]
+    evidence_ids: list[str] = Field(default_factory=list)
     support: Literal["any", "all"] | None = None  # any one of them / all of them together
     # §10.4: the kind and the context of the sentence's claim (the review's reading; the server's typed claims say
     # «frequency»); a free claim lives in the answer's evidence model only and never becomes a typed relation

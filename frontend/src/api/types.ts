@@ -1121,8 +1121,11 @@ export interface SemanticProfile {
 export interface NarrativeSentence {
   index: number;
   text: string;
+  /** M14.1 F-141-02: only a «claim» is judged; headings, table rows and questions are listed apart */
+  kind?: "claim" | "heading" | "question" | "structure";
   verdict: "supported" | "partial" | "unsupported" | "contradicted" | "unchecked";
   checked_by: "server" | "model" | "none";
+  /** verified evidence ids; `citation:<n>` is the answer's own verified citation [n] */
   evidence_ids: string[];
   support?: "any" | "all" | null;
   claim_kind?:

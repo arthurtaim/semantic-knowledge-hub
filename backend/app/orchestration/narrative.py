@@ -9,6 +9,11 @@
    the structure: the sentence and quote ids exist, the verdict is one of the codes, a «supported» names evidence.
 3. Without a review the sentences stay «unchecked» and the answer says so: «текст модели не проверен по смыслу».
 
+M14.1 F-141-02 (live pilot): the text is checked against ONE verified set — the workflow's quotes and the answer's own
+citations (server-verified excerpts of the passages the model saw), the latter only for documents the workflow verified
+and the reader did not exclude, so the check never widens what the answer may stand on. Only factual sentences are
+claims: a heading («Что известно:»), a table row and a question are listed apart and never judged.
+
 A model check is an interpretation of the quotes, never a proof of truth; nothing here adds evidence or changes access.
 """
 
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -50,6 +56,9 @@ _VERDICTS = frozenset({"supported", "partial", "unsupported", "contradicted"})
 _KINDS: frozenset[str] = frozenset(get_args(NarrativeClaimKind))
 _CONTEXTS: frozenset[str] = frozenset(get_args(NarrativeContext))
 _RANK: dict[str, int] = {"supported": 0, "partial": 1, "unchecked": 2, "unsupported": 3, "contradicted": 4}
+CITATION_ID_PREFIX = "citation:"  # an answer citation in the verified set: `citation:<marker>`
+SentenceKind = Literal["claim", "heading", "question", "structure"]
+_TABLE_RE = re.compile(r"^\s*\|.*\|\s*$|^\s*[-|:\s]{3,}$")  # a table row or a rule
 
 
 @dataclass
@@ -57,6 +66,7 @@ class Sentence:
     index: int
     text: str  # without markers
     refs: list[int]  # citation refs ([n]) of the sentence
+    kind: SentenceKind = "claim"
     verdict: NarrativeVerdict = "unchecked"
     checked_by: Literal["server", "model", "none"] = "none"
     evidence_ids: list[str] = field(default_factory=list)
@@ -68,6 +78,7 @@ class Sentence:
         return NarrativeSentenceInfo(
             index=self.index,
             text=self.text[:TEXT_CHARS],
+            kind=self.kind,
             verdict=self.verdict,
             checked_by=self.checked_by,
             evidence_ids=self.evidence_ids,
@@ -77,19 +88,72 @@ class Sentence:
         )
 
 
+def _kind(raw: str, text: str) -> SentenceKind:
+    """What a segment of the model's text is: a heading (a Markdown heading, a bold-only line, a line that only
+    introduces what follows with «:»), a table row, a question — or a claim. Structure, not meaning: a heading states
+    nothing the quotes could support, a question asks."""
+    line = raw.strip()
+    if _TABLE_RE.match(line):
+        return "structure"
+    if (
+        line.startswith("#")
+        or text.endswith(":")
+        or (line.startswith("**") and line.rstrip(":").endswith("**"))
+    ):
+        return "heading"
+    if text.endswith("?"):
+        return "question"
+    return "claim"
+
+
 def sentences_of(answer: str) -> list[Sentence]:
-    """The sentences of the model's text with their citation refs; headings, list bullets and short fragments are kept
-    as text but checked like any sentence when they state something (≥ MIN_SENTENCE_CHARS letters)."""
+    """The segments of the model's text with their citation refs and kind; short fragments are skipped. At most
+    MAX_SENTENCES claims are kept (headings, rows and questions do not use that budget)."""
     out: list[Sentence] = []
+    claims = 0
     for raw in _SPLIT_RE.split(answer):
         refs = [int(m.group(1)) for m in _REF_RE.finditer(raw)]
         text = " ".join(_FACT_REF_RE.sub("", _REF_RE.sub("", raw)).split()).strip(" -—•*#")
         text = _SPACE_BEFORE_RE.sub(r"\1", text)  # «ежедневно [1].» → «ежедневно.»
         if sum(ch.isalpha() for ch in text) < MIN_SENTENCE_CHARS:
             continue
-        out.append(Sentence(index=len(out) + 1, text=text, refs=refs))
-        if len(out) >= MAX_SENTENCES:
-            break
+        kind = _kind(raw, text)
+        if kind == "claim":
+            if claims >= MAX_SENTENCES:
+                break
+            claims += 1
+        out.append(Sentence(index=len(out) + 1, text=text, refs=refs, kind=kind))
+    return out
+
+
+def verified_evidence(
+    evidence: list[EvidenceItem], citations: list[Citation], excluded: Iterable[str] = ()
+) -> list[EvidenceItem]:
+    """The one verified set the text is checked against: the workflow's quotes plus each answer citation (a
+    server-verified excerpt of a passage built from those quotes' documents) as `citation:<ref>` — only when its
+    document is one the workflow verified and the reader did not exclude. Nothing outside the workflow's documents and
+    nothing excluded enters: the check never widens the answer's scope."""
+    skip = set(excluded)
+    quotes = [e for e in evidence if e.kind in QUOTE_KINDS and e.quote and e.document_id not in skip]
+    documents = {e.document_id: e for e in quotes if e.document_id}
+    out = list(quotes)
+    known = {(e.document_id, " ".join((e.quote or "").split())) for e in quotes}
+    for citation in citations:
+        base = documents.get(citation.document_id)
+        excerpt = " ".join(citation.excerpt.split())
+        if base is None or not excerpt or (citation.document_id, excerpt) in known:
+            continue
+        known.add((citation.document_id, excerpt))
+        out.append(
+            base.model_copy(
+                update={
+                    "id": f"{CITATION_ID_PREFIX}{citation.ref}",
+                    "statement": excerpt,
+                    "quote": excerpt,
+                    "revision": citation.revision or base.revision,
+                }
+            )
+        )
     return out
 
 
@@ -172,6 +236,8 @@ def check(answer: str, citations: list[Citation], evidence: list[EvidenceItem]) 
     by_ref = {c.ref: c for c in citations}
     out = sentences_of(answer)
     for sentence in out:
+        if sentence.kind != "claim":
+            continue  # a heading, a table row or a question is listed, never judged
         cited = [by_ref[r] for r in sentence.refs if r in by_ref]
         cited_ids = list(dict.fromkeys(i for c in cited for i in _evidence_of(c, quotes)))
         typed = _typed(sentence, quotes)
@@ -191,9 +257,14 @@ def check(answer: str, citations: list[Citation], evidence: list[EvidenceItem]) 
     return out
 
 
-def review_quotes(evidence: list[EvidenceItem]) -> list[tuple[str, str, str, str]]:
-    """(Q id, evidence id, document id, quote) of the quotes given to the review call."""
-    quotes = [e for e in evidence if e.kind in QUOTE_KINDS and e.quote][:MAX_REVIEW_QUOTES]
+def review_quotes(
+    evidence: list[EvidenceItem], asked: list[Sentence] | None = None
+) -> list[tuple[str, str, str, str]]:
+    """(Q id, evidence id, document id, quote) of the quotes given to the review call: the citations the asked
+    sentences cite first, then the rest, at most MAX_REVIEW_QUOTES."""
+    cited = {f"{CITATION_ID_PREFIX}{r}" for s in asked or [] for r in s.refs}
+    pool = [e for e in evidence if e.kind in QUOTE_KINDS and e.quote]
+    quotes = sorted(pool, key=lambda e: e.id not in cited)[:MAX_REVIEW_QUOTES]
     return [(f"Q{n}", e.id, e.document_id or "", e.quote or "") for n, e in enumerate(quotes, 1)]
 
 
@@ -268,7 +339,7 @@ def _json_object(raw: str) -> str:
 def summary(
     sentences: list[Sentence], review: Literal["not_needed", "done", "unavailable", "failed"]
 ) -> NarrativeCheckInfo:
-    verdicts = {s.verdict for s in sentences}
+    verdicts = {s.verdict for s in sentences if s.kind == "claim"}
     state: Literal["checked", "issues", "unchecked"] = (
         "issues"
         if verdicts & {"unsupported", "contradicted"}
