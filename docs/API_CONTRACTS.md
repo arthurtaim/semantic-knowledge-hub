@@ -1533,4 +1533,6 @@ and hidden before it ends stops the answer with the note «часть прочи
 ответа»: no final text, only facts that still hold, no step result counts.
 
 **Graph defects (no flag).** `GraphEdge.verified` (`confirmed` in tool rows) is true only when an approved document
-declares the edge (PRE-08); the M13 `path` reports truncation instead of «no path» (PRE-10).
+declares the edge (PRE-08); the M13 `path` reports truncation instead of «no path» (PRE-10). Without M14 the M13
+`path` is bounded by its depth (4) only, as before M14; the visited / examined-edge caps of the M14 graph apply
+under M14 only (M14.1, case M141-D-021).

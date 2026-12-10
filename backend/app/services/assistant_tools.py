@@ -871,6 +871,9 @@ class SystemToolExecutor:
                 )
             effective["target_id"] = target.id
             read: set[str] = {doc.id, target.id}
+            # M14.1 (flag-off parity, case M141-D-021): the visited / examined caps of the M14 graph (docs/m14/02 §5)
+            # bound the M13 path only under M14; without M14 it is bounded by its depth, as before M14 — a cut search
+            # is still reported as cut (PRE-10)
             search = g.bounded_shortest_path(
                 graph,
                 g.doc_node_id(doc.id),
@@ -878,6 +881,8 @@ class SystemToolExecutor:
                 max_depth=PATH_TOOL_DEPTH,
                 flt=flt,
                 read=read,
+                visited_max=g.VISITED_MAX if self._m14 else len(graph.nodes) + 1,
+                examined_max=g.EXAMINED_EDGES_MAX if self._m14 else 2 * len(graph.edges) + 1,
             )
             chain = search.chain
             if chain is not None and not all(visible(e.source) and visible(e.target) for e in chain):

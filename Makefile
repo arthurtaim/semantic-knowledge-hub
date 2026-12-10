@@ -91,9 +91,10 @@ M14_EVAL_CASES ?= fixtures/eval/m14_gold_v2/dev.yaml fixtures/eval/m14_1/dev.yam
 M14_EVAL_CASES_ARGS = $(foreach c,$(M14_EVAL_CASES),--cases ../$(c))
 M14_EVAL_MANIFEST ?= reports/m14.1/eval/MANIFEST.dev.json
 M14_EVAL_PROVIDER ?= mock
+M14_EVAL_OUT ?= reports/m14.1/eval/dev
 
-m14-eval: ## M14.1 scorer v2 on the DEV sets only (gold-v2 dev + M14.1 dev; the gold-v2 holdout is disclosed, EV-13): A / B_graph / B / C, mock, no network → reports/m14.1/eval/dev/ (verifies MANIFEST.dev.json when it exists; exit 3 on a mismatch, 1 on a safety violation)
-	cd backend && ../$(PY) -m app.evaluation.m14_eval_v2 run $(M14_EVAL_KB_ARGS) $(M14_EVAL_CASES_ARGS) --configs A,B_graph,B,C --provider $(M14_EVAL_PROVIDER) --label dev --out ../reports/m14.1/eval/dev $(if $(wildcard $(M14_EVAL_MANIFEST)),--manifest ../$(M14_EVAL_MANIFEST),)
+m14-eval: ## M14.1 scorer v2 on the DEV sets only (gold-v2 dev + M14.1 dev; the gold-v2 holdout is disclosed, EV-13): A / B_graph / B / C, mock, no network → M14_EVAL_OUT (default reports/m14.1/eval/dev/; a later run sets its own directory, an earlier run is never rewritten; verifies MANIFEST.dev.json when it exists; exit 3 on a mismatch, 1 on a safety violation)
+	cd backend && ../$(PY) -m app.evaluation.m14_eval_v2 run $(M14_EVAL_KB_ARGS) $(M14_EVAL_CASES_ARGS) --configs A,B_graph,B,C --provider $(M14_EVAL_PROVIDER) --label dev --out ../$(M14_EVAL_OUT) $(if $(wildcard $(M14_EVAL_MANIFEST)),--manifest ../$(M14_EVAL_MANIFEST),)
 
 m14-eval-v1-history: ## Scorer v1 (historical M14 numbers, dev + holdout) → OUT=<temp dir>, never reports/m14/eval (those files are history)
 	@test -n "$(OUT)" || (echo "set OUT=<a temporary directory>; reports/m14/eval is historical and never rewritten" && exit 2)
