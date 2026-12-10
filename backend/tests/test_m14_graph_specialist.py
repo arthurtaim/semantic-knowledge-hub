@@ -166,13 +166,19 @@ def _link_set(body: dict[str, Any]) -> set[tuple[str, str, str, str]]:
     return {(x["source"], x["target"], x["relation"], x["direction"]) for x in body["workflow"]["links"]}
 
 
-def test_a_document_question_keeps_the_m13_links_with_m14_on(
+def test_a_document_question_keeps_the_admitted_m13_links_with_m14_on(
     client_factory: Callable[..., TestClient], full_workspace: Path
 ) -> None:
+    """M14 keeps every M13 link whose ends are both in the request's statuses; a link to the deprecated DEMO-INT-018 or
+    the draft SEM-INT-ARIS-001 is absent, as in a world without them (M14.1 R-12 / SEC-03). M13 keeps both."""
     question = "Какие связи у DEMO-INT-001?"
     off = _ask(_client(client_factory, full_workspace, m14=False), question)
     on = _ask(_client(client_factory, full_workspace, m14=True), question)
-    assert _link_set(off) and _link_set(on) == _link_set(off)
+    outside = {"DEMO-INT-018", "SEM-INT-ARIS-001"}
+    off_links, on_links = _link_set(off), _link_set(on)
+    assert {link[1] for link in off_links} >= outside
+    assert not {end for link in on_links for end in link[:2]} & outside
+    assert off_links and {link for link in off_links if not set(link[:2]) & outside} <= on_links
     assert off["workflow"]["derived_flows"] == [] and off["workflow"]["dropped_links"] == 0
     assert all(link["graph"] == "document" and link["edge_id"] is None for link in off["workflow"]["links"])
 

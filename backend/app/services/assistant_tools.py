@@ -998,9 +998,14 @@ class SystemToolExecutor:
             raise ToolFailure("not_found", "not_found", "Документ с таким ID не найден в доступном каталоге.")
         rows: list[dict[str, Any]] = []
         items: list[SystemFactItem] = []
+        # M14.1 GR-05 / R-12: under M14 the other end must be in a status the request includes — a reference to a
+        # document outside them is listed as in a world without that document (not at all); M13 keeps its rows
+        admitted = ctx.allowed_statuses if self._m14 else None
         if args.direction in ("out", "both"):
             for out in links.outgoing:
                 if relations and out.relation not in relations:
+                    continue
+                if admitted is not None and out.target.status not in admitted:
                     continue
                 rows.append(
                     {
@@ -1030,6 +1035,8 @@ class SystemToolExecutor:
         if args.direction in ("in", "both"):
             for back in links.backlinks:
                 if relations and back.relation not in relations:
+                    continue
+                if admitted is not None and back.source.status not in admitted:
                     continue
                 rows.append(
                     {

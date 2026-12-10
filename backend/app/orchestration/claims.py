@@ -203,6 +203,26 @@ def _frame(clause: str) -> tuple[bool, bool, str]:
     return NEGATION_RE.search(head) is not None, CONDITIONAL_RE.search(head) is not None, head
 
 
+def affirms_mention(sentence: str, identifier: str) -> bool:
+    """M14.1 GR-08: the clause of `sentence` that names `identifier` affirms it — by the rule typed claims use (a
+    negation / condition of the first clause before its first identifier frames the sentence; the clause's own wording
+    may deny or condition it). A negation in ANOTHER clause does not take the quote away from a declared link."""
+    wanted = re.compile(rf"(?<![\w-]){re.escape(identifier)}(?![\w-])")
+    clauses = _clauses(sentence)
+    if not clauses:
+        return False
+    frame_negated, frame_conditional, head = _frame(clauses[0])
+    frame_rejected = _REJECTED_RE.search(sentence) is not None
+    for index, clause in enumerate(clauses):
+        if wanted.search(clause) is None:
+            continue
+        tail = clause[len(head) :] if index == 0 else clause
+        clause_negated = NEGATION_RE.search(tail) is not None or _CANCELLED_RE.search(tail) is not None
+        conditional = frame_conditional or frame_rejected or CONDITIONAL_RE.search(clause) is not None
+        return frame_negated == clause_negated and not conditional
+    return False
+
+
 def claims_of(text: str) -> list[TypedClaim]:
     if _KEY_RE.search(text) is None:
         return []  # no identifier: nothing a value could be mis-attributed to, no claim (as in M12)

@@ -22,12 +22,11 @@ from app.adapters.knowledge.records import build_record
 from app.domain.models import DocStatus, DocumentRecord
 from app.evaluation import m14_bench as bench
 from app.orchestration import validator
+from app.orchestration.claims import affirms_mention
 from app.orchestration.specialists import Candidate, research
 from app.orchestration.specialists import graph as graph_specialist
 from app.services import assistant
 from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text, quote_is_verbatim
-from app.services.quality_review import CONDITIONAL_RE
-from app.services.relationship_discovery.extract import NEGATION_RE
 from tests.conftest import make_doc
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "knowledge"
@@ -66,15 +65,14 @@ def _snapshot(*docs: DocumentRecord) -> Any:
 # --- the uncached reference: the code before M14.1, kept here as the oracle -----------------------------------------
 # (the old code prepared a section on every pass; the oracle prepares each section once per document — same output)
 def _reference_mentioning(split: list[list[str]], other_id: str) -> str | None:
-    """The first quotable sentence naming `other_id` that neither negates nor conditions (M14.1 GR-08)."""
+    """The first quotable sentence naming `other_id` whose clause naming it affirms it (M14.1 GR-08, clause rule)."""
     wanted = re.compile(rf"(?<![\w-]){re.escape(other_id)}(?![\w-])")
     for sentences in split:
         for sentence in sentences:
             if (
                 len(sentence) >= MIN_QUOTE_CHARS
                 and wanted.search(sentence)
-                and NEGATION_RE.search(sentence) is None
-                and CONDITIONAL_RE.search(sentence) is None
+                and affirms_mention(sentence, other_id)
             ):
                 return sentence
     return None
@@ -146,7 +144,7 @@ def test_pf03_cached_text_work_gives_the_answers_of_the_uncached_code() -> None:
         prepared_texts = [prepare_passage_text(s.text)[0] for s in doc.sections]
         split = _split(doc)
         for other in ids:
-            got = graph_specialist._mentioning(doc, other)
+            got = graph_specialist._mentioning(doc, other, m14=True)
             assert got == _reference_mentioning(split, other), (doc.id, other)
         for terms in term_sets:
             for named in (True, False):
@@ -171,7 +169,7 @@ def test_pf03_each_section_is_prepared_once_per_revision(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(assistant, "redact_prompt_injection", counting)
     for target in TARGETS * 2:  # the graph specialist: up to 2 × 12 links
-        graph_specialist._mentioning(doc, target)
+        graph_specialist._mentioning(doc, target, m14=True)
     terms = research.question_terms("Что документ говорит о ежедневной выгрузке?")
     for _ in range(2):
         research.best_quotes(doc, terms, 2, named=True)
@@ -199,9 +197,9 @@ def test_pf03_a_changed_text_under_the_same_revision_is_prepared_again() -> None
     )
     second = _record(changed_text, "SYN-PF03-SAME", "r1")
     hub = bench.HUB
-    before = graph_specialist._mentioning(first, hub)
+    before = graph_specialist._mentioning(first, hub, m14=True)
     assert before == _reference_mentioning(_split(first), hub) and before and "ежедневно" in before
-    again = graph_specialist._mentioning(second, hub)
+    again = graph_specialist._mentioning(second, hub, m14=True)
     assert again == _reference_mentioning(_split(second), hub) and again and "еженедельно" in again
 
 
@@ -319,7 +317,7 @@ def test_pf07_a_one_line_document_is_quoted_in_bounded_verbatim_pieces() -> None
     doc = _longline(512)
     terms = research.question_terms("Что документ говорит о ежедневной выгрузке?")
     quotes = research.best_quotes(doc, terms, 2, named=True)
-    mention = graph_specialist._mentioning(doc, "DEMO-PROC-001")
+    mention = graph_specialist._mentioning(doc, "DEMO-PROC-001", m14=True)
     assert quotes and mention and "DEMO-PROC-001" in mention
     for quote in [*quotes, mention]:
         assert len(quote) <= 600
@@ -334,7 +332,7 @@ def test_pf07_mutation_control_without_the_window_a_quote_is_unbounded(
     monkeypatch.setattr(prepared_text, "MAX_QUOTE_CHARS", 10**9)
     prepared_text.clear()
     try:
-        mention = graph_specialist._mentioning(_longline(64), "DEMO-PROC-001")
+        mention = graph_specialist._mentioning(_longline(64), "DEMO-PROC-001", m14=True)
         assert mention is not None and len(mention) > 600
     finally:
         prepared_text.clear()

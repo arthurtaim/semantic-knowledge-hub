@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from app.domain.models import DocumentRecord
 from app.errors import ApiError
+from app.orchestration.claims import affirms_mention
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, PathDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
@@ -32,8 +33,6 @@ from app.orchestration.specialists.research import (
 from app.services import graph_ops as ops
 from app.services.assistant import MIN_QUOTE_CHARS
 from app.services.prepared_text import prepare, prepared
-from app.services.quality_review import CONDITIONAL_RE
-from app.services.relationship_discovery.extract import NEGATION_RE
 
 MAX_FOCUS = 2
 MAX_LINKS = 12
@@ -44,16 +43,14 @@ MAX_FLOWS = 6
 MAX_LOOKUPS = 3  # M14.1 ER-09: links whose support the question asks about and that carry no verbatim quote
 
 
-def _affirms(sentence: str) -> bool:
-    """A sentence that may stand beside a declared link: neither negated («не зависит», «больше не») nor conditional
-    («если», «может») — M14.1 GR-08: a sentence that denies the link is never its quote."""
-    return NEGATION_RE.search(sentence) is None and CONDITIONAL_RE.search(sentence) is None
-
-
-def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
-    """The first affirmative quotable sentence of the document that names `other_id` (M14.1 PF-03: an index of the
-    revision's prepared sentences, built once — was a full re-preparation of the document per call)."""
-    return prepared(doc).mentioning(other_id, accept=_affirms)
+def _mentioning(doc: DocumentRecord, other_id: str, *, m14: bool) -> str | None:
+    """The first quotable sentence of the document that names `other_id` (M14.1 PF-03: an index of the revision's
+    prepared sentences, built once — was a full re-preparation of the document per call). Under M14 (GR-08) the clause
+    naming `other_id` must affirm it — a sentence that denies or conditions the link is never its quote; with M14 off
+    the quote is the M13.1 one (flag-off parity)."""
+    if not m14:
+        return prepared(doc).mentioning(other_id)
+    return prepared(doc).mentioning(other_id, accept=lambda sentence: affirms_mention(sentence, other_id))
 
 
 def _names(doc: DocumentRecord, words: set[str]) -> bool:
@@ -72,7 +69,8 @@ async def _focus(
     for word in dict.fromkeys(DOC_ID_RE.findall(ctx.question)):
         if word in ctx.excluded:  # M14.1 ER-01: the reader excluded it — never a focus
             continue
-        doc = ctx.snapshot.get(word)
+        # M14.1 GR-05: under M14 a document left out by status is absent, as in the world without it
+        doc = ctx.doc(word) if named_only else ctx.snapshot.get(word)
         if doc is not None:
             focus.append(doc)
             continue
@@ -753,9 +751,9 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
             continue
         quote, quoted_id = None, None
         source, target = ctx.doc(link.source), ctx.doc(link.target)
-        if source is not None and (quote := _mentioning(source, link.target)):
+        if source is not None and (quote := _mentioning(source, link.target, m14=m14)):
             quoted_id = source.id
-        elif target is not None and (quote := _mentioning(target, link.source)):
+        elif target is not None and (quote := _mentioning(target, link.source, m14=m14)):
             quoted_id = target.id
         if quote and quoted_id and ctx.budget.add_source(quoted_id):
             link.candidate_key = f"{step.id}:link:{n}"
