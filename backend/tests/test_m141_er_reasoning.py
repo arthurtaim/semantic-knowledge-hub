@@ -342,6 +342,23 @@ def test_er03_rules_read_the_data_direction(question: str, way: str) -> None:
     assert question_direction(question) == way
 
 
+@pytest.mark.parametrize(
+    ("question", "way"),
+    [
+        ("Какие документы ссылаются на SEM-001?", "to"),
+        ("Кто ссылается на регламент выгрузки?", "to"),
+        ("Which documents link to SEM-001?", "to"),
+        ("На какие документы ссылается SEM-001?", "from"),
+        ("На что ссылается регламент выгрузки?", "from"),
+        ("What does SEM-001 refer to?", "from"),
+        ("Как связаны SEM-001 и SEM-002?", "any"),
+    ],
+)
+def test_t07_rules_read_the_direction_of_a_reference_question(question: str, way: str) -> None:
+    """M14.1 T07: «кто ссылается на X» asks for the references INTO X; «на что ссылается X» for X's own."""
+    assert question_direction(question) == way
+
+
 def test_er03_in_and_out_questions_give_different_links(er_client: TestClient) -> None:
     into = _ask(er_client, "Кто отправляет данные в Data Catalog?", "explain_graph")
     out_of = _ask(er_client, "Куда Data Catalog отправляет данные?", "explain_graph")

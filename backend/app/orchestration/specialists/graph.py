@@ -852,9 +852,14 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
                 )
     else:
         doc = focus[0]
+        # the asked direction (M14.1 T07): «кто ссылается на X» (to) → the links INTO X only; «на что ссылается X»
+        # (from) → X's own links only; a question without a direction sees both
+        way = {"to": "in", "from": "out"}.get(_way(ctx), "both")
+        if way != "both":
+            out.reasons.append("direction_filter")
         result = await ctx.call(
             "graph_inspect",
-            {"operation": "links", "document_id": doc.id, "direction": "both", "limit": MAX_LINKS},
+            {"operation": "links", "document_id": doc.id, "direction": way, "limit": MAX_LINKS},
         )
         if result is None:
             out.partial = True
@@ -889,20 +894,38 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
             link.candidate_key = f"{step.id}:link:{n}"
             out.candidates.append(Candidate(link.candidate_key, quoted_id, quote, quote))
         out.links.append(link)
-    await _quote_focus(ctx, step, out, focus)
+    await _quote_focus(ctx, step, out, focus, incoming=len(focus) == 1 and _way(ctx) == "to")
     return out
 
 
+_DOC_TOKEN_RE = re.compile(r"(?<![\w-])[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+(?![\w-])")
+
+
+def _names_another_document(ctx: StepContext, quote: str, own: str) -> bool:
+    """The sentence names a document the reader sees other than its own — it is one of the document's references."""
+    return any(token != own and ctx.doc(token) is not None for token in _DOC_TOKEN_RE.findall(quote))
+
+
 async def _quote_focus(
-    ctx: StepContext, step: PlannedStep, out: StepOutput, focus: list[DocumentRecord]
+    ctx: StepContext,
+    step: PlannedStep,
+    out: StepOutput,
+    focus: list[DocumentRecord],
+    *,
+    incoming: bool = False,
 ) -> None:
-    """The best sentence of each focus document for the question (a verified quote candidate)."""
+    """The best sentence of each focus document for the question (a verified quote candidate). On a question about the
+    references INTO the document (M14.1 T07) a sentence of its own that names another document is its OWN reference
+    — the other way — and is never the quote; the next best sentence is."""
     terms = question_terms(ctx.question)
     for doc in focus:
         eligible = ctx.doc(doc.id)
         if eligible is None or not ctx.budget.add_source(eligible.id):
             continue
         await prepare([eligible], scoring=True)
-        for k, quote in enumerate(best_quotes(eligible, terms, 1, named=True), 1):
+        quotes = best_quotes(eligible, terms, 3 if incoming else 1, named=True)
+        if incoming:
+            quotes = [q for q in quotes if not _names_another_document(ctx, q, eligible.id)][:1]
+        for k, quote in enumerate(quotes, 1):
             if all(c.quote != quote for c in out.candidates):
                 out.candidates.append(Candidate(f"{step.id}:{eligible.id}:{k}", eligible.id, quote, quote))

@@ -150,11 +150,17 @@ _TO_CUE = re.compile(
     r"(?i)(?<![\w-])(?:откуда|кто\s+(?:\w+\s+){0,2}?(?:переда[её]т|отправляет|пишет|записывает|загружает|поставляет|"
     r"присылает|выгружает)|из\s+как\w+\s+(?:систем|источник)\w*|источник\w*\s+данных\s+для|"
     r"who\s+(?:sends|writes|feeds|loads)|where\s+does\s+\S+(?:\s+\S+){0,3}\s+come\s+from|upstream|sources?\s+of|"
-    r"feeds?\s+into)(?![\w-])"
+    r"feeds?\s+into|"
+    # references INTO a document (M14.1 T07): «кто ссылается на X», «обратные ссылки», «which documents link to X»
+    r"ссыла\w*\s+на|сослал\w*\s+на|обратн\w*\s+ссылк\w*|backlinks?|"
+    r"(?:which|what)\s+(?:documents?|pages?)\s+(?:link|refer)\w*\s+to)(?![\w-])"
 )
 _FROM_CUE = re.compile(
     r"(?i)(?<![\w-])(?:куда|кому|потребител\w*|получател\w*|при[её]мник\w*|downstream|consumers?\s+of|targets?\s+of|"
-    r"where\s+does\s+\S+(?:\s+\S+){0,3}\s+(?:send|write|go))(?![\w-])"
+    r"where\s+does\s+\S+(?:\s+\S+){0,3}\s+(?:send|write|go)|"
+    # a document's OWN references (M14.1 T07): «на что / на какие документы ссылается X», «what does X refer to»
+    r"на\s+(?:что|какие|как\w+)(?:\s+\w+){0,2}\s+ссыла\w*|what\s+does\s+\S+(?:\s+\S+){0,3}\s+(?:link|refer)\s+to)"
+    r"(?![\w-])"
 )
 _PLANNED_QUESTION_RE = re.compile(
     r"(?i)(?<![\w-])(будет|будут|планиру\w*|запланирован\w*|после\s+миграции|в\s+будущем|will|planned|future)(?![\w-])"

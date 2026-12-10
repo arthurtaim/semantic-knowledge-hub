@@ -238,12 +238,6 @@ def _script_frame(c: TestClient, frame: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("planner", ["rules", "model"])
-@pytest.mark.xfail(
-    strict=True,
-    reason="T07: an incoming-references question («кто ссылается на X») still shows X's OUTGOING reference and quotes "
-    "it as a verified fact — the document graph has no direction narrowing, neither from the rules nor from a model "
-    "frame with direction «to»",
-)
 def test_t07_an_incoming_question_shows_no_outgoing_link_or_quote(
     client_factory: Callable[..., TestClient], ref_world: Path, planner: str
 ) -> None:
