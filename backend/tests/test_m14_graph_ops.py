@@ -140,12 +140,28 @@ def test_t05_an_unknown_label_is_unknown() -> None:
 
 def test_t45_thousands_of_same_named_entities_resolve_bounded() -> None:
     many = [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(5000)]
+    started = time.perf_counter()  # M14.1 PF-06: the timer covers building the projection too
     graph = _egraph(many, [])
-    started = time.perf_counter()
     found = ops.resolve_entity(graph, "одно имя")
     assert time.perf_counter() - started < 1.0
     assert found.status == "ambiguous" and found.total == 5000
     assert len(found.candidates) == ops.DEFAULT_CAPS.page and found.truncated is True
+
+
+def test_pf06_building_a_projection_of_same_named_entities_is_linear() -> None:
+    """M14.1 PF-06: N entities that share one name — doubling N at most ~doubles the build (was O(N²))."""
+
+    def build(n: int) -> float:
+        many = [_entity("system", f"DUP-{i:05d}", aliases=("ОДНО ИМЯ",)) for i in range(n)]
+        best = float("inf")
+        for _ in range(3):
+            started = time.perf_counter()
+            _egraph(many, [])
+            best = min(best, time.perf_counter() - started)
+        return best
+
+    small, large = build(8000), build(16000)
+    assert large / small <= 2.2, (small, large)
 
 
 # --- derived flows and direction (T06, T10) -------------------------------------------------------------------------

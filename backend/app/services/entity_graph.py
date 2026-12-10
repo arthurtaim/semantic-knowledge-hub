@@ -14,6 +14,7 @@ catalog, the FTS index and the document graph serve.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -187,10 +188,10 @@ class EntityGraph:
     def __post_init__(self) -> None:
         for ent in self.entities.values():
             self.by_key.setdefault(ent.key.casefold(), []).append(ent.id)
-            for label in {ent.canonical_name, *ent.aliases, ent.key}:
-                ids = self.by_label.setdefault(normalize_label(label), [])
-                if ent.id not in ids:
-                    ids.append(ent.id)
+            # one entry per entity and label: its own labels collapse to a set first (M14.1 PF-06 — a membership test
+            # on the growing list made N same-named entities O(N²))
+            for norm in {normalize_label(label) for label in (ent.canonical_name, *ent.aliases, ent.key)}:
+                self.by_label.setdefault(norm, []).append(ent.id)
         for rel in self.relations:
             self.out_adj.setdefault(rel.subject_id, []).append(rel)
             self.in_adj.setdefault(rel.object_id, []).append(rel)
@@ -830,6 +831,9 @@ class EntityGraphService:
         self._cache: tuple[tuple[str, str, str], EntityGraph] | None = None
         self._healthy: EntityGraph | None = None
         self._scopes = ReaderScopes()
+        # M14.1 PF-02: one build per key at a time, as its OWN task (the document graph's T47 pattern)
+        self._building: dict[tuple[str, str, str], asyncio.Task[EntityGraph]] = {}
+        self.builds = 0  # projections started (observability and the single-flight tests)
 
     async def graph(self, user: UserContext) -> EntityGraph:
         snapshot = await self._knowledge.snapshot(user)
@@ -842,6 +846,25 @@ class EntityGraphService:
         key = (generation, snapshot.version, self._scopes.of(snapshot))
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
+        pending = self._building.get(key)
+        if pending is None:
+            # every reader awaits the one build through a shield: a reader that is cancelled (its tool call timed out,
+            # the client left) never cancels the build the others wait for, and the result is cached all the same
+            pending = asyncio.ensure_future(self._build(key, snapshot, generation))
+            self._building[key] = pending
+            pending.add_done_callback(functools.partial(self._built, key))
+        return await asyncio.shield(pending)
+
+    def _built(self, key: tuple[str, str, str], done: asyncio.Task[EntityGraph]) -> None:
+        if self._building.get(key) is done:
+            self._building.pop(key, None)
+        if not done.cancelled():
+            done.exception()  # retrieved: a failed build every reader stopped waiting for does not warn
+
+    async def _build(
+        self, key: tuple[str, str, str], snapshot: KnowledgeSnapshot, generation: str
+    ) -> EntityGraph:
+        self.builds += 1
         try:
             # off the event loop: the projection reads every approved text for contradictions (DEF-16)
             built = await asyncio.to_thread(self.builder, snapshot, generation)
