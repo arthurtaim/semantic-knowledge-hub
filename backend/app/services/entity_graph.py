@@ -855,6 +855,19 @@ class EntityGraphService:
             pending.add_done_callback(functools.partial(self._built, key))
         return await asyncio.shield(pending)
 
+    async def current_for(self, snapshot: KnowledgeSnapshot, generation: str) -> EntityGraph:
+        """`graph_for` for an ANSWER (M14.1 GR-09): the last healthy projection a failed rebuild keeps serving is the
+        projection of an older generation — the entity graph page shows it with its `stale` flag (EG-09), but an answer
+        never states its relations as the current ones. Raises 503 `entity_graph_stale` instead."""
+        graph = await self.graph_for(snapshot, generation)
+        if graph.stale:
+            raise ApiError(
+                503,
+                "entity_graph_stale",
+                "Граф сущностей текущего поколения не построен: связи сущностей не проверены.",
+            )
+        return graph
+
     def _built(self, key: tuple[str, str, str], done: asyncio.Task[EntityGraph]) -> None:
         if self._building.get(key) is done:
             self._building.pop(key, None)

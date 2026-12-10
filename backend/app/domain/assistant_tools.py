@@ -172,6 +172,11 @@ class GraphInspectArgs(_Args):
             )
         if self.operation == "entity_documents" and not entity:
             raise ValueError("entity_documents requires graph=entity")
+        # M14.1 GR-13: a relation type of one graph never filters the other (it would match nothing, silently)
+        if entity and self.relations:
+            raise ValueError("relations are document-graph relation types; use predicates for graph=entity")
+        if not entity and self.predicates:
+            raise ValueError("predicates are entity-graph predicates; use relations for graph=document")
         return self
 
     def uses_m14(self) -> bool:
@@ -399,7 +404,10 @@ GRAPH_INSPECT_M14_DESCRIPTION = (
     "направлению данных, dependency — только depends_on от зависимого к тому, от чего он зависит, connected — просто "
     "«связаны»; у каждого пути есть смысл meaning: data_flow / dependency / connected), entity_documents (документы, которые объявляют "
     "сущность, отдельно от документов-доказательств связей), evidence_lookup (точная опора связи или сущности по id), "
-    "diagnostics (конфликты, неоднозначности). По умолчанию только связи утверждённых документов; "
+    "diagnostics (конфликты, неоднозначности). direction у связи — направление хранимой стрелки (от субъекта "
+    "объявления к объекту), а не направление данных: куда идут данные, говорит только meaning=data_flow. "
+    "relations — только для graph=document, predicates — только для graph=entity. "
+    "По умолчанию только связи утверждённых документов; "
     "include_unapproved=true добавляет черновые и устаревшие с пометкой. Путь — не причинность; ссылка — не "
     "зависимость; «не найдено в пределах обхода» — не «связи нет».\n"
     'arguments M14: {"operation": "resolve|neighbors|path|entity_documents|evidence_lookup|diagnostics", '

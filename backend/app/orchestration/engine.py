@@ -260,9 +260,13 @@ class WorkflowOrchestrator:
         egraphs = self._services.get("entity_graph")
         if store is None or egraphs is None or not self.m14:
             return []
-        egraph = await egraphs.graph_for(snapshot, generation)
+        try:  # M14.1 GR-09: no profile stands on an older generation's projection
+            egraph = await egraphs.current_for(snapshot, generation)
+        except ApiError:
+            return []
         found = [
-            await store.fetch(s, snapshot, egraph, allowed) for s in profiles.mentioned(question, egraph)
+            await store.fetch(s, snapshot, egraph, allowed)
+            for s in profiles.mentioned(question, egraph, snapshot, allowed)
         ]
         return [p for p in found if p is not None]
 
@@ -280,9 +284,12 @@ class WorkflowOrchestrator:
         egraphs = self._services.get("entity_graph")
         if store is None or egraphs is None or not self.m14:
             return ()
-        egraph = await egraphs.graph_for(snapshot, generation)
+        try:  # M14.1 GR-09
+            egraph = await egraphs.current_for(snapshot, generation)
+        except ApiError:
+            return ()
         notes: list[str] = []
-        for subject in profiles.mentioned(question, egraph):
+        for subject in profiles.mentioned(question, egraph, snapshot, allowed):
             profile = await store.fetch(subject, snapshot, egraph, allowed)
             if profile is None:
                 continue

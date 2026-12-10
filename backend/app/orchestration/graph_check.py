@@ -87,7 +87,7 @@ async def graph_now(
         return now
     try:
         async with asyncio.timeout(max(seconds, 0.001)):
-            projection = await entity_graph.graph_for(current, generation)
+            projection = await entity_graph.current_for(current, generation)  # M14.1 GR-09: never a stale one
     except Exception as exc:  # timeout or a failed projection: entity facts cannot be re-checked, so they go
         logger.warning("entity graph re-check unavailable: %s", type(exc).__name__)
         return now

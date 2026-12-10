@@ -415,18 +415,37 @@ class ProfileStore:
         return items
 
 
-def mentioned(question: str, egraph: EntityGraph) -> list[Subject]:
+def mentioned(
+    question: str,
+    egraph: EntityGraph,
+    snapshot: KnowledgeSnapshot | None = None,
+    allowed: Statuses = None,
+) -> list[Subject]:
     """The subjects a question names: a system by the reader's own entity labels (resolved, never guessed), a domain
-    by the labels people gave the experimental scope. At most MAX_PER_ANSWER, in the order of the text."""
+    by the labels people gave the experimental scope. At most MAX_PER_ANSWER, in the order of the text. With the
+    reader's `snapshot`, only the declarations in a status the request included name a system (M14.1 GR-07)."""
     found: list[Subject] = []
-    for label in graph_ops.mentioned_labels(egraph, question):
-        for ent_id in egraph.by_label.get(normalize_label(label), []):
+    admitted = (
+        graph_ops.admitted_labels(egraph, snapshot, _doc_ok(snapshot, allowed))
+        if snapshot is not None
+        else None
+    )
+    for label in graph_ops.mentioned_labels(egraph, question, admitted=admitted):
+        norm = normalize_label(label)
+        named = (
+            sorted(
+                {
+                    e
+                    for e, d in admitted.index.get(norm, [])
+                    if e in egraph.entities and admitted.declared_ok(d)
+                }
+            )
+            if admitted is not None
+            else egraph.by_label.get(norm, [])
+        )
+        for ent_id in named:
             subject = next((s for s in SUBJECTS if s.subject_ref == ent_id), None)
-            if (
-                subject is not None
-                and subject not in found
-                and len(egraph.by_label[normalize_label(label)]) == 1
-            ):
+            if subject is not None and subject not in found and len(named) == 1:
                 found.append(subject)
     text = normalize_label(question)
     for subject in SUBJECTS:

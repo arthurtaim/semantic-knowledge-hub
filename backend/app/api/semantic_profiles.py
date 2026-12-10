@@ -39,7 +39,10 @@ async def list_profiles(
     store: Annotated[sp.ProfileStore, Depends(_store)],
 ) -> list[ProfileListItem]:
     snapshot = await container.knowledge.snapshot(user)
-    egraph = await container.entity_graph.graph_for(snapshot, container.knowledge.generation_label(snapshot))
+    # M14.1 GR-09: a profile never stands on an older generation's projection
+    egraph = await container.entity_graph.current_for(
+        snapshot, container.knowledge.generation_label(snapshot)
+    )
     return await store.fetch_all(snapshot, egraph)
 
 
@@ -56,7 +59,10 @@ async def get_profile(
     if subject is None:
         raise not_found
     snapshot = await container.knowledge.snapshot(user)
-    egraph = await container.entity_graph.graph_for(snapshot, container.knowledge.generation_label(snapshot))
+    # M14.1 GR-09: a profile never stands on an older generation's projection
+    egraph = await container.entity_graph.current_for(
+        snapshot, container.knowledge.generation_label(snapshot)
+    )
     profile = await store.fetch(subject, snapshot, egraph)
     if profile is None:
         raise not_found

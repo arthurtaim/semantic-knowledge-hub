@@ -17,9 +17,10 @@ its edge id, declaring documents and eligibility; the engine re-checks them agai
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from app.domain.models import DocumentRecord
+from app.errors import ApiError
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, FlowDraft, LinkDraft, PathDraft, StepContext, StepOutput
 from app.orchestration.specialists.research import (
@@ -31,6 +32,8 @@ from app.orchestration.specialists.research import (
 from app.services import graph_ops as ops
 from app.services.assistant import MIN_QUOTE_CHARS
 from app.services.prepared_text import prepare, prepared
+from app.services.quality_review import CONDITIONAL_RE
+from app.services.relationship_discovery.extract import NEGATION_RE
 
 MAX_FOCUS = 2
 MAX_LINKS = 12
@@ -40,10 +43,16 @@ MAX_ENTITIES = 2
 MAX_FLOWS = 6
 
 
+def _affirms(sentence: str) -> bool:
+    """A sentence that may stand beside a declared link: neither negated («не зависит», «больше не») nor conditional
+    («если», «может») — M14.1 GR-08: a sentence that denies the link is never its quote."""
+    return NEGATION_RE.search(sentence) is None and CONDITIONAL_RE.search(sentence) is None
+
+
 def _mentioning(doc: DocumentRecord, other_id: str) -> str | None:
-    """The first quotable sentence of the document that names `other_id` (M14.1 PF-03: an index of the revision's
-    prepared sentences, built once — was a full re-preparation of the document per call)."""
-    return prepared(doc).mentioning(other_id)
+    """The first affirmative quotable sentence of the document that names `other_id` (M14.1 PF-03: an index of the
+    revision's prepared sentences, built once — was a full re-preparation of the document per call)."""
+    return prepared(doc).mentioning(other_id, accept=_affirms)
 
 
 def _names(doc: DocumentRecord, words: set[str]) -> bool:
@@ -414,6 +423,18 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
                 labels={e: labels[e] for e in ends if e in labels},
             )
         )
+    total = result.payload.get("total_derived_flows")
+    if isinstance(total, int) and total > len(out.flows):  # M14.1 GR-15: a cut list of flows says so
+        out.partial = True
+        more = (
+            " или больше: подсчёт остановлен на пределе обхода"
+            if result.payload.get("derived_flows_truncated")
+            else ""
+        )
+        out.unknowns.append(
+            f"Потоки данных «{labels.get(entity, entity)}»: показаны {len(out.flows)} из {total}{more} выведенных "
+            "потоков; остальные не показаны."
+        )
     truncation = result.payload.get("truncation")
     if isinstance(truncation, dict) and truncation.get("truncated"):
         out.partial = True
@@ -425,16 +446,27 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
         out.unknowns.append(f"У «{labels.get(entity, entity)}» в доступном вам графе сущностей нет связей.")
 
 
-async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> bool:
-    """M14: the entities the question names. True when the entity graph answered the question (a resolved entity or
-    an ambiguity that was named) — the document search is then not needed."""
+async def _entities(
+    ctx: StepContext, step: PlannedStep, out: StepOutput
+) -> Literal["no", "answered", "empty"]:
+    """M14: the entities the question names. «answered» when the entity graph answered the question (links, a path, a
+    derived flow, or an ambiguity that was named) — the document search is then not needed; «empty» when the entities
+    resolved but nothing links them: the documents are searched too (M14.1 GR-14 — a flow described only in text is
+    quoted, never left out because the graph has no path); «no» when the graph did not take the question."""
     service = ctx.services.get("entity_graph")
     if not ctx.services.get("m14") or service is None:
-        return False
-    egraph = await service.graph_for(ctx.snapshot, ctx.generation)
-    mentions = ops.mentioned_labels(egraph, ctx.question, limit=MAX_MENTIONS)
+        return "no"
+    try:  # M14.1 GR-09: a failed rebuild's last healthy projection is an older generation — never stated as current
+        egraph = await service.current_for(ctx.snapshot, ctx.generation)
+    except ApiError as exc:  # said in the answer itself: the gap is part of what the reader is told
+        out.partial = True
+        out.unknowns.append(exc.message)
+        return "no"  # the documents are searched instead
+    # M14.1 GR-07: only the declarations the reader admitted name an entity of the question
+    admitted = ops.admitted_labels(egraph, ctx.snapshot, _doc_ok(ctx))
+    mentions = ops.mentioned_labels(egraph, ctx.question, limit=MAX_MENTIONS, admitted=admitted)
     if not mentions:
-        return False
+        return "no"
     labels = _entity_labels(ctx, egraph)
     resolved: list[str] = []
     named_ids: set[str] = set()  # every entity a name of the output comes from
@@ -480,15 +512,24 @@ async def _entities(ctx: StepContext, step: PlannedStep, out: StepOutput) -> boo
                 link.candidate_key = next(
                     c.key for c in out.candidates if c.quote == found[1] and c.document_id == found[0]
                 )
-    return bool(resolved) or ambiguous
+    if ambiguous or out.links or out.paths or out.flows:
+        return "answered"
+    return "empty" if resolved else "no"
 
 
 async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
     m14 = bool(ctx.services.get("m14"))
-    by_entities = await _entities(ctx, step, out) if m14 else False
+    state = await _entities(ctx, step, out) if m14 else "no"
+    by_entities = state == "answered"
     focus = await _focus(ctx, out, search=not by_entities, named_only=m14)
     if not focus and by_entities:
+        return out
+    named = set(DOC_ID_RE.findall(ctx.question)) | {d.id for d in ctx.documents}
+    if state == "empty" and not any(d.id in named for d in focus):
+        # M14.1 GR-14: the entities resolved and nothing links them — the text is the fallback: the documents the search
+        # found are QUOTED, never linked to each other (a path between two search hits answers no question asked)
+        await _quote_focus(ctx, step, out, focus)
         return out
     if not focus:
         if not out.partial:
@@ -574,6 +615,14 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
             link.candidate_key = f"{step.id}:link:{n}"
             out.candidates.append(Candidate(link.candidate_key, quoted_id, quote, quote))
         out.links.append(link)
+    await _quote_focus(ctx, step, out, focus)
+    return out
+
+
+async def _quote_focus(
+    ctx: StepContext, step: PlannedStep, out: StepOutput, focus: list[DocumentRecord]
+) -> None:
+    """The best sentence of each focus document for the question (a verified quote candidate)."""
     terms = question_terms(ctx.question)
     for doc in focus:
         eligible = ctx.doc(doc.id)
@@ -583,4 +632,3 @@ async def graph_analysis(ctx: StepContext, step: PlannedStep) -> StepOutput:
         for k, quote in enumerate(best_quotes(eligible, terms, 1, named=True), 1):
             if all(c.quote != quote for c in out.candidates):
                 out.candidates.append(Candidate(f"{step.id}:{eligible.id}:{k}", eligible.id, quote, quote))
-    return out

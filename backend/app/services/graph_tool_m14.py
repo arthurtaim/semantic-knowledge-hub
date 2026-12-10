@@ -17,6 +17,7 @@ from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.assistant_tools import GraphInspectArgs
 from app.domain.entities import normalize_label
 from app.domain.models import SystemFactItem, SystemFactSource
+from app.errors import ApiError
 from app.services import graph as g
 from app.services import graph_ops as ops
 from app.services.dependencies import Dependencies
@@ -144,7 +145,10 @@ async def _run(
     if args.graph == "entity":
         if executor._entity_graph is None:
             raise ToolFailure("unavailable", "entity_graph_unavailable", "Граф сущностей сейчас недоступен.")
-        egraph = await executor._entity_graph.graph_for(snapshot, generation)
+        try:  # M14.1 GR-09: an older generation's projection is never the graph an answer stands on
+            egraph = await executor._entity_graph.current_for(snapshot, generation)
+        except ApiError as exc:
+            raise ToolFailure("unavailable", exc.code, exc.message) from exc
         basis.graph = egraph
     dgraph = await executor._graph.graph_for(snapshot, generation) if args.graph == "document" else None
     source: SystemFactSource = "skh_entity_graph" if args.graph == "entity" else "skh_knowledge_graph"
@@ -270,9 +274,14 @@ async def _run(
         effective |= {"start": start, "depth": args.depth, "direction": args.direction}
         labels = _labels(args.graph, snapshot, egraph, {start, *hood.nodes}, doc_ok)
         flows: list[dict[str, object]] = []
+        flow_count: dict[str, object] = {}
         if egraph is not None:
-            derived, _ = ops.derived_flows(egraph, start, eligible=eligible, declared_ok=doc_ok, basis=basis)
+            derived, flow_work = ops.derived_flows(
+                egraph, start, eligible=eligible, declared_ok=doc_ok, basis=basis
+            )
             flows = [d.as_dict() for d in derived[:10]]
+            # M14.1 GR-15: how many there were, so a cut list says «показаны N из M» (a stopped count is a lower bound)
+            flow_count = {"total_derived_flows": len(derived), "derived_flows_truncated": flow_work.truncated}
         f = fact(
             "neighbors",
             f"Окрестность {labels.get(start, start)}",
@@ -289,6 +298,7 @@ async def _run(
             total_edges=hood.total_edges,
             next_cursor=hood.next_cursor,
             derived_flows=flows,
+            **flow_count,
             truncation=hood.work.as_dict(),
         )
         return ToolResult("graph_inspect", "neighbors", "ok", body, fact=f, result_count=len(hood.steps))

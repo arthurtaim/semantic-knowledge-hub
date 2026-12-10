@@ -35,6 +35,7 @@ REDACTED = "[фрагмент скрыт"
 # a maximal run of word characters and hyphens: an identifier is «named» by a sentence exactly when one of its runs
 # equals it (the graph specialist's old boundary regex `(?<![\w-])ID(?![\w-])`)
 _RUN = re.compile(r"[\w-]+")
+MENTION_POSITIONS = 16  # sentences kept per identifier and revision for `mentioning` (M14.1 GR-08)
 
 MAX_QUOTE_CHARS = 600  # the length of an evidence statement (`EvidenceItem.statement`)
 CACHE_CHARS = 24_000_000  # source characters held (≈ 4× in memory): ~48 documents at the 512 KiB maximum
@@ -136,31 +137,38 @@ class PreparedDocument:
     revision: str
     texts: tuple[str, ...]
     sections: tuple[PreparedSection, ...]
-    _runs: dict[str, tuple[int, int]] | None = None
+    _runs: dict[str, list[tuple[int, int]]] | None = None
     _claims: dict[tuple[int, int], tuple[Any, ...]] = field(default_factory=dict)
 
     @property
     def size(self) -> int:
         return sum(len(t) for t in self.texts)
 
-    def mentioning(self, identifier: str) -> str | None:
-        """The first quotable sentence that names `identifier` as a whole token (document order)."""
+    def mentioning(self, identifier: str, accept: Callable[[str], bool] | None = None) -> str | None:
+        """The first quotable sentence that names `identifier` as a whole token (document order) and that `accept`
+        takes (M14.1 GR-08: a caller refuses a sentence that negates or conditions what it would support). Only the
+        first MENTION_POSITIONS sentences naming an identifier are kept per revision: the index stays bounded."""
         if _RUN.fullmatch(identifier) is None:
             wanted = re.compile(rf"(?<![\w-]){re.escape(identifier)}(?![\w-])")
             for section in self.sections:
                 for sentence in section.sentences:
-                    if wanted.search(sentence):
+                    if wanted.search(sentence) and (accept is None or accept(sentence)):
                         return sentence
             return None
         if self._runs is None:
-            runs: dict[str, tuple[int, int]] = {}
+            runs: dict[str, list[tuple[int, int]]] = {}
             for si, section in enumerate(self.sections):
                 for k, sentence in enumerate(section.sentences):
-                    for run in _RUN.findall(sentence):
-                        runs.setdefault(run, (si, k))
+                    for run in dict.fromkeys(_RUN.findall(sentence)):
+                        at = runs.setdefault(run, [])
+                        if len(at) < MENTION_POSITIONS:
+                            at.append((si, k))
             self._runs = runs
-        at = self._runs.get(identifier)
-        return self.sections[at[0]].sentences[at[1]] if at is not None else None
+        for si, k in self._runs.get(identifier, []):
+            sentence = self.sections[si].sentences[k]
+            if accept is None or accept(sentence):
+                return sentence
+        return None
 
     def section_of(self, quote: str) -> int | None:
         """The index of the first section that holds the quote verbatim (prepared or source text)."""

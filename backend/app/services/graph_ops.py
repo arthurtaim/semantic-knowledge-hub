@@ -541,6 +541,10 @@ class AdmittedLabels:
         ids = sorted(e for e in hits if self.rank(graph, e) == top)
         return ("resolved" if len(ids) == 1 else "ambiguous"), ids
 
+    def names(self, graph: EntityGraph, label: str) -> bool:
+        """An admitted declaration gives the (normalised) `label` to an entity of the projection (M14.1 GR-07)."""
+        return any(e in graph.entities and self.declared_ok(d) for e, d in self.index.get(label, []))
+
     def shown(self, graph: EntityGraph, ent_id: str) -> tuple[str, list[str], str | None]:
         """(name, aliases, scope) from the admitted declarations, by M9's own rule: the best admitted status, then the
         lowest document id, gives the name; aliases and scope only from declarations of that status."""
@@ -640,15 +644,21 @@ MENTION_MIN_CHARS = 3
 MENTION_TEXT_MAX = 1000
 
 
-def mentioned_labels(graph: EntityGraph, text: str, *, limit: int = 4) -> list[str]:
+def mentioned_labels(
+    graph: EntityGraph, text: str, *, limit: int = 4, admitted: AdmittedLabels | None = None
+) -> list[str]:
     """The labels (normalised names, aliases and keys) of the projection's entities that `text` names as whole words:
     longest first, non-overlapping, in the order of the text, each once. The reader's own projection is the vocabulary
     — no dictionary, no model — and a label shorter than three characters is never matched. A label is only a
-    CANDIDATE: `resolve_entity` decides (an ambiguous one is never picked)."""
+    CANDIDATE: `resolve_entity` decides (an ambiguous one is never picked). With `admitted`, only the labels its
+    declarations give are the vocabulary (M14.1 GR-07): a left-out draft's longer label never shadows an approved one
+    («Core Banking Ledger» of a draft would take the words «Core Banking» of the question)."""
     norm = normalize_label(text[:MENTION_TEXT_MAX])
     spans: list[tuple[int, int, str]] = []
-    for label in graph.by_label:
+    for label in admitted.index if admitted is not None else graph.by_label:
         if len(label) < MENTION_MIN_CHARS or label not in norm:
+            continue
+        if admitted is not None and not admitted.names(graph, label):
             continue
         for match in re.finditer(rf"(?<![\w-]){re.escape(label)}(?![\w-])", norm):
             spans.append((match.start(), match.end(), label))

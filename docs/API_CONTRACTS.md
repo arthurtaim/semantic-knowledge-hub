@@ -1457,7 +1457,12 @@ statuses, and an entity name a left-out declaration gives is shown as its key. F
 `system_facts[].named_by` (additive) lists the documents whose declarations gave the entity names a fact shows.
 A `path` result (M14.1) carries `total_paths` (shortest paths found) and per path `path_id`, `graph`, `length`,
 `meaning` (`data_flow` | `dependency` | `connected`, read from the edges — was `flow` | `connected` by search mode),
-`eligibility`, `confirmed`, `nodes`, `edges`.
+`eligibility`, `confirmed`, `nodes`, `edges`. An entity `neighbors` result (M14.1 GR-15) adds `total_derived_flows`
+(how many derived flows there were; at most 10 are returned) and `derived_flows_truncated` (the count stopped at a cap: a
+lower bound). M14.1 GR-13: `relations` with `graph: entity` and `predicates` with `graph: document` are refused (`422`
+of the tool arguments) instead of silently matching nothing. The edge row's `direction` / `traversal` is the stored
+arrow (subject → object of the declaration), never the data direction (GR-17). An entity-graph operation over a
+projection that a failed rebuild left on an older generation fails `unavailable` / `entity_graph_stale` (GR-09).
 
 **`WorkflowResult` (answers of M13 skills, M14 on).**
 
@@ -1474,7 +1479,7 @@ A `path` result (M14.1) carries `total_paths` (shortest paths found) and per pat
 | `dropped_links` | int | links / flows dropped at the re-check before the answer because a declaration the reader still sees CHANGED (T33; also with M14 off). A LOST document withholds the whole answer (`state: sources_changed`, M14.1 SEC-03), so no counter stands on what the reader lost |
 | `out_of_scope_links` | int | links left out because an exclusive document frame («только по X») bounds the answer |
 | `frame` | object \| null | the checked question frame: codes and counts, no question text |
-| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote) |
+| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote). A document-graph link claim's `mapping` is `declaration` even with a quote (M14.1 GR-08: the quote only names the other document); an entity link's quote is its declaration's excerpt (`direct`) |
 | `evidence[].actuality`, `support` | | the analyst's «Актуальность» of that revision; the kind of support (`verbatim`, `structured_declaration`, `graph_edge`, `inference`) |
 | `profiles[]`, `suppressed_profiles` | `ProfileInfo`, int | M14.E1 only (below) |
 
@@ -1484,7 +1489,8 @@ A `path` result (M14.1) carries `total_paths` (shortest paths found) and per pat
 `claims[]` with `aspect`, `text`, `modality`, `source`, `experimental`; `gaps[]`; `manifest[]` of every document read).
 `read_knowledge` is checked first (`403` without it), then `503 feature_disabled` unless
 `M14_SEMANTIC_PROFILES_ENABLED`, `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on; a subject the
-reader cannot see is `404 profile_not_found`, exactly like an unknown id. The API reads every status the reader sees
+reader cannot see is `404 profile_not_found`, exactly like an unknown id; `503 entity_graph_stale` (M14.1 GR-09) while the
+entity graph of the current generation is not built (a profile never stands on an older projection). The API reads every status the reader sees
 (unapproved / deprecated edges labelled `hypothesis` / `historical`); a profile in an answer reads only the statuses the
 request included. `manifest[]` also lists the documents that gave the entity names shown.
 

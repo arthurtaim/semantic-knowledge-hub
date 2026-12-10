@@ -157,7 +157,13 @@ def map_claims(result: WorkflowResult, frame: QuestionFrame | None) -> None:
                 kind="hypothesis" if unapproved else "direct",
                 polarity="affirmed",
                 modality="unknown" if unapproved else "actual",
-                mapping="hypothesis" if unapproved else "direct" if quoted else "declaration",
+                # an entity link's quote IS its declaration's excerpt; a document link stands on its YAML declaration
+                # and the quoted sentence only names the other document — context, never the support (M14.1 GR-08)
+                mapping="hypothesis"
+                if unapproved
+                else "direct"
+                if quoted and link.graph == "entity"
+                else "declaration",
                 support="partial" if unapproved else "supported",
                 scope_relation="historical_context" if link.eligibility == "historical" else "in_scope",
                 evidence_ids=[link.evidence_id] if link.evidence_id else [],

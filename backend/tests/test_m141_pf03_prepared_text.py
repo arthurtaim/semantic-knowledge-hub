@@ -26,6 +26,8 @@ from app.orchestration.specialists import Candidate, research
 from app.orchestration.specialists import graph as graph_specialist
 from app.services import assistant
 from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text, quote_is_verbatim
+from app.services.quality_review import CONDITIONAL_RE
+from app.services.relationship_discovery.extract import NEGATION_RE
 from tests.conftest import make_doc
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "knowledge"
@@ -64,10 +66,16 @@ def _snapshot(*docs: DocumentRecord) -> Any:
 # --- the uncached reference: the code before M14.1, kept here as the oracle -----------------------------------------
 # (the old code prepared a section on every pass; the oracle prepares each section once per document — same output)
 def _reference_mentioning(split: list[list[str]], other_id: str) -> str | None:
+    """The first quotable sentence naming `other_id` that neither negates nor conditions (M14.1 GR-08)."""
     wanted = re.compile(rf"(?<![\w-]){re.escape(other_id)}(?![\w-])")
     for sentences in split:
         for sentence in sentences:
-            if len(sentence) >= MIN_QUOTE_CHARS and wanted.search(sentence):
+            if (
+                len(sentence) >= MIN_QUOTE_CHARS
+                and wanted.search(sentence)
+                and NEGATION_RE.search(sentence) is None
+                and CONDITIONAL_RE.search(sentence) is None
+            ):
                 return sentence
     return None
 
