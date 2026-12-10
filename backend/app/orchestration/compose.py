@@ -22,6 +22,15 @@ from app.domain.workflow import QUOTE_KINDS, EvidenceItem, LinkInfo, PathInfo, W
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import actuality_warnings, excerpt_display
 
+# M14.1 ER-02
+NARRATIVE_ISSUES_WARNING = (
+    "Текст ответа модели расходится с проверенными цитатами — см. «Проверка текста ответа по цитатам»; опирайтесь на "
+    "проверенные факты."
+)
+NARRATIVE_UNCHECKED_WARNING = (
+    "Текст модели не проверен по смыслу: сверка с цитатами недоступна — опирайтесь на проверенные факты ниже."
+)
+
 STATE_NOTES = {
     "completed_partial": "Процесс выполнен частично: часть шагов не завершена (подробности в шагах).",
     "budget_exhausted": "Бюджет процесса исчерпан: показано то, что успели проверить.",
@@ -232,6 +241,25 @@ def compose(
     lines: list[str] = []
     if narrative:
         lines += [narrative, ""]
+    # M14.1 ER-02: the model's text was checked against the quotes; what the quotes deny or do not say is listed
+    check = result.narrative if narrative else None
+    issues = [s for s in check.sentences if s.verdict in ("contradicted", "unsupported")] if check else []
+    if issues:
+        lines.append("Проверка текста ответа по цитатам — не подтверждается:")
+        for sentence in issues:
+            refs = ", ".join(ref(i) for i in sentence.evidence_ids if i in ref_of)
+            why = (
+                f"противоречит цитатам {refs}"
+                if sentence.verdict == "contradicted" and refs
+                else (
+                    "противоречит цитатам"
+                    if sentence.verdict == "contradicted"
+                    else "цитаты этого не говорят"
+                )
+            )
+            who = " (оценка модели при проверке, не доказательство)" if sentence.checked_by == "model" else ""
+            lines.append(f"— «{sentence.text.rstrip(' .')}» — {why}{who}.")
+        lines.append("")
     facts = [e for e in result.evidence if e.kind == "verified_fact" and e.id in ref_of]
     unapproved = [e for e in result.evidence if e.kind == "unapproved_quote" and e.id in ref_of]
     outline = result.outline
@@ -420,6 +448,8 @@ def compose(
                 *actuality_warnings(citations),
                 *([note] if note else []),
                 *notes,
+                *([NARRATIVE_ISSUES_WARNING] if issues else []),
+                *([NARRATIVE_UNCHECKED_WARNING] if check is not None and check.state == "unchecked" else []),
             ]
         )
     )
@@ -431,6 +461,7 @@ def compose(
         and not unapproved
         and not unknowns
         and (synthesis is None or synthesis.confidence == "supported")
+        and not issues  # M14.1 ER-02: a text the quotes deny is never «supported»
         and (outline is None or all(s.state == "evidenced" for s in outline.sections))
     ):
         confidence = "supported"

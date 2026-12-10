@@ -448,6 +448,26 @@ class WorkflowPlanRequest:
     profile_notes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class AnswerReviewRequest:
+    """M14.1 ER-02: ONE structured check of the sentences of a model-written answer that the server could not settle,
+    against the verified quotes of the answer. Everything here is DATA; the reply is parsed and validated strictly by
+    the server (app/orchestration/narrative.py): only the listed sentence and quote ids count, nothing else is read. The
+    model never adds evidence, changes access or decides what the reader may see."""
+
+    question: str
+    sentences: tuple[tuple[str, str], ...]  # (S1…, sentence)
+    quotes: tuple[tuple[str, str, str], ...]  # (Q1…, document id, verbatim quote)
+
+
+class AnswerReviewAIProvider(Protocol):
+    """Optional capability (M14.1): the raw reply of one answer-review call; the server parses and validates it."""
+
+    supports_answer_review: bool
+
+    async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str: ...
+
+
 class WorkflowPlanningAIProvider(Protocol):
     """Optional capability (M13): the raw reply of one planning call; the server parses and validates it."""
 

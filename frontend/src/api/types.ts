@@ -891,7 +891,17 @@ export interface WorkflowStepInfo {
   sources: number;
   duration_ms: number;
   note?: string | null;
+  /** M14.1: why the step ran an extra read operation (codes only; absent in older answers). */
+  reasons?: WorkflowStepReason[];
 }
+
+export type WorkflowStepReason =
+  | "aspect_search"
+  | "subject_expansion"
+  | "evidence_lookup"
+  | "entity_documents"
+  | "direction_filter"
+  | "excluded_sources";
 
 export interface EvidenceItem {
   id: string;
@@ -1038,6 +1048,8 @@ export interface WorkflowTraceStep {
   tools?: string[];
   model_calls: number;
   sources: number;
+  /** M14.1: reason codes of the step (absent in older answers). */
+  reasons?: WorkflowStepReason[];
 }
 
 /** Redacted: ids, codes, counts and durations only. */
@@ -1090,6 +1102,40 @@ export interface SemanticProfile {
   manifest: { document_id: string; revision: string }[];
 }
 
+/** M14.1 ER-02: one sentence of the model-written text and what stands behind it. «model» is the answer review's
+ * interpretation of the quotes, never a proof; a free claim kind never becomes a typed relation. */
+export interface NarrativeSentence {
+  index: number;
+  text: string;
+  verdict: "supported" | "partial" | "unsupported" | "contradicted" | "unchecked";
+  checked_by: "server" | "model" | "none";
+  evidence_ids: string[];
+  support?: "any" | "all" | null;
+  claim_kind?:
+    | "purpose"
+    | "source"
+    | "target"
+    | "attribute"
+    | "composition"
+    | "format"
+    | "constraint"
+    | "condition"
+    | "integration"
+    | "relation"
+    | "state"
+    | "change"
+    | "frequency"
+    | "other"
+    | null;
+  context?: "current" | "historical" | "planned" | "test" | "production" | "conditional" | "hypothesis" | null;
+}
+
+export interface NarrativeCheck {
+  state: "checked" | "issues" | "unchecked";
+  review: "not_needed" | "done" | "unavailable" | "failed";
+  sentences: NarrativeSentence[];
+}
+
 export interface WorkflowResult {
   skill_id: string;
   skill_version: string;
@@ -1120,6 +1166,8 @@ export interface WorkflowResult {
   unfocused_evidence?: number;
   tool_calls: number;
   trace?: WorkflowTrace | null;
+  /** M14.1 ER-02: the model's text checked against the quotes (M14 evidence answers only). */
+  narrative?: NarrativeCheck | null;
 }
 
 // --- UI v2: assistant skills and conversation attachments (docs/ui-v2/specs/02_ASSISTANT.md §3–§5) ---

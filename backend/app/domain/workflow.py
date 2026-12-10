@@ -85,6 +85,57 @@ StepReason = Literal[
 ]
 
 
+NarrativeVerdict = Literal["supported", "partial", "unsupported", "contradicted", "unchecked"]
+# M14.1 §10.4: what a free semantic claim of the answer is about, as the answer review reads it (no typed edge)
+NarrativeClaimKind = Literal[
+    "purpose",
+    "source",
+    "target",
+    "attribute",
+    "composition",
+    "format",
+    "constraint",
+    "condition",
+    "integration",
+    "relation",
+    "state",
+    "change",
+    "frequency",
+    "other",
+]
+NarrativeContext = Literal[
+    "current", "historical", "planned", "test", "production", "conditional", "hypothesis"
+]
+
+
+class NarrativeSentenceInfo(BaseModel):
+    """M14.1 ER-02: one sentence of the model-written text and what stands behind it. `checked_by`: «server» — the
+    typed claims of the sentence compared with the claims of the verified quotes, or the sentence restates a cited
+    quote; «model» — the structured answer review (the model interprets, the server checked only the structure: the
+    sentence and the evidence ids exist); «none» — not checked. A model check is an interpretation, never a proof."""
+
+    index: int
+    text: str  # the sentence as the answer shows it (no citation markers), at most 300 characters
+    verdict: NarrativeVerdict
+    checked_by: Literal["server", "model", "none"] = "none"
+    evidence_ids: list[str] = Field(default_factory=list)  # verified evidence ids the sentence stands on
+    support: Literal["any", "all"] | None = None  # any one of them / all of them together
+    # §10.4: the kind and the context of the sentence's claim (the review's reading; the server's typed claims say
+    # «frequency»); a free claim lives in the answer's evidence model only and never becomes a typed relation
+    claim_kind: NarrativeClaimKind | None = None
+    context: NarrativeContext | None = None
+
+
+class NarrativeCheckInfo(BaseModel):
+    """`checked`: every sentence is supported; `issues`: a sentence is contradicted / unsupported by the quotes;
+    `unchecked`: a sentence could not be checked (no review available) — said in the answer. `review`: whether the
+    one structured review call ran (only for sentences the server could not settle, within the budget)."""
+
+    state: Literal["checked", "issues", "unchecked"]
+    review: Literal["not_needed", "done", "unavailable", "failed"] = "not_needed"
+    sentences: list[NarrativeSentenceInfo] = Field(default_factory=list)
+
+
 class WorkflowStepInfo(BaseModel):
     """A step of the plan as it ran (no payloads, no quotes)."""
 
@@ -371,5 +422,7 @@ class WorkflowResult(BaseModel):
     # not shown as evidence; the model gets only the sections of the quotes that stay (a sentence left out can still be
     # part of such a section — it is then cited verbatim or not at all)
     unfocused_evidence: int = 0
+    # M14.1 ER-02: the model-written text checked against the verified quotes (None: no model text)
+    narrative: NarrativeCheckInfo | None = None
     tool_calls: int = 0
     trace: WorkflowTrace | None = None

@@ -14,9 +14,9 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
-from app.adapters.ai.base import AIProviderError, ContextPassage, WorkflowPlanRequest
+from app.adapters.ai.base import AIProviderError, AnswerReviewRequest, ContextPassage, WorkflowPlanRequest
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.config import Settings
 from app.domain.models import AskResponse, DocStatus, ExcludedSource, ProposalRef, SystemFact, UserContext
@@ -42,6 +42,7 @@ from app.domain.workflow import (
     WorkflowTrace,
 )
 from app.errors import ApiError
+from app.orchestration import narrative
 from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import STATE_NOTES, compose
 from app.orchestration.evidence_map import apply_frame, consistent_flows, map_claims
@@ -92,6 +93,10 @@ NOT_CHECKED = [
 ]
 SYNTHESIS_SECTION_CHARS = 1_200
 MIN_SYNTHESIS_SECONDS = 1.0
+# M14.1 ER-02: the answer review is skipped (the text is marked unchecked) below this
+MIN_REVIEW_SECONDS = 2.0
+REVIEW_TIMEOUT_SECONDS = 15.0
+REVIEW_MAX_CHARS = 6_000
 
 
 def workflow_reads(plan: AskPlan, outputs: dict[str, StepOutput], profile_docs: set[str]) -> Dependencies:
@@ -674,6 +679,19 @@ class WorkflowOrchestrator:
                     model_calls=1 if synthesis is not None or note else 0,
                 )
             )
+            # M14.1 ER-02: the model's text against the quotes
+            if synthesis is not None and self.m14_evidence:
+                review_started = self._clock()
+                reviewed = await self._check_narrative(plan, synthesis, focused, result, budget)
+                if result.narrative is not None:
+                    trace_steps.append(
+                        TraceStepInfo(
+                            code="review",
+                            state=f"{result.narrative.state}/{result.narrative.review}",
+                            duration_ms=int((self._clock() - review_started) * 1000),
+                            model_calls=1 if reviewed else 0,
+                        )
+                    )
         result.trace = WorkflowTrace(
             operation_id=operation_id,
             skill_id=skill.id,
@@ -1072,6 +1090,54 @@ class WorkflowOrchestrator:
                         document_id=x.document_id, title=x.title, status=cast(Any, x.status), reason=x.reason
                     )
         return list(out.values())
+
+    async def _check_narrative(
+        self,
+        plan: AskPlan,
+        synthesis: AskResponse,
+        items: list[EvidenceItem],
+        result: WorkflowResult,
+        budget: Budget,
+    ) -> bool:
+        """M14.1 ER-02: the model-written text against the verified quotes (orchestration/narrative.py) — the server
+        settles what it can; ONE structured review call only for the sentences it could not settle, when the provider
+        offers it and the budget allows. Returns whether the review call ran."""
+        if synthesis.confidence == "insufficient_evidence" or not synthesis.citations:
+            return False  # the model's text is not shown (compose)
+        sentences = narrative.check(synthesis.answer, list(synthesis.citations), items)
+        if not sentences:
+            return False
+        asked = [s for s in sentences if s.verdict == "unchecked"][: narrative.MAX_REVIEW_SENTENCES]
+        review: Literal["not_needed", "done", "unavailable", "failed"] = "not_needed"
+        ran = False
+        provider = self.provider
+        if asked:
+            if (
+                not getattr(provider, "supports_answer_review", False)
+                or budget.remaining() < MIN_REVIEW_SECONDS
+                or not budget.take_model_call()
+            ):
+                review = "unavailable"
+            else:
+                ran = True
+                quotes = narrative.review_quotes(items)
+                request = AnswerReviewRequest(
+                    question=plan.request.question[:300],
+                    sentences=tuple((f"S{n}", s.text) for n, s in enumerate(asked, 1)),
+                    quotes=tuple((q, d, t) for q, _e, d, t in quotes),
+                )
+                try:
+                    async with asyncio.timeout(max(min(REVIEW_TIMEOUT_SECONDS, budget.remaining()), 0.001)):
+                        raw = await provider.review_answer(request, max_chars=REVIEW_MAX_CHARS)
+                    conflicts = narrative.apply_review(raw, sentences, asked, quotes, items)
+                except (TimeoutError, AIProviderError) as exc:
+                    logger.info("workflow answer review unavailable code=%s", getattr(exc, "code", "timeout"))
+                    conflicts = None
+                review = "failed" if conflicts is None else "done"
+                known = {tuple(sorted(c.evidence_ids)) for c in result.conflicts}
+                result.conflicts += [c for c in conflicts or [] if tuple(sorted(c.evidence_ids)) not in known]
+        result.narrative = narrative.summary(sentences, review)
+        return ran
 
     async def _synthesize(
         self,

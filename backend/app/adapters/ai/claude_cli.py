@@ -31,6 +31,7 @@ from app.adapters.ai.base import (
     AnswerComplete,
     AnswerDelta,
     AnswerOptions,
+    AnswerReviewRequest,
     AnswerStreamEvent,
     AssistRequest,
     AssistResult,
@@ -223,6 +224,8 @@ class ClaudeCodeCLIProvider:
     # Adaptive RAG: phrasings of the question for the team search (rewrite_protocol.py), the same plain call.
     supports_query_rewrite = True
     supports_workflow_planning = True  # M13: one small planning call (app/orchestration/plan.py validates)
+    # M14.1 ER-02: one structured answer review (app/orchestration/narrative.py validates)
+    supports_answer_review = True
 
     def __init__(
         self,
@@ -356,6 +359,15 @@ class ClaudeCodeCLIProvider:
             workflow_plan_system_prompt(request.max_steps, frame=request.frame),
             build_workflow_plan_message(request, max_chars),
             self._timeout,
+        )
+
+    async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str:
+        """M14.1 ER-02: ONE structured review run of the answer's unsettled sentences; the raw reply (validated by
+        the server)."""
+        from app.adapters.ai.review_protocol import answer_review_system_prompt, build_answer_review_message
+
+        return await self._collect(
+            answer_review_system_prompt(), build_answer_review_message(request, max_chars), self._timeout
         )
 
     async def assess_evidence_gap(self, request: GapAssessmentRequest, *, max_chars: int) -> str:
