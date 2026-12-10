@@ -23,8 +23,9 @@ the server only infers:
   The server reads the exclusion cue itself, whoever proposed the frame: an excluded document never becomes the scope;
 - `direction` (from / to), `time` (current / historical / planned), `environment` (production / test) and `aspects`
   (what the answer must cover: «срок хранения», «владелец» …) steer the retrieval and the claims' context;
-- `goal` — the kind of question (fact, list, relation, compare, explain, documents, evidence): the graph specialist
-  chooses its operations by it (entity_documents, evidence_lookup).
+- `goal` — the kind of question (fact, list, relation, path, compare, explain, documents, evidence): the graph specialist
+  chooses its operations by it (entity_documents, evidence_lookup; `path` — a chain of several steps: a walk along the
+  data direction and the typed path search, M14.1 F-141-03).
 The model never changes access: every document of the frame is checked against the reader's snapshot."""
 
 from __future__ import annotations
@@ -283,7 +284,7 @@ def question_environment(question: str) -> Literal["any", "production", "test"]:
 
 
 # documents: which documents describe / declare something; evidence: what a statement or a link stands on (ER-09)
-Goal = Literal["fact", "list", "relation", "compare", "explain", "documents", "evidence", "other"]
+Goal = Literal["fact", "list", "relation", "path", "compare", "explain", "documents", "evidence", "other"]
 
 _GOAL_RULES: tuple[tuple[Goal, re.Pattern[str]], ...] = (
     (
@@ -300,6 +301,16 @@ _GOAL_RULES: tuple[tuple[Goal, re.Pattern[str]], ...] = (
             r"(?i)(?<![\w-])(?:в\s+каких\s+документах|как\w*\s+документ\w*\s+(?:описыва\w*|объявля\w*|упомина\w*)|"
             r"где\s+(?:описан\w*|документирован\w*)|which\s+documents|where\s+is\s+\S+(?:\s+\S+){0,3}\s+"
             r"(?:described|documented))(?![\w-])"
+        ),
+    ),
+    (
+        # M14.1 F-141-03: a chain of several steps («через какие системы … попадают», «проследи происхождение … до»);
+        # the fallback for a provider that does not plan — a planning model names the goal by meaning
+        "path",
+        re.compile(
+            r"(?i)(?<![\w-])(?:прослед\w*|цепочк\w*|через\s+как\w+\s+(?:систем|поток|документ|звен|узл|этап)\w*|"
+            r"(?:попада|доход|доходя|переход|проход)\w*\s+(?:в|во|до|из|через)|маршрут\w*|lineage|trace\w*|"
+            r"how\s+does\s+\S+(?:\s+\S+){0,3}\s+(?:get|reach|flow)\w*)(?![\w-])"
         ),
     ),
     (

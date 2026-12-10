@@ -17,9 +17,12 @@ its edge id, declaring documents and eligibility; the engine re-checks them agai
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any, Literal
 
 from app.domain.models import DocumentRecord
+from app.domain.text import FUNCTION_WORDS, stem, tokenize
+from app.domain.workflow import StepReason
 from app.errors import ApiError
 from app.orchestration.claims import affirms_mention
 from app.orchestration.plan import PlannedStep
@@ -552,8 +555,25 @@ async def _entities(
     documented = False
     if len(resolved) >= MAX_ENTITIES:
         await _entity_path(ctx, out, labels, resolved[0], resolved[1])
+    elif (
+        resolved and goal == "path" and not ambiguous
+    ):  # M14.1 F-141-03: a chain of steps from the one named end
+        # (an ambiguous other end stops it: a walk would reach one of its candidates — an end the server never picks)
+        await _entity_chain(ctx, out, labels, resolved[0], reason="chain_walk")
+        if not out.paths and not out.links:
+            await _entity_neighbours(ctx, out, labels, resolved[0])
     elif resolved:
         await _entity_neighbours(ctx, out, labels, resolved[0])
+        # F-141-03: the plan corrects itself from the evidence — a directional question whose frame names a subject
+        # the first step did not reach goes on along the asked direction once
+        if (
+            not ambiguous
+            and _way(ctx) != "any"
+            and goal not in ("documents", "evidence")
+            and not out.paths
+            and _unreached_subject(ctx, labels, resolved[0], out)
+        ):
+            await _entity_chain(ctx, out, labels, resolved[0], reason="chain_extension")
     # «в каких документах описан X»: the declaring documents, not the links
     if goal == "documents" and resolved:
         documented = await _entity_documents(ctx, out, resolved[:MAX_ENTITIES])
@@ -575,6 +595,119 @@ async def _entities(
     if ambiguous or out.links or out.paths or out.flows or documented:
         return "answered"
     return "empty" if resolved else "no"
+
+
+MAX_CHAIN_FLOWS = 3  # derived flows walked from the named end (one integration each: ≤ 6 edges)
+MAX_CHAIN_ENDS = 2  # far ends a walk keeps at a fork; each gets the typed path search
+
+
+def _unreached_subject(ctx: StepContext, labels: dict[str, str], start: str, out: StepOutput) -> bool:
+    """A subject of the frame that no entity of the first step names (by content words of its shown name): the evidence
+    does not reach what the question asks about yet. Fewer subjects than one resolved entity: nothing to reach."""
+    subjects = list(getattr(ctx.frame, "subjects", []) or []) if ctx.frame is not None else []
+    if len(subjects) < 2:
+        return False
+    reached = {start} | {e for link in out.links for e in (link.source, link.target)}
+    reached |= {e for f in out.flows for e in (f.source, f.via, f.target)}
+    names = [_stems(labels.get(e, e)) for e in reached]
+    return any(not any(_akin(_stems(s), n) for n in names) for s in subjects)
+
+
+def _stems(text: str) -> set[str]:
+    return {stem(t) for t in tokenize(text) if t not in FUNCTION_WORDS and len(t) > 1}
+
+
+def _akin(a: set[str], b: set[str]) -> bool:
+    """Two names share a content word: equal stems, or one stem starts the other (≥ 4 letters: «склад» / «складск» —
+    the light stemmer leaves derived adjectives longer). Ordering only, never admission."""
+    return any(
+        x == y or (min(len(x), len(y)) >= 4 and (x.startswith(y) or y.startswith(x))) for x in a for y in b
+    )
+
+
+def _subject_rank(ctx: StepContext, labels: dict[str, str]) -> Callable[[str], int]:
+    """Order for a capped fork: entities whose shown name shares a word with more of the frame's subjects come first
+    (the subjects are the model's reading of the question). A stable sort — with no match the graph order stays."""
+    subjects = (
+        [_stems(s) for s in (getattr(ctx.frame, "subjects", []) or [])] if ctx.frame is not None else []
+    )
+
+    def rank(entity: str) -> int:
+        name = _stems(labels.get(entity, entity))
+        return -sum(1 for s in subjects if _akin(s, name))
+
+    return rank
+
+
+async def _chain_ends(
+    ctx: StepContext, out: StepOutput, entity: str, direction: str, rank: Callable[[str], int]
+) -> list[str] | None:
+    """Walk the derived data flows from `entity` along `direction` («to»: where the data comes from; «from»: where it
+    goes), at most MAX_CHAIN_FLOWS flows deep and MAX_CHAIN_ENDS branches wide, through the same reader-scoped tool
+    as every graph call; at a fork wider than the bound the ends akin to the question's subjects are kept first
+    (`rank`). The far ends reached; None when the call budget ran out. Each call's fact joins the output: it carries
+    what the walk READ, so the answer depends on it (M14.1 R-01)."""
+    current, seen, ends = [entity], {entity}, []
+    for _ in range(MAX_CHAIN_FLOWS):
+        following: list[str] = []
+        for node in current:
+            result = await ctx.call(
+                "graph_inspect",
+                {
+                    "operation": "neighbors",
+                    "graph": "entity",
+                    "entity_id": node,
+                    "direction": "both",
+                    "depth": 1,
+                    "limit": MAX_LINKS,
+                    "flow_direction": direction,
+                    "include_unapproved": not ctx.approved_only,
+                },
+            )
+            if result is None:
+                out.partial = True
+                out.notes.append("Бюджет вызовов исчерпан: цепочка потоков пройдена не до конца.")
+                return None
+            if result.outcome != "ok":
+                continue
+            if result.fact is not None:
+                out.facts.append(result.fact)
+            near, far = ("to", "from") if direction == "to" else ("from", "to")
+            step = [
+                str(f.get(far))
+                for f in result.payload.get("derived_flows") or []
+                if isinstance(f, dict) and str(f.get(near)) == node and str(f.get(far)) not in seen
+            ]
+            if not step and node != entity:
+                ends.append(node)  # the chain ends here
+            for nxt in dict.fromkeys(step):
+                seen.add(nxt)
+                following.append(nxt)
+        if not following:
+            break
+        current = sorted(following, key=rank)[:MAX_CHAIN_ENDS]
+    else:
+        ends += current  # the walk's bound: the deepest ends reached
+    return sorted(dict.fromkeys(ends), key=rank)[:MAX_CHAIN_ENDS]
+
+
+async def _entity_chain(
+    ctx: StepContext, out: StepOutput, labels: dict[str, str], entity: str, *, reason: StepReason
+) -> None:
+    """M14.1 F-141-03: a chain question with one named end — walk the data flows along the asked direction (both, the
+    origin first, when none is asked), then the typed path search from each far end, so the answer states a path with
+    its meaning, admission and bounds instead of one hop of neighbours."""
+    out.reasons.append(reason)
+    way, rank = _way(ctx), _subject_rank(ctx, labels)
+    for direction in (way,) if way in ("from", "to") else ("to", "from"):
+        ends = await _chain_ends(ctx, out, entity, direction, rank)
+        if ends is None:
+            return
+        for end in ends:
+            a, b = (end, entity) if direction == "to" else (entity, end)
+            await _entity_path(ctx, out, labels, a, b)
+        if ends:
+            return
 
 
 async def _entity_documents(ctx: StepContext, out: StepOutput, entities: list[str]) -> bool:

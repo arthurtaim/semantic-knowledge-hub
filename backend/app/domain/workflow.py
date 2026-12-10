@@ -82,6 +82,8 @@ StepReason = Literal[
     "entity_documents",  # the question asks which documents describe an entity
     "direction_filter",  # the question asks one data direction: the other one was left out
     "excluded_sources",  # the question excluded sources: they were used in no form
+    "chain_walk",  # the question asks a multi-step path: derived flows were walked from the one resolved end
+    "chain_extension",  # one step left a named subject unreached: the walk went a bounded round further
 ]
 
 

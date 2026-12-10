@@ -901,7 +901,9 @@ export type WorkflowStepReason =
   | "evidence_lookup"
   | "entity_documents"
   | "direction_filter"
-  | "excluded_sources";
+  | "excluded_sources"
+  | "chain_walk"
+  | "chain_extension";
 
 export interface EvidenceItem {
   id: string;
