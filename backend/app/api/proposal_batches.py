@@ -19,6 +19,8 @@ from app.domain.proposal_batches import (
     ApproveRequest,
     BatchCheck,
     CreateBatchRequest,
+    MemberEditRequest,
+    MemberEditResult,
     MembersPatch,
     ProposalBatchListItem,
     ProposalBatchOut,
@@ -71,6 +73,31 @@ async def update_members(
 ) -> ProposalBatchOut:
     """Exclude or add drafts (`expected_version`); any change resets an approval: the new set is approved anew."""
     return await container.proposal_batches.update_members(user, batch_id, payload)
+
+
+@router.post("/{batch_id}/importance", response_model=MemberEditResult)
+async def bulk_importance(
+    batch_id: BatchId,
+    payload: MemberEditRequest,
+    container: Box,
+    user: Annotated[UserContext, Depends(require(Action.create_proposal))],
+) -> MemberEditResult:
+    """The person's level T1–T4 (or «Не определён», `level: null`) for many NEW documents' drafts of an open batch:
+    `dry_run` (default) previews, the apply needs its fingerprint — all drafts or none; a chosen level is replaced only
+    with `overwrite`."""
+    return await container.proposal_batches.edit_members(user, batch_id, "importance", payload)
+
+
+@router.post("/{batch_id}/source-ready", response_model=MemberEditResult)
+async def source_ready(
+    batch_id: BatchId,
+    payload: MemberEditRequest,
+    container: Box,
+    user: Annotated[UserContext, Depends(require(Action.create_proposal))],
+) -> MemberEditResult:
+    """«Готовая документация» for the NEW documents' drafts of an open batch: `status: approved` in their text — in
+    force only after review, merge and sync; the model's hypotheses are not accepted by it. Preview first, as above."""
+    return await container.proposal_batches.edit_members(user, batch_id, "source_ready", payload)
 
 
 @router.post("/{batch_id}/approve", response_model=ProposalBatchOut)

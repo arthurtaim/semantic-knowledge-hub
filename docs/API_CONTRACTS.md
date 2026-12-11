@@ -1500,6 +1500,8 @@ batch, `review_proposal` to approve, `submit_proposal` to send and refresh. Muta
 | `GET /api/proposal-batches/{id}` | — | `ProposalBatchOut` | `404 proposal_batch_not_found` |
 | `GET /api/proposal-batches/{id}/check` | — (side-effect free, one fresh sync) | `BatchCheck {batch_id, version, fingerprint, checked_at, summary, members[], batch_errors[], approvable, may_submit}` | `404` |
 | `PATCH /api/proposal-batches/{id}/members` | `{expected_version, exclude[], add[]}` | `ProposalBatchOut` (a change resets an approval: state `open`) | `409 stale_version\|batch_locked`, `422 proposal_not_in_batch` + the `POST` codes for `add` |
+| `POST /api/proposal-batches/{id}/importance` | `MemberEditRequest {expected_version, level: t1\|t2\|t3\|t4\|null, proposal_ids? (null: every member), exclude[], only_unset, overwrite = false, dry_run = true, fingerprint?}` | `MemberEditResult` — the level written into the NEW documents' drafts (`importance:` line only); apply with the dry run's `fingerprint`, all or none | `403 forbidden`, `409 invalid_transition\|stale_version\|fingerprint_mismatch`, `422 proposal_not_in_batch` |
+| `POST /api/proposal-batches/{id}/source-ready` | `MemberEditRequest` without `level` | `MemberEditResult` — «Готовая документация»: `status: approved` in the NEW documents' drafts (not `deprecated`) | as above, `422 validation_failed` with `level` |
 | `POST /api/proposal-batches/{id}/approve` | `{expected_version, fingerprint}` | `ProposalBatchOut` (`approved`) | `403 forbidden`, `409 stale_version\|fingerprint_mismatch\|invalid_transition`, `422 batch_not_approvable` |
 | `POST /api/proposal-batches/{id}/submit` | — | `ProposalBatchOut` (`submitted`, `merge_request`) — idempotent | `409 invalid_transition\|batch_changed\|submission_in_progress\|batch_conflict {conflicts[]}`, `422 batch_not_approvable`, `403 gitlab_write_target_not_allowed`, `413 gitlab_request_too_large`, `502/503` GitLab errors with `{batch_state: submission_failed, uncertain}`, `503 gitlab_proposals_disabled` |
 | `POST /api/proposal-batches/{id}/refresh-status` | — | `ProposalBatchOut` (`merged` → one sync, members `merged` with the attributed revision; `closed` → members `rejected`) | `502 merge_request_missing`, GitLab errors as for `submit` |
@@ -1515,6 +1517,12 @@ batch, `review_proposal` to approve, `submit_proposal` to send and refresh. Muta
   `BatchIssue {severity: error|warning, code, message, proposal_id?, document_id?}`.
 - `BatchSummary`: `{members, creates, updates, excluded, importance {t1…t4, none}, errors, warnings, entities,
   entity_relations, relations, bytes}`.
+- `MemberEditResult`: `{kind: importance|source_ready, dry_run, value, fingerprint, matched, changes, overwrites, kept,
+  unchanged, skipped, excluded, items[{proposal_id, document_id, document_title, previous, value, action:
+  set|overwrite|unchanged|kept|skipped|excluded, reason}], distribution_before, distribution_after, version}`. Only an
+  OPEN batch; only `create` members still in `draft` change (an update and a draft after «Готово к ревью» are
+  `skipped` with the reason); each changed draft gets a new `edit_version`, a fresh validation and a history event
+  `importance_set_in_batch` / `source_ready_in_batch` with `operation_id` = the batch id. Right: `create_proposal`.
 - Blocking codes: the existing «Готово к ревью» / submit validation codes, `importance_required`, `revision_conflict`,
   `insufficient_rights`, `access_denied`, `batch_empty`, `batch_too_large`. Warning codes: `no_template`,
   `link_target_excluded`, `link_target_missing`, and from the import's analysis `ai_suggestions_pending`,

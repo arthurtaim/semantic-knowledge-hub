@@ -33,7 +33,8 @@ from app.adapters.publishers.base import (
     PublicationError,
 )
 from app.authz import Action, AuthorizationPolicy
-from app.domain.importance import frontmatter_importance
+from app.domain.frontmatter_edit import set_frontmatter_value
+from app.domain.importance import IMPORTANCE_KEY, frontmatter_importance
 from app.domain.models import UserContext, ValidationIssue
 from app.domain.proposal_batches import (
     DEFAULT_MAX_BYTES,
@@ -47,6 +48,10 @@ from app.domain.proposal_batches import (
     BatchSummary,
     CreateBatchRequest,
     ExcludedMember,
+    MemberEditChange,
+    MemberEditKind,
+    MemberEditRequest,
+    MemberEditResult,
     MembersPatch,
     ProposalBatchListItem,
     ProposalBatchOut,
@@ -54,7 +59,7 @@ from app.domain.proposal_batches import (
 from app.domain.proposals import ProposalStatus
 from app.domain.schema import FrontmatterError, load_frontmatter, split_frontmatter
 from app.errors import ApiError
-from app.services.proposals import ProposalService
+from app.services.proposals import ProposalService, compute_diff
 
 logger = logging.getLogger("skh.proposal_batches")
 
@@ -105,6 +110,15 @@ def _links(meta: dict[str, Any]) -> list[str]:
             if isinstance(values, list):
                 targets += [str(x) for x in values if isinstance(x, str)]
     return list(dict.fromkeys(targets))
+
+
+def _edited(content: str, key: str, value: Any, after: tuple[str, ...]) -> str | None:
+    """The text with ONLY one front matter key changed (app/domain/frontmatter_edit.py), or None when that cannot be
+    done on the key's own lines."""
+    try:
+        return set_frontmatter_value(content, key, value, after=after)
+    except FrontmatterError:
+        return None
 
 
 def _documents(n: int) -> str:
@@ -782,6 +796,189 @@ class ProposalBatchService:
                 ) from None
         logger.info("proposal batch %s approved: %d members", batch_id, len(members))
         return await self.get(user, batch_id)
+
+    # --- the person's bulk change of the members' drafts (docs/KNOWLEDGE_ONBOARDING.md §11) --------------------------
+    def _edit_plan(
+        self, kind: MemberEditKind, req: MemberEditRequest, row: sqlite3.Row, members: list[sqlite3.Row]
+    ) -> tuple[MemberEditResult, list[tuple[sqlite3.Row, str]]]:
+        """What the operation does to every member, and the new texts of the changed ones. Only a NEW document's draft
+        that is still a draft changes, and only on its own front matter line; nothing is decided by a model or a rule."""
+        value = (req.level if kind == "importance" else "approved") or None
+        chosen = set(req.proposal_ids) if req.proposal_ids is not None else None
+        excluded = set(req.exclude)
+        result = MemberEditResult(
+            kind=kind, dry_run=req.dry_run, value=value, fingerprint="", version=row["version"]
+        )
+        parts = [f"{kind}:{value}:{int(req.overwrite)}:{int(req.only_unset)}:{','.join(sorted(excluded))}"]
+        before = {level: 0 for level in ("t1", "t2", "t3", "t4", "none")}
+        after = dict(before)
+        changes: list[tuple[sqlite3.Row, str]] = []
+        for m in members:
+            content = m["proposed_content"]
+            level_now = frontmatter_importance(content)
+            level_after = level_now
+            before[level_now or "none"] += 1
+            meta = _meta(content)
+            status_now = str(meta["status"]) if meta.get("status") is not None else None
+            previous = level_now if kind == "importance" else status_now
+            in_scope = chosen is None or m["id"] in chosen
+            if in_scope and not (kind == "importance" and req.only_unset and level_now is not None):
+                result.matched += 1
+                parts.append(f"{m['id']}:{m['edit_version']}")
+                change = MemberEditChange(
+                    proposal_id=m["id"],
+                    document_id=m["document_id"],
+                    document_title=m["document_title"],
+                    previous=previous,
+                    value=value,
+                    action="set",
+                )
+                new_content: str | None = None
+                if m["id"] in excluded:
+                    change.action, change.reason = "excluded", "исключён вами из этой операции"
+                elif (m["operation"] or "update") != "create":
+                    change.action, change.reason = (
+                        "skipped",
+                        "изменение существующего документа: важность и статус меняются отдельным согласованным "
+                        "изменением документа",
+                    )
+                elif m["status"] != S.draft.value:
+                    change.action, change.reason = (
+                        "skipped",
+                        "уже «Готово к ревью»: текст после этого решения не меняется",
+                    )
+                elif not meta:
+                    change.action, change.reason = "skipped", "в тексте нет читаемых метаданных YAML"
+                elif kind == "importance":
+                    if previous == value and (value is not None or "importance" not in meta):
+                        change.action = "unchanged"
+                    elif previous is not None and not req.overwrite:
+                        change.action, change.reason = (
+                            "kept",
+                            f"уровень уже назначен ({previous.upper()}): перезапись — только с явным подтверждением",
+                        )
+                    else:
+                        change.action = "overwrite" if previous is not None else "set"
+                        new_content = _edited(content, IMPORTANCE_KEY, req.level, ("status",))
+                        level_after = req.level if new_content is not None else level_now
+                elif status_now == "approved":
+                    change.action = "unchanged"
+                elif status_now == "deprecated":
+                    change.action, change.reason = (
+                        "skipped",
+                        "в тексте указан статус deprecated: он не меняется",
+                    )
+                else:
+                    new_content = _edited(content, "status", "approved", ("type", "title"))
+                if change.action in ("set", "overwrite") and new_content is None:
+                    change.action, change.reason = (
+                        "skipped",
+                        "строку метаданных нельзя изменить, не трогая остальное",
+                    )
+                if new_content is not None:
+                    changes.append((m, new_content))
+                result.items.append(change)
+                counter = {"set": "changes", "overwrite": "changes", "unchanged": "unchanged", "kept": "kept"}
+                name = counter.get(change.action, change.action)
+                setattr(result, name, getattr(result, name) + 1)
+                if change.action == "overwrite":
+                    result.overwrites += 1
+            after[level_after or "none"] += 1
+        result.distribution_before, result.distribution_after = before, after
+        result.fingerprint = hashlib.sha256("|".join(parts).encode()).hexdigest()
+        return result, changes
+
+    async def edit_members(
+        self, user: UserContext, batch_id: str, kind: MemberEditKind, req: MemberEditRequest
+    ) -> MemberEditResult:
+        """The PERSON's level T1–T4 or «Готовая документация» for many drafts of an OPEN batch: the dry run previews,
+        the apply needs its fingerprint and changes every draft or none in ONE transaction (compare-and-set on each
+        draft's version), with a history record per draft and the batch as the shared operation. A level already
+        chosen is replaced only with `overwrite`; a draft after «Готово к ревью» and a change of an existing document
+        are never touched."""
+        if not self._policy.allows(user, Action.create_proposal):
+            raise ApiError(403, "forbidden", "Недостаточно прав, чтобы менять черновики.")
+        if kind == "source_ready" and req.level is not None:
+            raise ApiError(422, "validation_failed", "«Готовая документация» не назначает уровень важности.")
+        async with self._lock(batch_id):
+            row, members = await self._visible(user, batch_id)
+            if row["state"] != "open":
+                raise ApiError(
+                    409,
+                    "invalid_transition",
+                    "Менять документы можно только в пакете, который ещё не согласован и не отправлен.",
+                )
+            if row["version"] != req.expected_version:
+                raise ApiError(409, "stale_version", "Пакет изменился: обновите страницу.")
+            ids = {m["id"] for m in members}
+            unknown = [i for i in [*(req.proposal_ids or []), *req.exclude] if i not in ids]
+            if unknown:
+                raise ApiError(
+                    422,
+                    "proposal_not_in_batch",
+                    "Таких документов в пакете нет.",
+                    {"proposal_ids": unknown[:20]},
+                )
+            result, changes = self._edit_plan(kind, req, row, members)
+            if req.dry_run:
+                return result
+            if req.fingerprint != result.fingerprint:
+                raise ApiError(
+                    409,
+                    "fingerprint_mismatch",
+                    "Документы пакета изменились после предпросмотра: откройте предпросмотр снова. Ничего не записано.",
+                )
+            authoring = self._proposals.authoring
+            updates: list[tuple[sqlite3.Row, str, str, int, int]] = []
+            for m, content in changes:  # the same validation as a saved draft, before anything is written
+                template = (
+                    authoring.template(m["template_id"], m["template_version"]) if m["template_id"] else None
+                )
+                check = await authoring.check_content(
+                    user,
+                    template,
+                    content,
+                    m["document_path"],
+                    m["origin"],
+                    m["document_id"],
+                    exclude_proposal_id=m["id"],
+                )
+                diff = compute_diff("", content, m["document_path"])
+                validation = json.dumps([i.model_dump() for i in check.issues], ensure_ascii=False)
+                updates.append((m, content, validation, diff.additions, diff.deletions))
+            action = "importance_set_in_batch" if kind == "importance" else "source_ready_in_batch"
+            try:
+                with self._store.atomic() as conn:
+                    for m, content, validation, additions, deletions in updates:
+                        cursor = conn.execute(
+                            "UPDATE proposals SET proposed_content = ?, validation_json = ?, additions = ?, "
+                            "deletions = ?, edit_version = edit_version + 1, updated_at = ? WHERE id = ? AND "
+                            "status = ? AND edit_version = ? AND proposal_batch_id = ?",
+                            (
+                                content,
+                                validation,
+                                additions,
+                                deletions,
+                                _now().isoformat(),
+                                m["id"],
+                                S.draft.value,
+                                m["edit_version"],
+                                batch_id,
+                            ),
+                        )
+                        if cursor.rowcount != 1:
+                            raise _Changed()
+                        self._audit(conn, user, action, batch_id, m, S.draft.value)
+                    if updates:
+                        self._audit(conn, user, f"batch_{kind}", batch_id, status=row["state"])
+            except _Changed:
+                raise ApiError(
+                    409,
+                    "fingerprint_mismatch",
+                    "Черновик пакета изменился параллельно: откройте предпросмотр снова. Ничего не записано.",
+                ) from None
+        logger.info("proposal batch %s: %s for %d drafts", batch_id, kind, len(updates))
+        return result
 
     # --- one commit, one MR ------------------------------------------------------------------------------------------
     def _publication(self, row: sqlite3.Row, members: list[sqlite3.Row]) -> BatchForPublication:

@@ -116,7 +116,9 @@ the same rights as for one proposal; a batch is visible to its author and to a r
 (`GITLAB_WRITE_ALLOWED_PROJECT_IDS`) and branch prefix as one proposal; it never writes to the protected target branch
 and never merges — approvals and the merge stay with the reviewers in GitLab. Before the commit every member's file is
 re-read in GitLab; a changed file writes nothing. A member cannot be sent alone (`409 proposal_in_batch`). Bulk
-importance and «Готовая документация» are the person's explicit actions with a preview; the model never sets either.
+importance and «Готовая документация» are the person's explicit actions with a preview, in the import and on a batch's
+existing drafts (`create_proposal`, an open batch, drafts of new documents only, all or none); the model never sets
+either.
 
 ## Code and runtime
 - Validate document IDs and resolved paths, reject `..` traversal, malicious symlinks and excessive file sizes.

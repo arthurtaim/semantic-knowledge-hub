@@ -3,13 +3,15 @@ import { shotsDir } from "./shots";
 
 /*
  * Batch Knowledge Approval & GitLab Publication (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): the ONE UI scenario of the
- * task — four interlinked SYNTHETIC documents, «Готовая документация», bulk importance with an exclusion, the batch
- * check, ONE approval, ONE MR in the isolated GitLab TEST DOUBLE (:8929), the merge there (the reviewer's step) and the
+ * task — four interlinked SYNTHETIC documents, «Готовая документация», bulk importance with an exclusion (the excluded
+ * file gets its level later, on its draft in the batch), the batch check, ONE approval, ONE MR in the isolated GitLab TEST DOUBLE (:8929), the merge there (the reviewer's step) and the
  * sync. No model calls. Passing against the double is not evidence about a real GitLab.
  */
 const MOCK = "http://127.0.0.1:8929";
 const HEADERS = { "X-SKH-Client": "e2e" };
 const SHOTS = shotsDir("../docs/images");
+// the sticky page toolbar would be painted over a panel taller than the viewport
+const SHOT = { animations: "disabled" as const, style: ".page-toolbar { position: static !important; }" };
 
 function doc(id: string, title: string, extra: string, body: string): string {
   return `---\nid: ${id}\ntitle: ${title}\ntype: guide\nstatus: draft\nowner: demo-team\n${extra}synthetic: true\n---\n# ${title}\n\n${body}\n`;
@@ -57,16 +59,10 @@ test("@gitlab BATCH-01 import → bulk importance → one approval → ONE MR �
   await expect(preview).toContainText("Подходит: 3 файла");
   await preview.getByRole("checkbox", { name: "Включить «notes.md»" }).uncheck();
   await expect(preview).toContainText("исключено вами: 1");
-  await importance.screenshot({ path: `${SHOTS}/batch-approval-importance.png`, animations: "disabled" });
+  await importance.screenshot({ path: `${SHOTS}/batch-approval-importance.png`, ...SHOT });
   await preview.getByRole("button", { name: "Назначить T2: 2 файла" }).click();
   await expect(page.getByText("Важность T2 назначена: 2 файла.")).toBeVisible();
-  // the excluded file gets its own level in a second operation
-  await importance.getByLabel("Уровень").selectOption("t4");
-  await importance.getByRole("button", { name: "Предпросмотр" }).click();
-  await expect(preview).toContainText("Подходит: 1 файл");
-  await preview.getByRole("button", { name: "Назначить T4: 1 файл" }).click();
-  await expect(page.getByText("Важность T4 назначена: 1 файл.")).toBeVisible();
-  await expect(importance).toContainText("без уровня: 0");
+  await expect(importance).toContainText("без уровня: 1"); // notes.md: its level is chosen later, in the batch
 
   // ordinary drafts first (the individual flow is kept), then ONE batch for them
   await page.getByRole("button", { name: /^Выбрать готовые/ }).click();
@@ -78,10 +74,22 @@ test("@gitlab BATCH-01 import → bulk importance → one approval → ONE MR �
   const batch = page.getByRole("region", { name: /^Пакет на согласование/ });
   const summary = batch.getByRole("region", { name: "Сводка проверки пакета" });
   await expect(summary).toContainText("Документов: 4 (новых 4, изменений 0)", { timeout: 30_000 });
+  await expect(summary).toContainText("Блокирующих ошибок: 1"); // notes.md: a new document needs a level
+
+  // the drafts already exist: the level of the draft without one is chosen in the batch (no re-upload)
+  const edit = batch.getByRole("region", { name: "Важность и готовность документов пакета" });
+  await edit.getByLabel("Уровень").selectOption("t4");
+  await edit.getByRole("button", { name: "Предпросмотр важности" }).click();
+  const editPreview = batch.getByRole("region", { name: "Предпросмотр изменения документов пакета" });
+  await expect(editPreview).toContainText("Будет назначено T4: 1");
+  await edit.screenshot({ path: `${SHOTS}/batch-approval-members.png`, ...SHOT });
+  await editPreview.getByRole("button", { name: "Назначить T4: 1 документ" }).click();
+  await expect(batch.getByText("Важность T4 назначена: 1 документ.")).toBeVisible();
   await expect(summary).toContainText("Блокирующих ошибок: 0");
+  await expect(summary).toContainText("T4: 1");
   await expect(summary).toContainText("T1: 1");
   await expect(summary).toContainText("T2: 2");
-  await batch.screenshot({ path: `${SHOTS}/batch-approval-check.png`, animations: "disabled" });
+  await batch.screenshot({ path: `${SHOTS}/batch-approval-check.png`, ...SHOT });
 
   const before = await mockState(request);
   await batch.getByRole("button", { name: "Согласовать пакет (4)" }).click();
@@ -94,7 +102,7 @@ test("@gitlab BATCH-01 import → bulk importance → one approval → ONE MR �
   expect(after.commits - before.commits).toBe(1); // ONE multi-file commit
   expect(Object.keys(after.branches).filter((b) => b.startsWith("kb/update/batch-"))).toHaveLength(1);
   await expect((await request.get("/api/documents/DEMO-E2EBAT-001", { headers: HEADERS })).status()).toBe(404); // an open MR is not knowledge
-  await batch.screenshot({ path: `${SHOTS}/batch-approval-mr.png`, animations: "disabled" });
+  await batch.screenshot({ path: `${SHOTS}/batch-approval-mr.png`, ...SHOT });
 
   // the reviewer merges in GitLab; the app learns it and syncs once
   expect((await request.post(`${MOCK}/__mock__/merge-requests/1/merge`, { data: {} })).ok()).toBeTruthy();

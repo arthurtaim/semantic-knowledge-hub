@@ -4421,6 +4421,47 @@ export interface OnboardingImportanceResult {
   revision: number;
 }
 
+/** The person's bulk change of an open proposal batch's drafts (docs/KNOWLEDGE_ONBOARDING.md §11): a level T1–T4 or
+ * «Готовая документация». `dry_run` previews; the apply needs its fingerprint — all drafts or none. */
+export interface BatchMemberEditRequest {
+  expected_version: number;
+  level?: DocumentImportance | null;
+  proposal_ids?: string[] | null;
+  exclude?: string[];
+  only_unset?: boolean;
+  overwrite?: boolean;
+  dry_run: boolean;
+  fingerprint?: string | null;
+}
+
+export interface BatchMemberEditChange {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  previous: string | null;
+  value: string | null;
+  action: "set" | "overwrite" | "unchanged" | "kept" | "skipped" | "excluded";
+  reason: string | null;
+}
+
+export interface BatchMemberEditResult {
+  kind: "importance" | "source_ready";
+  dry_run: boolean;
+  value: string | null;
+  fingerprint: string;
+  matched: number;
+  changes: number;
+  overwrites: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  excluded: number;
+  items: BatchMemberEditChange[];
+  distribution_before: Record<string, number>;
+  distribution_after: Record<string, number>;
+  version: number;
+}
+
 export type ProposalBatchState =
   | "open"
   | "approved"

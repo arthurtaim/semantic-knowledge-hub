@@ -180,3 +180,53 @@ class ApproveRequest(BaseModel):
 
     expected_version: int = Field(ge=1)
     fingerprint: str = Field(min_length=16, max_length=128)
+
+
+MemberEditKind = Literal["importance", "source_ready"]
+MemberEditAction = Literal["set", "overwrite", "unchanged", "kept", "skipped", "excluded"]
+
+
+class MemberEditRequest(BaseModel):
+    """The PERSON's change of many drafts of an open batch in one operation (docs/KNOWLEDGE_ONBOARDING.md §11):
+    a level T1–T4 (or «Не определён») or «Готовая документация» (`status: approved` for new documents). Only the
+    front matter line changes, through the drafts' own compare-and-set. `dry_run` (the default) previews; the apply
+    needs its fingerprint and changes every draft or none. A level already chosen is replaced only with `overwrite`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    level: DocumentImportance | None = None  # importance only; null: «Не определён»
+    proposal_ids: list[str] | None = Field(default=None, max_length=MAX_MEMBERS)  # null: every member
+    exclude: list[str] = Field(default_factory=list, max_length=MAX_MEMBERS)
+    only_unset: bool = False
+    overwrite: bool = False
+    dry_run: bool = True
+    fingerprint: str | None = Field(default=None, min_length=16, max_length=128)
+
+
+class MemberEditChange(BaseModel):
+    proposal_id: str
+    document_id: str
+    document_title: str
+    previous: str | None = None  # the level or the document status now
+    value: str | None = None
+    action: MemberEditAction
+    reason: str | None = None
+
+
+class MemberEditResult(BaseModel):
+    kind: MemberEditKind
+    dry_run: bool
+    value: str | None = None
+    fingerprint: str
+    matched: int = 0  # members the scope selects (before the person's exclusions)
+    changes: int = 0  # set + overwrite
+    overwrites: int = 0
+    kept: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    excluded: int = 0
+    items: list[MemberEditChange] = Field(default_factory=list)
+    distribution_before: dict[str, int] = Field(default_factory=dict)  # importance: t1…t4 and "none"
+    distribution_after: dict[str, int] = Field(default_factory=dict)
+    version: int = 0

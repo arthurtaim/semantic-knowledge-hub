@@ -33,6 +33,8 @@ import type {
   OnboardingImportanceRequest,
   OnboardingImportanceResult,
   BatchCheck,
+  BatchMemberEditRequest,
+  BatchMemberEditResult,
   ProposalBatch,
   ProposalBatchListItem,
   AiDraftRequest,
@@ -968,6 +970,10 @@ export const api = {
   checkProposalBatch: (id: string) => request<BatchCheck>(`/proposal-batches/${seg(id)}/check`, { timeoutMs: 120_000 }),
   updateProposalBatchMembers: (id: string, payload: { expected_version: number; exclude?: string[]; add?: string[] }) =>
     request<ProposalBatch>(`/proposal-batches/${seg(id)}/members`, { method: "PATCH", body: json(payload) }),
+  proposalBatchImportance: (id: string, payload: BatchMemberEditRequest) =>
+    request<BatchMemberEditResult>(`/proposal-batches/${seg(id)}/importance`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
+  proposalBatchSourceReady: (id: string, payload: BatchMemberEditRequest) =>
+    request<BatchMemberEditResult>(`/proposal-batches/${seg(id)}/source-ready`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
   approveProposalBatch: (id: string, payload: { expected_version: number; fingerprint: string }) =>
     request<ProposalBatch>(`/proposal-batches/${seg(id)}/approve`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
   submitProposalBatch: (id: string) =>

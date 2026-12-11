@@ -4,6 +4,7 @@ import { ApiError, api } from "../../api/client";
 import type { BatchCheck, BatchIssue, BatchMember, ProposalBatch, ProposalBatchState, ProposalDetail } from "../../api/types";
 import { pluralRu } from "../../lib/labels";
 import { DiffView } from "../DiffView";
+import { BatchMembersEdit } from "./BatchMembersEdit";
 import { ErrorState, Loading, Notice } from "../Feedback";
 import { ImportanceDistribution } from "../ImportanceDistribution";
 import { ImportanceMark } from "../ImportanceMark";
@@ -273,6 +274,17 @@ export function ProposalBatchPanel({ batchId, onChanged }: { batchId: string; on
         ) : null}
         {busy === "approve" || busy === "submit" || busy === "refresh" ? <Loading label="Выполняю…" /> : null}
       </div>
+
+      {batch.state === "open" && batch.can_edit_members && members.some((m) => m.operation === "create") ? (
+        <BatchMembersEdit
+          batch={batch}
+          members={members}
+          onApplied={(text) => {
+            setMessage({ tone: "success", text });
+            void load();
+          }}
+        />
+      ) : null}
 
       {members.length > 0 ? (
         <>

@@ -140,8 +140,23 @@ def front(content: str) -> dict[str, Any]:
     return load_frontmatter(split_frontmatter(content)[0])
 
 
+def members_edit(client: TestClient, pb: str, kind: str, **request: Any) -> dict[str, Any]:
+    """A proposal batch's bulk change of its drafts: the dry run, then the apply with its fingerprint."""
+    version = client.get(f"{PB}/{pb}").json()["version"]
+    body = {"expected_version": version, **request}
+    preview = client.post(f"{PB}/{pb}/{kind}", json={**body, "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    applied = client.post(
+        f"{PB}/{pb}/{kind}", json={**body, "dry_run": False, "fingerprint": preview.json()["fingerprint"]}
+    )
+    assert applied.status_code == 200, applied.text
+    result: dict[str, Any] = applied.json()
+    return result
+
+
 # --- 1 ------------------------------------------------------------------------------------------------------------
 def test_1_bulk_importance_with_individual_exclusions_never_overwrites_silently(gitlab: Env) -> None:
+    """In the import before the drafts, and on a batch's drafts already created (with «Готовая документация»)."""
     client = gitlab.client
     batch = upload(client, FILES)
     batch_id, items = batch["batch_id"], by_path(batch)
@@ -192,6 +207,63 @@ def test_1_bulk_importance_with_individual_exclusions_never_overwrites_silently(
     # the person's decision of each file: the level is stored as the person's field, nothing reached GitLab
     detail = client.get(f"{API}/{batch_id}/items/{items['a.md']}").json()
     assert detail["decisions"]["fields"]["importance"] == "t3"
+
+    # the drafts already exist (the Greenfield case, no re-upload): the same person-made bulk operation on a proposal
+    # batch's drafts — level and «Готовая документация» — through their own compare-and-set, a history record each
+    pb, drafts = imported_batch(client, ready=False, level_all=None)
+    ids = {v: k for k, v in drafts.items()}
+    assert issues(check(client, pb), "errors") == {
+        "DEMO-BAT-001": {"importance_required"},
+        "DEMO-BAT-002": {"importance_required"},
+        "DEMO-BAT-003": set(),
+        next(m["document_id"] for m in check(client, pb)["members"] if ids[m["proposal_id"]] == "d.md"): {
+            "importance_required"
+        },
+    }
+    version = client.get(f"{PB}/{pb}").json()["version"]
+    body = {"expected_version": version, "level": "t3", "exclude": [drafts["b.md"]]}
+    preview = client.post(f"{PB}/{pb}/importance", json=body).json()
+    assert {ids[c["proposal_id"]]: c["action"] for c in preview["items"]} == {
+        "a.md": "set",
+        "b.md": "excluded",
+        "c.md": "kept",
+        "d.md": "set",
+    }
+    # a fingerprint of another preview (b.md included): nothing written
+    other = client.post(f"{PB}/{pb}/importance", json={**body, "exclude": []}).json()
+    stale = client.post(
+        f"{PB}/{pb}/importance", json={**body, "dry_run": False, "fingerprint": other["fingerprint"]}
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "fingerprint_mismatch"
+    assert front(gitlab.detail(drafts["a.md"])["proposed_content"]).get("importance") is None
+
+    applied = members_edit(client, pb, "importance", level="t3", exclude=[drafts["b.md"]])
+    assert (applied["changes"], applied["kept"], applied["excluded"]) == (2, 1, 1)
+    level = {n: front(gitlab.detail(d)["proposed_content"]).get("importance") for n, d in drafts.items()}
+    assert level == {"a.md": "t3", "b.md": None, "c.md": "t2", "d.md": "t3"}
+    history = gitlab.detail(drafts["a.md"])["history"]
+    assert {"action": "importance_set_in_batch", "operation_id": pb} in [
+        {"action": e["action"], "operation_id": e["operation_id"]} for e in history
+    ]
+    assert members_edit(client, pb, "importance", level="t4", only_unset=True)["changes"] == 1  # b.md only
+    assert members_edit(client, pb, "importance", level="t1", proposal_ids=[drafts["c.md"]])["kept"] == 1
+
+    ready = members_edit(client, pb, "source-ready")
+    assert ready["changes"] == 4
+    assert {front(gitlab.detail(d)["proposed_content"])["status"] for d in drafts.values()} == {"approved"}
+    checked = check(client, pb)
+    assert checked["approvable"] and checked["summary"]["importance"] == {
+        "t1": 0,
+        "t2": 1,
+        "t3": 2,
+        "t4": 1,
+        "none": 0,
+    }
+    assert approve(client, pb, checked).status_code == 200
+    locked = client.post(
+        f"{PB}/{pb}/importance", json={"expected_version": checked["version"], "level": "t1"}
+    )
+    assert locked.status_code == 409 and locked.json()["code"] == "invalid_transition"
     assert gitlab.state.mrs == [] and list(gitlab.state.branches) == ["main"]
 
 
