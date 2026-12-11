@@ -110,6 +110,7 @@ class ProposalEvent(BaseModel):
     actor: str
     action: str
     status: ProposalStatus | None
+    operation_id: str | None = None  # the shared operation (a proposal batch) the decision was part of
 
 
 class DraftCreate(BaseModel):
@@ -463,6 +464,8 @@ class ProposalSummary(BaseModel):
     warning_count: int
     merge_request_url: str | None = None
     merge_request_state: MergeRequestState | None = None
+    # the proposal batch the draft belongs to (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): sent to GitLab only with it
+    proposal_batch_id: str | None = None
 
 
 class NewDocumentView(BaseModel):

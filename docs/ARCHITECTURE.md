@@ -155,6 +155,10 @@ Local: `docker compose` or documented `uvicorn` and Vite commands, localhost bin
 - **New documents** are `create` proposals: same review → branch → MR → merge path; `create` commit action
   without `last_commit_id`; the file must not exist (checked against a fresh read and enforced by GitLab).
   Workflow: `docs/DOCUMENT_CREATION_WORKFLOW.md`; templates: `docs/DOCUMENT_TEMPLATES.md`.
+- **Proposal batches** (`ProposalBatchService`, `docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b): a group of ordinary
+  proposals checked together (fingerprint), approved in one transaction (a «Готово к ревью» record per member with a
+  shared `operation_id`) and sent as one branch, ONE multi-file commit and ONE MR through the same publisher; after
+  the merge one sync. No second lifecycle and no knowledge store: the batch keeps only membership and decisions.
 - **AI authoring** (`AIProvider.draft_document`) receives only approved team documents (scope `team`);
   citations are re-verified verbatim by `AuthoringService`; the result is a suggestion that is never stored
   or approved by itself (`docs/AI_AUTHORING_CONTRACT.md`).

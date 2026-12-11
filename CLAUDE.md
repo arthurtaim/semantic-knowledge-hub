@@ -74,6 +74,9 @@ quality review, G4 `skh-table` (flag off by default), G5 decision history are re
 «Актуальность» (PR #43) is a separate analyst assessment stored in app state — no MR, no new revision
 (`docs/DOCUMENT_ACTUALITY.md`). «Редактировать» (PR #44) edits an existing document in the new-document form and
 produces an ordinary change draft (`docs/UNIFIED_DOCUMENT_EDITOR.md`).
+Batch approval: a proposal batch groups ordinary drafts — one check (fingerprint), one approval recorded per member
+(shared `operation_id`), ONE branch / commit / MR, one sync after a human merge; bulk importance and «Готовая
+документация» are the person's explicit actions (`docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b, `docs/KNOWLEDGE_ONBOARDING.md` §11).
 M13 «Ассистент 2.0» (`docs/ADR_M13_ORCHESTRATION.md`, `docs/M13_AI_ASSISTANT.md`, flag `M13_ORCHESTRATION_ENABLED`):
 one orchestrator over the reader-scoped tool loop, four versioned read-only skills, verified quotes; M13.1 stabilization,
 accepted limitations and tech debt — `docs/M13_1_STABILIZATION.md`.

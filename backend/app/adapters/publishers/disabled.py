@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from app.adapters.publishers.base import (
+    BatchForPublication,
     MergeEvidence,
     MergeRequestRef,
     ProposalForPublication,
@@ -21,9 +22,19 @@ class DisabledProposalPublisher:
         return None
 
     async def merge_request_state(
-        self, proposal_id: str, document_id: str, iid: str | None
+        self, proposal_id: str, document_id: str, iid: str | None, *, branch: str | None = None
     ) -> MergeRequestRef | None:
         return None
+
+    def branch_for_batch(self, batch_id: str) -> str | None:
+        return None
+
+    async def publish_batch(self, batch: BatchForPublication, user: UserContext) -> PublishResult:
+        raise PublicationError(
+            "gitlab_proposals_disabled",
+            "Создание Merge Request в GitLab отключено (GITLAB_PROPOSALS_ENABLED=false). Пакет хранится локально.",
+            retryable=False,
+        )
 
     async def merged_revision_evidence(
         self, merge_request: MergeRequestRef, revision: str

@@ -18413,3 +18413,134 @@ td > .actuality-mark,
     gap: 0.125rem;
   }
 }
+
+/* --- Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b, docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование») --- */
+.onb-ready {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.onb-ready__hint {
+  display: block;
+  font-size: var(--fs-small);
+}
+
+.onb-importance,
+.batch-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+}
+
+.onb-importance p,
+.batch-panel p,
+.batch-summary p {
+  margin: 0;
+}
+
+.onb-importance__form,
+.onb-filters,
+.batch-actions,
+.batch-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.onb-filters {
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.onb-importance__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.onb-importance__items {
+  max-height: 18rem;
+  overflow: auto;
+  margin: var(--space-1) 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.batch-distribution {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.batch-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-subtle);
+}
+
+.batch-stages {
+  margin: 0;
+}
+
+.batch-message--success {
+  color: var(--accent-text);
+}
+
+.batch-message--danger {
+  color: var(--danger-text);
+}
+
+.batch-issues {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+.batch-issues--error {
+  color: var(--danger-text);
+}
+
+.batch-issues--warning {
+  color: var(--text-secondary);
+}
+
+.batch-table__actions {
+  white-space: nowrap;
+}
+
+.batch-table__details td {
+  background: var(--bg-subtle);
+}
+
+.batch-excluded summary,
+.onb-plan__warnings summary {
+  cursor: pointer;
+}
+
+.batch-pick {
+  margin-bottom: var(--space-2);
+}
+
+.batch-link {
+  display: block;
+  font-size: var(--fs-caption);
+}
+
+.onb-to-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

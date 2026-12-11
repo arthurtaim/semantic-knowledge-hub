@@ -17,7 +17,9 @@ import type {
 import { ErrorState, Loading, Notice } from "../components/Feedback";
 import { ImportanceMark } from "../components/ImportanceMark";
 import { AcceptDialog, acceptSummary } from "../components/onboarding/AcceptPreview";
+import { ProposalBatchPanel } from "../components/batches/ProposalBatchPanel";
 import { AiRunPanel } from "../components/onboarding/AiRunPanel";
+import { ImportancePanel } from "../components/onboarding/ImportancePanel";
 import { ItemInspector } from "../components/onboarding/ItemInspector";
 import { PreviewGraphView, SemanticEntitiesView, SemanticSummaryView } from "../components/onboarding/SemanticPanel";
 import { PageToolbar } from "../components/shell/PageToolbar";
@@ -74,7 +76,16 @@ const STATE_SENTENCE: Record<string, string> = {
 };
 /** Why a closed batch cannot change. */
 const CLOSED_SENTENCE: Record<string, string> = { rejected: "Пакет отменён", expired: "Пакет закрыт — срок хранения истёк" };
-const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков"];
+const STEPS = ["Загрузка", "Анализ", "Проверка", "Создание черновиков", "Согласование и MR"];
+/** Readiness filter of the files table. */
+const READINESS: Record<string, string> = {
+  "": "любая",
+  ready: "готовы к черновикам",
+  review: "нужна проверка",
+  errors: "с ошибками",
+  unset: "без уровня важности",
+  done: "черновик создан",
+};
 const NO_TEMPLATE = "__none__";
 
 const files = (n: number) => `${n} ${pluralRu(n, "файл", "файла", "файлов")}`;
@@ -233,6 +244,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [sourceReady, setSourceReady] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
   const lastUpload = useRef<{ files: File[]; kind: "zip" | "files" | "folder" } | null>(null);
 
@@ -258,7 +270,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
       const batch = await api.onboardingUpload(
         files.map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name })),
         sourceKind,
-        { aiMode: caps ? mode : undefined },
+        { aiMode: caps ? mode : undefined, sourceReady },
       );
       onBatch(batch);
     } catch (err) {
@@ -287,6 +299,15 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
       </h2>
       {/* chosen before the files: the upload starts as soon as they are picked */}
       {caps && caps.ai_semantic_available !== undefined ? <ModeChoice caps={caps} mode={mode} onChange={setModeChoice} /> : null}
+      <label className="checkbox onb-ready">
+        <input type="checkbox" checked={sourceReady} disabled={pending} onChange={(e) => setSourceReady(e.target.checked)} /> Готовая
+        документация — тексты уже согласованы командой
+        <span className="muted onb-ready__hint">
+          {" "}
+          Новые документы получат статус approved: он вступит в силу только после ревью, merge в GitLab и синхронизации. Предложения
+          ИИ (метаданные, сущности, связи) всё равно принимаете вы.
+        </span>
+      </label>
       <div
         className={`onb-drop${dragging ? " onb-drop--over" : ""}`}
         onDragOver={(e) => {
@@ -377,6 +398,9 @@ export function KnowledgeOnboardingPage() {
   const [onlyDisputed, setOnlyDisputed] = useState(false);
   const [wide, setWide] = useState(false);
   const [acceptTargets, setAcceptTargets] = useState<{ item_id: string; revision: number }[] | null>(null);
+  const [typeFilter, setTypeFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [readiness, setReadiness] = useState("");
   const bulkTemplateId = useId();
   const cancelQuestionId = useId();
 
@@ -464,13 +488,33 @@ export function KnowledgeOnboardingPage() {
   const items = batch?.items ?? [];
   const hasSemantic = run !== null;
   const disputed = useMemo(() => new Set((semantic?.conflicts ?? []).flatMap((c) => c.item_ids)), [semantic]);
-  const shown = onlyDisputed ? items.filter((i) => disputed.has(i.item_id)) : items;
+  const shown = (onlyDisputed ? items.filter((i) => disputed.has(i.item_id)) : items).filter(
+    (i) =>
+      (!typeFilter || i.doc_type === typeFilter) &&
+      (!tagFilter || (i.tags ?? []).includes(tagFilter)) &&
+      (!readiness ||
+        (readiness === "ready" && eligible(i) && !i.needs_review && !i.errors) ||
+        (readiness === "review" && i.needs_review) ||
+        (readiness === "errors" && i.errors > 0) ||
+        (readiness === "unset" && eligible(i) && i.proposed_operation === "create" && !i.importance) ||
+        (readiness === "done" && i.outcome?.state === "draft_created")),
+  );
+  const docTypes = [...new Set(items.map((i) => i.doc_type).filter((t): t is string => Boolean(t)))].sort();
+  const docTags = [...new Set(items.flatMap((i) => i.tags ?? []))].sort((a, b) => a.localeCompare(b, "ru"));
   const ready = items.filter(eligible);
   const failedRetryable = items.filter(retryable);
   // the selection may hold failed files ticked for «Повторить разбор»; drafts, hints and bulk edits use only ready ones
   const selectedReady = ready.filter((i) => selected.has(i.item_id));
   const selectedRetry = failedRetryable.filter((i) => selected.has(i.item_id));
-  const step = !batchId ? 0 : !batch ? 1 : result || batch.state === "confirmed" || batch.state === "partially_confirmed" ? 3 : 2;
+  const step = !batchId
+    ? 0
+    : !batch
+      ? 1
+      : batch.proposal_batch_id
+        ? 4
+        : result || batch.state === "confirmed" || batch.state === "partially_confirmed"
+          ? 3
+          : 2;
 
   function toggle(itemId: string, on: boolean) {
     const next = new Set(selected);
@@ -706,6 +750,42 @@ export function KnowledgeOnboardingPage() {
     }
   }
 
+  /** «Готовая документация» on / off for the loaded batch: no re-analysis, only drafts created after it. */
+  async function setReadyMode(on: boolean) {
+    if (!batch || busy) return;
+    setBusy("mode");
+    setStatus(null);
+    try {
+      setBatch(await api.onboardingSetMode(batch.batch_id, on, batch.revision));
+      setPlan(null);
+      setStatus(
+        on
+          ? "Режим «Готовая документация» включён: новые документы получат статус approved (в силе после merge и синхронизации)."
+          : "Режим «Готовая документация» выключен: новые документы останутся со статусом из файла.",
+      );
+    } catch (err) {
+      setStatus(err instanceof ApiError ? err.message : "Режим не изменён.");
+      void load();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** The drafts of this import join ONE proposal batch: one check, one approval, one GitLab MR. */
+  async function makeProposalBatch() {
+    if (!batch || busy) return;
+    setBusy("proposal-batch");
+    setStatus(null);
+    try {
+      await api.onboardingProposalBatch(batch.batch_id);
+      await load();
+    } catch (err) {
+      setStatus(err instanceof ApiError ? err.message : "Пакет на согласование не собран.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function cancel() {
     if (!batch) return;
     setBusy("cancel");
@@ -777,6 +857,24 @@ export function KnowledgeOnboardingPage() {
             <p className="muted">
               {lifecycle(batch)} База знаний, поиск и граф не меняются: черновики пройдут обычное ревью и merge в GitLab.
             </p>
+            {batch.source_ready !== undefined ? (
+              <label className="checkbox onb-ready">
+                <input
+                  type="checkbox"
+                  checked={batch.source_ready}
+                  disabled={closed || busy !== null}
+                  onChange={(e) => void setReadyMode(e.target.checked)}
+                />{" "}
+                Готовая документация — тексты уже согласованы командой
+                <span className="muted onb-ready__hint">
+                  {" "}
+                  {batch.source_ready
+                    ? "Новые документы получат статус approved — в силе только после merge и синхронизации. Созданные ранее черновики не меняются."
+                    : "Включите, если исходные документы уже утверждены: повторный AI-анализ не нужен."}{" "}
+                  Предложения ИИ это не одобряет: их принимаете вы.
+                </span>
+              </label>
+            ) : null}
           </section>
           {closed ? (
             <div ref={closedRef} tabIndex={-1} className="onb-closed">
@@ -823,6 +921,58 @@ export function KnowledgeOnboardingPage() {
           {tab === "graph" && hasSemantic ? <PreviewGraphView batchId={batch.batch_id} version={semanticVersion} /> : null}
           {tab === "files" ? (
             <>
+              {batch.importance_counts ? (
+                <ImportancePanel
+                  batch={batch}
+                  selectedIds={selectedReady.map((i) => i.item_id)}
+                  locked={closed}
+                  onApplied={(message) => {
+                    setStatus(message);
+                    setPlan(null);
+                    if (open) setInspectorVersion((v) => v + 1);
+                    void load();
+                  }}
+                />
+              ) : null}
+              <div className="onb-filters" role="group" aria-label="Фильтры файлов">
+                <label>
+                  Тип{" "}
+                  <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                    <option value="">любой</option>
+                    {docTypes.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Тег{" "}
+                  <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+                    <option value="">любой</option>
+                    {docTags.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Готовность{" "}
+                  <select value={readiness} onChange={(e) => setReadiness(e.target.value)}>
+                    {Object.entries(READINESS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {typeFilter || tagFilter || readiness ? (
+                  <span className="muted">
+                    Показано: {shown.length} из {items.length}
+                  </span>
+                ) : null}
+              </div>
               <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
                 <Button
                   ref={selectReadyRef}
@@ -832,6 +982,15 @@ export function KnowledgeOnboardingPage() {
                 >
                   Выбрать готовые ({ready.length})
                 </Button>
+                {typeFilter || tagFilter || readiness ? (
+                  <Button
+                    size="sm"
+                    disabled={closed || !shown.some(eligible)}
+                    onClick={() => setSelected(new Set([...selected, ...shown.filter(eligible).map((i) => i.item_id)]))}
+                  >
+                    Выбрать показанные ({shown.filter(eligible).length})
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   disabled={selected.size === 0}
@@ -1030,6 +1189,30 @@ export function KnowledgeOnboardingPage() {
                     </ul>
                   </Notice>
                 ) : null}
+                {plan.planned.some((x) => (x.warnings ?? []).length > 0) ? (
+                  <details className="onb-plan__warnings">
+                    <summary>
+                      Предупреждения (не блокируют):{" "}
+                      {plan.planned.reduce((n, x) => n + (x.warnings ?? []).length, 0)} у{" "}
+                      {files(plan.planned.filter((x) => (x.warnings ?? []).length > 0).length)}
+                    </summary>
+                    <ul>
+                      {plan.planned
+                        .filter((x) => (x.warnings ?? []).length > 0)
+                        .map((x) => (
+                          <li key={x.item_id}>
+                            {x.path}: {(x.warnings ?? []).map((w) => w.message).join(" ")}
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
+                ) : null}
+                {batch.source_ready ? (
+                  <p className="muted">
+                    Готовая документация: новых документов со статусом approved — {plan.planned.filter((x) => x.doc_status === "approved").length}. Статус
+                    вступит в силу только после merge и синхронизации.
+                  </p>
+                ) : null}
                 <p className="muted">Черновики не утверждаются и не попадают в поиск: дальше — обычное ревью, merge request в GitLab и синхронизация.</p>
                 <div className="onb-plan__actions">
                   <Button
@@ -1082,8 +1265,20 @@ export function KnowledgeOnboardingPage() {
                   })}
                 </ul>
                 <p className="muted">
-                  Черновики — в разделе <Link to="/proposals">Предложения</Link>: отправьте их на ревью; в базе знаний они появятся после merge и синхронизации.
+                  Черновики — в разделе <Link to="/proposals">Предложения</Link>: отправьте их на ревью по одному или согласуйте пакетом ниже; в базе
+                  знаний они появятся после merge и синхронизации.
                 </p>
+              </div>
+            ) : null}
+            {createdCount > 0 && batch.proposal_batch_id === null ? (
+              <div className="onb-to-batch">
+                <Button variant="primary" disabled={busy !== null} onClick={() => void makeProposalBatch()}>
+                  Собрать пакет на согласование ({createdCount})
+                </Button>
+                <span className="muted">
+                  {" "}
+                  Одна проверка, одно согласование и один Merge Request в GitLab на все черновики — без согласования каждого по отдельности.
+                </span>
               </div>
             ) : null}
             {!closed ? (
@@ -1119,6 +1314,7 @@ export function KnowledgeOnboardingPage() {
               )
             ) : null}
           </section>
+          {batch.proposal_batch_id ? <ProposalBatchPanel batchId={batch.proposal_batch_id} /> : null}
         </>
       ) : null}
     </div>

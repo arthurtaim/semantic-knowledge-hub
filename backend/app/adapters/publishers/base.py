@@ -29,6 +29,20 @@ class ProposalForPublication:
 
 
 @dataclass(frozen=True)
+class BatchForPublication:
+    """A reviewed BATCH of proposals (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): one branch, ONE commit carrying every
+    member's file as its own action, ONE Merge Request. Paths, operations and base revisions come from the server-side
+    records of the member proposals, never from the client."""
+
+    batch_id: str
+    title: str
+    members: tuple[ProposalForPublication, ...]
+    author: str = ""
+    batch_url: str | None = None  # in-app link of the batch for reviewers (APP_PUBLIC_URL)
+    importance: tuple[tuple[str, int], ...] = ()  # the levels of the batch, for the MR description
+
+
+@dataclass(frozen=True)
 class MergeRequestRef:
     iid: str
     url: str | None
@@ -55,6 +69,8 @@ class PublishResult:
     state: Literal["created", "existing", "conflict"]
     merge_request: MergeRequestRef | None
     message: str
+    # a batch: the member proposals whose file changed (update) or already exists (create) — nothing was written
+    conflicts: tuple[str, ...] = ()
 
 
 class PublicationError(RuntimeError):
@@ -90,9 +106,18 @@ class ProposalPublisher(Protocol):
     ) -> PublishResult: ...
 
     async def merge_request_state(
-        self, proposal_id: str, document_id: str, iid: str | None
+        self, proposal_id: str, document_id: str, iid: str | None, *, branch: str | None = None
     ) -> MergeRequestRef | None:
-        """What GitLab reports NOW about the proposal's MR (None if there is none)."""
+        """What GitLab reports NOW about the proposal's MR (None if there is none). `branch`: the review branch the
+        proposal was actually sent on — a member of a batch shares the batch's branch and MR."""
+        ...
+
+    def branch_for_batch(self, batch_id: str) -> str | None:
+        """Deterministic review branch of a proposal batch (None when publishing is disabled)."""
+        ...
+
+    async def publish_batch(self, batch: BatchForPublication, user: UserContext) -> PublishResult:
+        """One branch, one multi-file commit (GitLab applies all its actions or none), one MR. Never splits."""
         ...
 
     async def merged_revision_evidence(

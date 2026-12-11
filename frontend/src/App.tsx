@@ -22,6 +22,7 @@ import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { ProposalBatchPage } from "./pages/ProposalBatchPage";
 import { ProposalDetailPage } from "./pages/ProposalDetailPage";
 import { ProposalEditorPage } from "./pages/ProposalEditorPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
@@ -72,6 +73,7 @@ export function App() {
           <Route path="/tasks/:key" element={<TaskPage />} />
           <Route path="/proposals" element={<ProposalsPage />} />
           <Route path="/proposals/new" element={<ProposalEditorPage />} />
+          <Route path="/proposals/batches/:id" element={<ProposalBatchPage />} />
           <Route path="/proposals/:id" element={<ProposalDetailPage />} />
           <Route path="/publications" element={<PublicationsPage />} />
           <Route path="/publications/:jobId" element={<PublicationJobPage />} />

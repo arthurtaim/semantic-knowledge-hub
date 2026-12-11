@@ -108,6 +108,18 @@ rollout):** an author keeps reading their draft after losing access to its docum
 that a hidden document already uses is checked against the reader's snapshot only (accepted today — a refusal would
 reveal the hidden id; GitLab path checks at submit remain the backstop).
 
+**Proposal batches** (`docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b) add no right and no GitLab permission. Building and
+changing a batch needs `create_proposal`, approving it `review_proposal`, sending and refreshing it `submit_proposal` —
+the same rights as for one proposal; a batch is visible to its author and to a reader who may read **every** member
+(otherwise exactly the `404` of an unknown batch), and a member the approver may not read is a blocking
+`access_denied`. The one commit goes through the same GitLab adapter, token, project allowlist
+(`GITLAB_WRITE_ALLOWED_PROJECT_IDS`) and branch prefix as one proposal; it never writes to the protected target branch
+and never merges — approvals and the merge stay with the reviewers in GitLab. Before the commit every member's file is
+re-read in GitLab; a changed file writes nothing. A member cannot be sent alone (`409 proposal_in_batch`). Bulk
+importance and «Готовая документация» are the person's explicit actions with a preview, in the import and on a batch's
+existing drafts (`create_proposal`, an open batch, drafts of new documents only, all or none); the model never sets
+either.
+
 ## Code and runtime
 - Validate document IDs and resolved paths, reject `..` traversal, malicious symlinks and excessive file sizes.
 - Render Markdown safely; sanitize raw HTML; prevent XSS in excerpts and document titles. Assistant answers are

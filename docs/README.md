@@ -40,6 +40,7 @@ reviewed_commit: eb04832
 | M13, M13.1 | «Ассистент 2.0»: навыки, оркестратор, трассировка ответа; стабилизация | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md), [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) |
 | PR #41, #43, #44 | Голосовая диктовка; «Актуальность» (оценка аналитика); единый редактор | [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md), [DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md), [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) |
 | PR #51 | Семантический импорт: AI-режим массового импорта с фоновым анализом, смысловыми профилями, сверкой пакета и предварительным графом | [KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20) |
+| Пакетное согласование | Массовое назначение важности T1–T4 человеком, «Готовая документация», согласование пакета одним действием и **один** GitLab MR на пакет, одна синхронизация после merge (на стенде пока не развёрнуто) | [GITLAB_KNOWLEDGE_WORKFLOW.md §4b](GITLAB_KNOWLEDGE_WORKFLOW.md), [KNOWLEDGE_ONBOARDING.md §11](KNOWLEDGE_ONBOARDING.md) |
 
 Настройки демонстрационного стенда, которые отличаются от значений по умолчанию: модель — Claude Code CLI
 (эксперимент, только синтетика); M13 включён; диктовка `web_speech` с облачным распознаванием браузера (решение

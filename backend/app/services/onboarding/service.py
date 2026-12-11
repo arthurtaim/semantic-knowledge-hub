@@ -22,7 +22,7 @@ import logging
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,8 +36,9 @@ from app.domain.importance import (
     DocumentImportance,
     is_importance,
 )
-from app.domain.models import DocType, UserContext
+from app.domain.models import DocStatus, DocType, UserContext
 from app.domain.onboarding import (
+    ACCEPT_PARTS,
     EDITABLE_FIELDS,
     MAX_RELATION_REASON,
     MAX_SELECTED_RELATIONS,
@@ -54,6 +55,8 @@ from app.domain.onboarding import (
     BatchOut,
     BatchPreview,
     BatchRelation,
+    BulkImportanceRequest,
+    BulkImportanceResult,
     CandidateLink,
     ConfirmRequest,
     ConfirmResult,
@@ -61,11 +64,13 @@ from app.domain.onboarding import (
     DraftOutcome,
     ExistingDocRef,
     FieldSuggestion,
+    ImportanceChange,
     ItemDecisions,
     ItemDetail,
     ItemPatch,
     ItemSummary,
     MergeDecisionRequest,
+    ModePatch,
     OnboardingCapabilities,
     PlannedItem,
     PreviewGraph,
@@ -75,6 +80,7 @@ from app.domain.onboarding import (
     SuggestOutcome,
     SuggestResult,
 )
+from app.domain.proposal_batches import BatchIssue
 from app.domain.proposals import (
     MAX_IMPORT_REASON_CHARS,
     DraftCreate,
@@ -256,6 +262,10 @@ class OnboardingService:
             None  # set by the container: EntityGraphService (M10 relation hypotheses), optional
         )
         self.runner = SemanticRunner(self)  # semantic import: the batch's AI analysis (background, bounded)
+        # batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b), set by the container: the import's drafts join ONE
+        # proposal batch on the person's request; the import screen shows that batch
+        self.attach_drafts: Callable[[UserContext, str, list[str]], Awaitable[str | None]] | None = None
+        self.proposal_batch_of: Callable[[str], str | None] | None = None
 
     def _relation_hypotheses(self, items: list[ItemAnalysis], graph: Any, snapshot: Any) -> None:
         """M10 rule hypotheses over the batch (in place) — only while relationship discovery is enabled (DEF-53)."""
@@ -309,7 +319,13 @@ class OnboardingService:
 
     # --- create ----------------------------------------------------------------------------------------------
     async def upload(
-        self, user: UserContext, parts: list[Any], source_kind: str, ai_mode: str = "basic"
+        self,
+        user: UserContext,
+        parts: list[Any],
+        source_kind: str,
+        ai_mode: str = "basic",
+        *,
+        source_ready: bool = False,
     ) -> BatchOut:
         """The whole upload in a bounded worker slot (DEF-07): unpacking and analysis run off the event loop; while
         `workers` uploads are being analysed the next one waits, then gets `503 onboarding_busy`. `ai_mode="ai"`
@@ -320,7 +336,7 @@ class OnboardingService:
         )  # full already: no analysis
         async with self.pool.slot():
             ingested = await self.pool.run(lambda _abandoned: self.ingest_upload(parts, source_kind))
-            batch = await self.create_batch(user, ingested)
+            batch = await self.create_batch(user, ingested, source_ready=source_ready)
         self.runner.prepare(user, batch.batch_id, ai_mode)
         if ai_mode == "ai" and self.runner.available:
             await self.runner.act(user, batch.batch_id, "start")
@@ -358,7 +374,9 @@ class OnboardingService:
             {**details, "retryable": True},
         )
 
-    async def create_batch(self, user: UserContext, ingested: Ingested) -> BatchOut:
+    async def create_batch(
+        self, user: UserContext, ingested: Ingested, *, source_ready: bool = False
+    ) -> BatchOut:
         if not ingested.files:
             raise ApiError(422, "upload_empty", "Не выбрано ни одного файла.")
         if len(ingested.files) > self.limits.max_files:
@@ -419,6 +437,7 @@ class OnboardingService:
                     "created_at": now.isoformat(),
                     "expires_at": (now + self._ttl).isoformat(),
                     "expires_ts": (now + self._ttl).timestamp(),
+                    "source_ready": 1 if source_ready else 0,
                 },
                 rows,
                 user_quota=self.user_quota,
@@ -565,7 +584,13 @@ class OnboardingService:
             risky_markup=bool(a.get("risky_markup")),
             retryable=bool(row["has_raw"]) and parse_status in ("invalid", "unsupported"),
             importance=self._importance(a, d),
+            tags=self._tags(a, d),
         )
+
+    @classmethod
+    def _tags(cls, a: dict[str, Any], d: ItemDecisions) -> list[str]:
+        value = cls._value(a, d, "tags")
+        return [str(t) for t in value][:30] if isinstance(value, list) else []
 
     @classmethod
     def _importance(cls, a: dict[str, Any], d: ItemDecisions) -> DocumentImportance | None:
@@ -592,10 +617,24 @@ class OnboardingService:
                 setattr(counts, i.outcome.state, getattr(counts, i.outcome.state) + 1)
         return counts
 
+    @staticmethod
+    def _distribution(items: list[ItemSummary]) -> dict[str, int]:
+        """Levels of the files to be imported (not excluded, parsed, not a duplicate): t1…t4 and `none`."""
+        counts = {level: 0 for level in ("t1", "t2", "t3", "t4", "none")}
+        for i in items:
+            if i.proposed_operation != "skip" and i.parse_status in ("parsed", "conflict"):
+                counts[i.importance or "none"] += 1
+        return counts
+
     def get_batch(self, user: UserContext, batch_id: str) -> BatchOut:
         row = self._batch_row(user, batch_id)
         items = [self._summary(r) for r in self._store.items(batch_id)]
         return BatchOut(
+            source_ready=bool(row["source_ready"]),
+            importance_counts=self._distribution(items),
+            proposal_batch_id=self.proposal_batch_of(batch_id)
+            if self.proposal_batch_of is not None
+            else None,
             batch_id=row["id"],
             state=row["state"],
             source_kind=row["source_kind"],
@@ -913,6 +952,7 @@ class OnboardingService:
             )
         snapshot = await self._knowledge.snapshot(user)
         sem = await self.semantics(user, batch_id, list(rows.values()))
+        ready = bool(row["source_ready"])
         planned: list[PlannedItem] = []
         blocked: list[PlannedItem] = []
         targets: dict[str, str] = {}
@@ -1025,7 +1065,31 @@ class OnboardingService:
                 related_ids=related,
                 entity_relations=len(d.selected_relations or []),
                 errors=errors,
+                importance=self._importance(a, d),
+                doc_status="approved"
+                if ready and operation == "create" and self._promotable(r["content"])
+                else None,
             )
+            if operation == "create":
+                if plan.importance is None and not self._importance_unresolved(a, d):
+                    plan.warnings.append(
+                        _diag(
+                            "warning",
+                            "importance_missing",
+                            "Уровень важности не назначен: черновик создать можно, но для согласования пакета он "
+                            "обязателен (назначьте его массово в панели «Важность»).",
+                            IMPORTANCE_KEY,
+                        )
+                    )
+                if not plan.template_id:
+                    plan.warnings.append(
+                        _diag(
+                            "warning",
+                            "no_template",
+                            "Без шаблона: схема это допускает, разделы шаблона не проверяются.",
+                        )
+                    )
+            plan.warnings.extend(self._notes(r, sem))
             (blocked if errors else planned).append(plan)
             fingerprint_parts.append(f"{item_id}:{r['revision']}:{existing_rev}")
         fingerprint = hashlib.sha256("|".join(fingerprint_parts).encode()).hexdigest()
@@ -1041,6 +1105,64 @@ class OnboardingService:
             creates=sum(1 for p in planned if p.operation == "create"),
             updates=sum(1 for p in planned if p.operation == "update"),
         )
+
+    def _notes(self, row: Any, sem: BatchSemantics) -> list[Diagnostic]:
+        """Non-blocking notes of a file (and of its draft in a proposal batch): what the person has NOT accepted of
+        the analysis (counted as a dry bulk acceptance would see it) and a planned / historical state the analysis
+        named. A correct document is published without its unaccepted suggestions — they never block it."""
+        item_sem = sem.items.get(row["id"])
+        if item_sem is None:
+            return []
+        probe = {**dict(row), "outcome_json": None}  # a created draft: what was left out
+        item, _ = self._accept_one(probe, sem, set(ACCEPT_PARTS))
+        if item.refused:
+            return []
+        notes: list[Diagnostic] = []
+        fields = sum(1 for c in item.changes if c.part in ("fields", "tags"))
+        entities = sum(1 for c in item.changes if c.part == "entities")
+        links = sum(1 for c in item.changes if c.part in ("relations", "doc_relations"))
+        links += sum(1 for x in item.skipped if x.part == "relations")
+        if fields or entities:
+            notes.append(
+                _diag(
+                    "warning",
+                    "ai_suggestions_pending",
+                    f"Не приняты предложения AI: поля и теги — {fields}, сущности — {entities}. Документ будет "
+                    "опубликован без них; согласование это не блокирует.",
+                )
+            )
+        if links:
+            notes.append(
+                _diag(
+                    "warning",
+                    "relations_unconfirmed",
+                    f"Не подтверждено кандидатов связей: {links}. В документ попадут только связи, принятые вами.",
+                )
+            )
+        temporal = item_sem.profile.temporal
+        if temporal in ("planned", "historical"):
+            notes.append(
+                _diag(
+                    "warning",
+                    "temporal_state",
+                    "AI отметил, что документ описывает "
+                    + ("планируемое" if temporal == "planned" else "прошлое")
+                    + " состояние: проверьте статус и формулировки.",
+                )
+            )
+        return notes
+
+    @staticmethod
+    def _promotable(content: str | None) -> bool:
+        """A ready batch's NEW document becomes `approved` unless its own YAML already says otherwise than draft /
+        in review (a `deprecated` or an `approved` text stays as written)."""
+        if not content:
+            return False
+        try:
+            meta = load_frontmatter(split_frontmatter(content)[0]) if content.startswith("---") else {}
+        except FrontmatterError:
+            return True  # no valid YAML: the draft is built from the fields, status by the mode
+        return str(meta.get("status") or "draft") in (DocStatus.draft.value, DocStatus.in_review.value)
 
     @staticmethod
     def _related_ids(a: dict[str, Any], d: ItemDecisions) -> list[str]:
@@ -1175,6 +1297,8 @@ class OnboardingService:
         selected file links to (semantic import) is created first: the link gets the ID its draft received."""
         closed: str | None = None
         sem = await self.semantics(user, batch_id, list(used.values()))
+        batch_row = self._store.batch(batch_id)
+        ready = bool(batch_row["source_ready"]) if batch_row is not None else False
         created: dict[str, str] = {}
         for item in self._creation_order(plan.planned, sem, used):
             # a cancel (or the TTL) may close the batch while drafts are being created: the file in flight
@@ -1193,7 +1317,7 @@ class OnboardingService:
                 )
             else:
                 outcomes[item.item_id] = await self._create_one(
-                    user, batch_id, item, used[item.item_id], sem, created
+                    user, batch_id, item, used[item.item_id], sem, created, ready=ready
                 )
             if outcomes[item.item_id].state == "draft_created" and outcomes[item.item_id].document_id:
                 created[item.item_id] = str(outcomes[item.item_id].document_id)
@@ -1229,11 +1353,16 @@ class OnboardingService:
         item: PlannedItem,
         typed: dict[str, list[str]] | None = None,
         references: list[str] | None = None,
+        *,
+        approved: bool = False,
     ) -> str:
         """The file's valid frontmatter with ONLY the person's decisions applied: every other key (typed `relations`,
-        `version`, `synthetic`, a pinned `template_version`, …) stays as the author wrote it."""
+        `version`, `synthetic`, a pinned `template_version`, …) stays as the author wrote it. `approved`: the batch is
+        «Готовая документация» — the person's statement, in force only after review, merge and sync."""
         yaml_text, body = split_frontmatter(content)
         meta = load_frontmatter(yaml_text)
+        if approved:
+            meta["status"] = DocStatus.approved.value
         for name in ("title", "type", "owner", "tags", "summary"):
             if name in d.fields:
                 value = d.fields[name]
@@ -1310,6 +1439,8 @@ class OnboardingService:
         row: Any,
         sem: BatchSemantics | None = None,
         created: dict[str, str] | None = None,
+        *,
+        ready: bool = False,
     ) -> DraftOutcome:
         """One draft from the row the plan was built from (`row`). A failure of THIS file (an API refusal, a value
         the draft refuses) is its outcome (`draft_failed` with a code), never a failed confirm (DEF-04). An
@@ -1370,13 +1501,15 @@ class OnboardingService:
             elif a.get(
                 "has_valid_yaml"
             ):  # the file's own YAML is kept; the person's decisions are merged into it
+                promote = ready and self._promotable(content)
                 if (
                     d.fields
                     or set(item.related_ids) != set(a.get("yaml_related_ids") or [])
                     or typed
                     or references
+                    or promote
                 ):
-                    content = self._merged_yaml(content, d, item, typed, references)
+                    content = self._merged_yaml(content, d, item, typed, references, approved=promote)
                 if change is not None:
                     content = apply_declarations(content, change)
                 detail = await self._proposals.create_imported(
@@ -1400,6 +1533,7 @@ class OnboardingService:
                     entities=change.add_entities if change else [],
                     entity_relations=change.add_relations if change else [],
                     importance=self._importance(a, d),
+                    status=DocStatus.approved if ready else DocStatus.draft,
                 )
                 body = (body_of(a, content) or content).strip("\n") + "\n"
                 detail = await self._proposals.create_new_document(
@@ -1530,6 +1664,186 @@ class OnboardingService:
                 if target not in typed[rel.predicate]:
                     typed[rel.predicate].append(target)
         return typed, references, missing
+
+    # --- batch approval (docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование») -------------------------------
+    async def set_mode(self, user: UserContext, batch_id: str, patch: ModePatch) -> BatchOut:
+        """«Готовая документация» on / off for a loaded batch: no re-analysis, nothing re-run. It applies to the drafts
+        created after it (a created draft keeps its status: change it in the draft)."""
+        async with self._lock(batch_id):
+            row = self._open_batch(user, batch_id)
+            if row["revision"] != patch.expected_revision:
+                raise ApiError(
+                    409,
+                    "stale_revision",
+                    "Пакет изменился: обновите страницу.",
+                    {"current_revision": row["revision"]},
+                )
+            if bool(row["source_ready"]) != patch.source_ready and not self._store.set_source_ready(
+                batch_id, patch.source_ready, patch.expected_revision
+            ):
+                raise ApiError(409, "stale_revision", "Пакет изменился: обновите страницу.")
+        logger.info("onboarding batch=%s source_ready=%s", batch_id, patch.source_ready)
+        return self.get_batch(user, batch_id)
+
+    async def bulk_importance(
+        self, user: UserContext, batch_id: str, req: BulkImportanceRequest
+    ) -> BulkImportanceResult:
+        """The PERSON's level for many files in one operation — never a model's or a rule's: the type and the tags
+        only narrow the scope. The dry run (default) previews; the apply re-plans under the batch lock, needs the dry
+        run's fingerprint and changes every file in ONE transaction (compare-and-set per file): all or none. A level
+        already chosen (by the person or in the file) is kept unless `overwrite`."""
+        async with self._lock(batch_id):
+            row = self._open_batch(user, batch_id)
+            rows = self._store.items(batch_id)
+            by_id = {r["id"]: r for r in rows}
+            unknown = [i for i in [*(req.scope.item_ids or []), *req.exclude_item_ids] if i not in by_id]
+            if unknown:
+                raise ApiError(
+                    422, "item_unknown", "В выборе есть файлы не из этого пакета.", {"item_ids": unknown[:20]}
+                )
+            chosen = set(req.scope.item_ids) if req.scope.item_ids is not None else None
+            excluded = set(req.exclude_item_ids)
+            types = set(req.scope.types)
+            tags = {t.casefold() for t in req.scope.tags}
+            summaries = {r["id"]: self._summary(r) for r in rows}
+            result = BulkImportanceResult(dry_run=req.dry_run, level=req.level, fingerprint="")
+            parts = [f"{req.level}:{int(req.overwrite)}:{','.join(sorted(excluded))}"]
+            changes: list[tuple[str, int, str]] = []
+            for r in rows:
+                summary = summaries[r["id"]]
+                if chosen is not None and r["id"] not in chosen:
+                    continue
+                if types and (summary.doc_type or "") not in types:
+                    continue
+                if tags and not tags & {t.casefold() for t in summary.tags}:
+                    continue
+                previous = summary.importance
+                if req.scope.only_unset and previous is not None:
+                    continue
+                result.matched += 1
+                parts.append(f"{r['id']}:{r['revision']}")
+                a = json.loads(r["analysis_json"])
+                d = self._decisions(r)
+                change = ImportanceChange(
+                    item_id=r["id"],
+                    path=r["path"],
+                    title=summary.title,
+                    doc_type=summary.doc_type,
+                    previous=previous,
+                    level=req.level,
+                    action="set",
+                )
+                if r["id"] in excluded:
+                    change.action, change.reason = "excluded", "исключён вами из этой операции"
+                elif summary.outcome is not None and summary.outcome.state == "draft_created":
+                    change.action, change.reason = (
+                        "skipped",
+                        "черновик уже создан: важность меняйте в черновике",
+                    )
+                elif summary.proposed_operation == "skip" or r["parse_status"] not in ("parsed", "conflict"):
+                    change.action, change.reason = (
+                        "skipped",
+                        "файл не импортируется (исключён, дубликат или не разобран)",
+                    )
+                elif summary.proposed_operation == "update":
+                    change.action, change.reason = (
+                        "skipped",
+                        "изменение существующего документа создаётся из файла как есть: важность — в черновике",
+                    )
+                elif previous == req.level and not self._importance_unresolved(a, d):
+                    change.action = "unchanged"
+                elif previous is not None and not req.overwrite:
+                    change.action, change.reason = (
+                        "kept",
+                        f"уровень уже назначен ({previous.upper()}): перезапись — только с явным подтверждением",
+                    )
+                else:
+                    change.action = "overwrite" if previous is not None else "set"
+                    d.fields[IMPORTANCE_KEY] = req.level
+                    changes.append((r["id"], r["revision"], d.model_dump_json()))
+                result.items.append(change)
+            result.fingerprint = hashlib.sha256("|".join(parts).encode()).hexdigest()
+            for change in result.items:
+                result.changes += int(change.action in ("set", "overwrite"))
+                result.overwrites += int(change.action == "overwrite")
+                result.kept += int(change.action == "kept")
+                result.unchanged += int(change.action == "unchanged")
+                result.skipped += int(change.action == "skipped")
+                result.excluded += int(change.action == "excluded")
+            result.distribution_before = self._distribution(list(summaries.values()))
+            after = {
+                c.item_id: summaries[c.item_id].model_copy(update={"importance": c.level})
+                for c in result.items
+                if c.action in ("set", "overwrite")
+            }
+            result.distribution_after = self._distribution([after.get(k, v) for k, v in summaries.items()])
+            result.revision = row["revision"]
+            if not req.dry_run:
+                if req.fingerprint != result.fingerprint:
+                    raise ApiError(
+                        409,
+                        "fingerprint_mismatch",
+                        "Файлы изменились после предпросмотра: проверьте выбор и уровни заново.",
+                    )
+                if changes:
+                    if not self._store.update_items(batch_id, changes):
+                        raise ApiError(409, "stale_revision", "Файлы изменились: обновите страницу.")
+                    self._store.set_batch(batch_id, state="review", bump=False)
+                current = self._store.batch(batch_id)
+                result.revision = int(current["revision"]) if current is not None else row["revision"]
+                logger.info(
+                    "onboarding bulk importance batch=%s level=%s changed=%d kept=%d",
+                    batch_id,
+                    req.level,
+                    result.changes,
+                    result.kept,
+                )
+            return result
+
+    async def make_proposal_batch(self, user: UserContext, batch_id: str) -> str:
+        """The drafts this import created join ONE proposal batch (batch approval, ONE MR). A draft already sent, decided
+        or in another batch stays where it is; the drafts stay ordinary drafts (each can still leave the batch)."""
+        if self.attach_drafts is None:
+            raise ApiError(503, "batch_approval_unavailable", "Пакетное согласование недоступно.")
+        async with self._lock(batch_id):
+            self._batch_row(user, batch_id)
+            ids = []
+            for r in self._store.items(batch_id):
+                outcome = json.loads(r["outcome_json"]) if r["outcome_json"] else {}
+                if outcome.get("state") == "draft_created" and outcome.get("proposal_id"):
+                    ids.append(str(outcome["proposal_id"]))
+            if not ids:
+                raise ApiError(
+                    409, "no_drafts", "Черновики по этому пакету ещё не созданы: сначала «Создать черновики»."
+                )
+            proposal_batch_id = await self.attach_drafts(user, batch_id, ids)
+        if proposal_batch_id is None:
+            raise ApiError(
+                409,
+                "no_batchable_drafts",
+                "Черновики этого импорта уже отправлены на ревью по одному или входят в другой пакет.",
+            )
+        return proposal_batch_id
+
+    async def import_notes(self, user: UserContext, batch_id: str) -> dict[str, list[BatchIssue]]:
+        """The import's own non-blocking notes per DRAFT (proposal id → warnings) for a proposal batch's check. Only
+        the batch's own author sees them (the analysis is theirs); a closed batch has no profiles left — no notes."""
+        row = self._store.batch(batch_id) if len(batch_id) == 32 else None
+        if row is None or row["actor"] != user.user_id:
+            return {}
+        rows = self._store.items(batch_id)
+        sem = await self.semantics(user, batch_id, rows)
+        out: dict[str, list[BatchIssue]] = {}
+        for r in rows:
+            outcome = json.loads(r["outcome_json"]) if r["outcome_json"] else {}
+            if outcome.get("state") != "draft_created" or not outcome.get("proposal_id"):
+                continue
+            notes = self._notes(r, sem)
+            if notes:
+                out[str(outcome["proposal_id"])] = [
+                    BatchIssue(severity="warning", code=n.code, message=n.message) for n in notes
+                ]
+        return out
 
     # --- model suggestions (bounded, optional) ------------------------------------------------------------
     async def suggest(self, user: UserContext, batch_id: str, item_ids: list[str]) -> SuggestResult:

@@ -21,13 +21,17 @@ from app.domain.onboarding import (
     BatchListItem,
     BatchOut,
     BatchPreview,
+    BulkImportanceRequest,
+    BulkImportanceResult,
     ConfirmRequest,
     ConfirmResult,
     ItemDetail,
     ItemPatch,
     MergeDecisionRequest,
+    ModePatch,
     OnboardingCapabilities,
     PreviewGraph,
+    ProposalBatchRef,
     ReparseRequest,
     SelectionRequest,
     SemanticView,
@@ -55,8 +59,9 @@ async def capabilities(container: Box, user: Writer) -> OnboardingCapabilities:
 @router.post("/batches", response_model=BatchOut, status_code=201)
 async def create_batch(request: Request, container: Box, user: Writer) -> BatchOut:
     """multipart/form-data: `files` (one ZIP, or several files — a file name may carry its folder path), optional
-    `source_kind` (`zip` | `files` | `folder`) and `ai_mode` (`basic` — the default for API clients — or `ai`: the
-    semantic analysis starts in the background right after parsing). Analysed at once (deterministic, bounded, in
+    `source_kind` (`zip` | `files` | `folder`), `ai_mode` (`basic` — the default for API clients — or `ai`: the
+    semantic analysis starts in the background right after parsing) and `source_ready` (`true`: «Готовая
+    документация» — the team already agreed the texts; default `false`). Analysed at once (deterministic, bounded, in
     worker threads with a per-file deadline; `503 onboarding_busy` while the workers are full); nothing is written to
     the knowledge base."""
     service = container.onboarding
@@ -83,8 +88,11 @@ async def create_batch(request: Request, container: Box, user: Writer) -> BatchO
     mode = form.field("ai_mode") or "basic"
     if mode not in ("ai", "basic"):
         raise ApiError(422, "validation_failed", "ai_mode: ai или basic.")
+    ready = (form.field("source_ready") or "false").strip().lower()
+    if ready not in ("true", "false", "1", "0"):
+        raise ApiError(422, "validation_failed", "source_ready: true или false.")
     return await service.upload(
-        user, form.parts, kind, mode
+        user, form.parts, kind, mode, source_ready=ready in ("true", "1")
     )  # unpacked and analysed off the event loop (DEF-07)
 
 
@@ -97,6 +105,30 @@ async def list_batches(container: Box, user: Writer) -> list[BatchListItem]:
 @router.get("/batches/{batch_id}", response_model=BatchOut)
 async def get_batch(batch_id: BatchId, container: Box, user: Writer) -> BatchOut:
     return container.onboarding.get_batch(user, batch_id)
+
+
+@router.patch("/batches/{batch_id}", response_model=BatchOut)
+async def set_mode(batch_id: BatchId, payload: ModePatch, container: Box, user: Writer) -> BatchOut:
+    """«Готовая документация» on / off (`expected_revision` of the batch): no re-analysis; the drafts created after it
+    get `status: approved` for their NEW documents — in force only after review, merge and sync."""
+    return await container.onboarding.set_mode(user, batch_id, payload)
+
+
+@router.post("/batches/{batch_id}/importance", response_model=BulkImportanceResult)
+async def bulk_importance(
+    batch_id: BatchId, payload: BulkImportanceRequest, container: Box, user: Writer
+) -> BulkImportanceResult:
+    """The person's level T1–T4 (or «Не определён») for many files: the batch, chosen files, by type / tags, only
+    the files without a level, minus exclusions. `dry_run` (default) previews; the apply needs its fingerprint and
+    changes all or none. A level already chosen is replaced only with `overwrite`."""
+    return await container.onboarding.bulk_importance(user, batch_id, payload)
+
+
+@router.post("/batches/{batch_id}/proposal-batch", response_model=ProposalBatchRef)
+async def proposal_batch(batch_id: BatchId, container: Box, user: Writer) -> ProposalBatchRef:
+    """The drafts this import created join ONE proposal batch for batch approval and ONE GitLab MR
+    (`/api/proposal-batches/{id}`); repeated, it returns the same open batch."""
+    return ProposalBatchRef(proposal_batch_id=await container.onboarding.make_proposal_batch(user, batch_id))
 
 
 @router.get("/batches/{batch_id}/items/{item_id}", response_model=ItemDetail)
