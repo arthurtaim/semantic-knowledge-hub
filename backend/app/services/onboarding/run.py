@@ -22,6 +22,7 @@ import json
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
 from app.adapters.ai.base import AIProviderError, OnboardingBatchReviewRequest, OnboardingProfileRequest
@@ -43,6 +44,8 @@ logger = logging.getLogger("skh.onboarding.run")
 
 ACTIVE = ("running", "pausing")
 GROUP_DOCS = 6  # documents in one batch-review call
+HUB_DOCS = 2 * GROUP_DOCS  # an entity more files name than this links no pair by itself (it tells little)
+MAX_REVIEW_GROUPS = 64  # groups planned per run (bounds the planning work; the call budget is far smaller)
 REVIEW_VERSION = "skh-onboarding-review/1"
 
 
@@ -490,48 +493,64 @@ class SemanticRunner:
 
 # --- review groups: bounded, never every pair ------------------------------------------------------------------
 def review_groups(sem: BatchSemantics, items: Iterable[str]) -> list[list[str]]:
-    """Files that share an entity candidate (or a merge suggestion, or a link resolved inside the batch) are reviewed
-    together, ≤ GROUP_DOCS a call; a file sharing nothing needs no review. The largest groups come first."""
+    """Which files meet in one batch-review call (≤ GROUP_DOCS each). Every PAIR of files that share an entity
+    candidate, a merge suggestion or a link inside the batch should meet at least once; a pair weighs more the more
+    specific what it shares (an entity two files name weighs 1, one that seven name 1/6; a merge or a link 1). Groups
+    are built greedily around the heaviest pair not met yet, each time adding the file that meets the most unmet
+    weight, so the most telling pairs come first, before the call budget ends. An entity more than HUB_DOCS files name
+    links no pair by itself. Deterministic (cached groups keep their signatures); a file sharing nothing needs none."""
     wanted = set(items)
-    neighbours: dict[str, set[str]] = {i: set() for i in wanted}
+    weight: dict[tuple[str, str], float] = {}
 
-    def link(members: Iterable[str]) -> None:
-        found = [m for m in dict.fromkeys(members) if m in wanted]
-        for a in found:
-            neighbours[a].update(x for x in found if x != a)
+    def link(members: Iterable[str], w: float | None = None) -> None:
+        found = sorted({m for m in members if m in wanted})
+        if not 2 <= len(found) <= HUB_DOCS:
+            return
+        for pair in combinations(found, 2):
+            weight[pair] = weight.get(pair, 0.0) + (w if w is not None else 1.0 / (len(found) - 1))
 
     for g in sem.groups.values():
         link(m.item_id for m in g.mentions)
     for merge in sem.merges:
         link(
-            m.item_id
-            for gid in merge.entity_ids
-            for g in [sem.groups.get(sem.alias_of.get(gid, ""))]
-            if g
-            for m in g.mentions
+            (
+                m.item_id
+                for gid in merge.entity_ids
+                for g in [sem.groups.get(sem.alias_of.get(gid, ""))]
+                if g
+                for m in g.mentions
+            ),
+            1.0,
         )
     for item_id, item in sem.items.items():
         for rel in item.profile.doc_relations:
             if rel.target_item_id:
-                link([item_id, rel.target_item_id])
-    seen: set[str] = set()
-    chunks: list[list[str]] = []
-    for start in sorted(wanted, key=lambda i: (-len(neighbours[i]), i)):
-        if start in seen or not neighbours[start]:
-            continue
-        component, frontier = [], [start]
-        while frontier:
-            node = frontier.pop(0)
-            if node in seen:
-                continue
-            seen.add(node)
-            component.append(node)
-            frontier.extend(sorted(neighbours[node] - seen))
-        for n in range(0, len(component), GROUP_DOCS):
-            chunk = component[n : n + GROUP_DOCS]
-            if len(chunk) >= 2:
-                chunks.append(chunk)
-    return sorted(chunks, key=lambda c: -len(c))
+                link([item_id, rel.target_item_id], 1.0)
+    unmet: dict[str, dict[str, float]] = {}
+    for (a, b), w in weight.items():
+        unmet.setdefault(a, {})[b] = w
+        unmet.setdefault(b, {})[a] = w
+    groups: list[list[str]] = []
+    for a, b in sorted(weight, key=lambda pair: (-weight[pair], pair)):
+        if len(groups) >= MAX_REVIEW_GROUPS:
+            break
+        if b not in unmet[a]:
+            continue  # met in an earlier group
+        group = [a, b]
+        while len(group) < GROUP_DOCS:
+            gains: dict[str, float] = {}
+            for member in group:
+                for other, w in unmet[member].items():
+                    if other not in group:
+                        gains[other] = gains.get(other, 0.0) + w
+            if not gains:
+                break
+            group.append(min(gains, key=lambda f: (-gains[f], f)))
+        for x, y in combinations(group, 2):
+            unmet[x].pop(y, None)
+            unmet[y].pop(x, None)
+        groups.append(group)
+    return groups
 
 
 def review_request(
