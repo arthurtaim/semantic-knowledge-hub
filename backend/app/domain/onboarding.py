@@ -329,6 +329,11 @@ class OnboardingCapabilities(BaseModel):
     ttl_hours: int
     ai_available: bool
     ai_items_per_batch: int
+    # semantic import: whether the AI analysis (profiles + batch review) can run, and its bounds
+    ai_semantic_available: bool = False
+    ai_concurrency: int = 1
+    ai_batch_review_calls: int = 0
+    ai_model: str | None = None
 
 
 class ItemPatch(BaseModel):

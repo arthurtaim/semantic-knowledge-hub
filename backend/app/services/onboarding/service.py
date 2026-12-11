@@ -301,6 +301,10 @@ class OnboardingService:
             ttl_hours=int(self._ttl.total_seconds() // 3600),
             ai_available=self.ai_available,
             ai_items_per_batch=self.ai_items,
+            ai_semantic_available=self.runner.available,
+            ai_concurrency=self.runner.concurrency,
+            ai_batch_review_calls=self.runner.review_calls,
+            ai_model=self.runner.model if self.runner.available else None,
         )
 
     # --- create ----------------------------------------------------------------------------------------------
