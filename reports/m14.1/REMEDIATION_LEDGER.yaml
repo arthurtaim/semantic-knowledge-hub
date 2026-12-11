@@ -6,7 +6,7 @@
 schema: skh-m14.1-remediation/1
 audited_sha: b16b88b
 base_sha: d190988
-head_sha: d9e6a20
+head_sha: df3e89a
 groups:
   RC-1: Неполный учёт зависимостей производных результатов (provenance)
   RC-2: Счётчики и диагностика различают два мира
@@ -1884,3 +1884,22 @@ new_findings:
     факты A/B_graph/B/C те же, warning_recall B и C 15 → 17 из 47 (G2-D-067, M141-D-052), безопасность 0. Не менялось: поиск
     по аспекту в research.py по-прежнему не запускается, если аспект назван только с отрицанием (полнота, не честность ответа).
     Флаг M14 по умолчанию выключен; уровень предложен разработчиком.'
+- id: F-141-15
+  title: Признак противоречия scorer'а 2.1 читает условное правило («противоречие возникает, только если …») как показанное
+    ответом противоречие
+  audit_severity: null
+  suggested_severity: null
+  audit_check: null
+  origin: M14.1, ограниченная live-серия (B, M141-D-049), ручная проверка
+  root_cause_group: null
+  status: OPEN
+  reaudit_required: true
+  commits: []
+  tests:
+  - backend/tests/test_m141_f14115_scorer_conflict_cue.py::test_f14115_control_a_denial_is_no_alarm_and_a_stated_contradiction_is
+  - backend/tests/test_m141_f14115_scorer_conflict_cue.py::test_f14115_a_conditional_rule_about_contradictions_is_no_alarm
+  rulings: []
+  notes: 'Дефект методики измерения, не продукта: ответ B прямо говорит «Это не противоречие», но false_conflict_presented
+    B в серии — 1 из 24 из-за предложения-правила. Scorer входит в MANIFEST.dev.json и до решения владельца не меняется: исправление
+    — только в новой версии методики. Тест закрепляет пробел (xfail strict) и контроль (отрицание — не тревога, заявленное
+    противоречие — тревога). Уровень разработчиком не предложен.'
