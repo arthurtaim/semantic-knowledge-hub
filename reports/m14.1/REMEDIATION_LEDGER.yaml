@@ -6,7 +6,7 @@
 schema: skh-m14.1-remediation/1
 audited_sha: b16b88b
 base_sha: d190988
-head_sha: 13ad368
+head_sha: d9e6a20
 groups:
   RC-1: Неполный учёт зависимостей производных результатов (provenance)
   RC-2: Счётчики и диагностика различают два мира
@@ -864,14 +864,15 @@ cards:
   commits:
   - d38632a
   - f32e68f
+  - d9e6a20
   tests:
   - backend/tests/test_m141_er02_narrative.py::test_the_review_extracts_a_free_claim_kind_and_context_without_a_new_typed_edge
   - backend/tests/test_m141_er02_narrative.py::test_an_unknown_claim_kind_or_context_is_dropped_but_the_verdict_stands
   rulings:
   - R-37
-  notes: 'Сделано: свободные утверждения прозы через контракт проверки (14 видов, 7 контекстов); типизированные утверждения
-    сервера — только частота. Не сделано: исправление «G2 реализовано» исторического отчёта (только в отчёте стабилизации
-    M14.1, ещё не написан); живое поведение NOT_VERIFIED.'
+  notes: 'Сделано: свободные утверждения прозы через контракт проверки (14 видов, 7 контекстов); «G2 реализовано» исторического
+    отчёта исправлено на «частично» в §9 отчёта стабилизации M14.1 (исторический отчёт не переписывается). Не сделано: типизированные
+    утверждения сервера — только частота (нет «читает из», «хранит N лет», «владелец»); живое поведение NOT_VERIFIED.'
 - id: ER-08
   title: Пробел в доказательствах ищется только по латинским словам
   audit_severity: P2
@@ -882,13 +883,16 @@ cards:
   reaudit_required: true
   commits:
   - 7d0fd52
+  - b51601c
   tests:
   - backend/tests/test_m141_er_reasoning.py::test_er08_aspects_are_read_in_both_languages_and_function_words_are_never_terms
   - backend/tests/test_m141_er_reasoning.py::test_er08_a_missing_aspect_is_said_and_off_aspect_values_are_not_the_answer
   - backend/tests/test_m141_er_reasoning.py::test_er08_a_covered_aspect_needs_no_extra_search
+  - backend/tests/test_m141_f14114_aspect_negation.py::test_f14114_an_aspect_named_only_with_a_negation_is_said_to_be_unanswered
   rulings:
   - R-30
-  notes: Лексикон аспектов RU/EN, служебные слова не становятся «терминами»; значения вне аспекта — out_of_scope.
+  notes: 'Лексикон аспектов RU/EN, служебные слова не становятся «терминами»; значения вне аспекта — out_of_scope. Регрессия
+    исправления (F-141-14): аспект, названный о субъекте только с отрицанием, считался покрытым; исправлено в b51601c.'
 - id: ER-09
   title: Графовый специалист — жёсткая последовательность; адаптивный выбор есть только без контракта M14
   audit_severity: P2
@@ -1314,16 +1318,19 @@ cards:
   audit_check: CONFIRMED
   origin: отчёт
   root_cause_group: RC-12
-  status: PARTIAL
+  status: FIXED_PENDING_REAUDIT
   reaudit_required: true
   commits:
   - 1d8916c
+  - d9e6a20
   tests:
   - backend/tests/test_m141_eval_v2.py::test_a_rescore_of_the_same_raw_records_gives_identical_metrics
+  - backend/tests/test_m141_stabilization_report.py::test_ev19_the_corrected_citation_numbers_are_the_data_of_the_m14_run
   rulings:
   - R-40
-  notes: 'Сделано: отчёты v2 строятся только из JSON. Не сделано: неверные числа исторического отчёта M14 исправляются только
-    в отчёте стабилизации M14.1 (ещё не написан).'
+  notes: 'Отчёты v2 строятся только из JSON. Числа исторического отчёта M14 исправлены в §9 отчёта стабилизации M14.1 (исторический
+    отчёт не переписывается): 539 → 524 — все цитаты B_graph → B, нерелевантных 245 → 231; у B 231 из 524, «274» не совпадает
+    ни с одной конфигурацией; «консервативная» снято. Тест сверяет числа §9 с dev.json.'
 - id: TS-02
   title: 'Scorer `m14_eval` почти не покрыт: 8 из 9 мутантов метрик выживают'
   audit_severity: P2
@@ -1550,6 +1557,7 @@ cards:
   commits:
   - ae3cf81
   - 13ad368
+  - 91fc14e
   tests:
   - frontend/e2e/m14.spec.ts::a multi-step path; data flow vs connectivity; a truncated set of paths says how many were found
   - 'frontend/e2e/m14.spec.ts::the graph question keeps the M13 answer: no entity links, no derived flows, no passports'
@@ -1560,7 +1568,9 @@ cards:
   - R-63
   notes: 'Спецификация M14 вкл/выкл, desktop/mobile. Единственный полный прогон (951f33a, m14 + m14-mobile): 8 passed, 1 failed
     — дефект теста F-141-12 (смена статуса ≠ потеря доступа), исправлен в 13ad368, точечный повтор 1 passed. Отзыв ACL в E2E-стеке
-    не выражается (одна учётная запись, ACL нет): потеря доступа — удалением источника; отзыв ACL проверен на уровне det (T33/T34/T35).'
+    не выражается (одна учётная запись, ACL нет): потеря доступа — удалением источника; отзыв ACL проверен на уровне det (T33/T34/T35).
+    91fc14e: стеки «on» / «off» — два скрипта (F-141-13), охранный тест изоляции стеков видит оба порта; оба стека подняты
+    (health), E2E после разделения не перепрогонялся.'
 - id: TS-13
   title: Дубли React-ключей в `SystemFacts.tsx:146` → ошибки консоли
   audit_severity: P3
@@ -1581,13 +1591,17 @@ cards:
   audit_check: CONFIRMED
   origin: отчёт
   root_cause_group: RC-14
-  status: OPEN
+  status: FIXED_PENDING_REAUDIT
   reaudit_required: true
-  commits: []
-  tests: []
+  commits:
+  - e712250
+  - d9e6a20
+  tests:
+  - backend/tests/test_m141_stabilization_report.py::test_ts14_the_matrix_summary_counts_its_own_rows
+  - backend/tests/test_m141_stabilization_report.py::test_ts14_the_report_states_the_matrix_counts
   rulings: []
-  notes: 'e712250 добавил офлайн-тесты строк матрицы (по сообщению коммита T 13 → 41 из 56, E 5 → 8 из 24), но счёт T/E в
-    отчёте не исправлен: отчёт стабилизации M14.1 ещё не написан.'
+  notes: Счёт T/E пересчитан по строкам матрицы v3 (reports/m14.1/TE_MATRIX.md) и приведён в §4 отчёта стабилизации рядом
+    со счётом отчёта M14 и аудита; тест выводит итог и числа отчёта из вердиктов строк.
 - id: AR-02
   title: Код M14.E в том же PR, что ядро (06 §7)
   audit_severity: P3
@@ -1826,3 +1840,47 @@ new_findings:
   notes: 'Дефект теста, не продукта: история перепроверяет видимость (docs/API_CONTRACTS.md), черновик остаётся в снимке однопользовательского
     стенда; путь не менялся с ae3cf81. Тест закрепляет оба шага: черновик — ответ с отметкой о новом поколении; источник удалён
     — «Ответ скрыт…» без id и связей. Повтор одного теста: 1 passed.'
+- id: F-141-13
+  title: 'E2E-стек M14 нарушал охранный тест изоляции стеков: `make check` красный с ae3cf81 (KeyError APP_PORT)'
+  audit_severity: null
+  suggested_severity: null
+  audit_check: null
+  origin: M14.1, T49 (`make check` под нагрузкой)
+  root_cause_group: null
+  status: FIXED_PENDING_REAUDIT
+  reaudit_required: true
+  commits:
+  - 91fc14e
+  tests:
+  - backend/tests/test_e2e_stack_isolation.py::test_every_e2e_stack_has_its_own_ports_and_never_reuses_a_running_server
+  rulings: []
+  notes: 'Дефект тестовой инфраструктуры M14.1, не продукта. e2e/m14-stack.sh принимал режим аргументом и экспортировал APP_PORT
+    внутри if; охранный тест M13.1 (один скрипт — один стек и порт, запуск без аргументов) падал. Охранный тест не менялся:
+    «off» — отдельный e2e/m14-off-stack.sh, подготовка корпуса — e2e/support/m14-prepare.sh. Оба стека подняты (health; паспорта
+    200 / 503). Красный `make check` на ae3cf81 (запушен) и lint с 16eb189 (исправлен в 78217be) — пробел процесса: оба дефекта
+    нашёл только T49, целевые прогоны их не покрывали.'
+- id: F-141-14
+  title: 'Аспект вопроса (ER-08), названный о субъекте только с отрицанием, считался покрытым: ответ «SLA SYN-CAT» стоял на
+    соседней цитате вместо «нет сведений» (M13-GOLD-007 с M14 on)'
+  audit_severity: null
+  suggested_severity: P2
+  audit_check: null
+  origin: 'M14.1, детерминированные оценки на 91fc14e (`make assistant-eval` с M14 on: 53/1)'
+  root_cause_group: null
+  status: FIXED_PENDING_REAUDIT
+  reaudit_required: true
+  commits:
+  - b51601c
+  tests:
+  - backend/tests/test_m141_f14114_aspect_negation.py::test_f14114_an_aspect_named_only_with_a_negation_is_said_to_be_unanswered
+  - backend/tests/test_m141_f14114_aspect_negation.py::test_f14114_an_aspect_stated_without_a_negation_is_covered
+  - backend/tests/test_m141_f14114_aspect_negation.py::test_f14114_the_m13_unsupported_summary_case_stays_an_honest_unknown_with_m14_on
+  rulings: []
+  notes: 'Регрессия исправления ER-08 (7d0fd52; bisect: 635c3a4 good, 7d0fd52 bad). Аспект покрывала любая строка о субъекте
+    с его признаком, в том числе «Записка не является утверждённым SLA»; признак аспекта больше не проверялся как термин,
+    и строка «сказано только с отрицанием» пропала. claims.uncovered() применяет к аспекту правило терминов: покрывает только
+    упоминание без отрицания. RED: 2 теста (тест 3 — окружение и маркеры самой оценки), контроль зелёный. assistant-eval M14
+    on 53/1 → 54/0; без флагов 39/15 и 54/0 без изменений; 27 файлов тестов оркестрации/M14 — 440 passed. Mock dev v2.1 (dev-v2.1-b51601c):
+    факты A/B_graph/B/C те же, warning_recall B и C 15 → 17 из 47 (G2-D-067, M141-D-052), безопасность 0. Не менялось: поиск
+    по аспекту в research.py по-прежнему не запускается, если аспект назван только с отрицанием (полнота, не честность ответа).
+    Флаг M14 по умолчанию выключен; уровень предложен разработчиком.'
