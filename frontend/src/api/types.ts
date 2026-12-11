@@ -1151,7 +1151,9 @@ export interface NarrativeSentence {
 
 export interface NarrativeCheck {
   state: "checked" | "issues" | "unchecked";
-  review: "not_needed" | "done" | "unavailable" | "failed";
+  review: "not_needed" | "done" | "unavailable" | "failed" | "skipped";
+  /** M14 final: the signs of risk that made the review run (adaptive mode); empty when it was skipped. */
+  risks?: Array<"conflict" | "conditions" | "time" | "environment" | "number">;
   sentences: NarrativeSentence[];
 }
 

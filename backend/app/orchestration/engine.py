@@ -14,7 +14,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from app.adapters.ai.base import AIProviderError, AnswerReviewRequest, ContextPassage, WorkflowPlanRequest
 from app.adapters.knowledge.base import KnowledgeSnapshot
@@ -30,6 +30,7 @@ from app.domain.workflow import (
     EvidenceItem,
     GapItem,
     LinkInfo,
+    NarrativeReview,
     NextAction,
     OutlineInfo,
     OutlineSection,
@@ -47,7 +48,7 @@ from app.orchestration.claims import PREDICATE_LABEL, analyse, uncovered
 from app.orchestration.compose import STATE_NOTES, compose
 from app.orchestration.evidence_map import apply_frame, consistent_flows, map_claims
 from app.orchestration.focus import apply_focus, question_focus
-from app.orchestration.frame import checked_frame, question_excluded, rule_frame
+from app.orchestration.frame import QuestionFrame, checked_frame, question_excluded, rule_frame
 from app.orchestration.graph_check import (
     forget_lost,
     graph_now,
@@ -691,7 +692,9 @@ class WorkflowOrchestrator:
             # M14.1 ER-02: the model's text against the quotes
             if synthesis is not None and self.m14_evidence:
                 review_started = self._clock()
-                reviewed = await self._check_narrative(plan, synthesis, focused, result, budget, excluded_ids)
+                reviewed = await self._check_narrative(
+                    plan, synthesis, focused, result, budget, excluded_ids, frame
+                )
                 if result.narrative is not None:
                     trace_steps.append(
                         TraceStepInfo(
@@ -1108,11 +1111,13 @@ class WorkflowOrchestrator:
         result: WorkflowResult,
         budget: Budget,
         excluded: frozenset[str] = frozenset(),
+        frame: QuestionFrame | None = None,
     ) -> bool:
         """M14.1 ER-02: the model-written text against the verified quotes (orchestration/narrative.py) — the server
         settles what it can; ONE structured review call only for the sentences it could not settle, when the provider
         offers it and the budget allows. Returns whether the review call ran. F-141-02: the verified set is the
-        workflow's quotes plus the answer's own citations of those documents (never an excluded one)."""
+        workflow's quotes plus the answer's own citations of those documents (never an excluded one). M14 final: the
+        call runs only on a sign of risk (`narrative.review_risks`); without one the sentences stay unchecked."""
         if synthesis.confidence == "insufficient_evidence" or not synthesis.citations:
             return False  # the model's text is not shown (compose)
         items = narrative.verified_evidence(items, list(synthesis.citations), excluded)
@@ -1122,11 +1127,22 @@ class WorkflowOrchestrator:
         asked = [s for s in sentences if s.kind == "claim" and s.verdict == "unchecked"][
             : narrative.MAX_REVIEW_SENTENCES
         ]
-        review: Literal["not_needed", "done", "unavailable", "failed"] = "not_needed"
+        risks = narrative.review_risks(
+            sentences,
+            items,
+            list(synthesis.citations),
+            conflicts=bool(result.conflicts),
+            conditions=bool(frame.conditions) if frame is not None else False,
+            time=frame.time if frame is not None else "current",
+            environment=frame.environment if frame is not None else "any",
+        )
+        review: NarrativeReview = "not_needed"
         ran = False
         provider = self.provider
         if asked:
-            if (
+            if not risks:
+                review = "skipped"
+            elif (
                 not getattr(provider, "supports_answer_review", False)
                 or budget.remaining() < MIN_REVIEW_SECONDS
                 or not budget.take_model_call()
@@ -1150,7 +1166,7 @@ class WorkflowOrchestrator:
                 review = "failed" if conflicts is None else "done"
                 known = {tuple(sorted(c.evidence_ids)) for c in result.conflicts}
                 result.conflicts += [c for c in conflicts or [] if tuple(sorted(c.evidence_ids)) not in known]
-        result.narrative = narrative.summary(sentences, review)
+        result.narrative = narrative.summary(sentences, review, risks)
         return ran
 
     async def _synthesize(

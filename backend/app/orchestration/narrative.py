@@ -34,6 +34,8 @@ from app.domain.workflow import (
     NarrativeCheckInfo,
     NarrativeClaimKind,
     NarrativeContext,
+    NarrativeReview,
+    NarrativeRisk,
     NarrativeSentenceInfo,
     NarrativeVerdict,
 )
@@ -336,8 +338,59 @@ def _json_object(raw: str) -> str:
     return raw[start : end + 1]
 
 
+_ENUM_RE = re.compile(r"^\s*\d{1,2}[.)]\s")  # «1. …» of a list item
+_TOKEN_RE = re.compile(r"[^\s«»\"'()\[\]]+")
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _numbers(text: str) -> set[str]:
+    """The numbers a text states: digits of tokens without letters (an id «SYN-INT-003», a version «v2» or «24ч»
+    is not a stated number), leading zeros dropped («02:00» → 2, 0)."""
+    found: set[str] = set()
+    for token in _TOKEN_RE.findall(_ENUM_RE.sub(" ", text)):
+        if not any(ch.isalpha() for ch in token):
+            found |= {n.lstrip("0") or "0" for n in _NUMBER_RE.findall(token)}
+    return found
+
+
+def review_risks(
+    sentences: list[Sentence],
+    evidence: list[EvidenceItem],
+    citations: list[Citation],
+    *,
+    conflicts: bool,
+    conditions: bool,
+    time: str,
+    environment: str,
+) -> list[NarrativeRisk]:
+    """M14 final (owner decision: the review runs on a sign of risk). The signs, in this order: a conflict among the
+    quotes; a conditional, historical / planned or environment-bound question; an unsettled sentence that states a
+    number no verified quote or citation excerpt states. None — the review call is not worth its latency (live series
+    b51601c: it ran on 20 of 20 answers, flagged about two useful sentences of 22, and caught neither model-text error
+    an independent reading found); the sentences stay «unchecked». Only sentences the server could not settle count."""
+    asked = [s for s in sentences if s.kind == "claim" and s.verdict == "unchecked"]
+    if not asked:
+        return []
+    risks: list[NarrativeRisk] = []
+    if conflicts:
+        risks.append("conflict")
+    if conditions:
+        risks.append("conditions")
+    if time in ("historical", "planned"):
+        risks.append("time")
+    if environment not in ("any", ""):
+        risks.append("environment")
+    known = set().union(
+        *(_numbers(e.quote or "") for e in evidence if e.kind in QUOTE_KINDS),
+        *(_numbers(c.excerpt or "") for c in citations),
+    )
+    if any(_numbers(s.text) - known for s in asked):
+        risks.append("number")
+    return risks
+
+
 def summary(
-    sentences: list[Sentence], review: Literal["not_needed", "done", "unavailable", "failed"]
+    sentences: list[Sentence], review: NarrativeReview, risks: Iterable[NarrativeRisk] = ()
 ) -> NarrativeCheckInfo:
     verdicts = {s.verdict for s in sentences if s.kind == "claim"}
     state: Literal["checked", "issues", "unchecked"] = (
@@ -347,4 +400,6 @@ def summary(
         if "unchecked" in verdicts
         else "checked"
     )
-    return NarrativeCheckInfo(state=state, review=review, sentences=[s.info() for s in sentences])
+    return NarrativeCheckInfo(
+        state=state, review=review, sentences=[s.info() for s in sentences], risks=list(risks)
+    )

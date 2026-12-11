@@ -131,14 +131,23 @@ class NarrativeSentenceInfo(BaseModel):
     context: NarrativeContext | None = None
 
 
+NarrativeReview = Literal["not_needed", "done", "unavailable", "failed", "skipped"]
+# M14 final: the signs of risk that make the one review call worth its latency (owner decision: adaptive mode)
+NarrativeRisk = Literal["conflict", "conditions", "time", "environment", "number"]
+
+
 class NarrativeCheckInfo(BaseModel):
     """`checked`: every sentence is supported; `issues`: a sentence is contradicted / unsupported by the quotes;
-    `unchecked`: a sentence could not be checked (no review available) — said in the answer. `review`: whether the
-    one structured review call ran (only for sentences the server could not settle, within the budget)."""
+    `unchecked`: a sentence could not be checked (no review available, or none was needed by the risk signs) — said
+    in the answer. `review`: whether the one structured review call ran (only for sentences the server could not
+    settle, within the budget); `skipped` — no sign of risk (`risks` empty), the sentences stay unchecked. `risks`
+    (M14 final): the signs the server saw — a conflict among the quotes, a conditional, historical / planned or
+    environment-bound question, a number no verified quote states."""
 
     state: Literal["checked", "issues", "unchecked"]
-    review: Literal["not_needed", "done", "unavailable", "failed"] = "not_needed"
+    review: NarrativeReview = "not_needed"
     sentences: list[NarrativeSentenceInfo] = Field(default_factory=list)
+    risks: list[NarrativeRisk] = Field(default_factory=list)
 
 
 class WorkflowStepInfo(BaseModel):

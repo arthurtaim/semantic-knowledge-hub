@@ -30,6 +30,11 @@ NARRATIVE_ISSUES_WARNING = (
 NARRATIVE_UNCHECKED_WARNING = (
     "Текст модели не проверен по смыслу: сверка с цитатами недоступна — опирайтесь на проверенные факты ниже."
 )
+# M14 final: no sign of risk — the review call did not run (adaptive mode), the text is unchecked all the same
+NARRATIVE_SKIPPED_WARNING = (
+    "Текст модели не проверялся по смыслу: признаков риска (противоречие, условие, время, среда, новое число) нет — "
+    "опирайтесь на проверенные факты ниже."
+)
 
 STATE_NOTES = {
     "completed_partial": "Процесс выполнен частично: часть шагов не завершена (подробности в шагах).",
@@ -449,7 +454,11 @@ def compose(
                 *([note] if note else []),
                 *notes,
                 *([NARRATIVE_ISSUES_WARNING] if issues else []),
-                *([NARRATIVE_UNCHECKED_WARNING] if check is not None and check.state == "unchecked" else []),
+                *(
+                    [NARRATIVE_SKIPPED_WARNING if check.review == "skipped" else NARRATIVE_UNCHECKED_WARNING]
+                    if check is not None and check.state == "unchecked"
+                    else []
+                ),
             ]
         )
     )
