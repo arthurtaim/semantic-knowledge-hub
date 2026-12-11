@@ -59,7 +59,7 @@ from app.domain.proposal_batches import (
 from app.domain.proposals import ProposalStatus
 from app.domain.schema import FrontmatterError, load_frontmatter, split_frontmatter
 from app.errors import ApiError
-from app.services.proposals import ProposalService, compute_diff
+from app.services.proposals import ProposalService, base_hidden, compute_diff
 
 logger = logging.getLogger("skh.proposal_batches")
 
@@ -266,11 +266,38 @@ class ProposalBatchService:
             merged_revision=row["merged_revision"] if row["merged_revision_proof"] else None,
         )
 
+    def _shown(self, row: sqlite3.Row, hidden: bool) -> BatchMember:
+        """PRE-05 (M14): a member whose base document the reader no longer sees keeps only what the reader created —
+        the base's id, title, path, text counts and metadata are withheld, as in the proposal views."""
+        member = self._member(row)
+        if not hidden:
+            return member
+        return BatchMember(
+            proposal_id=member.proposal_id,
+            document_id="",
+            document_title="",
+            document_path="",
+            operation=member.operation,
+            status=member.status,
+            origin=member.origin,
+            author=member.author,
+            merge_request_state=member.merge_request_state,
+        )
+
+    async def _hidden_ids(self, user: UserContext, members: list[sqlite3.Row]) -> set[str]:
+        updates = [m for m in members if (m["operation"] or "update") != "create"]
+        if not updates:
+            return set()
+        snapshot = await self._proposals.reader_snapshot(user)
+        return {m["id"] for m in updates if base_hidden(m, snapshot)}
+
     def _submitting_stale(self, row: sqlite3.Row) -> bool:
         updated = _dt(row["updated_at"])
         return row["state"] == "submitting" and (updated is None or _now() - updated > SUBMITTING_STALE_AFTER)
 
-    def _out(self, user: UserContext, row: sqlite3.Row, members: list[sqlite3.Row]) -> ProposalBatchOut:
+    def _out(
+        self, user: UserContext, row: sqlite3.Row, members: list[sqlite3.Row], hidden: set[str] | None = None
+    ) -> ProposalBatchOut:
         state = row["state"]
         publisher = self._proposals.publisher
         merge_request = None
@@ -302,7 +329,7 @@ class ProposalBatchService:
             error_code=row["error_code"],
             error_message=row["error_message"],
             uncertain=uncertain,
-            members=[self._member(m) for m in members],
+            members=[self._shown(m, m["id"] in (hidden or set())) for m in members],
             excluded=[ExcludedMember.model_validate(e) for e in json.loads(row["excluded_json"] or "[]")],
             max_files=self.max_files,
             max_bytes=self.max_bytes,
@@ -325,7 +352,7 @@ class ProposalBatchService:
 
     async def get(self, user: UserContext, batch_id: str) -> ProposalBatchOut:
         row, members = await self._visible(user, batch_id)
-        return self._out(user, row, members)
+        return self._out(user, row, members, await self._hidden_ids(user, members))
 
     async def list_batches(self, user: UserContext) -> list[ProposalBatchListItem]:
         with self._store.atomic() as conn:
@@ -579,7 +606,8 @@ class ProposalBatchService:
         parts: list[str] = [str(row["version"])]
         total_bytes = 0
         for m in members:
-            member = self._member(m)
+            hidden = base_hidden(m, snapshot)  # PRE-05 (M14)
+            member = self._shown(m, hidden)
             total_bytes += len(m["proposed_content"].encode("utf-8"))
 
             def err(code: str, message: str, member: BatchMember = member) -> None:
@@ -607,6 +635,12 @@ class ProposalBatchService:
             current: str | None = None
             if not readable[m["id"]]:
                 err("access_denied", "Недостаточно прав: документ этого предложения вам недоступен.")
+            elif hidden:
+                err(
+                    "access_denied",
+                    "Документ, который меняет этот черновик, вам сейчас не виден: черновик нельзя согласовать и "
+                    "отправить — исключите его из пакета.",
+                )
             elif m["status"] in _CLOSED_MEMBER or m["status"] not in allowed:
                 err(
                     "member_closed",
@@ -646,13 +680,13 @@ class ProposalBatchService:
                         )
             for note in notes.get(m["id"], []):
                 member.warnings.append(
-                    note.model_copy(update={"proposal_id": m["id"], "document_id": m["document_id"]})
+                    note.model_copy(update={"proposal_id": m["id"], "document_id": member.document_id})
                 )
             doc_key, path_key = m["document_id"].casefold(), m["document_path"].casefold()
             if doc_key in seen_ids or path_key in seen_paths:
                 err(
                     "duplicate_in_batch",
-                    f"Документ {m['document_id']} или его файл встречается в пакете дважды.",
+                    f"Документ {member.document_id or 'этого черновика'} или его файл встречается в пакете дважды.",
                 )
             seen_ids[doc_key], seen_paths[path_key] = m["id"], m["id"]
             content_hash = hashlib.sha256(m["proposed_content"].encode("utf-8")).hexdigest()
@@ -799,7 +833,12 @@ class ProposalBatchService:
 
     # --- the person's bulk change of the members' drafts (docs/KNOWLEDGE_ONBOARDING.md §11) --------------------------
     def _edit_plan(
-        self, kind: MemberEditKind, req: MemberEditRequest, row: sqlite3.Row, members: list[sqlite3.Row]
+        self,
+        kind: MemberEditKind,
+        req: MemberEditRequest,
+        row: sqlite3.Row,
+        members: list[sqlite3.Row],
+        hidden: set[str] | None = None,
     ) -> tuple[MemberEditResult, list[tuple[sqlite3.Row, str]]]:
         """What the operation does to every member, and the new texts of the changed ones. Only a NEW document's draft
         that is still a draft changes, and only on its own front matter line; nothing is decided by a model or a rule."""
@@ -825,11 +864,12 @@ class ProposalBatchService:
             if in_scope and not (kind == "importance" and req.only_unset and level_now is not None):
                 result.matched += 1
                 parts.append(f"{m['id']}:{m['edit_version']}")
+                withheld = m["id"] in (hidden or set())  # PRE-05 (M14): an update of a document now hidden
                 change = MemberEditChange(
                     proposal_id=m["id"],
-                    document_id=m["document_id"],
-                    document_title=m["document_title"],
-                    previous=previous,
+                    document_id="" if withheld else m["document_id"],
+                    document_title="" if withheld else m["document_title"],
+                    previous=None if withheld else previous,
                     value=value,
                     action="set",
                 )
@@ -919,7 +959,7 @@ class ProposalBatchService:
                     "Таких документов в пакете нет.",
                     {"proposal_ids": unknown[:20]},
                 )
-            result, changes = self._edit_plan(kind, req, row, members)
+            result, changes = self._edit_plan(kind, req, row, members, await self._hidden_ids(user, members))
             if req.dry_run:
                 return result
             if req.fingerprint != result.fingerprint:

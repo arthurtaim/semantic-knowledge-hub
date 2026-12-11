@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.importance import DocumentImportance
 from app.domain.models import DocStatus, DocType, DocumentRecord, UserContext
+from app.services.graph import ReaderScopes
 from app.services.knowledge import KnowledgeService
 
 LinkVia = Literal["inline", "related_ids", "typed"]
@@ -134,17 +135,21 @@ def unresolved_links(
 class LinkService:
     def __init__(self, knowledge: KnowledgeService) -> None:
         self._knowledge = knowledge
-        self._reverse_cache: tuple[str, _Reverse] | None = None
+        self._reverse_cache: tuple[tuple[str, str], _Reverse] | None = None
+        self._scopes = ReaderScopes()
 
     def _reverse(self, snapshot: KnowledgeSnapshot) -> _Reverse:
-        if self._reverse_cache and self._reverse_cache[0] == snapshot.version:
+        # keyed by the documents this reader sees, not only the version (D-9, PRE-12): a backlink index built from
+        # a smaller (or larger) snapshot under the same version is never served to another reader
+        key = (snapshot.version, self._scopes.of(snapshot))
+        if self._reverse_cache and self._reverse_cache[0] == key:
             return self._reverse_cache[1]
         rev = _Reverse()
         for doc in snapshot.documents.values():
             for rel in doc.relations:
                 slot = rev.by_target.setdefault(rel.target.lower(), {}).setdefault(doc.id.lower(), {})
                 slot.setdefault(rel.type.value, []).append((rel.field, rel.line))
-        self._reverse_cache = (snapshot.version, rev)
+        self._reverse_cache = (key, rev)
         return rev
 
     @staticmethod

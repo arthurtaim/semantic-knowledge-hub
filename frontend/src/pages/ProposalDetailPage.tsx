@@ -22,6 +22,7 @@ import {
   shortRevision,
 } from "../lib/labels";
 import { documentEditHref } from "../lib/authoring";
+import { draftReason, draftTitle } from "../lib/labels";
 import { useSession } from "../lib/session";
 import { useAsync } from "../lib/useAsync";
 import { When } from "../components/When";
@@ -378,9 +379,12 @@ export function ProposalDetailPage() {
   const warnings = p.validation.filter((i) => i.severity === "warning");
   const busy = pending !== null;
   const gitlabEnabled = session ? session.features.gitlab_proposals : p.publication.state !== "disabled";
+  // PRE-05 (M14): the base document is no longer visible — only what the reader created is shown, never a document link
+  const hidden = Boolean(p.withheld);
   const sourceState = effectiveSourceState(p);
   const showConflict =
-    p.status === "conflict" || (sourceState === "changed_since_base" && p.status !== "merged" && p.status !== "rejected");
+    !hidden &&
+    (p.status === "conflict" || (sourceState === "changed_since_base" && p.status !== "merged" && p.status !== "rejected"));
   const showMarkReady = p.status === "draft";
   const showSubmit = p.status === "draft" || p.status === "ready_for_review" || p.status === "submitting";
   const showRetry = p.status === "submission_failed";
@@ -409,18 +413,22 @@ export function ProposalDetailPage() {
 
   return (
     <div className="proposal">
-      <PageToolbar crumbs={[{ label: "Предложения", to: "/proposals" }, { label: p.document_id }]} />
+      <PageToolbar crumbs={[{ label: "Предложения", to: "/proposals" }, { label: p.document_id || draftTitle(p) }]} />
       <div className="page-head">
-        <h1>
-          {creating ? "Новый документ" : "Изменение документа"} «
-          {creating && p.status !== "merged" ? (
-            p.document_title
-          ) : (
-            <Link to={`/documents/${p.document_id}`}>{p.document_title}</Link>
-          )}
-          »
-        </h1>
-        <p className="lead">{p.reason}</p>
+        {hidden ? (
+          <h1>Черновик: исходный документ недоступен</h1>
+        ) : (
+          <h1>
+            {creating ? "Новый документ" : "Изменение документа"} «
+            {creating && p.status !== "merged" ? (
+              p.document_title
+            ) : (
+              <Link to={`/documents/${p.document_id}`}>{p.document_title}</Link>
+            )}
+            »
+          </h1>
+        )}
+        <p className="lead">{draftReason(p)}</p>
       </div>
 
       <div className="proposal__status">
@@ -499,7 +507,16 @@ export function ProposalDetailPage() {
               </p>
             </Notice>
           ) : null}
-          <SourceStatement proposal={p} />
+          {hidden ? (
+            <Notice tone="warning">
+              {(p.warnings ?? []).map((w) => (
+                <p key={w}>{w}</p>
+              ))}
+              <p className="muted">Черновик не удалён. Его можно отклонить или удалить; изменить или отправить его нельзя.</p>
+            </Notice>
+          ) : (
+            <SourceStatement proposal={p} />
+          )}
           {creating && p.status !== "merged" ? <TemplateVersionNotice proposal={p} /> : null}
           {p.status === "merged" && session?.features.confluence_publish ? <PublicationLink proposal={p} /> : null}
           {p.status === "merged" && p.merged_revision ? (
@@ -562,7 +579,7 @@ export function ProposalDetailPage() {
               </ul>
             </Notice>
           ) : null}
-          {errors.length === 0 && warnings.length === 0 ? (
+          {errors.length === 0 && warnings.length === 0 && !hidden ? (
             <p className="validation-ok">Проверка метаданных и содержимого пройдена.</p>
           ) : null}
         </div>
@@ -630,7 +647,7 @@ export function ProposalDetailPage() {
                   Проверить статус в GitLab
                 </button>
               ) : null}
-              {p.can_edit ? (
+              {p.can_edit && !hidden ? (
                 <Link to={editHref} className="button button--secondary">
                   Продолжить редактирование
                 </Link>
@@ -709,18 +726,22 @@ export function ProposalDetailPage() {
           <MergeRequestPanel proposal={p} />
         </div>
 
-        <section className="proposal__diff" aria-labelledby="diff-title">
-          <h2 id="diff-title">{creating ? "Содержимое нового файла" : "Изменения"}</h2>
-          {creating ? (
-            <p className="muted">
-              Файл <code className="doc-id">{p.document_path}</code> создаётся целиком: все строки добавлены.
-            </p>
-          ) : null}
-          <DiffView diff={p.diff} newFile={creating} />
-        </section>
+        {hidden ? null : (
+          <section className="proposal__diff" aria-labelledby="diff-title">
+            <h2 id="diff-title">{creating ? "Содержимое нового файла" : "Изменения"}</h2>
+            {creating ? (
+              <p className="muted">
+                Файл <code className="doc-id">{p.document_path}</code> создаётся целиком: все строки добавлены.
+              </p>
+            ) : null}
+            <DiffView diff={p.diff} newFile={creating} />
+          </section>
+        )}
 
-        {session?.features.impact_preview && !settled && p.status !== "conflict" ? <ImpactSection draftId={p.id} /> : null}
-        {session?.features.quality_review && !settled && p.status !== "conflict" ? (
+        {session?.features.impact_preview && !settled && !hidden && p.status !== "conflict" ? (
+          <ImpactSection draftId={p.id} />
+        ) : null}
+        {session?.features.quality_review && !settled && !hidden && p.status !== "conflict" ? (
           <QualityReviewSection target={{ kind: "draft", id: p.id, editHref }} />
         ) : null}
 

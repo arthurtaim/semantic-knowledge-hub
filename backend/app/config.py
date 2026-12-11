@@ -179,6 +179,24 @@ class Settings(BaseSettings):
     # stricter of the M13 limit (45 s) and the existing loop budget: it can never exceed AI_TOOLS_BUDGET_SECONDS' default.
     m13_orchestration_enabled: bool = False
     m13_orchestration_wall_seconds: float = Field(default=45.0, gt=0, le=300)
+    # M14 (docs/ADR_M14_GRAPH_EVIDENCE.md): graph intelligence and evidence reasoning inside the M13 orchestrator —
+    # typed graph operations of graph_inspect over the document AND the entity graph, edge provenance and eligibility
+    # in answers, derived flows, claim–evidence mapping. Off: the assistant behaves as in M13.1 (plus the M14 fixes
+    # that are not behind a flag: PRE-05, PRE-08…PRE-12). Has effect only while M13_ORCHESTRATION_ENABLED is on.
+    m14_graph_evidence_enabled: bool = False
+    # M14 ablation B_graph (docs/m14/04 §4): false keeps the graph specialist and the re-check but turns the evidence
+    # reasoning off (question frame and its model planning, T20 negation conflicts, claim mapping). Evaluation only:
+    # keep it true on a stand. No effect while M14 is off.
+    m14_evidence_reasoning_enabled: bool = True
+    # M14.E1 Semantic Profiles (docs/m14/09 §3; experiment): extractive derived passports of the projection's systems and
+    # experimental domains, shown as «производное знание», never as citations. Has effect only with M14 (and M13).
+    m14_semantic_profiles_enabled: bool = False
+    # M14.1 SM-05: a YAML file of experimental domain scopes people declared (id, label, names, documents ≤ 8); unset:
+    # no domain profiles. The synthetic demo scopes are fixtures/m14/profile_scopes.yaml.
+    m14_semantic_profile_scopes_file: Path | None = None
+    # M14.1 SM-03 (experiment `llm/1`): POST /api/semantic-profiles/{id}/generate — ONE model call on an explicit request,
+    # over the verified quotes of the reader's own extractive build. Off: no model call for profiles at all.
+    m14_semantic_profile_generation_enabled: bool = False
     # Assistant attachments (UI v2): how long the extracted text of a file attached to a conversation is kept.
     # Limits (10 files per conversation, 20 MB each) are fixed by docs/ui-v2/specs/02_ASSISTANT.md §3.
     attachments_ttl_hours: int = Field(default=24, ge=1, le=24 * 7)

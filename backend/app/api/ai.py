@@ -37,7 +37,7 @@ async def list_proposals(
     draft_id: Annotated[str | None, Query(max_length=64)] = None,
     document_id: Annotated[str | None, Query(max_length=128)] = None,
 ) -> list[AiProposal]:
-    return container.ai_workflows.list_proposals(user, draft_id, document_id)
+    return await container.ai_workflows.list_proposals(user, draft_id, document_id)
 
 
 @router.get("/proposals/{proposal_id}", response_model=AiProposal)
@@ -46,7 +46,7 @@ async def get_proposal(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> AiProposal:
-    return container.ai_workflows.get(user, proposal_id)
+    return await container.ai_workflows.read(user, proposal_id)
 
 
 @router.post("/proposals/{proposal_id}/accept", response_model=AiProposal)
@@ -67,4 +67,4 @@ async def reject_proposal(
     user: Annotated[UserContext, Depends(require(Action.create_proposal))],
 ) -> AiProposal:
     """Nothing changes; the decision is recorded."""
-    return container.ai_workflows.reject(user, proposal_id)
+    return await container.ai_workflows.reject(user, proposal_id)

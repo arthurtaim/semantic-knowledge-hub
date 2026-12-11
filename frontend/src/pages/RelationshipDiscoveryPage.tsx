@@ -60,6 +60,17 @@ function RunSummary({ run, title, live = false }: { run: DiscoveryRun; title: st
     run.suppressed ? `ранее отклонённых не показано ${run.suppressed}` : null,
     run.superseded ? `уже исправленных человеком не создано ${run.superseded}` : null,
   ].filter(Boolean);
+  if (run.withheld) {
+    // PRE-05: the counts were withheld by the server (zeros), never shown as if they were the run's result
+    return (
+      <div className="discovery__run" role={live ? "status" : undefined}>
+        <p>
+          {title}: {RUN_STATE[run.state]}.
+        </p>
+        {run.note ? <p className="muted">{run.note}</p> : null}
+      </div>
+    );
+  }
   return (
     <div className="discovery__run" role={live ? "status" : undefined}>
       <p>

@@ -438,7 +438,12 @@ def _default_scopes() -> list[SearchScope]:
 
 # --- M5.7: system facts of an AI-native answer (docs/AI_NATIVE_TOOLS.md) ---------------------------------------
 SystemFactSource = Literal[
-    "skh_document_registry", "skh_knowledge_graph", "skh_template_registry", "skh_ai_proposals", "skh_work"
+    "skh_document_registry",
+    "skh_knowledge_graph",
+    "skh_template_registry",
+    "skh_ai_proposals",
+    "skh_work",
+    "skh_entity_graph",  # M14: the M9 entity graph of the reader's snapshot
 ]
 ToolOutcome = Literal[
     "ok", "invalid", "unknown_tool", "not_found", "denied", "unavailable", "timeout", "error"
@@ -452,7 +457,7 @@ class SystemFactItem(BaseModel):
 
     id: str
     title: str
-    kind: Literal["document", "template", "relation", "proposal", "task", "project"]
+    kind: Literal["document", "template", "relation", "proposal", "task", "project", "entity"]  # entity: M14
     status: str | None = None
     detail: str | None = (
         None  # e.g. "владелец не назначен", "references · WikiLink, строка 12", "v2 · active"
@@ -485,6 +490,16 @@ class SystemFact(BaseModel):
     items: list[SystemFactItem] = Field(default_factory=list)  # bounded; `truncated` when more exist
     truncated: bool = False
     breakdown: dict[str, dict[str, int]] | None = None  # facets: {"status": {"approved": 73, …}, …}
+    # M14 (review P2-1): documents whose declarations gave the entity names in `label` / `items` — re-checked before
+    # the answer and a dependency of a stored one, like a cited document
+    named_by: list[str] = Field(default_factory=list)
+    # M14.1 (SEC-01, services/dependencies.py): the documents this fact stands on, declared by the server when the tool
+    # ran — every one must still be visible for the fact to be re-served. `depends_any`: groups of which at least one
+    # must stay visible (an entity exists while any of its declarations does). `depends_overflow`: the counted set was
+    # too large to keep — a stored answer with it is withheld. None: a fact stored before M14.1 (the old extraction).
+    depends_on: list[str] | None = None
+    depends_any: list[list[str]] = Field(default_factory=list)
+    depends_overflow: bool = False
 
 
 class ToolStepInfo(BaseModel):

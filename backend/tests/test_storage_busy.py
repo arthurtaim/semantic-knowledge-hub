@@ -129,3 +129,24 @@ def test_other_sqlite_errors_are_not_masked_as_busy(wc: TestClient, monkeypatch:
 )
 def test_only_busy_and_locked_are_storage_busy(exc: BaseException, busy: bool) -> None:
     assert is_storage_busy(exc) is busy
+
+
+_LOCKED = sqlite3.OperationalError("database is locked")
+
+
+@pytest.mark.parametrize(
+    "exc,busy",
+    [
+        (ExceptionGroup("task group", [_LOCKED]), True),
+        (ExceptionGroup("task group", [_LOCKED, sqlite3.OperationalError("database table is locked")]), True),
+        (ExceptionGroup("outer", [ExceptionGroup("inner", [_LOCKED])]), True),
+        (ExceptionGroup("task group", [_LOCKED, sqlite3.OperationalError("disk I/O error")]), False),
+        (ExceptionGroup("task group", [_LOCKED, ValueError("boom")]), False),
+    ],
+)
+def test_a_task_group_is_storage_busy_only_when_every_error_in_it_is_a_lock(
+    exc: BaseException, busy: bool
+) -> None:
+    """M14.1 T48: the orchestrator's TaskGroup wraps a lock error in an ExceptionGroup — still transient and
+    retryable; a group that also holds any other error is not masked."""
+    assert is_storage_busy(exc) is busy

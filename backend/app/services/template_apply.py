@@ -40,7 +40,7 @@ from app.domain.templates import DocumentTemplate
 from app.errors import ApiError
 from app.services.authoring import AuthoringService
 from app.services.offload import off_loop
-from app.services.proposals import ProposalService, compute_diff, validate_proposal
+from app.services.proposals import ProposalService, compute_diff, validate_proposal, withheld_draft_error
 
 logger = logging.getLogger("skh.template_apply")
 
@@ -118,6 +118,10 @@ class TemplateApplyService:
 
     async def _editable_draft(self, user: UserContext, draft_id: str) -> ProposalDetail:
         draft = await self._proposals.get(user, draft_id)
+        if (
+            draft.withheld
+        ):  # PRE-05: the base is no longer visible — never a template over a withheld (empty) text
+            raise withheld_draft_error()
         if draft.status != "draft":
             raise ApiError(
                 409, "draft_not_editable", "Применить шаблон можно только к черновику (до «Готово к ревью»)."

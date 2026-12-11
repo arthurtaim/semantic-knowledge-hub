@@ -52,7 +52,7 @@ from app.errors import ApiError
 from app.services.entity_graph import EntityGraph, EvidenceRef
 from app.services.graph import reader_scope
 from app.services.knowledge import KnowledgeService
-from app.services.proposals import ProposalService
+from app.services.proposals import ProposalService, withheld_draft_error
 from app.work.models import DocumentTaskRef
 
 logger = logging.getLogger(__name__)
@@ -390,6 +390,8 @@ class ImpactService:
         self, user: UserContext, draft_id: str, depth: int, tasks: TasksProvider
     ) -> ImpactPreview:
         detail = await self._proposals.get(user, draft_id)  # 404 for a draft the reader may not read
+        if detail.withheld:  # PRE-05: its base is no longer visible — never an id-naming 404, never a preview
+            raise withheld_draft_error()
         snapshot = await self._knowledge.snapshot(user)
         creating = detail.operation == "create"
         base = None if creating else snapshot.get(detail.document_id)

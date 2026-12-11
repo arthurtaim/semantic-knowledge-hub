@@ -2,7 +2,7 @@
 id: SKH-API
 type: contract
 status: current
-milestones: [M0, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M13.1]
+milestones: [M0, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M13.1, M14]
 components: [knowledge, search, assistant, graph, authoring, governance, work, tracker-sync, onboarding, integrations, speech]
 tags: [http-api, versioned-contract]
 ---
@@ -13,9 +13,9 @@ These are the implemented HTTP contracts; the sections are cumulative (§1–§6
 «Implemented contract» section adds to or refines what came before). A coding agent may refine field details but must
 document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.25** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
+**Current implemented contract: v0.26** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
 history, M6–M10, M11 optional modules and tracker sync), importance v0.15, M12-G1…G5 v0.16–v0.20, voice dictation
-v0.21, document actuality v0.22, unified editor v0.23, semantic import v0.24, batch approval v0.25; M13 workflow skills are additive notes in v0.4 («M13 workflow
+v0.21, document actuality v0.22, unified editor v0.23, semantic import v0.24, batch approval v0.25, M14 graph intelligence and evidence v0.26; M13 workflow skills are additive notes in v0.4 («M13 workflow
 skills»). Earlier sections remain valid unless a later section says otherwise. The served schema is
 `GET /api/openapi.json`; its `info.version` is the backend package version (`backend/app/__init__.py`), not the
 contract number — the contract number is kept only in this document.
@@ -170,7 +170,9 @@ Use structured errors `{code, message, request_id}` and appropriate HTTP status 
 `503 storage_busy` (any route, post-M6 remediation SYS-006): a SQLite database stayed locked by another connection
 longer than its `busy_timeout` (SQLITE_BUSY / SQLITE_LOCKED only). Body `details: {retryable: true}`, header
 `Retry-After: 2`. The unit of work was rolled back — nothing was written — so the client may repeat the request; a
-write with a `client_request_id` runs exactly once. Every other SQLite error stays a `500 internal_error`.
+write with a `client_request_id` runs exactly once. Every other SQLite error stays a `500 internal_error`. A lock error
+raised inside a task group (the assistant's orchestrator) is the same `503` when every error of the group is a lock
+(M14.1 T48); a group with any other error stays `500`.
 `document_too_large` (import, post-M6 remediation SYS-005): the limit `MAX_DOCUMENT_BYTES` is in UTF-8 bytes; the
 import preview reports it as an error issue, `POST /api/documents/import` refuses with `422` before a draft is stored.
 `502 ai_invalid_response`: the model's reply had an unusable shape (not JSON, a container of the wrong type, an id
@@ -497,7 +499,10 @@ selection sent to an M13 workflow skill (`details.unsupported`, outside its `des
 `404 document_not_found` (chosen document or selection document not visible); `422 selection_not_found` (the
 selected text is not verbatim in the document / section, or the anchor does not exist); `403 forbidden`; `422
 invalid_request` (validation); M13: `504 workflow_timeout` — the knowledge snapshot did not answer within the workflow
-budget. Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on the stream): `429 ai_busy`
+budget (M14.1 PF-04: the message no longer blames the knowledge base alone — a server busy with other requests gives
+the same symptom). M14.1 PF-05: when the client closes the connection before the answer is ready, `/ask` cancels the
+work (worker threads stop at their next checkpoint) and ends with `499` that nobody receives; the chat turn is stored
+as interrupted, as for a closed stream. Provider failures keep the v0.3 behaviour (HTTP error on `/ask`, `error` event on the stream): `429 ai_busy`
 (the single model worker is busy with another request — there is no queue), `503` unavailable, `502` invalid answer
 or upstream error.
 
@@ -547,7 +552,10 @@ generating → validating and `final` (no `delta`).
 **M13 workflow skills** (only while `M13_ORCHESTRATION_ENABLED` is on; `docs/M13_AI_ASSISTANT.md` §3–§3f): the
 answer carries an additive `workflow: WorkflowResult | null` (steps, verified evidence, claims, conflicts, gaps, links,
 outline, next actions, scope, redacted `trace`); `/ask/stream` additionally sends `workflow_started`, `step_started`,
-`step_completed` / `step_failed`, `evidence_checked` and `workflow_completed` before `final`. A6 adds `tools: string[]`
+`step_completed` / `step_failed`, `evidence_checked` and `workflow_completed` before `final` (M14.1: a step event carries
+only `{id, task, state}`; a classic `tool_result` event has `result_count` and `fact_ref` null — the answer's re-checked
+`steps` / `tool_steps` carry them; a new `WorkflowState` `sources_changed` withholds the whole answer when a document the
+workflow read was lost before it ended). A6 adds `tools: string[]`
 (names of the read-only tools a step used — never arguments or text) to every step and trace step. Evidence kinds:
 `verified_fact` is a verbatim quote of an APPROVED document; `unapproved_quote` (DEF-M13-001) is a verbatim quote of a
 draft / in_review / deprecated document the reader allowed with `include_drafts` / `include_deprecated` — same checks,
@@ -1546,3 +1554,109 @@ Onboarding additions (`docs/KNOWLEDGE_ONBOARDING.md` §11):
 
 Tests: `backend/tests/test_batch_approval.py`; E2E `frontend/e2e/batchApproval.spec.ts` (BATCH-01, GitLab mock).
 
+## Implemented contract (v0.26, M14 graph intelligence and evidence — `docs/M14_GRAPH_EVIDENCE.md`)
+
+All additions are additive: old clients skip unknown fields, and with the flags off every response is the M13.1 one
+except for the defect fixes marked «no flag».
+
+**`graph_inspect` (in-app tool, only while `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on).**
+New operations `resolve`, `neighbors`, `entity_documents`, `evidence_lookup`, `diagnostics`, and `path` over
+`graph: document | entity`; new arguments `graph`, `label`, `kind`, `scope`, `entity_id`, `target_entity_id`,
+`predicates`, `mode` (`connected` | `flow` | `dependency`, M14.1), `flow_direction` (`any` | `from` | `to`, M14.1
+ER-03: `neighbors` of `graph: entity` only — the flows whose DATA goes from / into the node; a flow through it keeps both
+edges; any other operation or graph refuses it), `item_id`, `include_unapproved`, `cursor`. Every edge
+row carries `edge_id`, `graph`, `from`, `to`, `predicate`, `label`, `kind`, `flow` (data direction — only for a data-flow
+predicate; `depends_on` has none since M14.1), `dependency` (M14.1: `{from, to}` only for `depends_on`), `eligibility`
+(`verified` | `declared_unapproved` | `historical`), `confirmed`, `declared_in`, `revisions`, `fields`; a stopped walk
+carries `truncated`, `reasons`, `visited`, `examined_edges`, and `beyond_depth` (a neighbourhood of the requested depth
+has further edges — said, not a truncation). `include_unapproved` widens only up to the statuses the reader's request
+included; every edge, candidate, document row, evidence row and diagnostic stands only on declarations in those
+statuses, and an entity name a left-out declaration gives is shown as its key. Flag off: the new operations fail
+`operation_unavailable`. A new system fact source `skh_entity_graph` and fact item kind `entity` appear in answers;
+`system_facts[].named_by` (additive) lists the documents whose declarations gave the entity names a fact shows.
+A `path` result (M14.1) carries `total_paths` (shortest paths found) and per path `path_id`, `graph`, `length`,
+`meaning` (`data_flow` | `dependency` | `connected`, read from the edges — was `flow` | `connected` by search mode),
+`eligibility`, `confirmed`, `nodes`, `edges`. An entity `neighbors` result (M14.1 GR-15) adds `total_derived_flows`
+(how many derived flows there were; at most 10 are returned) and `derived_flows_truncated` (the count stopped at a cap: a
+lower bound). M14.1 GR-13: `relations` with `graph: entity` and `predicates` with `graph: document` are refused (`422`
+of the tool arguments) instead of silently matching nothing. The edge row's `direction` / `traversal` is the stored
+arrow (subject → object of the declaration), never the data direction (GR-17). An entity-graph operation over a
+projection that a failed rebuild left on an older generation fails `unavailable` / `entity_graph_stale` (GR-09).
+
+**`WorkflowResult` (answers of M13 skills, M14 on).**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `links[].graph` | `document` \| `entity` | which graph the link comes from |
+| `links[].direction` | adds `flow` | an edge of a derived data flow |
+| `links[].edge_id`, `label`, `source_label`, `target_label` | string | the stored edge and its Russian labels |
+| `links[].eligibility`, `declared_in`, `revisions` | | how far the edge is confirmed; only documents the reader still sees |
+| `links[].flow_from`, `flow_to`, `path` | | direction of the data (data-flow predicates only, M14.1); number of the path |
+| `links[].path_id`, `paths[]` | string, `PathInfo` | M14.1: the path a link is an edge of; each path as an object — `path_id`, `number` (one numbering across the answer), `graph`, `meaning` (`data_flow` \| `dependency` \| `connected`), `asked_from`, `asked_to`, `reverse`, `nodes`, `edge_ids`, `traversal`, `eligibility`, `confirmed`, `complete` (false: lost an edge at the re-check — its other edges are then standalone links), `truncation`, `found`, `shown` |
+| `links[].named_by`, `derived_flows[].named_by` | string[] | documents whose declarations gave the entity names shown; re-checked like declarations, a dependency of a stored answer |
+| `derived_flows[]` | `DerivedFlowInfo` | S → I → T derived from two edges of one integration; `derived: true`, both edges are in `links` |
+| `dropped_links` | int | links / flows dropped at the re-check before the answer because a declaration the reader still sees CHANGED, or because the current entity projection could not be rebuilt for the re-check in time (timeout / failed build: every entity link and flow goes, fail-closed) (T33; also with M14 off). A LOST document withholds the whole answer (`state: sources_changed`, M14.1 SEC-03), so no counter stands on what the reader lost |
+| `out_of_scope_links` | int | links left out because an exclusive document frame («только по X») bounds the answer |
+| `frame` | object \| null | the checked question frame: codes and counts, no question text. M14.1 adds the counts `focus`, `excluded`, `aspects` and the codes `environment` (`any` \| `production` \| `test`), `goal` (`fact` \| `list` \| `relation` \| `path` \| `compare` \| `explain` \| `documents` \| `evidence` \| `other`); `time` adds `planned` |
+| `steps[].reasons`, `trace.steps[].reasons` | string[] | M14.1 ER-09: why a step ran an extra read operation — `aspect_search`, `subject_expansion`, `evidence_lookup`, `entity_documents`, `direction_filter`, `excluded_sources`, `chain_walk`, `chain_extension` (F-141-03) (codes only). A trace step `review` (M14.1 ER-02) carries `state` = `<narrative.state>/<narrative.review>` and its model calls |
+| `claims[]` | `claim_id`, `kind`, `object`, `polarity`, `modality`, `mapping`, `support`, `scope_relation`, `evidence_ids`, `derivation_edge_ids`; M14.1: `time`, `environment`, `quantified`, `modality: historical`, `scope_relation: out_of_scope` | the claim–evidence contract; `evidence_id` stays (first of `evidence_ids`, `""` for a declaration without a quote). A document-graph link claim's `mapping` is `declaration` even with a quote (M14.1 GR-08: the quote only names the other document); an entity link's quote is its declaration's excerpt (`direct`) |
+| `evidence[].actuality`, `support` | | the analyst's «Актуальность» of that revision; the kind of support (`verbatim`, `structured_declaration`, `graph_edge`, `inference`) |
+| `narrative` | object \| null | M14.1 ER-02: the model-written text checked against the verified quotes — `state` (`checked` \| `issues` \| `unchecked`), `review` (`not_needed` \| `done` \| `unavailable` \| `failed` \| `skipped`: whether the one structured review call ran; `skipped` — M14 final adaptive mode, no sign of risk, the sentences stay `unchecked`), `risks[]` (M14 final: `conflict` \| `conditions` \| `time` \| `environment` \| `number` — the signs that make the review run), `sentences[]` with `index`, `text` (≤ 300 characters, no markers), `kind` (`claim` \| `heading` \| `question` \| `structure`; only a claim is judged, F-141-02), `verdict` (`supported` \| `partial` \| `unsupported` \| `contradicted` \| `unchecked`), `checked_by` (`server` \| `model` \| `none`), `evidence_ids` (a workflow quote id, or `citation:<n>` — the answer's own verified citation of a document the workflow read and the reader did not exclude), `support` (`any` \| `all`), `claim_kind`, `context` (the review's reading — never a typed relation). A model verdict is an interpretation, not proof. Absent without M14 or without model text |
+| `profiles[]`, `suppressed_profiles` | `ProfileInfo`, int | M14.E1 only (below) |
+
+**Semantic profiles (M14.E1 experiment; `docs/M14_SEMANTIC_PROFILES.md`).** `GET /api/semantic-profiles` →
+`ProfileListItem[]` (`profile_id`, `kind`, `subject_ref`, `label`, `state`, `experimental`, `derived: true`);
+`GET /api/semantic-profiles/{profile_id}` → `ProfileInfo` (adds `algorithm`, `schema_version`, `artifact_revision`,
+`claims[]` with `aspect`, `text`, `modality`, `source`, `experimental`; `gaps[]`; `manifest[]` of every document read).
+`read_knowledge` is checked first (`403` without it), then `503 feature_disabled` unless
+`M14_SEMANTIC_PROFILES_ENABLED`, `M14_GRAPH_EVIDENCE_ENABLED` and `M13_ORCHESTRATION_ENABLED` are on; a subject the
+reader cannot see is `404 profile_not_found`, exactly like an unknown id; `503 entity_graph_stale` (M14.1 GR-09) while the
+entity graph of the current generation is not built (a profile never stands on an older projection). The API reads every status the reader sees
+(unapproved / deprecated edges labelled `hypothesis` / `historical`); a profile in an answer reads only the statuses the
+request included. `manifest[]` also lists the documents that gave the entity names shown, each with its `status` and
+the analyst's «Актуальность» (`actuality`, `assessed_revision`, `actuality_version`; M14.1 SM-01, SM-06); the profile also
+carries `aggregate` (a domain), `projection` (ontology version), `statuses`, and for `llm/1` `generator` and
+`rejected_claims`. `POST /api/semantic-profiles/{profile_id}/generate` (M14.1 SM-03, `ask_assistant`, flag
+`M14_SEMANTIC_PROFILE_GENERATION_ENABLED`) → `ProfileInfo` with `algorithm: "llm/1"` (claims with `generated: true` and
+`evidence[]`): one model call over the reader's own extractive quotes; `503 feature_disabled` / `503
+generation_unsupported` (the provider cannot), `502 generation_failed`, `409 sources_changed` (an input changed during
+the call; nothing kept).
+
+**PRE-05 withheld derived results (no flag).** When a document a stored result depends on is no longer in the
+reader's snapshot (access revoked or deleted — not told apart), the result is withheld on every path that serves it
+again; nothing is deleted, and it reads in full when access returns:
+
+| Surface | Response |
+|---|---|
+| AI proposals (`GET`, list, reuse by `request_key`, Reject, Template Studio) | `withheld: true`, one neutral warning; `summary`, `base` and `items` empty (id, kind, status, dates, mode and result ids kept). Accept → `409 ai_proposal_stale` |
+| Drafts (`GET /api/drafts/{id}`, list) of an UPDATE whose base is hidden | `withheld: true`, only id, kind, status, dates; content-changing actions → `409 revision_conflict` |
+| Conversation history | the turn is `withheld: "sources_unavailable"` also when only the M13 workflow's evidence, links or targets name the hidden document, or (M14) a link's / flow's / fact's `named_by` or a profile's manifest or claim source does; the list's source count is withheld |
+| Publication jobs | `404 publication_job_not_found` on every route with a job id; not listed |
+| Bulk import items | `withheld: true`, only the reader's own file; diagnostic `source_withheld`; batch `counts.withheld`; confirm skips the file |
+| Relationship discovery runs | `withheld: true`: counts and note withheld |
+| Any list filtered by a hidden `document_id` | an empty list, `total: 0` (no existence oracle) |
+
+**M14.1 dependency model (no flag).** A stored result depends on every document whose declarations it READ — the
+documents it shows, and also the ones it only counted, considered, resolved a name with or checked for existence —
+so that a reader cannot tell «revoked later» from «hidden from the start» (two worlds). Additive fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system_facts[].depends_on` | string[] \| null | every document the tool read for this fact (null: an answer stored before M14.1) |
+| `system_facts[].depends_any` | string[][] | groups of which at least one document must stay visible |
+| `system_facts[].depends_overflow` | bool | more than 5000 dependencies: the fact is withheld after any revocation |
+| AI proposal `base.read_documents` | string[] | the documents the generator read (generation inputs) |
+
+A stored conversation turn keeps its dependency set (version 2: documents, Confluence pages, attachments, `any_of`,
+`complete`). A turn stored before M14.1 is served only if it carries no M14 graph fact, and its list row shows no
+source count. An unknown version, an incomplete set or a fact without `depends_on` in a v2 turn → withheld.
+A relationship-discovery run records in `scope_json` the documents it processed (a whole-base run: every approved
+one), the declarations of every verified entity its registry used and the documents its texts name; a whole-base run
+stored without that record and with counts is withheld. In the classic tool loop a document read during the answer
+and hidden before it ends stops the answer with the note «часть прочитанных источников стала недоступна во время
+ответа»: no final text, only facts that still hold, no step result counts.
+
+**Graph defects (no flag).** `GraphEdge.verified` (`confirmed` in tool rows) is true only when an approved document
+declares the edge (PRE-08); the M13 `path` reports truncation instead of «no path» (PRE-10). Without M14 the M13
+`path` is bounded by its depth (4) only, as before M14; the visited / examined-edge caps of the M14 graph apply
+under M14 only (M14.1, case M141-D-021).

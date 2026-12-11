@@ -22,7 +22,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -128,6 +128,10 @@ class ProposalBase(BaseModel):
     # M13-A3: revisions of the documents a new-document proposal is built on, pinned only on request
     # (`propose(..., pin_sources=True)`); empty for every other proposal, which keeps its old validity rules
     evidence_revisions: dict[str, str] = {}
+    # M14.1 SEC-02: the GENERATION INPUTS — every document the builder read from the reader's snapshot (and the
+    # references a drafted body was written from), cited or not: the proposal's text may stand on any of them.
+    # Empty for a proposal saved before M14.1 (its other dependencies still apply).
+    read_documents: list[str] = []
 
 
 class AiProposal(BaseModel):
@@ -146,6 +150,8 @@ class AiProposal(BaseModel):
     applied_items: list[str] = []
     result_draft_id: str | None = None  # the draft the accepted items went into
     result_template_id: str | None = None  # draft_template: the template created from the (edited) proposal
+    # PRE-05 (M14): a document the proposal depends on is no longer visible to the reader — the content is withheld
+    withheld: bool = False
 
 
 class ProposalRequest(BaseModel):
@@ -242,6 +248,101 @@ SOURCE_CHANGED_MESSAGE = (
     "Один из источников изменился или больше недоступен. Обновите предложение перед принятием."
 )
 OPEN_STATUSES = ("suggested", "partially_applied")  # a repeat of the same M13 request shows such a proposal
+
+# PRE-05 (M14): a saved proposal is a derived result. When ANY document it depends on is no longer visible to the
+# reader (access revoked, deleted — not told apart), its content is withheld on every path that re-serves it: read,
+# list, reuse by request key, Accept, Reject, Template Studio. The withheld view keeps only what the reader created
+# (id, kind, state, dates, the reader's own result draft/template) — no title, summary, item, quote, id or count.
+WITHHELD_MESSAGE = "Источник предложения больше недоступен вам: содержание предложения скрыто."
+
+
+# The two server-built summaries of `explain_relation` (unchanged since M5.6.3) and its graph link: a row saved before
+# M14.1 records the two documents it explains only there (M14.1 mutation survivor PD1–PD3)
+_RELATION_SUMMARY_RE = re.compile(
+    r"^(?:Между (?P<a>\S+) и (?P<b>\S+) нет связей в базе|(?P<c>\S+) и (?P<d>\S+) связаны через )"
+)
+_GRAPH_FOCUS_RE = re.compile(r"[?&]focus=(?P<id>[^&]+)")
+
+
+def relation_ends(proposal: AiProposal) -> set[str] | None:
+    """The two documents an `explain_relation` proposal names; None when its summary is in no known form (the caller
+    fails closed: the server cannot tell which documents the row names)."""
+    found = _RELATION_SUMMARY_RE.match(proposal.summary)
+    if found is None:
+        return None
+    ends = {v for v in found.groupdict().values() if v}
+    if proposal.graph_link and (focus := _GRAPH_FOCUS_RE.search(proposal.graph_link)):
+        ends.add(focus.group("id"))
+    return ends
+
+
+def proposal_dependencies(proposal: AiProposal) -> set[str]:
+    """Every knowledge document the proposal names or relies on (its target, pinned sources, item targets, quoted
+    evidence, proposed related ids, its generation inputs). The target of a draft proposal is the reader's own draft —
+    whose own base is checked through the draft (`AiWorkflowService._hidden`, M14.1 SEC-02), not as a document id here:
+    a new document's draft has no document yet."""
+    deps: set[str] = set(proposal.base.evidence_revisions) | set(proposal.base.read_documents)
+    if proposal.base.document_id and not proposal.base.draft_id:
+        deps.add(proposal.base.document_id)
+    for item in proposal.items:
+        if item.target_id:
+            deps.add(item.target_id)
+        deps.update(e.document_id for e in item.evidence if e.document_id)
+        if item.kind == "metadata" and item.field == "related_ids" and isinstance(item.proposed, list):
+            # only the NEW suggestions: `proposed` repeats the draft's own current values (review P2-4)
+            had = set(item.current) if isinstance(item.current, list) else set()
+            deps.update(str(v) for v in item.proposed if isinstance(v, str) and v not in had)
+    if proposal.kind == "explain_relation":
+        deps.update(relation_ends(proposal) or ())
+    return {d for d in deps if d}
+
+
+def hides_a_dependency(proposal: AiProposal, snapshot: KnowledgeSnapshot) -> bool:
+    if proposal.kind == "explain_relation" and relation_ends(proposal) is None:
+        return True  # the documents the row names cannot be read from it: fail closed
+    return any(snapshot.get(d) is None for d in proposal_dependencies(proposal))
+
+
+@dataclass(frozen=True)
+class _ReadingSnapshot(KnowledgeSnapshot):
+    """The reader's snapshot that remembers every document a proposal builder read from it (M14.1 SEC-02: the
+    generation inputs of the proposal)."""
+
+    read: set[str] = field(default_factory=set, compare=False)
+
+    @classmethod
+    def of(cls, snapshot: KnowledgeSnapshot) -> _ReadingSnapshot:
+        return cls(
+            version=snapshot.version,
+            documents=snapshot.documents,
+            issues=snapshot.issues,
+            duplicates=snapshot.duplicates,
+            stale_ids=snapshot.stale_ids,
+        )
+
+    def get(self, document_id: str) -> DocumentRecord | None:
+        doc = super().get(document_id)
+        if doc is not None:
+            self.read.add(doc.id)
+        return doc
+
+
+def withheld_view(proposal: AiProposal) -> AiProposal:
+    return AiProposal(
+        id=proposal.id,
+        kind=proposal.kind,
+        status=proposal.status,
+        created_at=proposal.created_at,
+        decided_at=proposal.decided_at,
+        mode=proposal.mode,
+        base=ProposalBase(),
+        summary="",
+        items=[],
+        warnings=[WITHHELD_MESSAGE],
+        result_draft_id=proposal.result_draft_id,
+        result_template_id=proposal.result_template_id,
+        withheld=True,
+    )
 
 
 class AiProposalStore:
@@ -485,7 +586,7 @@ class AiWorkflowService:
         on (`related_ids`), and an Accept after any of them changed is refused as stale (409) instead of drafting from
         outdated sources. `request_key` (M13.1 R1): the server-derived idempotency key, saved in the same insert; when
         an open proposal of that key already exists, it is returned and nothing new is saved."""
-        snapshot = await self._knowledge.snapshot(user)
+        snapshot = _ReadingSnapshot.of(await self._knowledge.snapshot(user))
         builder = {
             "draft_from_prompt": self._draft_from_prompt,
             "suggest_metadata": self._suggest_metadata,
@@ -502,6 +603,7 @@ class AiWorkflowService:
             proposal = await builder(user, req, snapshot)
         except AIProviderError as exc:
             raise ApiError(ai_error_status(exc.code), exc.code, exc.message) from exc
+        proposal.base.read_documents = sorted(snapshot.read | set(proposal.base.read_documents))
         if pin_sources:
             relied_on = {d.id: d.revision for i in req.related_ids if (d := snapshot.get(i)) is not None}
             quoted = {e.document_id: e.revision for i in proposal.items for e in i.evidence if e.revision}
@@ -510,8 +612,12 @@ class AiWorkflowService:
         if request_key is not None:
             kept = self._store.insert_keyed(user.user_id, proposal, prompt_hash, request_key)
             if kept.id != proposal.id:
-                logger.info("ai proposal kind=%s reused id=%s (same request key)", proposal.kind, kept.id)
-                return kept
+                if await self._reusable(user, kept) is not None:
+                    logger.info("ai proposal kind=%s reused id=%s (same request key)", proposal.kind, kept.id)
+                    return kept
+                kept = self._store.insert_keyed(user.user_id, proposal, prompt_hash, request_key)  # key freed
+                if kept.id != proposal.id:  # a twin bound the freed key first: never serve a hidden one
+                    return kept if await self._reusable(user, kept) is not None else withheld_view(kept)
         else:
             self._store.save(user.user_id, proposal, prompt_hash)
         logger.info(
@@ -579,6 +685,8 @@ class AiWorkflowService:
         tags = self._metadata.suggest_tags(snapshot, f"{title}\n{prompt}\n{draft.body}", chosen)
         related = [r.document_id for r in draft.references]
         base = self._base(None, snapshot)
+        # the body was written from these references (and its citations): generation inputs (M14.1 SEC-02)
+        base.read_documents = sorted({*related, *(c.document_id for c in draft.citations)})
         base.template_id, base.template_version = chosen.id, chosen.version
         evidence = [
             Evidence(
@@ -671,18 +779,23 @@ class AiWorkflowService:
             warnings=drafted.warnings,
         )
 
-    def open_template_proposal(self, user: UserContext, proposal_id: str) -> AiProposal:
-        """A `draft_template` proposal the user may still turn into a template (their own, not decided yet)."""
+    async def open_template_proposal(self, user: UserContext, proposal_id: str) -> AiProposal:
+        """A `draft_template` proposal the user may still turn into a template (their own, not decided yet, every
+        document it relies on still visible — PRE-05)."""
         proposal = self.get(user, proposal_id)
         if proposal.kind != "draft_template":
             raise ApiError(422, "validation_failed", "Это не предложение шаблона.")
         if proposal.status != "suggested":
             raise ApiError(409, "ai_proposal_closed", "Решение по предложению уже принято.")
+        if await self._hidden(user, proposal, await self._knowledge.snapshot(user)):
+            raise ApiError(409, "ai_proposal_stale", SOURCE_CHANGED_MESSAGE)
         return proposal
 
-    def settle_template_proposal(self, user: UserContext, proposal_id: str, template_id: str) -> AiProposal:
+    async def settle_template_proposal(
+        self, user: UserContext, proposal_id: str, template_id: str
+    ) -> AiProposal:
         """The person saved the (edited) proposal as a template draft in the editor: that is the Accept."""
-        proposal = self.open_template_proposal(user, proposal_id)
+        proposal = await self.open_template_proposal(user, proposal_id)
         proposal.status, proposal.decided_at = "applied", _now()
         proposal.applied_items = [i.id for i in proposal.items if i.applicable]
         proposal.result_template_id = template_id
@@ -1118,27 +1231,79 @@ class AiWorkflowService:
 
     # --- decisions ----------------------------------------------------------------------------------------
     def get(self, user: UserContext, proposal_id: str) -> AiProposal:
+        """The stored proposal of this reader, WITHOUT the visibility check — internal use only (a caller that serves
+        it to the reader uses `read`, `list_proposals`, `find_open`, `reject` …)."""
         proposal = self._store.get(user.user_id, proposal_id)
         if proposal is None:
             raise ApiError(404, "ai_proposal_not_found", "Предложение не найдено.")
         return proposal
 
-    def find_open(self, user: UserContext, request_key: str) -> AiProposal | None:
-        """The open proposal saved for this server-derived request key (M13.1 R1), if any."""
-        return self._store.find_open_by_key(user.user_id, request_key)
+    async def _hidden(self, user: UserContext, proposal: AiProposal, snapshot: KnowledgeSnapshot) -> bool:
+        """PRE-05 / M14.1 SEC-02: a document the proposal depends on is not visible — or the draft it is about is
+        withheld from the reader (an UPDATE of a document they lost), missing or unreadable (fail closed)."""
+        if hides_a_dependency(proposal, snapshot):
+            return True
+        if not proposal.base.draft_id:
+            return False
+        try:
+            draft = await self._proposals.get(user, proposal.base.draft_id)
+        except ApiError:
+            return True
+        return bool(draft.withheld)
 
-    def list_proposals(
+    async def _visible(self, user: UserContext, proposal: AiProposal) -> AiProposal:
+        snapshot = await self._knowledge.snapshot(user)
+        return withheld_view(proposal) if await self._hidden(user, proposal, snapshot) else proposal
+
+    async def read(self, user: UserContext, proposal_id: str) -> AiProposal:
+        """GET of one proposal: withheld when a document it depends on is no longer visible (PRE-05)."""
+        return await self._visible(user, self.get(user, proposal_id))
+
+    async def find_open(self, user: UserContext, request_key: str) -> AiProposal | None:
+        """The open proposal saved for this server-derived request key (M13.1 R1), if any — and only if every document
+        it depends on is still visible; otherwise it is invalidated (frees the key) and never reused (PRE-05)."""
+        found = self._store.find_open_by_key(user.user_id, request_key)
+        if found is None:
+            return None
+        return await self._reusable(user, found)
+
+    async def _reusable(self, user: UserContext, proposal: AiProposal) -> AiProposal | None:
+        snapshot = await self._knowledge.snapshot(user)
+        if not await self._hidden(user, proposal, snapshot):
+            return proposal
+        proposal.status, proposal.decided_at = "invalidated", _now()
+        if SOURCE_CHANGED_MESSAGE not in proposal.warnings:
+            proposal.warnings.append(SOURCE_CHANGED_MESSAGE)
+        self._store.save(user.user_id, proposal)
+        logger.info("ai proposal %s invalidated on reuse: a source is not visible", proposal.id)
+        return None
+
+    async def reusable(self, user: UserContext, proposal_id: str) -> AiProposal | None:
+        """A bound proposal (coauthor lease) that may be shown again, or None (missing, closed or hidden)."""
+        try:
+            proposal = self.get(user, proposal_id)
+        except ApiError:
+            return None
+        if proposal.status not in OPEN_STATUSES:
+            return proposal
+        return await self._reusable(user, proposal)
+
+    async def list_proposals(
         self, user: UserContext, draft_id: str | None, document_id: str | None
     ) -> list[AiProposal]:
-        return self._store.find(user.user_id, draft_id, document_id)
+        snapshot = await self._knowledge.snapshot(user)
+        if document_id and snapshot.get(document_id) is None:
+            return []  # a filter by a document the reader cannot see answers nothing (no existence oracle)
+        items = self._store.find(user.user_id, draft_id, document_id)
+        return [withheld_view(p) if await self._hidden(user, p, snapshot) else p for p in items]
 
-    def reject(self, user: UserContext, proposal_id: str) -> AiProposal:
+    async def reject(self, user: UserContext, proposal_id: str) -> AiProposal:
         proposal = self.get(user, proposal_id)
         if proposal.status not in ("suggested",):
             raise ApiError(409, "ai_proposal_closed", "Решение по предложению уже принято.")
         proposal.status, proposal.decided_at = "rejected", _now()
         self._store.save(user.user_id, proposal)
-        return proposal
+        return await self._visible(user, proposal)
 
     async def _still_valid(
         self, user: UserContext, proposal: AiProposal, snapshot: KnowledgeSnapshot
@@ -1182,9 +1347,14 @@ class AiWorkflowService:
         if not chosen or any(not i.applicable for i in chosen):
             raise ApiError(422, "validation_failed", "Выберите применимые пункты предложения.")
         snapshot = await self._knowledge.snapshot(user)
-        stale = await self._still_valid(user, proposal, snapshot)
-        if any(i.kind == "link" and i.target_id and snapshot.get(i.target_id) is None for i in chosen):
-            stale = SOURCE_CHANGED  # a link target the reader can no longer see is not named either
+        # SEC-02: a hidden source or a withheld draft is checked BEFORE anything reads the draft (its content is
+        # withheld: parsing it failed with 500)
+        hidden = await self._hidden(user, proposal, snapshot)
+        stale = None if hidden else await self._still_valid(user, proposal, snapshot)
+        if hidden:
+            stale = (
+                SOURCE_CHANGED  # PRE-05: any source of the proposal the reader can no longer see, never named
+            )
         if stale:
             proposal.status, proposal.decided_at = "invalidated", _now()
             if stale == SOURCE_CHANGED:

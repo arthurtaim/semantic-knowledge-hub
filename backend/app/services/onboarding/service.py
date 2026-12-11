@@ -30,6 +30,7 @@ import annotated_types
 import yaml
 from pydantic import ValidationError
 
+from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.importance import (
     IMPORTANCE_KEY,
     INVALID_IMPORTANCE_MESSAGE,
@@ -122,6 +123,7 @@ from app.services.onboarding.suggest import ai_usage, failure_note
 from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
 from app.services.relationship_discovery.extract import Registry
+from app.services.retrieval import id_candidates
 
 logger = logging.getLogger("skh.onboarding")
 
@@ -160,6 +162,62 @@ def _metadata_max_length(name: str) -> int | None:
 # per editable text field: what a draft accepts — the PATCH, the plan and the draft agree
 TEXT_LIMITS = {name: _metadata_max_length(name) or 300 for name in ("title", "owner", "summary")}
 LIST_LIMITS = {name: _metadata_max_length(name) or 50 for name in ("tags", "related_ids")}
+
+
+# PRE-05 (M14): a staged analysis is a derived result — built at upload from the reader's snapshot, it names documents
+# (the existing document of an UPDATE and its diff, duplicates, resolved link targets and their titles in the rendered
+# preview, similar documents, contradicting documents of a relation, documents a note lists). When ANY of them is no
+# longer in the reader's snapshot (access revoked, deleted — not told apart), the whole file is withheld on every read
+# (batch, list, file, preview), its counts leave the batch counts, and it cannot be edited or confirmed. Only the
+# reader's own file stays (path, size, parse status, decisions). Nothing is deleted: it reads in full again when access
+# returns; re-uploading the file analyses it against what the reader sees now.
+IMPORT_WITHHELD_MESSAGE = (
+    "Документ, с которым сопоставлялся файл, больше недоступен вам: результаты разбора файла скрыты. "
+    "Загрузите файл заново."
+)
+# duplicates that name a document of the snapshot (not another file of the batch, not a draft)
+SNAPSHOT_DUPLICATES = ("existing_content", "similar_title")
+# diagnostics whose message lists documents of the snapshot by id
+NOTE_DIAGNOSTICS = ("relation_conflicts_incomplete",)
+
+
+def referenced_documents(analysis: dict[str, Any]) -> set[str]:
+    """Every document of the reader's snapshot the stored analysis names (ids as stored)."""
+    refs: set[str] = set()
+    existing = analysis.get("existing_doc") or {}
+    if existing.get("document_id"):
+        refs.add(str(existing["document_id"]))
+    for dup in analysis.get("duplicates") or []:
+        if dup.get("kind") in SNAPSHOT_DUPLICATES and dup.get("document_id"):
+            refs.add(str(dup["document_id"]))
+    for link in analysis.get("links") or []:
+        if link.get("resolve_state") == "resolved" and link.get("target_document_id"):
+            refs.add(str(link["target_document_id"]))
+    for field in analysis.get("fields") or []:
+        if field.get("field") == "related_ids" and field.get("origin") != "frontmatter":
+            values = field.get("value") if isinstance(field.get("value"), list) else []
+            refs.update(str(v) for v in values if v)
+    for rel in analysis.get("relations") or []:
+        for conflict in rel.get("conflicts") or []:
+            if conflict.get("source") == "knowledge" and conflict.get("document_id"):
+                refs.add(str(conflict["document_id"]))
+    for diag in analysis.get("diagnostics") or []:
+        if diag.get("code") == "declared_id_not_used" and analysis.get("declared_id"):
+            refs.add(str(analysis["declared_id"]))  # said only when that id named an existing document
+        elif diag.get("code") in NOTE_DIAGNOSTICS:
+            refs.update(id_candidates(str(diag.get("message") or "")))
+    return refs
+
+
+def hides_a_reference(analysis: dict[str, Any], snapshot: KnowledgeSnapshot) -> bool:
+    return any(snapshot.get(d) is None for d in referenced_documents(analysis))
+
+
+def _visible_outcome(outcome: DraftOutcome, snapshot: KnowledgeSnapshot) -> DraftOutcome:
+    """PRE-05: the outcome of an UPDATE of a document the reader no longer sees keeps only the reader's own draft."""
+    if outcome.operation == "update" and outcome.document_id and snapshot.get(outcome.document_id) is None:
+        return DraftOutcome(state=outcome.state, proposal_id=outcome.proposal_id, code=outcome.code)
+    return outcome
 
 
 def _now() -> datetime:
@@ -340,7 +398,7 @@ class OnboardingService:
         self.runner.prepare(user, batch.batch_id, ai_mode)
         if ai_mode == "ai" and self.runner.available:
             await self.runner.act(user, batch.batch_id, "start")
-        return self.get_batch(user, batch.batch_id)
+        return await self.get_batch(user, batch.batch_id)
 
     def _check_quota(self, actor: str, used_user: int, used_total: int, size: int) -> None:
         if used_user + size > self.user_quota or (size == 0 and used_user >= self.user_quota):
@@ -455,7 +513,7 @@ class OnboardingService:
             sum(1 for i in analysed if i.parsed.status == "parsed"),
             ingested.source_kind,
         )
-        return self.get_batch(user, batch_id)
+        return await self.get_batch(user, batch_id)
 
     def _open_draft_bodies(self, user: UserContext) -> dict[str, str]:
         """Body key → document id of THIS author's open create drafts (another author's drafts are never revealed)."""
@@ -528,12 +586,14 @@ class OnboardingService:
     def _decisions(row: Any) -> ItemDecisions:
         return ItemDecisions.model_validate(json.loads(row["decisions_json"] or "{}"))
 
-    def _summary(self, row: Any) -> ItemSummary:
+    def _summary(self, row: Any, snapshot: KnowledgeSnapshot) -> ItemSummary:
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
         outcome = (
             DraftOutcome.model_validate(json.loads(row["outcome_json"])) if row["outcome_json"] else None
         )
+        if hides_a_reference(a, snapshot):
+            return self._withheld_summary(row, d, outcome)
         parse_status = row["parse_status"]
         status: str
         if outcome is not None:
@@ -587,6 +647,42 @@ class OnboardingService:
             tags=self._tags(a, d),
         )
 
+    @staticmethod
+    def _withheld_summary(row: Any, d: ItemDecisions, outcome: DraftOutcome | None) -> ItemSummary:
+        """PRE-05: the reader's own file only. Duplicate / conflict are batch-level results of the comparison — the
+        file itself parsed (as `restore_item` reads it); the UPDATE, the counts and the outcome's target are gone."""
+        stored = row["parse_status"]
+        parse_status = "parsed" if stored in ("parsed", "duplicate", "conflict") else stored
+        status: str
+        if outcome is not None:
+            status = outcome.state
+            outcome = DraftOutcome(state=outcome.state, proposal_id=outcome.proposal_id, code=outcome.code)
+        elif parse_status in ("invalid", "unsupported"):
+            status = parse_status
+        elif d.excluded:
+            status = "skipped"
+        elif d.reviewed:
+            status = "reviewed"
+        else:
+            status = parse_status
+        return ItemSummary(
+            item_id=row["id"],
+            path=row["path"],
+            display_name=row["path"].rsplit("/", 1)[-1],
+            size=row["size"],
+            media_type=row["media_type"],
+            parser=row["parser"],
+            parse_status=parse_status,
+            status=status,
+            proposed_operation="skip",
+            warnings=1,  # the one neutral diagnostic of the withheld file
+            needs_review=False,
+            excluded=d.excluded,
+            revision=row["revision"],
+            outcome=outcome,
+            withheld=True,
+        )
+
     @classmethod
     def _tags(cls, a: dict[str, Any], d: ItemDecisions) -> list[str]:
         value = cls._value(a, d, "tags")
@@ -613,6 +709,7 @@ class OnboardingService:
                 setattr(counts, i.parse_status, getattr(counts, i.parse_status) + 1)
             counts.updates += int(i.proposed_operation == "update")
             counts.excluded += int(i.excluded)
+            counts.withheld += int(i.withheld)
             if i.outcome is not None:
                 setattr(counts, i.outcome.state, getattr(counts, i.outcome.state) + 1)
         return counts
@@ -626,9 +723,14 @@ class OnboardingService:
                 counts[i.importance or "none"] += 1
         return counts
 
-    def get_batch(self, user: UserContext, batch_id: str) -> BatchOut:
+    async def get_batch(self, user: UserContext, batch_id: str) -> BatchOut:
+        """The batch as the reader may see it NOW (PRE-05: one snapshot, read on the event loop)."""
+        self._batch_row(user, batch_id)
+        return self._batch_out(user, batch_id, await self._knowledge.snapshot(user))
+
+    def _batch_out(self, user: UserContext, batch_id: str, snapshot: KnowledgeSnapshot) -> BatchOut:
         row = self._batch_row(user, batch_id)
-        items = [self._summary(r) for r in self._store.items(batch_id)]
+        items = [self._summary(r, snapshot) for r in self._store.items(batch_id)]
         return BatchOut(
             source_ready=bool(row["source_ready"]),
             importance_counts=self._distribution(items),
@@ -649,11 +751,12 @@ class OnboardingService:
             ai_run=self.runner.out(batch_id) if self._store.run(batch_id) is not None else None,
         )
 
-    def list_batches(self, user: UserContext) -> list[BatchListItem]:
+    async def list_batches(self, user: UserContext) -> list[BatchListItem]:
         self._expire()
+        snapshot = await self._knowledge.snapshot(user)  # PRE-05: counts of what the reader may see now
         out = []
         for row in self._store.batches_of(user.user_id):
-            items = [self._summary(r) for r in self._store.items(row["id"])]
+            items = [self._summary(r, snapshot) for r in self._store.items(row["id"])]
             out.append(
                 BatchListItem(
                     batch_id=row["id"],
@@ -674,16 +777,28 @@ class OnboardingService:
         return row
 
     async def item_detail(self, user: UserContext, batch_id: str, item_id: str) -> ItemDetail:
-        """The file's card with its semantic profile resolved across the batch (entities, links, canonical tags)."""
-        self._item_row(user, batch_id, item_id)
-        return self.get_item(user, batch_id, item_id, await self.semantics(user, batch_id))
-
-    def get_item(
-        self, user: UserContext, batch_id: str, item_id: str, sem: BatchSemantics | None = None
-    ) -> ItemDetail:
+        """The file's card with its semantic profile resolved across the batch (entities, links, canonical tags),
+        as the reader may see it now (PRE-05)."""
         row = self._item_row(user, batch_id, item_id)
+        snapshot = await self._knowledge.snapshot(user)
+        return self._item_detail(row, snapshot, await self.semantics(user, batch_id))
+
+    get_item = item_detail
+
+    def _item_detail(
+        self, row: Any, snapshot: KnowledgeSnapshot, sem: BatchSemantics | None = None
+    ) -> ItemDetail:
+        item_id = row["id"]
         a = json.loads(row["analysis_json"])
         d = self._decisions(row)
+        if hides_a_reference(a, snapshot):
+            # PRE-05: only the reader's own file and their exclusion / review mark
+            return ItemDetail(
+                **self._summary(row, snapshot).model_dump(),
+                checksum_sha256=row["checksum"],
+                diagnostics=[_diag("warning", "source_withheld", IMPORT_WITHHELD_MESSAGE)],
+                decisions=ItemDecisions(excluded=d.excluded, reviewed=d.reviewed),
+            )
         fields = [FieldSuggestion.model_validate(f) for f in a.get("fields") or []]
         ai = json.loads(row["ai_json"] or "{}")
         item_sem = sem.items.get(item_id) if sem is not None else None
@@ -703,7 +818,7 @@ class OnboardingService:
             chosen = set(d.selected_links)
             for link in links:
                 link.selected_by_user = link.link_id in chosen
-        summary = self._summary(row)
+        summary = self._summary(row, snapshot)
         return ItemDetail(
             **summary.model_dump(),
             checksum_sha256=row["checksum"],
@@ -738,8 +853,9 @@ class OnboardingService:
         """Serialized with confirm and suggest on the batch lock: an edit never lands between a confirm's plan and
         its drafts (DEF-03); after a confirm it meets the created draft (409 item_confirmed)."""
         self._item_row(user, batch_id, item_id)
+        snapshot = await self._knowledge.snapshot(user)
         async with self._lock(batch_id):
-            self._update_item(user, batch_id, item_id, patch, await self.semantics(user, batch_id))
+            self._update_item(user, batch_id, item_id, patch, snapshot, await self.semantics(user, batch_id))
         return await self.item_detail(user, batch_id, item_id)  # the selections as they are now
 
     def _update_item(
@@ -748,12 +864,16 @@ class OnboardingService:
         batch_id: str,
         item_id: str,
         patch: ItemPatch,
+        snapshot: KnowledgeSnapshot,
         sem: BatchSemantics | None = None,
     ) -> ItemDetail:
         self._open_batch(user, batch_id)
         row = self._item_row(user, batch_id, item_id)
         if row["outcome_json"] and json.loads(row["outcome_json"]).get("state") == "draft_created":
             raise ApiError(409, "item_confirmed", "Черновик по этому файлу уже создан: правьте сам черновик.")
+        if hides_a_reference(json.loads(row["analysis_json"]), snapshot):
+            # PRE-05: no decision is taken over an analysis the reader may not see
+            raise ApiError(409, "item_withheld", IMPORT_WITHHELD_MESSAGE)
         if row["revision"] != patch.expected_revision:
             raise ApiError(
                 409,
@@ -886,7 +1006,7 @@ class OnboardingService:
         ):
             raise ApiError(409, "stale_revision", "Файл уже изменили: обновите страницу.")
         self._store.set_batch(batch_id, state="review", bump=False)
-        return self.get_item(user, batch_id, item_id)
+        return self._item_detail(self._item_row(user, batch_id, item_id), snapshot, sem)
 
     def _validate_fields(self, fields: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -961,6 +1081,22 @@ class OnboardingService:
             r = rows[item_id]
             a = json.loads(r["analysis_json"])
             d = self._decisions(r)
+            if hides_a_reference(a, snapshot):
+                # PRE-05: never a draft from (nor a plan naming) a withheld analysis
+                blocked.append(
+                    PlannedItem(
+                        item_id=item_id,
+                        path=r["path"],
+                        operation="skip",
+                        document_id=None,
+                        title="",
+                        template_id=None,
+                        related_ids=[],
+                        errors=[_diag("error", "source_withheld", IMPORT_WITHHELD_MESSAGE)],
+                    )
+                )
+                fingerprint_parts.append(f"{item_id}:{r['revision']}:withheld")
+                continue
             errors: list[Diagnostic] = []
             outcome = json.loads(r["outcome_json"]) if r["outcome_json"] else None
             operation = d.operation or a.get("operation") or "create"
@@ -1094,7 +1230,7 @@ class OnboardingService:
             fingerprint_parts.append(f"{item_id}:{r['revision']}:{existing_rev}")
         fingerprint = hashlib.sha256("|".join(fingerprint_parts).encode()).hexdigest()
         selected = set(item_ids)
-        skipped = [self._summary(r) for r in rows.values() if r["id"] not in selected]
+        skipped = [self._summary(r, snapshot) for r in rows.values() if r["id"] not in selected]
         return BatchPreview(
             batch_id=batch_id,
             revision=row["revision"],
@@ -1215,7 +1351,10 @@ class OnboardingService:
                         "Ключ подтверждения уже использован для другого выбора.",
                     )
                 result = ConfirmResult.model_validate(json.loads(stored["result_json"]))
-                return result.model_copy(update={"replayed": True})
+                # PRE-05: the replay names only documents the reader sees now
+                snapshot = await self._knowledge.snapshot(user)
+                shown = {k: _visible_outcome(o, snapshot) for k, o in result.outcomes.items()}
+                return result.model_copy(update={"replayed": True, "outcomes": shown})
             row = self._open_batch(user, batch_id)
             if row["revision"] != req.expected_revision:
                 raise ApiError(
@@ -1683,7 +1822,7 @@ class OnboardingService:
             ):
                 raise ApiError(409, "stale_revision", "Пакет изменился: обновите страницу.")
         logger.info("onboarding batch=%s source_ready=%s", batch_id, patch.source_ready)
-        return self.get_batch(user, batch_id)
+        return await self.get_batch(user, batch_id)
 
     async def bulk_importance(
         self, user: UserContext, batch_id: str, req: BulkImportanceRequest
@@ -1691,7 +1830,8 @@ class OnboardingService:
         """The PERSON's level for many files in one operation — never a model's or a rule's: the type and the tags
         only narrow the scope. The dry run (default) previews; the apply re-plans under the batch lock, needs the dry
         run's fingerprint and changes every file in ONE transaction (compare-and-set per file): all or none. A level
-        already chosen (by the person or in the file) is kept unless `overwrite`."""
+        already chosen (by the person or in the file) is kept unless `overwrite`. A file withheld by PRE-05 is skipped."""
+        snapshot = await self._knowledge.snapshot(user)  # PRE-05: the files as the reader may see them now
         async with self._lock(batch_id):
             row = self._open_batch(user, batch_id)
             rows = self._store.items(batch_id)
@@ -1705,7 +1845,7 @@ class OnboardingService:
             excluded = set(req.exclude_item_ids)
             types = set(req.scope.types)
             tags = {t.casefold() for t in req.scope.tags}
-            summaries = {r["id"]: self._summary(r) for r in rows}
+            summaries = {r["id"]: self._summary(r, snapshot) for r in rows}
             result = BulkImportanceResult(dry_run=req.dry_run, level=req.level, fingerprint="")
             parts = [f"{req.level}:{int(req.overwrite)}:{','.join(sorted(excluded))}"]
             changes: list[tuple[str, int, str]] = []
@@ -1926,7 +2066,7 @@ class OnboardingService:
             if todo:
                 async with self.pool.slot():
                     await self._reparse(user, batch_id, todo, list(rows.values()))
-            return self.get_batch(user, batch_id)
+            return await self.get_batch(user, batch_id)
 
     async def _reparse(self, user: UserContext, batch_id: str, todo: list[Any], rows: list[Any]) -> None:
         snapshot = await self._knowledge.snapshot(user)
@@ -1985,14 +2125,14 @@ class OnboardingService:
         logger.info("onboarding reparse batch=%s files=%d", batch_id, len(fresh))
 
     # --- cancel ----------------------------------------------------------------------------------------------
-    def cancel(self, user: UserContext, batch_id: str) -> BatchOut:
+    async def cancel(self, user: UserContext, batch_id: str) -> BatchOut:
         """Closes the batch at once (one transaction: state + dropped staged text). It does not wait for a running
         confirm or model call: they see the closed batch before their next file and stop (DEF-03)."""
         self._open_batch(user, batch_id)
         self._store.close_batch(batch_id, "rejected")
         self.runner.batch_closed(batch_id)  # a running AI analysis stops before its next call
         logger.info("onboarding batch cancelled id=%s running=%s", batch_id, self._lock(batch_id).locked())
-        return self.get_batch(user, batch_id)
+        return await self.get_batch(user, batch_id)
 
     # --- semantic import (docs/KNOWLEDGE_ONBOARDING.md «Семантический импорт») ---------------------------------------
     async def semantics(
@@ -2003,6 +2143,8 @@ class OnboardingService:
         graph = await self.entity_graph.graph(user) if self.entity_graph is not None else None
         snapshot = await self._knowledge.snapshot(user)
         rows = rows if rows is not None else self._store.items(batch_id)
+        # PRE-05: a file withheld from the reader contributes nothing (no profile, entity, relation or tag)
+        rows = [r for r in rows if not hides_a_reference(json.loads(r["analysis_json"]), snapshot)]
         fingerprints = self.runner.fingerprints(rows)
         run = self._store.run(batch_id)
         review = merged_review(
@@ -2034,7 +2176,12 @@ class OnboardingService:
 
     async def semantic_view(self, user: UserContext, batch_id: str) -> SemanticView:
         row = self._batch_row(user, batch_id)
-        rows = self._store.items(batch_id)
+        snapshot = await self._knowledge.snapshot(user)
+        rows = [
+            r
+            for r in self._store.items(batch_id)
+            if not hides_a_reference(json.loads(r["analysis_json"]), snapshot)
+        ]  # PRE-05: the counts of what the reader may see now
         sem = await self.semantics(user, batch_id, rows)
         run = self.runner.out(batch_id)
         relations = [

@@ -13,8 +13,9 @@ Prioritize a working application over more planning documents; do not ask for co
 UI language is Russian by default; code, API and identifiers are English. Before coding read `docs/README.md` (map of
 the docs and «Состояние выпуска» — what is released, on the stand, limitations, what is not started), then the documents
 of the component you change (front matter `components`, `make docs-impact BASE=main`), `docs/ARCHITECTURE.md`,
-`docs/SECURITY.md` and `docs/API_CONTRACTS.md`. `docs/PRODUCT.md` is the original MVP intent; M14 / v2.0 requirements
-are not in the repository — never invent them.
+`docs/SECURITY.md` and `docs/API_CONTRACTS.md`. `docs/PRODUCT.md` is the original MVP intent. M14 requirements
+(edition 2.0) are `docs/M14_REQUIREMENTS.md` and the owner's unmodified package `docs/m14/` — read them before any
+M14 work; never edit the package.
 
 ## 2. Repository layout
 - `backend/app` — FastAPI: `api/` routes, `services/` (knowledge, retrieval, assistant, graph, external,
@@ -80,6 +81,11 @@ Batch approval: a proposal batch groups ordinary drafts — one check (fingerpri
 M13 «Ассистент 2.0» (`docs/ADR_M13_ORCHESTRATION.md`, `docs/M13_AI_ASSISTANT.md`, flag `M13_ORCHESTRATION_ENABLED`):
 one orchestrator over the reader-scoped tool loop, four versioned read-only skills, verified quotes; M13.1 stabilization,
 accepted limitations and tech debt — `docs/M13_1_STABILIZATION.md`.
+M14 (`docs/M14_REQUIREMENTS.md`; Core M14 in `main` since 2026-12-11, experimental, `docs/M14_GRAPH_EVIDENCE.md`, flag `M14_GRAPH_EVIDENCE_ENABLED`): teach the existing agent to use the M9 entity graph and the document
+graph together with text search, with claim–evidence mapping and typed bounded graph operations inside the M13
+orchestrator and the reader's snapshot — no new graph store, no second RAG; M14.E Semantic Memory is a switchable
+experiment after the core baseline (`docs/M14_SEMANTIC_PROFILES.md`, flag `M14_SEMANTIC_PROFILES_ENABLED`). Stages
+M14.0–M14.6 and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`; `make m14-eval`, `make m14-bench`.
 Stack: FastAPI + Python 3.12, React + TypeScript + Vite, SQLite FTS5, Docker Compose. No default outbound
 AI service; no embeddings, vector DB, LLM re-ranker or orchestration framework by default. Claude Code is the
 current developer agent, GigaCode the future one — never couple app logic to either, never assume a

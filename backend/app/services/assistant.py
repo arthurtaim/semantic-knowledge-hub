@@ -19,6 +19,7 @@ from app.adapters.ai.base import (
     AnswerComplete,
     AnswerDelta,
     AnswerOptions,
+    CitedEvidence,
     ContextPassage,
     ConversationTurn,
     ProviderAnswer,
@@ -51,9 +52,11 @@ from app.domain.safety import mask_sensitive, neutralize_citation_markers, redac
 from app.domain.skills import DEFAULT_SKILL
 from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING, status_label
 from app.domain.text import QueryTerm, reportable_terms, term_matches_text, tokenize
+from app.orchestration.graph_check import GraphNow, recheck_facts
 from app.services.actuality import annotate_passages
 from app.services.assistant_tools import ToolContext
 from app.services.attachments import Unit, format_locator
+from app.services.dependencies import Dependencies, passage_dependencies
 from app.services.discovery import DiscoveryStore, SourceLink, acl_scope_key
 from app.services.evidence_gate import LOCAL_SUFFICIENCY as LOCAL_SUFFICIENCY
 from app.services.evidence_gate import SPECIFIC_TERM_SHARE as SPECIFIC_TERM_SHARE
@@ -98,6 +101,7 @@ LIMIT_TEXTS = {
     "budget": "истекло время, отведённое на ответ",
     "invalid_model_response": "модель вернула ответ в неверном формате",
     "provider_error": "модель перестала отвечать",
+    "sources_changed": "часть прочитанных источников стала недоступна во время ответа",
 }
 
 
@@ -133,9 +137,17 @@ class AskExtras:
     # False: no knowledge-base retrieval (no rewrite, no evidence gate) and no retrieval trace — the answer is about
     # work facts, not documents (the model may still search documents with its read-only tools).
     retrieval: bool = True
+    # M14.1 SEC-01: the answer's read set (`AskPlan.read`): every passage given to the model and every tool call's
+    # dependencies go into it, cited or not. None: not collected.
+    read: Dependencies | None = None
 
 
 NO_EXTRAS = AskExtras()
+
+
+def _with_read(extras: AskExtras) -> AskExtras:
+    """The tool loop always collects what it reads (M14.1 SEC-08): a caller without a read set gets its own."""
+    return extras if extras.read is not None else replace(extras, read=Dependencies())
 
 
 def _normalize(text: str) -> str:
@@ -332,6 +344,7 @@ class AssistantService:
     async def ask(self, user: UserContext, req: AskRequest, extras: AskExtras = NO_EXTRAS) -> AskResponse:
         prepared = await self._prepare(user, req, extras)
         if self.tool_mode(extras):
+            extras = _with_read(extras)
             outcome: LoopOutcome | None = None
             async with contextlib.aclosing(self._tool_events(user, req, prepared, extras)) as loop_events:
                 async for item in loop_events:
@@ -343,6 +356,7 @@ class AssistantService:
             result = await self._provider.answer(req.question, prepared.passages, prepared.options)
         else:
             result = self._no_passages_result(prepared)
+        await self._lay_out(result.evidence, prepared.sources)
         return self._record(user, req, prepared, self._finish(req, prepared, result), extras)
 
     async def ask_stream(
@@ -362,6 +376,7 @@ class AssistantService:
                         prepared = step
             assert prepared is not None
             if self.tool_mode(extras):
+                extras = _with_read(extras)
                 outcome: LoopOutcome | None = None
                 async with contextlib.aclosing(self._tool_events(user, req, prepared, extras)) as loop_events:
                     async for item in loop_events:
@@ -402,6 +417,7 @@ class AssistantService:
                         raise AIProviderError("ai_invalid_response", "Провайдер не вернул ответ.")
                     result = final
                 yield {"type": "status", "stage": "validating"}
+            await self._lay_out(result.evidence, prepared.sources)
             response = self._record(user, req, prepared, self._finish(req, prepared, result), extras)
         except AIProviderError as exc:
             logger.info("ask_stream failed mode=%s code=%s", self._provider.mode, exc.code)
@@ -445,6 +461,7 @@ class AssistantService:
             user=user,
             allowed_statuses=frozenset(_allowed_statuses(req)),
             can_propose=self._can_propose(user) and not extras.tool_seed,
+            read=extras.read,
         )
         async with contextlib.aclosing(
             self._tool_loop.run(
@@ -512,6 +529,7 @@ class AssistantService:
         outcome: LoopOutcome,
         extras: AskExtras,
     ) -> AskResponse:
+        current = await self._recheck_read(user, outcome, extras.read)
         passages = outcome.passages
         steps_failed = _user_facing_failures(outcome.steps)
         if outcome.final is None:
@@ -529,6 +547,8 @@ class AssistantService:
                     + ", ".join(unknown[:5])
                     + ") — ссылки отброшены."
                 )
+            excerpt_sources = await self._excerpt_sources(user, passages, prepared.sources)
+            await self._lay_out(final.answer.evidence, excerpt_sources)
             response = self._validated_response(
                 final.answer,
                 passages,
@@ -537,7 +557,7 @@ class AssistantService:
                 prepared.scopes,
                 prepared.unmatched,
                 trusted_text=False,
-                sources=await self._excerpt_sources(user, passages, prepared.sources),
+                sources=excerpt_sources,
                 facts=used,
                 general_knowledge=final.general_knowledge,
                 insufficient_text=self._tools_insufficient_text(steps_failed),
@@ -551,6 +571,12 @@ class AssistantService:
                 # The lexical pre-retrieval did not answer this question: its status exclusions and unmatched words
                 # would only be noise next to system facts or a general explanation.
                 response.excluded_sources, response.unmatched_terms = [], []
+        # SEC-07: an excluded source the reader lost while the answer ran is not named (world N never had it)
+        response.excluded_sources = [
+            s
+            for s in response.excluded_sources
+            if current is not None and current.get(s.document_id) is not None
+        ]
         response.tool_steps = outcome.steps
         response.proposal = outcome.proposal
         generations = {f.generation for f in response.system_facts if f.source != "skh_template_registry"}
@@ -569,6 +595,53 @@ class AssistantService:
             outcome.limit or "-",
         )
         return self._record(user, req, replace(prepared, passages=passages), response, extras)
+
+    async def _recheck_read(
+        self, user: UserContext, outcome: LoopOutcome, read: Dependencies | None
+    ) -> KnowledgeSnapshot | None:
+        """M14.1 SEC-08 — T33 in the classic tool loop: before the answer, everything the loop READ (every call's
+        dependencies, cited or not) is checked against the reader's CURRENT snapshot. When a document became invisible
+        the model's text — which may name it — is not shown: the answer becomes the server's own account of the facts
+        that still hold (their declared dependencies all visible), with the step counts suppressed. Returns the current
+        snapshot (None: the registry is unavailable — nothing graph-derived can be re-checked, so nothing stays)."""
+        try:
+            current: KnowledgeSnapshot | None = await self._knowledge.snapshot(user)
+        except RepositoryUnavailableError:
+            current = None
+        if read is None or (not read.documents and not read.any_of):
+            return current
+        snap = current
+
+        def visible(document_id: str) -> bool:
+            return snap is not None and snap.get(document_id) is not None
+
+        lost = any(not visible(d) for d in read.documents) or any(
+            not any(visible(d) for d in group) for group in read.any_of
+        )
+        if not lost:
+            return current
+        kept = (
+            recheck_facts(
+                list(outcome.facts.values()), GraphNow(pinned=snap, current=snap, entity_required=False)
+            )
+            if snap is not None
+            else []
+        )
+        logger.info(
+            "tool loop: a read source was lost before the answer facts=%d kept=%d",
+            len(outcome.facts),
+            len(kept),
+        )
+        outcome.final = None
+        outcome.limit = "sources_changed"
+        outcome.facts = {f.ref: f for f in kept}
+        outcome.steps = [
+            s.model_copy(
+                update={"result_count": None, "fact_ref": s.fact_ref if s.fact_ref in outcome.facts else None}
+            )
+            for s in outcome.steps
+        ]
+        return current
 
     @staticmethod
     def _tools_insufficient_text(failed: list[Any]) -> str:
@@ -992,6 +1065,8 @@ class AssistantService:
         """Attach provenance (generation, instructions) and, when allowed, store the retrieval trace:
         which fragments were in context and which were cited — never the answer text. Attachments of a
         conversation are never written to the discovery memory."""
+        if extras.read is not None:  # M14.1 SEC-01: what the model was given, cited or not
+            extras.read.add(passage_dependencies(prepared.passages))
         apply_provenance(response)
         response.index_generation = prepared.index_generation
         response.instructions_version = self._instructions_version()
@@ -1135,6 +1210,14 @@ class AssistantService:
             + (f" (не встречаются: {listed})" if listed else "")
             + ". Ассистент не делает предположений о том, чего нет в документах."
         )
+
+    @staticmethod
+    async def _lay_out(evidence: list[CitedEvidence], sources: dict[str, tuple[str, str | None]]) -> None:
+        """M14.1 PF-03: the Markdown layout of the documents the answer cites is built in a worker thread before the
+        citations are checked (a 500 KB document took ~1.3 s to parse in the event loop for one excerpt)."""
+        from app.services.prepared_text import lay_out
+
+        await lay_out(sources[e.cid][0] for e in evidence if e.cid in sources)
 
     def _validated_response(
         self,

@@ -119,6 +119,9 @@ cd frontend && npx vite
 11. **Навыки M13 и диктовка** — только при включённых флагах (`M13_ORCHESTRATION_ENABLED=true`, `STT_ADAPTER`):
     в поле ассистента навыки «Исследовать и сравнить», «Объяснить связи», «Соавтор: план документа», «Найти пробелы»
     ([M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md)) и кнопка микрофона ([SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md)).
+12. **Связи и доказательства M14** — при `M13_ORCHESTRATION_ENABLED=true` и `M14_GRAPH_EVIDENCE_ENABLED=true`: навык
+    «Объяснить связи» на вопрос «Кто отправляет данные в Data Catalog?» показывает связи с допуском и объявившими
+    документами и потоки данных ([M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md)).
 
 В офлайн-режиме отправка в GitLab и публикация в Confluence не настроены — их можно посмотреть в профиле с
 тестовыми дублями.
@@ -201,6 +204,8 @@ make mock-kb-validate  # проверка синтетической базы (f
 make mock-kb-sync      # фикстуры → ./workspace/knowledge (только свои файлы; локальные правки остаются)
 make knowledge-eval    # детерминированная оценка поиска и ответов: 216 эталонных случаев, без модели и сети
 make assistant-eval    # M13: старый ассистент и навыки M13 на синтетическом корпусе, mock, без сети
+make m14-eval          # M14: конфигурации A / B_graph / B / C на gold-v2 (dev и holdout отдельно), mock, без сети
+make m14-bench         # M14: нагрузка (серия аудита S1–S6, хаб, цикл; base из BASE_TREE=… / M14 выкл / вкл; холодный и тёплый кэш), десятки минут
 make docs-check        # проектная документация: метаданные, ссылки, оглавления, make-цели, перечисления против кода
 make readiness  # opt-in read-only проверка настроенных интеграций (обращается к ним, ничего не пишет)
 make work-eval  # M6: детерминированные проверки задач, планирования, связей и AI-плана без AI и сети
@@ -211,6 +216,12 @@ make core-only-check # ядро в ОТДЕЛЬНОМ virtualenv без паке
 `make check` включает тесты модуля Tracker Sync (`backend/extensions/tracker_sync/tests`): в `.venv` пакет ставится
 `make setup`. Браузерные сценарии модуля: `cd frontend && E2E_SKIP_GITLAB_STACK=1 E2E_TRACKER=1 npx playwright test
 --project=tracker`. Сборка frontend без модуля: `VITE_SKH_EXT_TRACKER_SYNC=off npm run build`.
+
+Браузерные сценарии M14 (M14.1 TS-10): `cd frontend && E2E_SKIP_GITLAB_STACK=1 E2E_M14=1 npx playwright test
+--project=m14 --project=m14-mobile`. Конфигурация сама поднимает два офлайн-стека (mock AI, синтетические корпуса оценки
+M14, корпус M13 и один документ только для E2E; общая подготовка — `frontend/e2e/support/m14-prepare.sh`):
+`frontend/e2e/m14-stack.sh` на :8017 → Vite :5182 и `frontend/e2e/m14-off-stack.sh` (все флаги M14 выключены) на :8018 →
+Vite :5183. Прохождение на mock не доказывает поведение настоящей модели.
 
 Без `make`:
 
@@ -265,6 +276,8 @@ cd frontend && npx playwright test                             # нужен за
 | `ONBOARDING_ENABLED`, `ENTITY_GRAPH_ENABLED`, `RELATIONSHIP_DISCOVERY_ENABLED` | `true` | Флаги включения M8, M9, M10. `false` — раздел скрыт в интерфейсе, его API отвечает `503 feature_disabled` с именем флага; граф документов работает всегда. Поиск связей без графа сущностей не стартует |
 | `STRUCTURED_TABLES_ENABLED` | `false` | M12-G4: объединённые ячейки таблиц. `true` — блоки ` ```skh-table ` показываются таблицей (документ, предпросмотр редактора, импорт, Confluence), в редакторе таблиц есть «Объединить» / «Разъединить». `false` — блок показывается как код, кнопок объединения нет; проверка блока и поисковый текст ячеек работают всегда (`docs/ADR_M12_STRUCTURED_TABLES.md`) |
 | `M13_ORCHESTRATION_ENABLED` | `false` | M13 «Ассистент 2.0» (`docs/M13_AI_ASSISTANT.md`, `docs/ADR_M13_ORCHESTRATION.md`): навыки-процессы ассистента с проверяемыми шагами. `false` — навыков M13 нет в каталоге, `/api/session` отдаёт `features.orchestration: false`, ассистент работает ровно как в M12 |
+| `M14_GRAPH_EVIDENCE_ENABLED` | `false` | M14 (`docs/M14_GRAPH_EVIDENCE.md`): графовые операции по графам документов и сущностей, допуск рёбер, потоки данных, рамка вопроса, сопоставление утверждений и доказательств внутри навыков M13. Действует только при `M13_ORCHESTRATION_ENABLED=true`; `false` — ассистент как в M13.1 |
+| `M14_SEMANTIC_PROFILES_ENABLED` | `false` | Эксперимент M14.E1 «семантические паспорта» (`docs/M14_SEMANTIC_PROFILES.md`): производное знание, не цитаты. Только вместе с M14 и графом сущностей; иначе `/api/semantic-profiles` отвечает `503 feature_disabled` |
 | `M13_ORCHESTRATION_WALL_SECONDS` | `45` | Общий бюджет времени одного процесса M13 (секунды, не больше 300 — бюджета существующего цикла инструментов) |
 | `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 файлов с AI-анализом на пакет; семантический импорт: `ONBOARDING_AI_CONCURRENCY` (1) вызовов одновременно, `ONBOARDING_BATCH_REVIEW_CALLS` (6) вызовов сверки пакета за запуск ([§10](KNOWLEDGE_ONBOARDING.md)) |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |

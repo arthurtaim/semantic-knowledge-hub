@@ -111,11 +111,17 @@ class Harness:
         if callable(drain):
             drain(WAIT)
 
+    def _listed(self) -> list[Any]:
+        async def listed() -> list[Any]:
+            return list(await self.workflows.list_proposals(self.user, None, None))
+
+        return self.run(listed)  # type: ignore[no-any-return]
+
     def open_proposals(self) -> list[Any]:
-        return [p for p in self.workflows.list_proposals(self.user, None, None) if p.status in OPEN_STATES]
+        return [p for p in self._listed() if p.status in OPEN_STATES]
 
     def all_proposals(self) -> list[Any]:
-        return list(self.workflows.list_proposals(self.user, None, None))
+        return self._listed()
 
 
 @pytest.fixture
@@ -447,7 +453,7 @@ def test_r1_the_database_keeps_at_most_one_open_proposal_per_key(m13: TestClient
     second = m13.portal.call(make)  # type: ignore[union-attr]
     assert second.id == first.id
     assert store.find_open_by_key(user.user_id, "k-1") is not None
-    container.ai_workflows.reject(user, first.id)  # closed: the key is free for a new proposal
+    m13.portal.call(container.ai_workflows.reject, user, first.id)  # type: ignore[union-attr]  # closed: the key is free
     assert store.find_open_by_key(user.user_id, "k-1") is None
     third = m13.portal.call(make)  # type: ignore[union-attr]
     assert third.id != first.id

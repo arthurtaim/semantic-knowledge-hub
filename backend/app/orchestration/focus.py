@@ -81,6 +81,9 @@ class QuestionFocus:
     predicates: frozenset[str]  # typed predicates the question asks about
     named: frozenset[str]  # ids (casefolded) of documents the question names or the reader chose
     links: bool = False  # the question (or the skill) is about links: a link is a conclusion of the answer
+    # M14 final RC-2: a sentence that states the asked predicate (or sits under its heading) in a document about the
+    # question's subject is about the question, though the sentence itself does not repeat the subject's name
+    subject_documents: bool = False
 
 
 def _is_name(token: str) -> bool:
@@ -94,7 +97,12 @@ def _asks_links(topics: frozenset[str]) -> bool:
 
 
 def question_focus(
-    question: str, snapshot: KnowledgeSnapshot, chosen: Iterable[str] = (), *, links: bool = False
+    question: str,
+    snapshot: KnowledgeSnapshot,
+    chosen: Iterable[str] = (),
+    *,
+    links: bool = False,
+    subject_documents: bool = False,
 ) -> QuestionFocus:
     """`links`: the skill itself is about links (explain_graph) — its links are the answer whatever the wording."""
     names = tuple(dict.fromkeys(m.group(0) for m in _NAME_RE.finditer(question) if _is_name(m.group(0))))
@@ -112,6 +120,7 @@ def question_focus(
         predicates=predicates,
         named=frozenset(named),
         links=links or _asks_links(topics),
+        subject_documents=subject_documents,
     )
 
 
@@ -139,10 +148,12 @@ class _Selector:
         self.quotes = [e for e in result.evidence if e.kind in QUOTE_KINDS and e.quote]
         self.words = {e.id: _stems(e.quote or "", e.section or "") for e in self.quotes}
         texts: dict[str, str] = {}
+        self.titles: dict[str, set[str]] = {}
         for e in self.quotes:
             doc = snapshot.get(e.document_id or "")
             if doc is not None and e.document_id not in texts:
                 texts[e.document_id or ""] = f"{doc.title}\n{doc.body}"
+                self.titles[e.document_id or ""] = _stems(doc.title)
         # documents about a name of the question: they mention it (a named document is about itself)
         self.about = {
             d
@@ -152,6 +163,12 @@ class _Selector:
         pool = [e for e in self.quotes if not focus.names or e.document_id in self.about]
         self.topics = focus.topics & set().union(*(self.words[e.id] for e in pool)) if pool else frozenset()
         self.subjects = self._subjects()
+        # documents that name a subject of the question (M14 final RC-2: document-level aboutness of a predicate)
+        self.subject_docs = (
+            {d for d, text in texts.items() if any(_mentions(s, text) for s in self.subjects)}
+            if focus.subject_documents
+            else set()
+        )
 
     def _subjects(self) -> set[str]:
         """The subjects a predicate question is about: its own non-document names, and what the named documents
@@ -180,8 +197,17 @@ class _Selector:
                     return True
             cues = set().union(*(PREDICATE_CUES[p] for p in self.focus.predicates))
             if not words & cues:
-                return False
-            return not self.subjects or any(_mentions(s, quote) for s in self.subjects) or self._named(e)
+                # M14 final RC-2: the typed claims read a few forms of a period only («ежедневно», not «каждые 6
+                # часов»); in a document about the subject a sentence sharing a word of the question that is not a
+                # word of the document's own title («запускается», not «витрина» of «Витрина продаж») stays
+                shared = (words & self.focus.topics) - self.titles.get(e.document_id or "", set())
+                return e.document_id in self.subject_docs and bool(shared)
+            return (
+                not self.subjects
+                or any(_mentions(s, quote) for s in self.subjects)
+                or self._named(e)
+                or e.document_id in self.subject_docs
+            )
         if self.focus.names:
             if e.document_id not in self.about:
                 return False
@@ -222,7 +248,10 @@ def apply_focus(result: WorkflowResult, focus: QuestionFocus, snapshot: Knowledg
     conflicts = [c for c in result.conflicts if selector.conflict_about(c, relevant)]
     sides = {i for c in conflicts for i in c.evidence_ids}
     keep |= sides  # both sides of every conflict that is shown
-    links = [link for link in result.links if selector.link_about(link, relevant)]
+    about = {id(link) for link in result.links if selector.link_about(link, relevant)}
+    # a path is one unit (M14.1 GR-03): when one of its edges is about the question, all of them stay
+    whole = {link.path_id for link in result.links if link.path_id and id(link) in about}
+    links = [link for link in result.links if id(link) in about or (link.path_id and link.path_id in whole)]
     for link in links:
         if link.evidence_id:
             keep.add(link.evidence_id)

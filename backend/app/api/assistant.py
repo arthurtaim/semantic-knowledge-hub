@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -73,6 +74,38 @@ async def _plan(container: Container, user: UserContext, payload: AskRequest, re
     return plan
 
 
+class ClientGone(Exception):
+    """The client closed the connection before the answer was ready."""
+
+
+async def until_disconnected[T](request: Request, work: Awaitable[T]) -> T:
+    """M14.1 PF-05: run `work` and cancel it when the client goes away. A plain (non-streaming) request is not
+    cancelled by the server on a disconnect, so the answer would be computed to the end for nobody; here the request's
+    own `receive` channel is watched for `http.disconnect` (after the body it only ends with the response or the
+    connection), and the cancellation reaches every await of the work — the worker threads stop at their next
+    checkpoint (`prepared_text.prepare`)."""
+    task = asyncio.ensure_future(work)
+
+    async def gone() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    watcher = asyncio.ensure_future(gone())
+    try:
+        await asyncio.wait({task, watcher}, return_when=asyncio.FIRST_COMPLETED)
+    except BaseException:
+        task.cancel()
+        watcher.cancel()
+        raise
+    if task.done():
+        watcher.cancel()
+        return task.result()
+    task.cancel()
+    with contextlib.suppress(BaseException):
+        await task
+    raise ClientGone
+
+
 def browser_id(request: Request) -> str | None:
     """`X-SKH-Browser`: the per-browser id of the chat history; a malformed value counts as absent."""
     return valid_browser_id(request.headers.get(BROWSER_HEADER))
@@ -84,7 +117,7 @@ async def ask(
     request: Request,
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.ask_assistant))],
-) -> AskResponse:
+) -> AskResponse | Response:
     """Without the UI v2 fields this is the plain grounded answer, exactly as before. With `skill_id` the
     skill runs on top of the existing pipelines; draft skills return a proposal reference, never apply.
     With `conversation_id` and `X-SKH-Browser` the completed turn is stored in the chat history (v0.7)."""
@@ -92,7 +125,10 @@ async def ask(
     history = container.conversations
     turn = history.begin(user, browser_id(request), plan)
     try:
-        response = await container.skills.run(user, plan)
+        response = await until_disconnected(request, container.skills.run(user, plan))
+    except ClientGone:  # nobody is waiting for the answer: the work was cancelled (PF-05)
+        history.interrupt(turn)
+        return Response(status_code=499)
     except AIProviderError as exc:
         status = ai_error_status(exc.code)
         history.fail(turn, exc.code, exc.message, status)

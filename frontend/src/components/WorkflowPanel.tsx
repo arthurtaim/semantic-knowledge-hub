@@ -1,17 +1,20 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type {
+  SemanticProfileClaim,
   ConflictItem,
   EvidenceItem,
   GapCategory,
   GapItem,
+  GraphEligibility,
   WorkflowLink,
+  WorkflowPath,
   WorkflowResult,
   WorkflowState,
   WorkflowStepState,
   WorkflowTask,
 } from "../api/types";
-import { docStatusLabel, pluralRu } from "../lib/labels";
+import { docStatusLabel, pluralRu, shortRevision } from "../lib/labels";
 
 /*
  * M13 «Ассистент 2.0» (docs/M13_AI_ASSISTANT.md §6): what a workflow skill did and found — verified quotes,
@@ -129,6 +132,7 @@ function stateNotice(result: WorkflowResult): string | null {
     tool_error: "Часть проверок не выполнена: инструмент чтения не ответил. Результат неполный.",
     model_unavailable: "Модель недоступна: показан результат правил сервера, без выводов модели.",
     cancelled: "Процесс остановлен: результат неполный.",
+    sources_changed: "Часть прочитанных источников стала недоступна во время ответа: ответ не показан. Задайте вопрос ещё раз.",
   };
   return NOTICE[result.state];
 }
@@ -255,6 +259,268 @@ function linkKind(link: WorkflowLink): string {
   return `ссылка, не зависимость${link.via.includes("inline") ? " (WikiLink)" : ""}`;
 }
 
+/** M14: how far a declared link is confirmed — never «confirmed» for a draft's declaration. */
+const ELIGIBILITY_TEXT: Record<GraphEligibility, string> = {
+  verified: "подтверждена: объявлена в утверждённом документе",
+  declared_unapproved: "объявлена в неутверждённом документе — не подтверждённое знание",
+  historical: "историческая: объявлена в устаревшем документе",
+};
+
+/** M14.1 GR-16: a reference is connectivity — said where it was written, never «подтверждена». */
+const REFERENCE_TEXT: Record<GraphEligibility, string> = {
+  verified: "ссылка из утверждённого документа",
+  declared_unapproved: "ссылка из неутверждённого документа",
+  historical: "ссылка из устаревшего документа",
+};
+
+const GRAPH_TEXT: Record<WorkflowPath["graph"], string> = { entity: "граф сущностей", document: "граф документов" };
+
+/** M14.1 (GR-01, GR-02, GR-10, GR-11): the heading of one path — graph, meaning and direction, admission, cut. */
+function pathHeading(path: WorkflowPath, names: Map<string, string>, cut: boolean): string {
+  const a = names.get(path.nodes[0] ?? "") ?? `«${path.nodes[0] ?? "?"}»`;
+  const b = names.get(path.nodes[path.nodes.length - 1] ?? "") ?? `«${path.nodes[path.nodes.length - 1] ?? "?"}»`;
+  const meaning =
+    path.meaning === "data_flow"
+      ? `поток данных${path.reverse ? " в обратном направлении" : ""}: из ${a} в ${b}`
+      : path.meaning === "dependency"
+        ? `зависимость: ${a} зависит от ${b} (не поток данных)`
+        : `связность: ${a} и ${b} связаны цепочкой связей — не поток данных и не зависимость`;
+  const admission = path.confirmed
+    ? path.meaning === "connected"
+      ? "все связи из утверждённых документов"
+      : "подтверждён"
+    : path.eligibility === "historical"
+      ? "не подтверждён: есть связь из устаревшего документа"
+      : "не подтверждён: есть связь из неутверждённого документа";
+  const more = cut && path.found != null && path.found > path.shown ? ` · показаны ${path.shown} из ${path.found}` : "";
+  return `Путь ${path.number} · ${GRAPH_TEXT[path.graph]} · ${meaning} · ${admission}${more}`;
+}
+
+function graphName(link: WorkflowLink, id: string): string {
+  if (id === link.source) return `«${link.source_label ?? link.source}»`;
+  if (id === link.target) return `«${link.target_label ?? link.target}»`;
+  return `«${id}»`;
+}
+
+/** An M14 link (it has an edge id): the declared arrow, how far it is confirmed, who declared it, where the data goes. */
+function GraphLinkItem({ link }: { link: WorkflowLink }) {
+  const predicate =
+    link.graph === "document" && !link.declared ? `${link.relation} (ссылка, не зависимость)` : (link.label ?? link.relation);
+  return (
+    <li>
+      {graphName(link, link.source)} — {predicate} → {graphName(link, link.target)}
+      {link.eligibility ? (
+        <span className={`workflow__eligibility workflow__eligibility--${link.eligibility}`}>
+          {" "}
+          ·{" "}
+          {link.graph === "document" && link.relation === "references"
+            ? REFERENCE_TEXT[link.eligibility]
+            : ELIGIBILITY_TEXT[link.eligibility]}
+        </span>
+      ) : null}
+      {link.declared_in && link.declared_in.length > 0 ? (
+        <span>
+          {" "}
+          · объявлено в{" "}
+          {link.declared_in.map((id, index) => {
+            // T51: the revision of the declaration the link was checked at (aligned with `declared_in`)
+            const revision = link.revisions?.length === link.declared_in?.length ? link.revisions?.[index] : undefined;
+            return (
+              <span key={id}>
+                {index > 0 ? ", " : ""}
+                <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
+                {revision ? <span title={revision}> (ревизия {shortRevision(revision)})</span> : null}
+              </span>
+            );
+          })}
+        </span>
+      ) : null}
+      {link.flow_from && link.flow_to ? ` · данные: ${graphName(link, link.flow_from)} → ${graphName(link, link.flow_to)}` : ""}
+    </li>
+  );
+}
+
+function GraphLinks({ result }: { result: WorkflowResult }) {
+  const rows: ReactNode[] = [];
+  let currentPath: string | null = null;
+  const paths = new Map((result.paths ?? []).map((p) => [p.path_id, p]));
+  const names = new Map<string, string>();
+  for (const link of result.links) {
+    names.set(link.source, `«${link.source_label ?? link.source}»`);
+    names.set(link.target, `«${link.target_label ?? link.target}»`);
+  }
+  const searches = new Set<string>(); // a cut is said once per search
+  result.links.forEach((link, index) => {
+    const key = `${link.edge_id ?? link.source}-${link.target}-${index}`;
+    if (!link.edge_id) {
+      rows.push(
+        <li key={key}>
+          {link.source} → {link.target} — {linkKind(link)}
+          {link.status ? `, ${docStatusLabel(link.status).toLocaleLowerCase("ru")}` : ""}
+        </li>,
+      );
+      return;
+    }
+    const pathKey = link.path_id ?? (link.path != null ? `n${link.path}` : null);
+    if (link.direction === "path" && pathKey != null && pathKey !== currentPath) {
+      currentPath = pathKey;
+      const path = link.path_id ? paths.get(link.path_id) : undefined;
+      let heading = `Путь ${link.path ?? ""} — цепочка объявленных связей, не причинность`;
+      if (path) {
+        const search = [path.graph, path.asked_from, path.asked_to, path.found ?? "", path.shown].join("|");
+        heading = `${pathHeading(path, names, !searches.has(search))} — цепочка объявленных связей, не причинность`;
+        searches.add(search);
+      }
+      rows.push(
+        <li key={`path-${pathKey}`} className="workflow__path-heading">
+          {heading}
+        </li>,
+      );
+    }
+    rows.push(<GraphLinkItem key={key} link={link} />);
+  });
+  for (const path of result.paths ?? []) {
+    if (!path.complete) {
+      rows.push(
+        <li key={`broken-${path.path_id}`} className="workflow__explain">
+          Путь {path.number} ({GRAPH_TEXT[path.graph]}) не подтверждён целиком: часть его связей изменилась во время
+          ответа; оставшиеся связи показаны как отдельные факты, а не как путь.
+        </li>,
+      );
+    }
+  }
+  const flows = result.derived_flows ?? [];
+  const dropped = result.dropped_links ?? 0;
+  const outOfScope = result.out_of_scope_links ?? 0;
+  return (
+    <section className="workflow__section" role="region" aria-label="Связи">
+      <h4 className="workflow__title">Связи</h4>
+      {rows.length > 0 ? <ul className="workflow__list">{rows}</ul> : null}
+      {flows.length > 0 ? (
+        <>
+          <p className="workflow__hint">Потоки данных — вывод сервера из двух объявленных связей, а не связь графа</p>
+          <ul className="workflow__list">
+            {flows.map((flow) => (
+              <li key={flow.edge_ids.join("+")}>
+                «{flow.source_label ?? flow.source}» → «{flow.via_label ?? flow.via}» → «{flow.target_label ?? flow.target}»
+                {flow.eligibility !== "verified" ? ` · ${ELIGIBILITY_TEXT[flow.eligibility]}` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {dropped > 0 ? (
+        <p className="workflow__explain">
+          {/* M14.1: a lost document withholds the whole answer (SEC-03); this count is changed sources or no re-check */}
+          Не показано {dropped} {pluralRu(dropped, "связь", "связи", "связей")}: их документы-источники изменились во
+          время ответа или их не удалось перепроверить.
+        </p>
+      ) : null}
+      {outOfScope > 0 ? (
+        <p className="workflow__explain">
+          Вне заданной рамки документов не показано: {outOfScope} {pluralRu(outOfScope, "связь", "связи", "связей")}.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+const ASPECT_TEXT: Record<string, string> = {
+  purpose: "назначение",
+  boundary: "границы",
+  characteristic_entities: "сущности",
+  constraint: "ограничения",
+  typical_relation: "связь",
+  alias_signal: "другие названия",
+  tag_signal: "метки",
+  member_purpose: "назначение документа области",
+  gap: "пробел",
+};
+// M14.1 SM-01: why a claim is not asserted — the analyst's assessment of its source
+const ACTUALITY_MARK: Record<string, string> = {
+  outdated: "источник отмечен аналитиком как неактуальный",
+  needs_clarification: "источник требует уточнения",
+};
+const MODALITY_TEXT: Record<string, string> = {
+  asserted: "",
+  conditional: "условное",
+  negated: "отрицание",
+  hypothesis: "гипотеза",
+  historical: "историческое",
+  unknown: "",
+};
+
+function ProfileClaimItem({ claim }: { claim: SemanticProfileClaim }) {
+  const marks = [
+    MODALITY_TEXT[claim.modality],
+    claim.experimental ? "экспериментальный признак" : "",
+    claim.source?.actuality ? ACTUALITY_MARK[claim.source.actuality] ?? "" : "",
+  ].filter(Boolean);
+  const docs = claim.source?.document_id ? [claim.source.document_id] : (claim.source?.declared_in ?? []);
+  return (
+    <li>
+      <span className="muted">{ASPECT_TEXT[claim.aspect] ?? claim.aspect}: </span>
+      {claim.text}
+      {marks.length > 0 ? <span className="workflow__eligibility"> · {marks.join(" · ")}</span> : null}
+      {docs.length > 0 ? (
+        <span className="muted">
+          {" "}
+          — {docs.map((id, i) => (
+            <span key={id}>
+              {i > 0 ? ", " : ""}
+              <Link to={`/documents/${encodeURIComponent(id)}`}>{id}</Link>
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** M14.E1: derived passports — collapsed, labelled, never citations; a suppressed one is only counted. */
+function ProfilesSection({ result }: { result: WorkflowResult }) {
+  const profiles = result.profiles ?? [];
+  const suppressed = result.suppressed_profiles ?? 0;
+  return (
+    <section className="workflow__section" role="region" aria-label="Паспорта — производное знание">
+      <h4 className="workflow__title">Паспорта — производное знание</h4>
+      <p className="workflow__hint">
+        Сводка из утверждённых документов и объявленных связей, собранная сервером: не доказательство и не цитата. Ответ
+        опирается только на проверенные цитаты выше.
+      </p>
+      {profiles.map((profile) => (
+        <details key={profile.profile_id} className="workflow__details">
+          <summary>
+            {profile.label}
+            {profile.experimental ? " (экспериментальная область)" : ""}
+            {profile.aggregate ? " — сводка документов области, не описание области" : ""}
+            {profile.state === "incomplete" ? " — неполный" : ""}
+          </summary>
+          <ul className="workflow__list">
+            {profile.claims
+              .filter((claim) => claim.aspect !== "gap")
+              .map((claim) => (
+                <ProfileClaimItem key={claim.claim_id} claim={claim} />
+              ))}
+          </ul>
+          {profile.gaps.length > 0 ? (
+            <p className="workflow__explain">
+              Не найдено в доступных документах: {profile.gaps.map((gap) => ASPECT_TEXT[gap] ?? gap).join(", ")}.
+            </p>
+          ) : null}
+        </details>
+      ))}
+      {suppressed > 0 ? (
+        <p className="workflow__explain">
+          {suppressed === 1
+            ? "Паспорт не показан: его документы-источники или их оценка актуальности изменились во время ответа."
+            : `Не показано паспортов: ${suppressed} — их документы-источники или их оценка актуальности изменились во время ответа.`}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export interface WorkflowPanelProps {
   result: WorkflowResult;
   question: string;
@@ -321,19 +587,14 @@ export function WorkflowPanel({ result, question, compact = false, onRunSkill }:
         </section>
       ) : null}
 
-      {result.links.length > 0 ? (
-        <section className="workflow__section" role="region" aria-label="Связи">
-          <h4 className="workflow__title">Связи</h4>
-          <ul className="workflow__list">
-            {result.links.map((link, index) => (
-              <li key={`${link.source}-${link.target}-${index}`}>
-                {link.source} → {link.target} — {linkKind(link)}
-                {link.status ? `, ${docStatusLabel(link.status).toLocaleLowerCase("ru")}` : ""}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {result.links.length > 0 ||
+      (result.derived_flows ?? []).length > 0 ||
+      (result.dropped_links ?? 0) > 0 ||
+      (result.out_of_scope_links ?? 0) > 0 ? (
+        <GraphLinks result={result} />
       ) : null}
+
+      {(result.profiles ?? []).length > 0 || (result.suppressed_profiles ?? 0) > 0 ? <ProfilesSection result={result} /> : null}
 
       {otherActions.length > 0 || (runSkill && !draftButton) ? (
         <section className="workflow__section" role="region" aria-label="Что можно сделать дальше">

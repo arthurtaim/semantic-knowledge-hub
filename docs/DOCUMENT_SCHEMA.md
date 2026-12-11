@@ -149,7 +149,10 @@ Format, limits, validation codes, the canonical one-cell-per-line form and merge
 - `owner`: stable team/user identifier; avoid unmaintained free-text where possible.
 - `id`: unique immutable logical identifier, case insensitive uniqueness check.
 - `tags`: free list (may be empty); lower-cased and de-duplicated on load. No controlled vocabulary yet — the
-  tag study and the alias proposal are in `reports/docs-governance/TAG_STUDY.md`.
+  tag study and the alias proposal are in `reports/docs-governance/TAG_STUDY.md`. Owner decisions (2026-12-09,
+  `docs/M14_REQUIREMENTS.md` §3.1): a tag is evidence neither of domain membership nor of a graph relation; the
+  subject vocabulary belongs to the knowledge-base team; a concept's identity does not depend on its language; the
+  existing corpus is not rewritten; aliases are researched only in the M14.E Semantic Memory experiment.
 - `relations` (typed, `RelationType` in `backend/app/domain/models.py`): `depends_on`, `consumes`, `produces`,
   `maps_to`, `derived_from`, `describes`, `constrains`, `supersedes`, `uses_template`. `references` cannot be declared
   in `relations:` — it is the type of plain `related_ids` (and of a WikiLink `[[ID]]`).

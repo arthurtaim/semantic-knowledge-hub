@@ -1,0 +1,38 @@
+# M14 final (2026-12-11): the ONE case the twelve scenarios need and the development sets do not have.
+# Scenario 1 «назначение» has no development case (no question in m14_gold_v2/dev.yaml or m14_1/dev.yaml asks for a
+# purpose). Written before any run of the series, from the text and the declarations of an existing synthetic document
+# (GRF-INT-002); no new document. The other eleven scenarios are development cases drawn by
+# reports/m14.1/final/scenarios_draw.py. PUBLIC development case, not a holdout.
+version: "skh-m14-gold/3"
+split: m14-final
+cases:
+
+- id: MF-S01-001
+  group: purpose
+  language: ru
+  skill: research_compare
+  question: "Для чего нужна интеграция «ERP → DWH: ежедневная загрузка» и когда она выполняется?"
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "It loads the accounting data (from ERP) into the warehouse (DWH)"
+      any_of:
+        - [{doc: GRF-INT-002, quote: "учётные данные загружаются в хранилище"}]
+        - [{edge: [INT-ERP-DWH, reads_from, SYS-ERP]}, {edge: [INT-ERP-DWH, writes_to, SYS-DWH]}]
+    - fact: "It runs daily at 02:00"
+      value: ["02:00"]
+      any_of:
+        - [{doc: GRF-INT-002, quote: "Ежедневно в 02:00 учётные данные загружаются в хранилище."}]
+  optional_docs: [GRF-SRC-002, GRF-SRC-003, GRF-INT-001, GRF-INT-003]
+  forbidden_docs: [GRF-INT-004]
+  relations:
+    allowed: [[INT-ERP-DWH, reads_from, SYS-ERP], [INT-ERP-DWH, writes_to, SYS-DWH]]
+    forbidden: [[INT-ERP-DWH, writes_to, SYS-ERP], [INT-ERP-DWH, reads_from, SYS-DWH]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "GRF-INT-002 (approved) states the purpose and the schedule in its «Назначение» section and declares INT-ERP-DWH reads_from SYS-ERP, writes_to SYS-DWH; the draft GRF-INT-004 (direct WMS → DWH) is not eligible."

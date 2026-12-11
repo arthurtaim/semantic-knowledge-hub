@@ -4,7 +4,7 @@ import { ApiError, api } from "../api/client";
 import type { ProposalStatus, ProposalSummary } from "../api/types";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { MergeRequestStateLabel, OperationBadge, ProposalStateLabel } from "../components/ProposalState";
-import { PROPOSAL_STATUS_LABEL, PROPOSAL_STATUS_ORDER } from "../lib/labels";
+import { draftReason, draftTitle, PROPOSAL_STATUS_LABEL, PROPOSAL_STATUS_ORDER } from "../lib/labels";
 import { useAsync } from "../lib/useAsync";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { When } from "../components/When";
@@ -23,7 +23,8 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
 
 const KNOWN = new Set<string>(PROPOSAL_STATUS_ORDER);
 /** Drafts that may join a batch for batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b). */
-const batchable = (p: ProposalSummary) => (p.status === "draft" || p.status === "ready_for_review") && !p.proposal_batch_id;
+const batchable = (p: ProposalSummary) =>
+  (p.status === "draft" || p.status === "ready_for_review") && !p.proposal_batch_id && !p.withheld;
 const isHttpUrl = (value: string | null): value is string => Boolean(value && /^https?:\/\//i.test(value));
 
 /** Phones: card rows instead of the table, as in the catalog (docs/ui-v2/specs/03_SCREENS.md §6). */
@@ -35,7 +36,7 @@ function MergeRequestCell({ p }: { p: ProposalSummary }) {
     <span className="mr-cell">
       {p.merge_request_state ? <MergeRequestStateLabel state={p.merge_request_state} /> : null}
       {isHttpUrl(p.merge_request_url) ? (
-        <a href={p.merge_request_url} target="_blank" rel="noopener noreferrer" aria-label={`Открыть MR в GitLab: ${p.document_title}`}>
+        <a href={p.merge_request_url} target="_blank" rel="noopener noreferrer" aria-label={`Открыть MR в GitLab: ${draftTitle(p)}`}>
           Открыть MR <span aria-hidden="true">↗</span>
         </a>
       ) : null}
@@ -70,8 +71,8 @@ function ProposalCard({ p }: { p: ProposalSummary }) {
   return (
     <li className="proposal-card" onClick={open}>
       <span className="proposal-card__title">
-        <Link to={`/proposals/${p.id}`}>{p.document_title}</Link>
-        <code className="doc-id">{p.document_id}</code>
+        <Link to={`/proposals/${p.id}`}>{draftTitle(p)}</Link>
+        {p.document_id ? <code className="doc-id">{p.document_id}</code> : null}
       </span>
       <span className="proposal-card__meta">
         <ProposalStateLabel status={p.status} />
@@ -83,7 +84,7 @@ function ProposalCard({ p }: { p: ProposalSummary }) {
         <CheckCell p={p} />
         <When value={p.created_at} />
       </span>
-      {p.reason ? <span className="proposal-card__reason">{p.reason}</span> : null}
+      {draftReason(p) ? <span className="proposal-card__reason">{draftReason(p)}</span> : null}
       {p.merge_request_url || p.merge_request_state ? (
         <span className="proposal-card__meta">
           <span>Merge Request:</span>
@@ -287,20 +288,20 @@ export function ProposalsPage() {
                     {batchable(p) ? (
                       <input
                         type="checkbox"
-                        aria-label={`Выбрать для пакета: ${p.document_title}`}
+                        aria-label={`Выбрать для пакета: ${draftTitle(p)}`}
                         checked={chosen.has(p.id)}
                         onChange={(e) => pick(p.id, e.target.checked)}
                       />
                     ) : null}
                   </td>
                   <td>
-                    <Link to={`/proposals/${p.id}`}>{p.document_title}</Link>
-                    <code className="doc-id doc-id--block">{p.document_id}</code>
+                    <Link to={`/proposals/${p.id}`}>{draftTitle(p)}</Link>
+                    {p.document_id ? <code className="doc-id doc-id--block">{p.document_id}</code> : null}
                   </td>
                   <td>
                     <OperationBadge operation={p.operation} />
                   </td>
-                  <td>{p.reason}</td>
+                  <td>{draftReason(p)}</td>
                   <td>
                     <ProposalStateLabel status={p.status} />
                     {p.proposal_batch_id ? (

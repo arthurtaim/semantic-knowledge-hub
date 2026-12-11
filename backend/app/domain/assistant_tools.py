@@ -25,6 +25,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.domain.entities import EntityKind, EntityPredicate
 from app.domain.models import DocStatus, DocType, RelationType
 
 ToolName = Literal[
@@ -109,20 +110,94 @@ class KnowledgeSearchArgs(_Args):
         return self
 
 
+GRAPH_OPS_M13 = ("links", "neighbours", "path")
+# M14 (ADR-M14-01 §2.2): typed operations inside graph_inspect; accepted only while M14_GRAPH_EVIDENCE_ENABLED is on.
+GRAPH_OPS_M14 = ("resolve", "neighbors", "entity_documents", "evidence_lookup", "diagnostics")
+EntityIdArg = Annotated[str, Field(pattern=r"^ent:[a-z_]{3,20}:[A-Z0-9][A-Z0-9_.-]{1,63}$")]
+
+
 class GraphInspectArgs(_Args):
-    operation: Literal["links", "neighbours", "path"]
-    document_id: DocumentIdArg
+    operation: Literal[
+        "links",
+        "neighbours",
+        "path",
+        "resolve",
+        "neighbors",
+        "entity_documents",
+        "evidence_lookup",
+        "diagnostics",
+    ]
+    document_id: DocumentIdArg | None = None
     target_id: DocumentIdArg | None = None  # path
     direction: Literal["out", "in", "both"] = "both"  # links / neighbours: outgoing, backlinks or both
     relations: list[RelationType] | None = Field(default=None, min_length=1, max_length=10)
     depth: int = Field(default=1, ge=1, le=2)
     limit: int = Field(default=20, ge=1, le=50)
+    # --- M14 (only while M14_GRAPH_EVIDENCE_ENABLED is on) ---
+    graph: Literal["document", "entity"] = "document"
+    label: ShortText | None = None  # resolve
+    kind: EntityKind | None = None  # resolve: narrow by entity kind
+    scope: ShortText | None = None  # resolve: narrow by entity scope
+    entity_id: EntityIdArg | None = None  # neighbors / path / entity_documents / diagnostics (entity graph)
+    target_entity_id: EntityIdArg | None = None  # path (entity graph)
+    predicates: list[EntityPredicate] | None = Field(default=None, min_length=1, max_length=6)
+    # path: «linked» (any edge either way), a data flow (data edges with the data) or a dependency (depends_on along it)
+    mode: Literal["connected", "flow", "dependency"] = "connected"
+    # neighbors of graph=entity (M14.1 ER-03): only the derived flows whose DATA goes from / to the start entity
+    flow_direction: Literal["any", "from", "to"] = "any"
+    item_id: Annotated[str, Field(min_length=3, max_length=300)] | None = (
+        None  # evidence_lookup / diagnostics
+    )
+    include_unapproved: bool = False  # draft / in-review / deprecated declarations, labelled
+    cursor: int = Field(default=0, ge=0, le=10_000)
 
     @model_validator(mode="after")
     def _target(self) -> GraphInspectArgs:
-        if self.operation == "path" and not self.target_id:
-            raise ValueError("path requires target_id")
+        entity = self.graph == "entity"
+        if self.operation == "path" and not (self.target_entity_id if entity else self.target_id):
+            raise ValueError("path requires target_id (target_entity_id for graph=entity)")
+        if self.operation in ("links", "neighbours", "path") and not entity and not self.document_id:
+            raise ValueError(f"{self.operation} requires document_id")
+        if self.operation in ("neighbors", "path", "entity_documents") and entity and not self.entity_id:
+            raise ValueError(f"{self.operation} requires entity_id for graph=entity")
+        if self.operation == "neighbors" and not entity and not self.document_id:
+            raise ValueError("neighbors requires document_id for graph=document")
+        if self.operation == "resolve" and not self.label:
+            raise ValueError("resolve requires label")
+        if self.operation == "evidence_lookup" and not self.item_id:
+            raise ValueError("evidence_lookup requires item_id")
+        if self.operation == "diagnostics" and not (self.item_id or self.entity_id or self.document_id):
+            raise ValueError("diagnostics requires item_id, entity_id or document_id")
+        if self.operation in ("links", "neighbours") and entity:
+            raise ValueError(
+                f"{self.operation} is a document-graph operation; use neighbors for graph=entity"
+            )
+        if self.operation == "entity_documents" and not entity:
+            raise ValueError("entity_documents requires graph=entity")
+        # M14.1 GR-13: a relation type of one graph never filters the other (it would match nothing, silently)
+        if entity and self.relations:
+            raise ValueError("relations are document-graph relation types; use predicates for graph=entity")
+        if not entity and self.predicates:
+            raise ValueError("predicates are entity-graph predicates; use relations for graph=document")
+        if self.flow_direction != "any" and not (entity and self.operation == "neighbors"):
+            raise ValueError("flow_direction applies to neighbors of graph=entity only")
         return self
+
+    def uses_m14(self) -> bool:
+        """True when the call needs an M14 operation or field (refused while M14 is off)."""
+        return (
+            self.operation in GRAPH_OPS_M14
+            or self.graph != "document"
+            or self.mode != "connected"
+            or self.flow_direction != "any"
+            or self.include_unapproved
+            or any(
+                v is not None
+                for v in (self.label, self.kind, self.scope, self.entity_id, self.target_entity_id)
+            )
+            or any(v is not None for v in (self.predicates, self.item_id))
+            or self.cursor != 0
+        )
 
 
 class TemplatesInspectArgs(_Args):
@@ -321,3 +396,29 @@ TOOL_DESCRIPTIONS: dict[ToolName, str] = {
         '"title": "…", "template_id": "…", "document_id": "ID", "section": "заголовок раздела", "goal": "…"}'
     ),
 }
+
+_PREDICATES = "|".join(p.value for p in EntityPredicate)
+_KINDS = "|".join(k.value for k in EntityKind)
+# M14: the graph_inspect description while M14_GRAPH_EVIDENCE_ENABLED is on (the M13 text stays byte-identical when off)
+GRAPH_INSPECT_M14_DESCRIPTION = (
+    TOOL_DESCRIPTIONS["graph_inspect"]
+    + "\nM14 — два графа: graph=document (документы и их связи) и graph=entity (предметные сущности M9: системы, "
+    "интеграции, датасеты, атрибуты — связи читает из / записывает в / предоставляет / представляет / содержит / "
+    "применяется к). Операции: resolve (имя, ключ или псевдоним → сущность; несколько совпадений — ambiguous, не "
+    "выбирай сам), neighbors (соседи сущности или документа), path (до 3 кратчайших путей; mode=flow — только по "
+    "направлению данных, dependency — только depends_on от зависимого к тому, от чего он зависит, connected — просто "
+    "«связаны»; у каждого пути есть смысл meaning: data_flow / dependency / connected), entity_documents (документы, которые объявляют "
+    "сущность, отдельно от документов-доказательств связей), evidence_lookup (точная опора связи или сущности по id), "
+    "diagnostics (конфликты, неоднозначности). direction у связи — направление хранимой стрелки (от субъекта "
+    "объявления к объекту), а не направление данных: куда идут данные, говорит только meaning=data_flow. "
+    "relations — только для graph=document, predicates — только для graph=entity. flow_direction (neighbors графа "
+    "сущностей): from — выведенные потоки, где данные идут ИЗ сущности, to — В сущность. "
+    "По умолчанию только связи утверждённых документов; "
+    "include_unapproved=true добавляет черновые и устаревшие с пометкой. Путь — не причинность; ссылка — не "
+    "зависимость; «не найдено в пределах обхода» — не «связи нет».\n"
+    'arguments M14: {"operation": "resolve|neighbors|path|entity_documents|evidence_lookup|diagnostics", '
+    f'"graph": "document|entity", "label": "…", "kind": "{_KINDS}", "scope": "…", "entity_id": "ent:kind:KEY", '
+    f'"target_entity_id": "ent:kind:KEY", "predicates": ["{_PREDICATES}"], "mode": "connected|flow|dependency", '
+    '"flow_direction": "any|from|to", '
+    '"item_id": "id связи или сущности", "include_unapproved": false, "cursor": 0}'
+)

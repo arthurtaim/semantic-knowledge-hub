@@ -40,7 +40,11 @@ STORAGE_RETRY_AFTER_SECONDS = 2
 
 
 def is_storage_busy(exc: BaseException) -> bool:
-    """True only for SQLITE_BUSY / SQLITE_LOCKED — a transient lock, never a schema, disk or integrity error."""
+    """True only for SQLITE_BUSY / SQLITE_LOCKED — a transient lock, never a schema, disk or integrity error. A task
+    group (the orchestrator's TaskGroup) is busy when every error in it is (M14.1 T48); a group with any other error
+    is not masked."""
+    if isinstance(exc, BaseExceptionGroup):
+        return bool(exc.exceptions) and all(is_storage_busy(e) for e in exc.exceptions)
     if not isinstance(exc, sqlite3.OperationalError):
         return False
     code = getattr(exc, "sqlite_errorcode", None)
@@ -133,6 +137,9 @@ def install_error_handlers(app: FastAPI) -> None:
         # idempotency key runs once. Any other SQLite error is NOT masked: it goes on to the 500 handler below.
         if not is_storage_busy(exc):
             raise exc
+        return _busy(request)
+
+    def _busy(request: Request) -> JSONResponse:
         logger.warning("storage busy request_id=%s path=%s", request_id_of(request), request.url.path)
         return JSONResponse(
             status_code=503,
@@ -148,6 +155,8 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        if is_storage_busy(exc):  # a lock error wrapped in a task group (M14.1 T48)
+            return _busy(request)
         logger.exception("unhandled error request_id=%s path=%s", request_id_of(request), request.url.path)
         return JSONResponse(
             status_code=500,

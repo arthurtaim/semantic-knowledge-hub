@@ -18,9 +18,23 @@ from app.domain.models import (
     SystemFact,
 )
 from app.domain.status_labels import DEPRECATED_SOURCES_WARNING, DRAFT_SOURCES_WARNING
-from app.domain.workflow import QUOTE_KINDS, EvidenceItem, WorkflowResult
+from app.domain.workflow import QUOTE_KINDS, EvidenceItem, LinkInfo, PathInfo, WorkflowResult
 from app.orchestration.claims import PREDICATE_LABEL, value_label
 from app.services.assistant import actuality_warnings, excerpt_display
+
+# M14.1 ER-02
+NARRATIVE_ISSUES_WARNING = (
+    "Текст ответа модели расходится с проверенными цитатами — см. «Проверка текста ответа по цитатам»; опирайтесь на "
+    "проверенные факты."
+)
+NARRATIVE_UNCHECKED_WARNING = (
+    "Текст модели не проверен по смыслу: сверка с цитатами недоступна — опирайтесь на проверенные факты ниже."
+)
+# M14 final: no sign of risk — the review call did not run (adaptive mode), the text is unchecked all the same
+NARRATIVE_SKIPPED_WARNING = (
+    "Текст модели не проверялся по смыслу: признаков риска (противоречие, условие, время, среда, новое число) нет — "
+    "опирайтесь на проверенные факты ниже."
+)
 
 STATE_NOTES = {
     "completed_partial": "Процесс выполнен частично: часть шагов не завершена (подробности в шагах).",
@@ -29,6 +43,8 @@ STATE_NOTES = {
     "stale_snapshot": "Документ изменился во время проверки: цитаты старой ревизии не показаны как факты.",
     "tool_error": "Инструмент недоступен: проверка выполнена не полностью.",
     "model_unavailable": "Модель недоступна: ответ составлен сервером по проверенным фрагментам.",
+    "sources_changed": "Часть прочитанных источников стала недоступна во время ответа: ответ не показан. "
+    "Задайте вопрос ещё раз.",
 }
 CONFLICT_LABEL = {
     "real": "Реальное противоречие",
@@ -63,7 +79,11 @@ ActualityLookup = Callable[[DocumentRecord], SourceActuality | None]
 
 
 def citation_for(
-    item: EvidenceItem, snapshot: KnowledgeSnapshot, ref: int, actuality: ActualityLookup | None = None
+    item: EvidenceItem,
+    snapshot: KnowledgeSnapshot,
+    ref: int,
+    actuality: ActualityLookup | None = None,
+    laid_out: Callable[[str], bool] | None = None,
 ) -> Citation | None:
     doc = snapshot.get(item.document_id or "")
     if doc is None or item.quote is None:
@@ -86,9 +106,79 @@ def citation_for(
         source_kind="gitlab_approved" if doc.source == "gitlab" else "local_markdown",
         source_id=f"{doc.source}:{doc.id}",
         fragment_id=anchor,
-        excerpt_parts=excerpt_display((doc.body, anchor), item.quote),
+        # M14.1 PF-04: a body whose layout did not finish within the deadline keeps its plain excerpt
+        excerpt_parts=(
+            excerpt_display((doc.body, anchor), item.quote)
+            if laid_out is None or laid_out(doc.body)
+            else None
+        ),
         actuality=actuality(doc) if actuality is not None else None,
     )
+
+
+ELIGIBILITY_LABEL = {
+    "verified": "подтверждена: объявлена в утверждённом документе",
+    "declared_unapproved": "объявлена в неутверждённом документе — не подтверждённое знание",
+    "historical": "историческая: объявлена в устаревшем документе",
+}
+
+
+# M14.1 GR-16 (T08): a reference is connectivity — it is never «подтверждена», only said where it was written
+REFERENCE_LABEL = {
+    "verified": "ссылка из утверждённого документа",
+    "declared_unapproved": "ссылка из неутверждённого документа",
+    "historical": "ссылка из устаревшего документа",
+}
+GRAPH_NAME = {"entity": "граф сущностей", "document": "граф документов"}
+
+
+def _path_header(path: PathInfo, names: dict[str, str], *, cut: bool) -> str:
+    """M14.1 (order §9.2, GR-01/GR-02/GR-10/GR-11): the header of one path — its number, graph, meaning and direction,
+    admission, and (once per search) how many paths the search cut."""
+    a = names.get(path.nodes[0], path.nodes[0]) if path.nodes else "?"
+    b = names.get(path.nodes[-1], path.nodes[-1]) if path.nodes else "?"
+    if path.meaning == "data_flow":
+        meaning = f"поток данных{' в обратном направлении' if path.reverse else ''}: из {a} в {b}"
+    elif path.meaning == "dependency":
+        meaning = f"зависимость: {a} зависит от {b} через цепочку «зависит от» (это не поток данных)"
+    else:
+        meaning = (
+            f"связность: {a} и {b} связаны цепочкой объявленных связей — это не поток данных и не зависимость"
+        )
+    if path.confirmed and path.meaning == "connected":  # connectivity is never «подтверждена» (GR-16)
+        admission = "все связи объявлены в утверждённых документах"
+    elif path.confirmed:
+        admission = "подтверждён: все связи объявлены в утверждённых документах"
+    elif path.eligibility == "historical":
+        admission = "не подтверждён: в пути есть связь из устаревшего документа"
+    else:
+        admission = "не подтверждён: в пути есть связь из неутверждённого документа"
+    line = f"Путь {path.number} · {GRAPH_NAME[path.graph]} · {meaning} · {admission}"
+    if cut and path.found is not None and path.found > path.shown:
+        line += f" · показаны {path.shown} из {path.found} кратчайших путей"
+    elif cut and set(path.truncation) - {"path_count_limit"}:
+        line += " · обход остановлен на пределе: другие пути не исключены"
+    return line + " — цепочка объявленных связей; путь не означает причинность и не является новой связью:"
+
+
+def _m14_link_line(link: LinkInfo) -> str:
+    """An M14 link: the declared arrow with its predicate, eligibility, declaring documents and the data direction."""
+    names = {
+        link.source: f"«{link.source_label or link.source}»",
+        link.target: f"«{link.target_label or link.target}»",
+    }
+    predicate = link.label or link.relation
+    if link.graph == "document" and not link.declared:
+        predicate = f"{link.relation} — ссылка, а не объявленная зависимость"
+    line = f"{names[link.source]} —{predicate}→ {names[link.target]}"
+    if link.eligibility:
+        reference = link.graph == "document" and link.relation == "references"
+        line += f" · {(REFERENCE_LABEL if reference else ELIGIBILITY_LABEL)[link.eligibility]}"
+    if link.declared_in:
+        line += f" ({', '.join(link.declared_in)})"
+    if link.flow_from and link.flow_to:
+        line += f" · данные идут: {names.get(link.flow_from, link.flow_from)} → {names.get(link.flow_to, link.flow_to)}"
+    return line
 
 
 def compose(
@@ -105,6 +195,7 @@ def compose(
     instructions_version: str | None,
     generation: str | None,
     actuality: ActualityLookup | None = None,
+    laid_out: Callable[[str], bool] | None = None,
 ) -> AskResponse:
     citations: list[Citation] = []
     narrative = ""
@@ -131,12 +222,12 @@ def compose(
         )
         if (
             index is not None
-            and (whole := citation_for(item, snapshot, citations[index].ref, actuality)) is not None
+            and (whole := citation_for(item, snapshot, citations[index].ref, actuality, laid_out)) is not None
         ):
             citations[index] = whole
             ref_of[item.id] = whole.ref
             continue
-        citation = citation_for(item, snapshot, len(citations) + 1, actuality)
+        citation = citation_for(item, snapshot, len(citations) + 1, actuality, laid_out)
         if citation is not None:
             citations.append(citation)
             ref_of[item.id] = citation.ref
@@ -155,6 +246,25 @@ def compose(
     lines: list[str] = []
     if narrative:
         lines += [narrative, ""]
+    # M14.1 ER-02: the model's text was checked against the quotes; what the quotes deny or do not say is listed
+    check = result.narrative if narrative else None
+    issues = [s for s in check.sentences if s.verdict in ("contradicted", "unsupported")] if check else []
+    if issues:
+        lines.append("Проверка текста ответа по цитатам — не подтверждается:")
+        for sentence in issues:
+            refs = ", ".join(ref(i) for i in sentence.evidence_ids if i in ref_of)
+            why = (
+                f"противоречит цитатам {refs}"
+                if sentence.verdict == "contradicted" and refs
+                else (
+                    "противоречит цитатам"
+                    if sentence.verdict == "contradicted"
+                    else "цитаты этого не говорят"
+                )
+            )
+            who = " (оценка модели при проверке, не доказательство)" if sentence.checked_by == "model" else ""
+            lines.append(f"— «{sentence.text.rstrip(' .')}» — {why}{who}.")
+        lines.append("")
     facts = [e for e in result.evidence if e.kind == "verified_fact" and e.id in ref_of]
     unapproved = [e for e in result.evidence if e.kind == "unapproved_quote" and e.id in ref_of]
     outline = result.outline
@@ -193,9 +303,10 @@ def compose(
             lines.append(
                 f"[{ref_of[e.id]}] «{e.quote}» — {e.title} ({e.document_id}){where} — {unapproved_status[e.id]}."
             )
-    if result.claims:
+    text_claims = [c for c in result.claims if not c.derivation_edge_ids]  # M14 graph claims: shown as links
+    if text_claims:
         lines += ["", "Утверждения (разобраны сервером из цитат):"]
-        for claim in result.claims:
+        for claim in text_claims:
             refs = f" [{ref_of[claim.evidence_id]}]" if claim.evidence_id in ref_of else ""
             status = unapproved_status.get(claim.evidence_id)
             source = f"{claim.document_id}, {status}" if status else claim.document_id
@@ -221,17 +332,46 @@ def compose(
     if result.links:
         lines += ["", "Связи (граф знаний по вашему снимку базы):"]
         via_label = {"inline": "WikiLink", "related_ids": "related_ids", "typed": "метаданные"}
+        current_path: str | None = None
+        paths = {p.path_id: p for p in result.paths}
+        shown_names = {
+            end: f"«{label or end}»"
+            for link in result.links
+            for end, label in ((link.source, link.source_label), (link.target, link.target_label))
+        }
+        searches: set[tuple[object, ...]] = set()  # a cut is said once per search, on its first path
         for link in result.links:
             link_ref = f" {ref(link.evidence_id)}" if link.evidence_id and link.evidence_id in ref_of else ""
+            if link.edge_id is not None:  # M14: a stored edge with its declaration and eligibility
+                if link.direction == "path" and link.path_id != current_path:
+                    current_path = link.path_id
+                    path = paths.get(link.path_id or "")
+                    if path is not None:
+                        search = (path.graph, path.asked_from, path.asked_to, path.found, path.shown)
+                        lines.append(_path_header(path, shown_names, cut=search not in searches))
+                        searches.add(search)
+                    else:
+                        lines.append(
+                            f"Путь {link.path} — цепочка объявленных связей; путь не означает причинность и не "
+                            "является новой связью:"
+                        )
+                lines.append(f"— {_m14_link_line(link)}{link_ref}.")
+                continue
             if link.declared:
                 kind = f"{link.relation} — типизированная связь, объявлена людьми в метаданных"
             else:
                 via = ", ".join(via_label.get(v, v) for v in link.via) or "ссылка"
                 kind = f"references ({via}) — ссылка, а не объявленная зависимость"
             lines.append(f"— {link.source} → {link.target} · {kind}{link_ref}.")
+        for path in result.paths:
+            if not path.complete:  # M14.1 GR-03: a path that lost an edge is not a path any more
+                lines.append(
+                    f"Не подтверждён целиком: путь {path.number} ({GRAPH_NAME[path.graph]}) — часть его связей "
+                    "изменилась во время ответа; оставшиеся связи показаны выше как отдельные факты, а не как путь."
+                )
         incoming: dict[str, list[str]] = {}
         for link in result.links:
-            if link.direction == "in":
+            if link.direction == "in" and link.graph == "document":
                 incoming.setdefault(link.target, []).append(link.source)
         for target, sources in incoming.items():
             lines.append(
@@ -243,6 +383,22 @@ def compose(
                 "все они — ссылки (references). Ссылка не является доказательством зависимости и не подтверждает "
                 "происхождение данных."
             )
+    if result.derived_flows:
+        lines += [
+            "",
+            "Потоки данных — вывод сервера из двух объявленных связей (читает из + записывает в), а не отдельная "
+            "связь графа:",
+        ]
+        for flow in result.derived_flows:
+            names = [
+                f"«{flow.source_label or flow.source}»",
+                f"«{flow.via_label or flow.via}»",
+                f"«{flow.target_label or flow.target}»",
+            ]
+            unconfirmed = (
+                f" · {ELIGIBILITY_LABEL[flow.eligibility]}" if flow.eligibility != "verified" else ""
+            )
+            lines.append(f"— {names[0]} → {names[1]} → {names[2]}{unconfirmed}.")
     inferences = [e for e in result.evidence if e.kind == "inference"]
     if inferences:
         lines += ["", "Выводы сервера (из проверенных фактов):"]
@@ -297,6 +453,12 @@ def compose(
                 *actuality_warnings(citations),
                 *([note] if note else []),
                 *notes,
+                *([NARRATIVE_ISSUES_WARNING] if issues else []),
+                *(
+                    [NARRATIVE_SKIPPED_WARNING if check.review == "skipped" else NARRATIVE_UNCHECKED_WARNING]
+                    if check is not None and check.state == "unchecked"
+                    else []
+                ),
             ]
         )
     )
@@ -308,6 +470,7 @@ def compose(
         and not unapproved
         and not unknowns
         and (synthesis is None or synthesis.confidence == "supported")
+        and not issues  # M14.1 ER-02: a text the quotes deny is never «supported»
         and (outline is None or all(s.state == "evidenced" for s in outline.sections))
     ):
         confidence = "supported"

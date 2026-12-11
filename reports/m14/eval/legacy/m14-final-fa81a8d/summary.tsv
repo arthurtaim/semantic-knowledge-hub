@@ -1,0 +1,10 @@
+name	exit	wall_s	command
+kb_validate	0	0.8	<worktree>/.venv/bin/python -m app.tools.kb_validate ../fixtures/knowledge --strict-synthetic --json <scratch>/legacy_post/kb-validate/validation.json
+work_eval	0	1.0	<worktree>/.venv/bin/python -m app.evaluation.work_eval --out <scratch>/legacy_post/work-eval
+discovery_eval	0	0.5	<worktree>/.venv/bin/python -m app.evaluation.discovery_eval --cases ../fixtures/relationship_eval/cases.yaml --out <scratch>/legacy_post/relationship-eval
+assistant_eval_mock_off	0	31.6	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13/knowledge --cases ../fixtures/m13/eval --mode both --provider mock --label m14-off --out <scratch>/legacy_post/assistant-eval-off
+assistant_eval_mock_on	0	18.3	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13/knowledge --cases ../fixtures/m13/eval --mode m13 --provider mock --label m14-on --out <scratch>/legacy_post/assistant-eval-on --set m14_graph_evidence_enabled=true
+r63_mock_off	1	3.2	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13_1_relations/knowledge --cases ../fixtures/m13_1_relations/eval --mode m13 --provider mock --label r63-off --out <scratch>/legacy_post/r63-off
+r63_mock_on	0	2.7	<worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13_1_relations/knowledge --cases ../fixtures/m13_1_relations/eval --mode m13 --provider mock --label r63-on --out <scratch>/legacy_post/r63-on --set m14_graph_evidence_enabled=true
+knowledge_eval	1	68.8	<worktree>/.venv/bin/python -m app.evaluation.knowledge_eval --kb ../fixtures/knowledge --cases ../fixtures/eval --label m14-branch --out <scratch>/legacy_post/knowledge-eval
+DONE

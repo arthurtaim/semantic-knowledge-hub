@@ -39,6 +39,9 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[3]
 HEADERS = {"X-SKH-Client": "test"}
+# what the bench server inherits from the caller: paths and locale only (M14.1 PF-09 — `dict(os.environ)` passed a
+# developer's tokens, provider and integration settings to the server under test, AUD-13)
+ENV_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SYSTEMROOT")
 NEIGHBOUR_DOC = "DEMO-PROC-009"
 DRAFT_DOC = "DEMO-ADR-002"
 ROUTES = (
@@ -116,8 +119,9 @@ def response_hash(response: httpx.Response) -> str:
 
 # --- the server under test ---------------------------------------------------------------------------------------------
 class Server:
-    def __init__(self, tree: Path, port: int) -> None:
+    def __init__(self, tree: Path, port: int, env: dict[str, str] | None = None) -> None:
         self.tree, self.port = tree, port
+        self.extra_env = dict(env or {})  # overrides last (m14_bench: its own corpus and the M13 / M14 flags)
         self.state = Path(tempfile.mkdtemp(prefix="skh-loop-bench-"))
         self.proc: subprocess.Popen[bytes] | None = None
 
@@ -125,9 +129,11 @@ class Server:
     def base(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def start(self) -> None:
+    def environment(self) -> dict[str, str]:
+        """The server's environment: the allowlisted variables of the caller (paths and locale) and the bench's own
+        settings — never a token, an integration URL or a provider of the caller's shell (M14.1 PF-09, AUD-13)."""
         s = self.state
-        env = dict(os.environ)
+        env = {k: os.environ[k] for k in ENV_ALLOWLIST if k in os.environ}
         env.update(
             {
                 "APP_ENV": "local",
@@ -149,6 +155,12 @@ class Server:
                 "PYTHONPATH": str(self.tree / "backend"),  # the tree under test, never another checkout
             }
         )
+        env.update(self.extra_env)
+        return env
+
+    def start(self) -> None:
+        s = self.state
+        env = self.environment()
         log = open(s / "server.log", "ab")  # noqa: SIM115 - the child process owns it
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "app"],

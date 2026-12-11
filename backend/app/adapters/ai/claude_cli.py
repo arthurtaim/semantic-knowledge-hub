@@ -24,12 +24,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.adapters.ai import metering
 from app.adapters.ai.base import (
     AIMode,
     AIProviderError,
     AnswerComplete,
     AnswerDelta,
     AnswerOptions,
+    AnswerReviewRequest,
     AnswerStreamEvent,
     AssistRequest,
     AssistResult,
@@ -40,6 +42,7 @@ from app.adapters.ai.base import (
     OnboardingBatchReviewRequest,
     OnboardingProfileRequest,
     OnboardingSuggestRequest,
+    ProfileGenerationRequest,
     ProviderAnswer,
     QualityReviewRequest,
     QueryRewriteRequest,
@@ -225,6 +228,10 @@ class ClaudeCodeCLIProvider:
     # Adaptive RAG: phrasings of the question for the team search (rewrite_protocol.py), the same plain call.
     supports_query_rewrite = True
     supports_workflow_planning = True  # M13: one small planning call (app/orchestration/plan.py validates)
+    # M14.1 ER-02: one structured answer review (app/orchestration/narrative.py validates)
+    supports_answer_review = True
+    # M14.1 SM-03: one structured profile generation (app/services/semantic_profiles.py validates)
+    supports_profile_generation = True
 
     def __init__(
         self,
@@ -262,15 +269,18 @@ class ClaudeCodeCLIProvider:
         self, system_prompt: str, prompt: str, timeout: float
     ) -> AsyncGenerator[dict[str, Any], None]:
         if self._config_problem:
+            metering.record_attempt()
             raise AIProviderError(
                 "ai_misconfigured", f"Claude Code CLI настроен некорректно: {self._config_problem}"
             )
         payload = {"system_prompt": system_prompt, "prompt": prompt, "timeout_seconds": timeout}
+        metering.record_attempt()
         try:
             async with (
                 self._client(timeout) as client,
                 client.stream("POST", "/v1/run", json=payload) as resp,
             ):
+                metering.record_physical()
                 if resp.status_code >= 300:
                     raise AIProviderError(
                         "ai_cli_unavailable", f"Воркер Claude Code вернул HTTP {resp.status_code}."
@@ -352,8 +362,31 @@ class ClaudeCodeCLIProvider:
         from app.adapters.ai.workflow_protocol import build_workflow_plan_message, workflow_plan_system_prompt
 
         return await self._collect(
-            workflow_plan_system_prompt(request.max_steps),
+            workflow_plan_system_prompt(request.max_steps, frame=request.frame),
             build_workflow_plan_message(request, max_chars),
+            self._timeout,
+        )
+
+    async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str:
+        """M14.1 ER-02: ONE structured review run of the answer's unsettled sentences; the raw reply (validated by
+        the server)."""
+        from app.adapters.ai.review_protocol import answer_review_system_prompt, build_answer_review_message
+
+        return await self._collect(
+            answer_review_system_prompt(), build_answer_review_message(request, max_chars), self._timeout
+        )
+
+    async def generate_profile(self, request: ProfileGenerationRequest, *, max_chars: int) -> str:
+        """M14.1 SM-03: ONE structured profile generation run from verified quotes; the raw reply (validated by the
+        server)."""
+        from app.adapters.ai.profile_protocol import (
+            build_profile_generation_message,
+            profile_generation_system_prompt,
+        )
+
+        return await self._collect(
+            profile_generation_system_prompt(request.aspects),
+            build_profile_generation_message(request, max_chars),
             self._timeout,
         )
 

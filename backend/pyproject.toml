@@ -50,6 +50,12 @@ filterwarnings = [
 line-length = 110
 target-version = "py312"
 
+[tool.ruff.format]
+# The M14 scorer is frozen by sha256 in reports/m14.1/eval/MANIFEST.dev.json and reports/m14.1/final/MANIFEST.final.json
+# (EV-12; `make m14-eval` refuses a mismatch). Reformatting it would change that hash, so the formatter skips it until
+# the next methodology version; `ruff check` and mypy still cover it.
+exclude = ["app/evaluation/m14_eval_v2.py"]
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = [

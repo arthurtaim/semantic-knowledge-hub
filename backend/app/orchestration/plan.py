@@ -67,13 +67,15 @@ def _check_cycles(steps: list[PlannedStep]) -> None:
 
 
 def validate_plan(
-    raw: str | dict[str, Any], skill: RuntimeSkill, limits: WorkflowLimits
+    raw: str | dict[str, Any], skill: RuntimeSkill, limits: WorkflowLimits, *, allow_frame: bool = False
 ) -> tuple[PlannedStep, ...]:
     data = _load(raw)
     try:
         draft = WorkflowPlanDraft.model_validate(data)
     except ValidationError as exc:
         raise PlanRejected("invalid_schema", "План не соответствует схеме.") from exc
+    if draft.frame is not None and not allow_frame:  # without M14 a frame is an unknown field, as before
+        raise PlanRejected("invalid_schema", "План не соответствует схеме.")
     if len(draft.steps) > limits.max_steps:
         raise PlanRejected("too_many_steps", f"Шагов больше {limits.max_steps}.")
     ids = [s.id for s in draft.steps]
@@ -89,6 +91,15 @@ def validate_plan(
         steps.append(PlannedStep(s.id, s.task, " ".join(s.goal.split()), tuple(dict.fromkeys(s.depends_on))))
     _check_cycles(steps)
     return tuple(steps)
+
+
+def plan_frame(raw: str | dict[str, Any]) -> object | None:
+    """The `frame` object of a plan that `validate_plan` accepted (M14); None when absent."""
+    try:
+        data = _load(raw)
+    except PlanRejected:
+        return None
+    return data.get("frame") if isinstance(data, dict) else None
 
 
 def default_plan(skill: RuntimeSkill) -> tuple[PlannedStep, ...]:

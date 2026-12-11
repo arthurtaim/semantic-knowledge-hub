@@ -483,9 +483,10 @@ def test_stream_has_tool_steps_and_only_prose_as_preliminary_text(tool_client: F
     call = next(e for e in events if e["type"] == "tool_call")
     result = next(e for e in events if e["type"] == "tool_result")
     assert call["tool"] == "catalog_query" and call["operation"] == "count" and call["call_id"] == "T1"
-    assert (
-        result["call_id"] == "T1" and result["step"]["outcome"] == "ok" and result["step"]["fact_ref"] == "F1"
-    )
+    assert result["call_id"] == "T1" and result["step"]["outcome"] == "ok"
+    # M14.1 SEC-03: the live event carries no count and no fact reference; the answer's re-checked steps do
+    assert result["step"]["result_count"] is None and result["step"]["fact_ref"] is None
+    assert events[-1]["response"]["tool_steps"][0]["fact_ref"] == "F1"
     assert kinds.index("tool_call") < kinds.index("tool_result") < kinds.index("final")
     preliminary = "".join(e["text"] for e in events if e["type"] == "delta")
     assert preliminary and "{" not in preliminary and EVIDENCE_MARKER not in preliminary

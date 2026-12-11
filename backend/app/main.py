@@ -34,6 +34,7 @@ from app.api import (
     publications,
     quality_review,
     relationship_discovery,
+    semantic_profiles,
     system,
     template_apply,
     template_studio,
@@ -154,6 +155,7 @@ def create_app(
         ai.router,
         work.router,
         extensions_api.router,
+        semantic_profiles.router,  # M14.E1: answers 503 while the experiment is off
     ):
         app.include_router(router)
     for router in host.routers():  # installed optional modules (they answer «выключено» while disabled)

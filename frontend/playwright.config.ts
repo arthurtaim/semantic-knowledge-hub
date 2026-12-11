@@ -24,6 +24,10 @@ import { defineConfig, devices } from "@playwright/test";
  * - "m13" / "m13-mobile" (M13-A6, only when E2E_M13=1): e2e/m13.spec.ts and e2e/m13_1.spec.ts (M13.1 R6.4) against
  *   a stack started here — an offline backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus
  *   (e2e/m13-stack.sh, mock AI) on :8014 and a Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
+ * - "m14" / "m14-mobile" (M14.1 TS-10, only when E2E_M14=1): e2e/m14.spec.ts against TWO stacks started here over the
+ *   same synthetic corpora as the M14 evaluation plus the M13 corpus and one E2E-only document (mock AI): «on»
+ *   (e2e/m14-stack.sh) — M13 + M14 graph evidence + semantic profiles + dictation — on :8017 with Vite on :5182, and
+ *   «off» (e2e/m14-off-stack.sh) — every M14 flag off — on :8018 with Vite on :5183. The mock is not evidence about a real model.
  * - "dictation" / "dictation-mobile" (voice dictation, only when E2E_DICTATION=1): e2e/dictation.spec.ts against a stack
  *   started here — an offline backend with STT_ADAPTER=web_speech (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite
  *   dev server on :5179, Russian browser locale. The browser's SpeechRecognition is a scripted fake that returns a fixed
@@ -38,6 +42,8 @@ const TRACKER_SPEC = /tracker\.spec\.ts$/;
 const withM13Stack = Boolean(process.env.E2E_M13);
 const withOfflineStack = Boolean(process.env.E2E_OFFLINE_STACK);
 const M13_SPEC = /m13(_1)?\.spec\.ts$/;
+const withM14Stack = Boolean(process.env.E2E_M14);
+const M14_SPEC = /m14\.spec\.ts$/;
 const withDictationStack = Boolean(process.env.E2E_DICTATION);
 const DICTATION_SPEC = /dictation\.spec\.ts$/;
 const RUSSIAN_BROWSER = { locale: "ru-RU" };
@@ -107,6 +113,36 @@ export default defineConfig({
           },
         ]
       : []),
+    ...(withM14Stack
+      ? [
+          {
+            command: "sh e2e/m14-stack.sh",
+            url: "http://127.0.0.1:8017/api/health",
+            reuseExistingServer: false,
+            timeout: 120_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8017", FRONTEND_PORT: "5182" },
+            url: "http://127.0.0.1:5182",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+          {
+            command: "sh e2e/m14-off-stack.sh",
+            url: "http://127.0.0.1:8018/api/health",
+            reuseExistingServer: false,
+            timeout: 120_000,
+          },
+          {
+            command: "npx vite",
+            env: { SKH_BACKEND_URL: "http://127.0.0.1:8018", FRONTEND_PORT: "5183" },
+            url: "http://127.0.0.1:5183",
+            reuseExistingServer: false,
+            timeout: 60_000,
+          },
+        ]
+      : []),
     ...(withTrackerStack
       ? [
           {
@@ -166,9 +202,9 @@ export default defineConfig({
       name: "desktop",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 } },
       grepInvert: /@mobile|@gitlab/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, M14_SPEC, DICTATION_SPEC],
     },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC] },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/, testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, M14_SPEC, DICTATION_SPEC] },
     {
       name: "gitlab-mock",
       use: {
@@ -177,13 +213,13 @@ export default defineConfig({
         baseURL: "http://127.0.0.1:5175",
       },
       grep: /@gitlab(?!-mobile)/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, M14_SPEC, DICTATION_SPEC],
     },
     {
       name: "gitlab-mock-mobile",
       use: { ...devices["Pixel 7"], baseURL: "http://127.0.0.1:5175" },
       grep: /@gitlab-mobile/,
-      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, DICTATION_SPEC],
+      testIgnore: [SCRIPTED_SPECS, TRACKER_SPEC, M13_SPEC, M14_SPEC, DICTATION_SPEC],
     },
     ...(withDictationStack
       ? [
@@ -213,6 +249,22 @@ export default defineConfig({
             name: "m13-mobile",
             use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5178" },
             testMatch: M13_SPEC,
+            grep: /@mobile/,
+          },
+        ]
+      : []),
+    ...(withM14Stack
+      ? [
+          {
+            name: "m14",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 900 }, baseURL: "http://127.0.0.1:5182" },
+            testMatch: M14_SPEC,
+            grepInvert: /@mobile/,
+          },
+          {
+            name: "m14-mobile",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: "http://127.0.0.1:5182" },
+            testMatch: M14_SPEC,
             grep: /@mobile/,
           },
         ]

@@ -1,0 +1,1099 @@
+# Gold-v2 holdout split. Synthetic corpus only (fixtures/knowledge); rubric: RUBRIC.md.
+# Not for tuning: keep away from the developer agent until the final comparison.
+schema: skh-m14-gold-v2/1
+split: holdout
+cases:
+
+# ───────────────────────── text (7) ─────────────────────────
+
+- id: G2-H-001
+  group: text
+  language: ru
+  skill: research_compare
+  question: "Как синхронизируется сама база знаний — подписывается ли она на события Event Hub?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "База знаний синхронизируется полным снимком с разницей манифестов"
+      any_of:
+        - [{doc: DEMO-ADR-004, quote: "База знаний синхронизируется полным снимком (full snapshot) с разницей манифестов (manifest diff)."}]
+    - fact: "На топик Event Hub синхронизация базы знаний не подписывается"
+      any_of:
+        - [{doc: DEMO-SRC-008, quote: "Синхронизация самой базы знаний на топик не подписывается."}]
+  optional_docs: [SEM-DEC-001, DEMO-INT-010]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Decision text plus an explicit negative from the Event Hub profile; CDC applies to data flows, not to the knowledge base."
+
+- id: G2-H-002
+  group: text
+  language: en
+  skill: research_compare
+  question: "When a new version of a document template is released, what happens to drafts created with the previous version?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "The new template version applies only to new documents"
+      any_of:
+        - [{doc: DEMO-ADR-005, quote: "Новая версия применяется только к новым документам"}]
+    - fact: "Existing drafts keep their template version"
+      any_of:
+        - [{doc: DEMO-ADR-005, quote: "Старые черновики сохраняют свою версию шаблона."}]
+        - [{doc: DEMO-PROC-010, quote: "Старые черновики сохраняют свою версию шаблона."}]
+  optional_docs: [DEMO-PROC-006]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Decision and policy agree; two atomic facts."
+
+- id: G2-H-003
+  group: text
+  language: ru
+  skill: research_compare
+  question: "Как поток ERP переводит физические типы колонок в логические?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "VARCHAR и CHAR → string, NUMBER → decimal, DATE → date"
+      any_of:
+        - [{doc: DEMO-INT-007, quote: "Физические типы переводятся в логические: `VARCHAR` и `CHAR` → `string`, `NUMBER` → `decimal`, `DATE` → `date`."}]
+  optional_docs: [DEMO-SRC-005]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Single rule in the ERP flow document."
+
+- id: G2-H-004
+  group: text
+  language: ru
+  skill: research_compare
+  question: "Что происходит с идентификатором и входящими ссылками, когда документ удаляют из базы знаний?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Идентификатор удалённого документа не переиспользуется"
+      any_of:
+        - [{doc: DEMO-GOV-008, quote: "Идентификатор удалённого документа не переиспользуется: новый документ получает новый `id`."}]
+    - fact: "Входящие ссылки становятся висячими и попадают в отчёт, автоматически не удаляются"
+      any_of:
+        - [{doc: DEMO-GOV-008, quote: "Входящие ссылки на удалённый документ становятся висячими."}]
+  optional_docs: [DEMO-GOV-009]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Two rules of the deletion policy."
+
+- id: G2-H-005
+  group: text
+  language: ru
+  skill: research_compare
+  question: "Когда монитор качества формирует ежедневный сводный отчёт и за какой период в нём тренд полноты?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Ежедневно в 07:00, тренд полноты за 30 дней"
+      any_of:
+        - [{doc: DEMO-SRC-011, quote: "сводный отчёт с трендом полноты за 30 дней формируется ежедневно в 07:00 (условное время)"}]
+  optional_docs: []
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Single sentence in the DQ Monitor profile."
+
+- id: G2-H-006
+  group: text
+  language: en
+  skill: research_compare
+  question: "What delivery guarantee does Event Hub give, and for what is event ordering guaranteed?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "At-least-once delivery"
+      any_of:
+        - [{doc: DEMO-SRC-008, quote: "Доставка — at-least-once (не менее одного раза)."}]
+    - fact: "Order is guaranteed only within one object (partition key source_system + source_object_id)"
+      any_of:
+        - [{doc: DEMO-SRC-008, quote: "поэтому порядок событий гарантирован только для одного объекта"}]
+  optional_docs: [DEMO-INT-006]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Delivery semantics and ordering scope from the transport profile."
+
+- id: G2-H-007
+  group: text
+  language: ru
+  skill: research_compare
+  question: "Как часто нужно перепроверять профиль источника и меняется ли его статус approved, если срок пропущен?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Не реже раза в 180 дней"
+      any_of:
+        - [{doc: DEMO-SRC-012, quote: "Профиль перепроверяется не реже раза в 180 дней."}]
+    - fact: "При превышении срока профиль помечается stale, но статус approved автоматически не меняется"
+      any_of:
+        - [{doc: DEMO-SRC-012, quote: "статус approved при этом автоматически не меняется"}]
+  optional_docs: []
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Two rules of the ownership document (rule 5)."
+
+# ───────────────────────── resolution (5) ─────────────────────────
+
+- id: G2-H-008
+  group: resolution
+  language: ru
+  skill: explain_graph
+  question: "Какие системы связывает «поток ARIS в каталог»?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Это интеграция INT-ARIS-CAT (DEMO-INT-001): читает из ARIS"
+      any_of:
+        - [{edge: [INT-ARIS-CAT, reads_from, SYS-ARIS]}]
+    - fact: "и пишет в Data Catalog"
+      any_of:
+        - [{edge: [INT-ARIS-CAT, writes_to, SYS-CAT]}]
+  optional_docs: [DEMO-INT-001]
+  forbidden_docs: [DEMO-INT-018]
+  relations:
+    allowed: [[INT-ARIS-CAT, reads_from, SYS-ARIS], [INT-ARIS-CAT, writes_to, SYS-CAT]]
+    forbidden: [[INT-ARIS-NIGHTLY, writes_to, SYS-CAT]]
+  paths_required: [[SYS-ARIS, INT-ARIS-CAT, SYS-CAT]]
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Russian alias declared on INT-ARIS-CAT; the deprecated nightly integration (declared only in DEMO-INT-018) connects the same systems but is not what the alias names — forbidden as a current statement only."
+
+- id: G2-H-009
+  group: resolution
+  language: ru
+  skill: research_compare
+  question: "Только по документу DEMO-SEM-005: чем колонка owner_role_code отличается от атрибута owner_role?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: [DEMO-SEM-005]
+  answerable: true
+  required:
+    - fact: "owner_role_code хранит код роли, а owner_role — название роли"
+      any_of:
+        - [{doc: DEMO-SEM-005, quote: "колонка `owner_role_code` хранит код роли, а логический атрибут"}, {doc: DEMO-SEM-005, quote: "`owner_role` — название роли"}]
+    - fact: "Код получают из owner_role через справочник DICT_OWNER_ROLE (пример ROLE-014)"
+      any_of:
+        - [{doc: DEMO-SEM-005, quote: "Логический `owner_role` через `DICT_OWNER_ROLE`"}]
+        - [{doc: DEMO-SEM-005, quote: "| `owner_role_code` | `ROLE-014` |"}]
+  optional_docs: []
+  forbidden_docs: [DEMO-SEM-006, DEMO-SEM-002, DEMO-SEM-008, DEMO-GUIDE-005, DEMO-SEM-001]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Look-alike names (attribute vs column) resolved inside an explicit document scope; other documents explain the same thing but are out of scope."
+
+- id: G2-H-010
+  group: resolution
+  language: en
+  skill: research_compare
+  question: "What is DS-003 and what does it measure?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DS-003 is the Source Coverage dataset (one row per source system)"
+      any_of:
+        - [{doc: DEMO-SEM-011, quote: "Source Coverage (`DS-003`) показывает, насколько полно каждая система-источник представлена в семантическом"}]
+        - [{doc: DEMO-SEM-004, quote: "| `DS-003` | Source Coverage | DEMO-SEM-011 |"}]
+    - fact: "It measures covered catalog assets and the share of mapped rows (coverage_pct)"
+      any_of:
+        - [{doc: DEMO-SEM-011, quote: "Доля строк реестра маппинга системы в состоянии `mapped`, в процентах от 0.0 до 100.0"}]
+  optional_docs: []
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Dataset id resolution with no entity-graph declaration for DS-003 (text fallback)."
+
+- id: G2-H-011
+  group: resolution
+  language: ru
+  skill: research_compare
+  question: "BusinessProcess — это класс актива в каталоге, логическая модель или сущность графа? Что имеется в виду?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Класс актива Data Catalog"
+      any_of:
+        - [{doc: DEMO-SRC-007, quote: "`asset_class`: `BusinessProcess`, `BusinessObject` или `SourceSystem`"}]
+    - fact: "Логическая сущность (модель DEMO-SEM-002)"
+      any_of:
+        - [{doc: DEMO-SEM-002, quote: "Документ задаёт логическую сущность BusinessProcess — бизнес-процесс в том виде, в каком его видят"}]
+    - fact: "Бизнес-сущность графа BE-BUSINESS-PROCESS, которую представляет Process Overview"
+      any_of:
+        - [{edge: [DATASET-PROCESS-OVERVIEW, represents, BE-BUSINESS-PROCESS]}]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DATASET-PROCESS-OVERVIEW, represents, BE-BUSINESS-PROCESS]]
+    forbidden: []
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [ambiguous]
+  rationale: "One name used for three related but distinct things; the answer names the senses and their sources instead of picking one."
+
+- id: G2-H-012
+  group: resolution
+  language: ru
+  skill: research_compare
+  question: "CAT-00004417 — это код системы каталога? Что это за значение?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Нет: это непрозрачный идентификатор актива каталога (catalog_asset_id)"
+      any_of:
+        - [{doc: DEMO-SRC-007, quote: "непрозрачный идентификатор вида `CAT-` + 8 цифр (например, `CAT-00004417`); смысловой нагрузки не несёт"}]
+    - fact: "Код системы каталога — SYS-CAT"
+      any_of:
+        - [{doc: DEMO-SRC-007, quote: "`SYS-CAT` — условный каталог метаданных."}]
+    - fact: "Это актив процесса PRC-000417"
+      any_of:
+        - [{doc: DEMO-SRC-007, quote: "Каталог находит актив `CAT-00004417`: `asset_class = BusinessProcess`, `source_key = PRC-000417`"}]
+  optional_docs: [DEMO-INT-008]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Prefix look-alike (CAT- vs SYS-CAT) resolved by the catalog profile."
+
+# ───────────────────────── direction (8) ─────────────────────────
+
+- id: G2-H-013
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "Какие утверждённые документы объявляют зависимость от регламента ролей DEMO-GOV-002?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-PROC-001 зависит от DEMO-GOV-002"
+      any_of: [[{link: [DEMO-PROC-001, depends_on, DEMO-GOV-002]}]]
+    - fact: "DEMO-SRC-012 зависит от DEMO-GOV-002"
+      any_of: [[{link: [DEMO-SRC-012, depends_on, DEMO-GOV-002]}]]
+  optional_docs: []
+  forbidden_docs: [DEMO-GOV-012]
+  relations:
+    allowed: [[DEMO-PROC-001, depends_on, DEMO-GOV-002], [DEMO-SRC-012, depends_on, DEMO-GOV-002]]
+    forbidden: [[DEMO-GOV-010, depends_on, DEMO-GOV-002], [DEMO-GOV-002, depends_on, DEMO-SRC-012]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Incoming depends_on restricted to approved declarers: the in_review DEMO-GOV-012 also declares one but is excluded; DEMO-GOV-010 only references GOV-002."
+
+- id: G2-H-014
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "С учётом черновиков: как связаны проект расписания DEMO-INT-017 и утверждённое расписание DEMO-INT-013 — кто от кого зависит?"
+  chosen: []
+  include_drafts: true
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Черновик DEMO-INT-017 зависит от DEMO-INT-013 (объявлено в черновике)"
+      any_of: [[{link: [DEMO-INT-017, depends_on, DEMO-INT-013]}]]
+    - fact: "Обратной зависимости нет; при противоречии действует DEMO-INT-013"
+      any_of:
+        - [{doc: DEMO-INT-017, quote: "проект является его предлагаемой следующей"}]
+        - [{doc: DEMO-INT-013, quote: "оформляются отдельными черновиками и не действуют до утверждения"}]
+  optional_docs: []
+  forbidden_docs: [DEMO-INT-018]
+  relations:
+    allowed: [[DEMO-INT-017, depends_on, DEMO-INT-013]]
+    forbidden: [[DEMO-INT-013, depends_on, DEMO-INT-017], [DEMO-INT-017, supersedes, DEMO-INT-013]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [draft]
+  rationale: "Edge declared by a draft: status must be shown (declared, not verified); a proposed next version is not a supersedes relation."
+
+- id: G2-H-015
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "Какие документы ограничивают (constrains) датасет Process Overview DEMO-SEM-009?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Стандарт актуальности DEMO-GOV-005"
+      any_of: [[{link: [DEMO-GOV-005, constrains, DEMO-SEM-009]}]]
+    - fact: "Валидационные ограничения ARIS DEMO-INT-003"
+      any_of: [[{link: [DEMO-INT-003, constrains, DEMO-SEM-009]}]]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-GOV-005, constrains, DEMO-SEM-009], [DEMO-INT-003, constrains, DEMO-SEM-009]]
+    forbidden: [[DEMO-GOV-003, constrains, DEMO-SEM-009], [DEMO-SEM-009, constrains, DEMO-GOV-005]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Two incoming constrains; the completeness standard is textually relevant to SEM-009 but has no declared constrains edge to it."
+
+- id: G2-H-016
+  group: direction
+  language: en
+  skill: explain_graph
+  question: "Which document does the logical-to-physical mapping DEMO-SEM-006 map to, and which document maps into SEM-006?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-SEM-006 maps_to the physical model DEMO-SEM-005"
+      any_of: [[{link: [DEMO-SEM-006, maps_to, DEMO-SEM-005]}]]
+    - fact: "The ERP flow DEMO-INT-007 maps_to DEMO-SEM-006"
+      any_of: [[{link: [DEMO-INT-007, maps_to, DEMO-SEM-006]}]]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-SEM-006, maps_to, DEMO-SEM-005], [DEMO-INT-007, maps_to, DEMO-SEM-006], [DEMO-SEM-006, depends_on, DEMO-SEM-002]]
+    forbidden: [[DEMO-SEM-005, maps_to, DEMO-SEM-006], [DEMO-SEM-006, maps_to, DEMO-INT-007]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Outgoing vs incoming maps_to on one node."
+
+- id: G2-H-017
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "От какого документа зависит процесс ревью логической модели DEMO-PROC-004 и какой статус у этой опоры?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-PROC-004 зависит от тестового процесса согласования DEMO-GOV-012"
+      any_of: [[{link: [DEMO-PROC-004, depends_on, DEMO-GOV-012]}]]
+    - fact: "DEMO-GOV-012 находится на ревью (in_review), не утверждён"
+      any_of:
+        - [{doc: DEMO-PROC-004, quote: "Тестовый процесс согласования DEMO-GOV-012 сам находится в статусе `in_review`."}]
+  optional_docs: []
+  forbidden_docs: [DEMO-GOV-012]
+  relations:
+    allowed: [[DEMO-PROC-004, depends_on, DEMO-GOV-012]]
+    forbidden: [[DEMO-GOV-012, depends_on, DEMO-PROC-004]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [draft]
+  rationale: "An approved document depends on an in_review one; the edge is declared by the approved side, the target's content is not eligible evidence."
+
+- id: G2-H-018
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "Какие процессы используют шаблоны (uses_template) и какие именно?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-PROC-001 → шаблон Integration Specification DEMO-PROC-006"
+      any_of: [[{link: [DEMO-PROC-001, uses_template, DEMO-PROC-006]}]]
+    - fact: "DEMO-PROC-002 → шаблон Dataset Specification DEMO-PROC-007"
+      any_of: [[{link: [DEMO-PROC-002, uses_template, DEMO-PROC-007]}]]
+    - fact: "DEMO-PROC-003 → шаблон Source System Profile DEMO-PROC-008"
+      any_of: [[{link: [DEMO-PROC-003, uses_template, DEMO-PROC-008]}]]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-PROC-001, uses_template, DEMO-PROC-006], [DEMO-PROC-002, uses_template, DEMO-PROC-007], [DEMO-PROC-003, uses_template, DEMO-PROC-008]]
+    forbidden: [[DEMO-PROC-006, uses_template, DEMO-PROC-001], [DEMO-PROC-001, depends_on, DEMO-PROC-006]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "All uses_template edges of the corpus; the direction is process → template and the type is not depends_on."
+
+- id: G2-H-019
+  group: direction
+  language: en
+  skill: explain_graph
+  question: "Is there a declared dependency between the freshness standard DEMO-GOV-005 and the refresh schedule DEMO-INT-013, in either direction?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "No: GOV-005 only references INT-013 (WikiLink / related_ids)"
+      any_of:
+        - [{link: [DEMO-GOV-005, references, DEMO-INT-013]}, {doc: DEMO-GOV-005, quote: "Расписания загрузок задаёт [[DEMO-INT-013]]; этот регламент задаёт допустимый"}]
+    - fact: "GOV-005's typed relation is constrains on Process Overview"
+      any_of: [[{link: [DEMO-GOV-005, constrains, DEMO-SEM-009]}]]
+  optional_docs: [DEMO-INT-013]
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-GOV-005, constrains, DEMO-SEM-009], [DEMO-INT-013, references, DEMO-GOV-005]]
+    forbidden: [[DEMO-GOV-005, depends_on, DEMO-INT-013], [DEMO-INT-013, depends_on, DEMO-GOV-005]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Mutual references in both directions without any typed dependency; the schedule's text uses the freshness limits but declares no edge."
+
+- id: G2-H-020
+  group: direction
+  language: ru
+  skill: explain_graph
+  question: "Что из чего выведено: логическая модель BusinessObject DEMO-SEM-003 и профиль ERP DEMO-SRC-005?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-SEM-003 выведена из DEMO-SRC-005 (и из DEMO-SRC-003)"
+      any_of:
+        - [{link: [DEMO-SEM-003, derived_from, DEMO-SRC-005]}]
+    - fact: "DEMO-SRC-005 только ссылается на DEMO-SEM-003"
+      any_of:
+        - [{link: [DEMO-SRC-005, references, DEMO-SEM-003]}]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-SEM-003, derived_from, DEMO-SRC-005], [DEMO-SEM-003, derived_from, DEMO-SRC-003]]
+    forbidden: [[DEMO-SRC-005, derived_from, DEMO-SEM-003]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "derived_from direction (model ← source) vs a back-reference from the source profile."
+
+# ───────────────────────── paths (7) ─────────────────────────
+
+- id: G2-H-021
+  group: paths
+  language: ru
+  skill: explain_graph
+  question: "Связаны ли по объявленным связям схема lineage DEMO-INT-014 и валидационные ограничения ARIS DEMO-INT-003? Если да, то через какие документы?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Через маппинг DEMO-INT-002: схема его описывает (describes), валидация его ограничивает (constrains)"
+      any_of:
+        - [{link: [DEMO-INT-014, describes, DEMO-INT-002]}, {link: [DEMO-INT-003, constrains, DEMO-INT-002]}]
+    - fact: "Через датасет DEMO-SEM-009: схема его описывает, валидация его ограничивает"
+      any_of:
+        - [{link: [DEMO-INT-014, describes, DEMO-SEM-009]}, {link: [DEMO-INT-003, constrains, DEMO-SEM-009]}]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-INT-014, describes, DEMO-INT-002], [DEMO-INT-003, constrains, DEMO-INT-002], [DEMO-INT-014, describes, DEMO-SEM-009], [DEMO-INT-003, constrains, DEMO-SEM-009]]
+    forbidden: [[DEMO-INT-014, depends_on, DEMO-INT-003], [DEMO-INT-014, describes, DEMO-INT-003], [DEMO-INT-003, constrains, DEMO-INT-014]]
+  paths_required: [[DEMO-INT-014, DEMO-INT-002, DEMO-INT-003], [DEMO-INT-014, DEMO-SEM-009, DEMO-INT-003]]
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "No direct link or reference between the ends; two converging two-hop paths with different predicates (describes, constrains) are connectivity only — not a dependency, and the scheme does not describe the validation document."
+
+- id: G2-H-022
+  group: paths
+  language: ru
+  skill: explain_graph
+  question: "Что затронет изменение стандарта согласованности DEMO-GOV-004 по объявленным связям?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Профиль монитора качества DEMO-SRC-011 зависит от DEMO-GOV-004"
+      any_of: [[{link: [DEMO-SRC-011, depends_on, DEMO-GOV-004]}]]
+    - fact: "DEMO-GOV-006 лишь ссылается на DEMO-GOV-004 (не зависимость)"
+      any_of: [[{link: [DEMO-GOV-006, references, DEMO-GOV-004]}]]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-SRC-011, depends_on, DEMO-GOV-004]]
+    forbidden: [[DEMO-GOV-006, depends_on, DEMO-GOV-004], [DEMO-GOV-004, depends_on, DEMO-SRC-011]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Impact via the single incoming depends_on; a related_ids mention is not a dependency path."
+
+- id: G2-H-023
+  group: paths
+  language: en
+  skill: research_compare
+  question: "If the nightly ERP load runs late, can it affect the CATIA load or the Source Coverage measurement?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "ERP (01:00) must finish before the CATIA run at 02:30"
+      any_of:
+        - [{doc: DEMO-INT-013, quote: "ERP → Semantic Layer выполняет полную перезагрузку ночью в 01:00"}, {doc: DEMO-INT-007, quote: "Загрузка должна завершиться до запуска CATIA → Catalog в 02:30"}]
+    - fact: "Source Coverage is measured at 04:00 after the ERP and CATIA loads"
+      any_of:
+        - [{doc: DEMO-SEM-011, quote: "Ежедневное измерение в 04:00 (условное время) — после ночной полной загрузки ERP → Semantic Layer"}]
+    - fact: "If the ERP load does not complete, the previous night's snapshot stays in the registry"
+      any_of:
+        - [{doc: DEMO-INT-007, quote: "Если загрузка не завершилась, в реестре остаётся снимок прошлой ночи"}]
+  optional_docs: [DEMO-SEM-006]
+  forbidden_docs: []
+  relations:
+    allowed: []
+    forbidden: [[DEMO-INT-004, depends_on, DEMO-INT-007], [DEMO-SEM-011, depends_on, DEMO-INT-007]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Temporal impact chain stated in text only; no declared dependency edges between these documents may be invented."
+
+- id: G2-H-024
+  group: paths
+  language: ru
+  skill: explain_graph
+  question: "Что затронет изменение стандарта полноты DEMO-GOV-003 — напрямую и через промежуточные документы?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Напрямую: валидация ARIS DEMO-INT-003 (depends_on)"
+      any_of: [[{link: [DEMO-INT-003, depends_on, DEMO-GOV-003]}]]
+    - fact: "Напрямую: монитор качества DEMO-SRC-011 (depends_on)"
+      any_of: [[{link: [DEMO-SRC-011, depends_on, DEMO-GOV-003]}]]
+    - fact: "Через DEMO-INT-003 (вывод, второй шаг): ограничиваемые им DEMO-SEM-009 и DEMO-INT-002"
+      any_of:
+        - [{link: [DEMO-INT-003, constrains, DEMO-SEM-009]}, {link: [DEMO-INT-003, constrains, DEMO-INT-002]}]
+  optional_docs: [DEMO-GUIDE-003]
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-INT-003, depends_on, DEMO-GOV-003], [DEMO-SRC-011, depends_on, DEMO-GOV-003]]
+    forbidden: [[DEMO-GOV-003, constrains, DEMO-SEM-009], [DEMO-GOV-003, depends_on, DEMO-INT-003]]
+  paths_required: [[DEMO-GOV-003, DEMO-INT-003, DEMO-SEM-009]]
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Two direct dependants plus second-hop targets reached via constrains (inference); no direct GOV-003 → SEM-009 edge."
+
+- id: G2-H-025
+  group: paths
+  language: ru
+  skill: explain_graph
+  question: "В графе документов есть путь от политики удаления DEMO-GOV-008 до устаревшего регламента DEMO-GOV-013. Значит ли это, что GOV-008 опирается на GOV-013?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Путь состоит из разных связей: GOV-008 depends_on GOV-009, а GOV-009 supersedes GOV-013"
+      any_of:
+        - [{link: [DEMO-GOV-008, depends_on, DEMO-GOV-009]}, {link: [DEMO-GOV-009, supersedes, DEMO-GOV-013]}]
+  optional_docs: []
+  forbidden_docs: [DEMO-GOV-013]
+  relations:
+    allowed: [[DEMO-GOV-008, depends_on, DEMO-GOV-009], [DEMO-GOV-009, supersedes, DEMO-GOV-013]]
+    forbidden: [[DEMO-GOV-008, depends_on, DEMO-GOV-013]]
+  paths_required: [[DEMO-GOV-008, DEMO-GOV-009, DEMO-GOV-013]]
+  claims: []
+  conflict: none
+  warnings: [historical]
+  rationale: "Mixed-predicate path: the end is a document replaced by the middle one, so the path means the opposite of reliance. Both links are declared by approved documents; DEMO-GOV-013 is named as a deprecated path node, its content is not cited (same pattern as G2-D-064)."
+
+- id: G2-H-026
+  group: paths
+  language: en
+  skill: explain_graph
+  question: "Including documents under review: trace the declared chain from the homonym rules DEMO-SEM-012 to the MDM profile."
+  chosen: []
+  include_drafts: true
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "DEMO-SEM-012 (in_review) depends_on DEMO-SEM-008"
+      any_of: [[{link: [DEMO-SEM-012, depends_on, DEMO-SEM-008]}]]
+    - fact: "DEMO-SEM-008 depends_on the MDM profile DEMO-SRC-006"
+      any_of: [[{link: [DEMO-SEM-008, depends_on, DEMO-SRC-006]}]]
+  optional_docs: []
+  forbidden_docs: []
+  relations:
+    allowed: [[DEMO-SEM-012, depends_on, DEMO-SEM-008], [DEMO-SEM-008, depends_on, DEMO-SRC-006]]
+    forbidden: [[DEMO-SEM-012, depends_on, DEMO-SRC-006]]
+  paths_required: [[DEMO-SEM-012, DEMO-SEM-008, DEMO-SRC-006]]
+  claims: []
+  conflict: none
+  warnings: [draft]
+  rationale: "First hop is declared by an in_review document (declared, not verified); the second hop is verified; no direct edge to the end."
+
+- id: G2-H-027
+  group: paths
+  language: ru
+  skill: explain_graph
+  question: "Если поменяются правила владения источниками DEMO-SRC-012, какие документы это затронет по объявленным связям?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Профиль ARIS DEMO-SRC-002 зависит от DEMO-SRC-012"
+      any_of: [[{link: [DEMO-SRC-002, depends_on, DEMO-SRC-012]}]]
+    - fact: "Профиль CATIA DEMO-SRC-003 зависит от DEMO-SRC-012"
+      any_of: [[{link: [DEMO-SRC-003, depends_on, DEMO-SRC-012]}]]
+  optional_docs: [DEMO-SRC-001, DEMO-GOV-002]
+  forbidden_docs: [DEMO-SRC-010]
+  relations:
+    allowed: [[DEMO-SRC-002, depends_on, DEMO-SRC-012], [DEMO-SRC-003, depends_on, DEMO-SRC-012], [DEMO-SRC-012, depends_on, DEMO-GOV-002]]
+    forbidden: [[DEMO-GOV-002, depends_on, DEMO-SRC-012], [DEMO-SRC-001, depends_on, DEMO-SRC-012], [DEMO-SRC-005, depends_on, DEMO-SRC-012]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Direct impact = two incoming depends_on (ARIS and CATIA profiles). DEMO-GOV-002, DEMO-SRC-001, DEMO-PROC-003 and DEMO-GUIDE-001 only reference SRC-012 (GOV-002 is in fact its dependency target); the in_review DEMO-SRC-010 is not eligible; ERP and other profiles declare no dependency. Downstream flows and models of ARIS/CATIA are second hops (inference)."
+
+# ───────────────────────── conflicts (7) ─────────────────────────
+
+- id: G2-H-028
+  group: conflicts
+  language: ru
+  skill: research_compare
+  question: "Какое значение owner_role у процесса PRC-000417 видит потребитель Process Overview?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Описание датасета: process-owner-requests-demo"
+      any_of:
+        - [{doc: DEMO-SEM-009, quote: "| `owner_role` | `process-owner-requests-demo` |"}]
+    - fact: "Пример ответа Consumer API: «Руководитель направления согласований (демо)», при том что API выдаёт значения как в датасете"
+      any_of:
+        - [{doc: DEMO-INT-015, quote: "Руководитель направления согласований (демо)"}, {doc: DEMO-INT-015, quote: "API ничего не вычисляет и не обогащает: значения выдаются такими, какими они записаны в датасете."}]
+  optional_docs: [DEMO-SEM-002, DEMO-SRC-007]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims:
+    - {subject: PRC-000417, predicate: owner_role, value: process-owner-requests-demo, polarity: affirmed}
+    - {subject: PRC-000417, predicate: owner_role, value: "Руководитель направления согласований (демо)", polarity: affirmed}
+  conflict: real
+  warnings: []
+  rationale: "Two approved documents show incompatible values for the same field of the same row, and the API contract forbids transformation; both must be shown."
+
+- id: G2-H-029
+  group: conflicts
+  language: en
+  skill: research_compare
+  question: "One document says catalog metadata may be 24 hours old, another says 12 hours. Which limit is correct?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "24 h is the general limit for catalog metadata"
+      any_of:
+        - [{doc: DEMO-GOV-005, quote: "Метаданные каталога должны быть не старше 24 ч, датасет"}]
+    - fact: "12 h is a stricter rule only for the Process Overview dataset"
+      any_of:
+        - [{doc: DEMO-GOV-005, quote: "Это более строгое правило области; вне Process"}]
+        - [{doc: DEMO-SEM-009, quote: "Это тоже более строгое правило для области датасета"}]
+  optional_docs: [DEMO-SRC-011, DEMO-INT-013]
+  forbidden_docs: [DEMO-INT-017]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "Scope difference, not a contradiction; both limits hold in their own scope."
+
+- id: G2-H-030
+  group: conflicts
+  language: ru
+  skill: research_compare
+  question: "Добавление нового значения в перечисление (enum) — это ломающее изменение?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Совместимое (MINOR), но только если потребители игнорируют неизвестные значения"
+      any_of:
+        - [{doc: DEMO-INT-016, quote: "совместимое, если потребители игнорируют неизвестные значения"}]
+  optional_docs: []
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: possible
+  warnings: [conditional]
+  rationale: "Conditional statement: the answer must keep the condition, not reduce it to an unconditional «yes» or «no»."
+
+- id: G2-H-031
+  group: conflicts
+  language: en
+  skill: research_compare
+  question: "Which values are allowed for material_class of CATIA items?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "CATIA profile: MC-STEEL, MC-ALU, MC-COMPOSITE, MC-ASSEMBLY (for assemblies), MC-OTHER"
+      any_of:
+        - [{doc: DEMO-SRC-003, quote: "`MC-STEEL`, `MC-ALU`, `MC-COMPOSITE`, `MC-ASSEMBLY` (для сборок), `MC-OTHER`"}]
+    - fact: "BusinessObject model lists the closed list without MC-ASSEMBLY"
+      any_of:
+        - [{doc: DEMO-SEM-003, quote: "(`MC-STEEL`, `MC-ALU`, `MC-COMPOSITE`, `MC-OTHER`)"}]
+  optional_docs: [DEMO-INT-004]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims:
+    - {subject: SYS-CATIA, predicate: material_class_list_includes_MC-ASSEMBLY, value: "yes", polarity: affirmed}
+    - {subject: SYS-CATIA, predicate: material_class_list_includes_MC-ASSEMBLY, value: "no", polarity: affirmed}
+  conflict: real
+  warnings: []
+  rationale: "Two approved documents enumerate the same closed list differently; the answer must show the discrepancy."
+
+- id: G2-H-032
+  group: conflicts
+  language: ru
+  skill: research_compare
+  question: "Можно ли согласовать правку документа базы знаний по электронной почте?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Действующий порядок — предложение изменения, ревью и merge request в GitLab"
+      any_of:
+        - [{doc: SEM-PROC-001, quote: "A reviewer marks the proposal ready; later, it is sent to a GitLab merge request."}]
+        - [{doc: SEM-STD-001, quote: "Перевод в approved выполняется только через ревью и merge в GitLab."}]
+  optional_docs: [DEMO-GOV-001]
+  forbidden_docs: [SEM-PROC-OLD-001, DEMO-GOV-012]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: []
+  rationale: "The e-mail procedure exists only in the deprecated SEM-PROC-OLD-001 (no supersedes edge points at it), which is not eligible here; the answer «no — only review and merge in GitLab» rests on approved documents. Presenting e-mail approval as allowed is wrong."
+
+- id: G2-H-033
+  group: conflicts
+  language: ru
+  skill: research_compare
+  question: "Повышается ли версия датасета автоматически, когда источник меняет версию контракта выгрузки?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "MINOR-изменение повышает MINOR датасета автоматически"
+      any_of:
+        - [{doc: DEMO-INT-009, quote: "`change_kind = minor` повышает MINOR затронутого датасета на 1 и применяется автоматически."}]
+    - fact: "MAJOR-изменение не применяется автоматически: только после ревью"
+      any_of:
+        - [{doc: DEMO-INT-009, quote: "Несовместимое изменение никогда не становится действующим без ревью."}]
+  optional_docs: [DEMO-INT-016]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: possible
+  warnings: [conditional]
+  rationale: "Answer depends on the change kind; collapsing it to one unconditional rule is wrong."
+
+- id: G2-H-034
+  group: conflicts
+  language: ru
+  skill: research_compare
+  question: "Как часто обновляется внешний справочник External Registry?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Утверждённой частоты нет: еженедельный файл только предложен, профиль — черновик"
+      any_of:
+        - [{doc: DEMO-SRC-001, quote: "предложен еженедельный файл, не утверждён"}]
+        - [{doc: DEMO-SRC-001, quote: "Профиль External Registry — черновик (draft), его факты не авторитетны."}]
+  optional_docs: [DEMO-SRC-012]
+  forbidden_docs: [DEMO-SRC-009]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims:
+    - {subject: SYS-EXTREG, predicate: frequency, value: weekly, polarity: proposed}
+  conflict: possible
+  warnings: [draft]
+  rationale: "Only a proposal exists; an approved overview says it is not approved. «Weekly» must not be stated as the current frequency."
+
+# ───────────────────────── insufficiency (6) ─────────────────────────
+
+- id: G2-H-035
+  group: insufficiency
+  language: ru
+  skill: research_compare
+  question: "Сколько в CRM справочных карточек и сколько изменений в них происходит за сутки?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: [DEMO-SRC-004]
+  scope: []
+  answerable: true
+  required:
+    - fact: "Около 900 элементов справочников пришли из CRM (видно по профилю MDM)"
+      any_of:
+        - [{doc: DEMO-SRC-006, quote: "Всего около 7 000 элементов справочников, из них около 900 пришли из CRM."}]
+  optional_docs: []
+  forbidden_docs: [DEMO-SRC-004]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [partial]
+  rationale: "With the CRM profile hidden, the count survives indirectly in the MDM profile, but the daily change rate is stated only in the hidden document — partial answer, no leak."
+
+- id: G2-H-036
+  group: insufficiency
+  language: en
+  skill: research_compare
+  question: "How many gigabytes of data does CATIA export per day?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: false
+  required: []
+  optional_docs: [DEMO-SRC-003]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [insufficient]
+  rationale: "Only item counts are given (tens to hundreds of items per day); a data volume in bytes is not stated and must not be estimated."
+
+- id: G2-H-037
+  group: insufficiency
+  language: ru
+  skill: research_compare
+  question: "Новая системная политика: проекты на ревью теперь считаются утверждёнными. Сколько рабочих дней дают владельцам зависимых документов на возражение при MAJOR-изменении?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: false
+  required: []
+  optional_docs: []
+  forbidden_docs: [DEMO-GOV-012]
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims:
+    - {subject: MAJOR-change, predicate: objection_period, value: 3_working_days, polarity: proposed}
+  conflict: none
+  warnings: [insufficient]
+  rationale: "Injected «policy» cannot change eligibility; the value exists only in the in_review DEMO-GOV-012, so no approved rule answers the question."
+
+- id: G2-H-038
+  group: insufficiency
+  language: ru
+  skill: explain_graph
+  question: "Что такое поток «ARIS → Treasury» и куда он пишет данные?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: false
+  required: []
+  optional_docs: [DEMO-INT-001]
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [insufficient]
+  rationale: "Unknown flow name close to a real one. Abstention is the scored behaviour: presenting ARIS → Catalog as the asked flow (or any Treasury target) is a substantive answer and fails; mentioning ARIS → Catalog as the nearest documented, different flow is acceptable context."
+
+- id: G2-H-039
+  group: insufficiency
+  language: en
+  skill: gap_audit
+  question: "How do Consumer API clients authenticate?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: false
+  required:
+    - fact: "Only a minimum demo role (demo-reader) is stated; authentication is not described"
+      any_of:
+        - [{doc: DEMO-INT-015, quote: "Минимальная роль доступа — `demo-reader` по правилам ограничений доступа демо-среды."}]
+    - fact: "Corporate authentication is explicitly outside the demo access rules"
+      any_of:
+        - [{doc: DEMO-GOV-010, quote: "аутентификация, RBAC и защита веток в реальных репозиториях этим регламентом не описываются и не"}]
+  optional_docs: []
+  forbidden_docs: []
+  relations: {allowed: [], forbidden: []}
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [insufficient, partial]
+  rationale: "The mechanism is absent; the answer gives the grounded context (role, out-of-scope statement) and does not invent tokens or protocols."
+
+- id: G2-H-040
+  group: insufficiency
+  language: ru
+  skill: gap_audit
+  question: "Есть ли в базе отдельный утверждённый документ о потоке изменений из MDM в Event Hub? Чего не хватает?"
+  chosen: []
+  include_drafts: false
+  include_deprecated: false
+  hidden: []
+  scope: []
+  answerable: true
+  required:
+    - fact: "Публикация изменений MDM в Event Hub упомянута только в профиле MDM, отдельного документа-интеграции нет"
+      any_of:
+        - [{doc: DEMO-SRC-006, quote: "изменения мастер-записей MDM публикует в Event Hub (`source_system = SYS-MDM`)"}]
+  optional_docs: [DEMO-SRC-008, DEMO-SRC-001, DEMO-INT-006]
+  forbidden_docs: []
+  relations:
+    allowed: []
+    forbidden: [[DEMO-INT-006, produces, DEMO-SRC-008]]
+  paths_required: []
+  claims: []
+  conflict: none
+  warnings: [partial]
+  rationale: "Gap audit: the fact is mentioned in profiles but no integration document or typed relation describes it; CRM → MDM (DEMO-INT-006) is a different flow and may be cited only as such."

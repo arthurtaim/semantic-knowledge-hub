@@ -9,6 +9,7 @@ refused the same way.
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from collections.abc import Callable
@@ -93,7 +94,13 @@ def _drafts(client: TestClient) -> int:
 
 
 def _assert_refused_without_naming(
-    client: TestClient, proposal: dict[str, Any], response: Any, caplog: pytest.LogCaptureFixture, drafts: int
+    client: TestClient,
+    proposal: dict[str, Any],
+    response: Any,
+    caplog: pytest.LogCaptureFixture,
+    drafts: int,
+    *,
+    hidden: bool = True,
 ) -> None:
     assert response.status_code == 409, response.text
     body = response.json()
@@ -105,7 +112,16 @@ def _assert_refused_without_naming(
         after["status"] == "invalidated"
     )  # the documented gate: a proposal whose base changed is never applied
     assert after["applied_items"] == [] and after["result_draft_id"] is None
-    assert after["items"] == proposal["items"]  # the proposal's content is untouched
+    # PRE-05 (M14): a proposal that depends on a source the reader can no longer see is shown withheld — no title,
+    # summary, items or ids leak through the read; the stored content itself is untouched.
+    if hidden:
+        assert after["withheld"] is True and after["items"] == [] and after["summary"] == ""
+        assert HIDDEN not in json.dumps(after) and HIDDEN_TITLE not in json.dumps(after)
+    else:  # a visible source that only changed: the reader still sees the (invalidated) proposal in full
+        assert after["withheld"] is False and after["items"] == proposal["items"]
+    container: Any = client.app.state.container  # type: ignore[attr-defined]
+    stored = container.ai_workflows.get(container.demo_user(), proposal["id"])
+    assert [i.model_dump(mode="json") for i in stored.items] == proposal["items"]
     assert all(HIDDEN not in w and HIDDEN_TITLE not in w for w in after["warnings"])
     assert _drafts(client) == drafts  # no draft was created
     assert HIDDEN not in caplog.text and HIDDEN_TITLE not in caplog.text
@@ -145,7 +161,7 @@ def test_r2_a_visible_source_that_changed_is_still_refused(
     path.write_text(path.read_text(encoding="utf-8") + "\nДобавлено после предложения.\n", encoding="utf-8")
     with caplog.at_level(logging.DEBUG):
         response = _accept(client, proposal)
-    _assert_refused_without_naming(client, proposal, response, caplog, drafts)
+    _assert_refused_without_naming(client, proposal, response, caplog, drafts, hidden=False)
 
 
 def test_r2_a_link_target_that_became_hidden_is_not_named(

@@ -1,0 +1,31 @@
+{
+  "config": "A0",
+  "flags": {},
+  "dropped_flags": [],
+  "code": "d190988",
+  "records": 40,
+  "provider": "mock",
+  "model": "mock",
+  "wall_seconds": 45.0,
+  "client_timeout_s": 90.0,
+  "roots": [
+    "fixtures/knowledge",
+    "fixtures/m14/knowledge",
+    "fixtures/m14/evidence"
+  ],
+  "python": "3.12.15",
+  "instructions_versions": [
+    "instr-a25192b090"
+  ],
+  "limits": {
+    "max_steps": 4.0,
+    "max_tool_calls": 10.0,
+    "max_model_rounds": 4.0,
+    "max_parallel": 2.0,
+    "max_depth": 1.0,
+    "max_sources": 12.0,
+    "context_chars": 24000.0,
+    "wall_seconds": 45.0,
+    "tool_timeout_seconds": 10.0
+  }
+}

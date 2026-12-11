@@ -500,7 +500,7 @@ class TemplateStudioService:
         if blocking:
             raise _invalid(blocking, blocking[0].message)
         if ai_proposal_id:
-            self._workflows.open_template_proposal(user, ai_proposal_id)
+            await self._workflows.open_template_proposal(user, ai_proposal_id)
         template_id = spec.template_id.strip()
         try:
             record = self._registry.studio_create(
@@ -509,7 +509,7 @@ class TemplateStudioService:
         except StudioConflictError as exc:
             raise _conflict(exc) from exc
         if ai_proposal_id:
-            self._workflows.settle_template_proposal(user, ai_proposal_id, template_id)
+            await self._workflows.settle_template_proposal(user, ai_proposal_id, template_id)
         return StudioSaveResult(state=await self._state(user, template_id, record, None), check=check)
 
     async def save_draft(

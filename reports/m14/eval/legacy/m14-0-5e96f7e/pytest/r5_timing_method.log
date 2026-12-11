@@ -1,0 +1,8 @@
+....                                                                     [100%]
+============================= slowest 5 durations ==============================
+1.20s call     tests/test_m131_r5_timing_method.py::test_another_busy_thread_of_this_process_is_not_counted
+0.24s call     tests/test_m131_r5_timing_method.py::test_a_quadratic_regression_is_caught_by_the_growth_ratio
+0.11s call     tests/test_m131_r5_timing_method.py::test_waiting_is_wall_time_not_process_cpu_time
+0.05s call     tests/test_m131_r5_timing_method.py::test_linear_code_grows_about_as_its_input
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)

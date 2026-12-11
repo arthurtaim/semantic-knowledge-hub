@@ -1,0 +1,49 @@
+# M14.0 control tests vs in-memory mutants (2026-12-09T11:37:38Z, tree ee1687b + uncommitted test file)
+
+## MUT=none
+14 passed, 22 xfailed in 6.00s
+exit=0
+
+## MUT=wikilink_dep
+FAILED tests/test_m14_0_baseline_controls.py::test_the_document_graph_holds_exactly_what_the_files_declare
+FAILED tests/test_m14_0_baseline_controls.py::test_nc01_a_wikilink_alone_is_a_reference_never_a_dependency
+FAILED tests/test_m14_0_baseline_controls.py::test_nc02_a_typed_dependency_and_a_wikilink_on_one_pair_keep_separate_evidence
+FAILED tests/test_m14_0_baseline_controls.py::test_nc06_a_dependency_chain_is_a_path_never_a_stored_transitive_edge[gov011-gov001-gov009]
+4 failed, 10 passed, 22 xfailed in 5.17s
+exit=1
+
+## MUT=transitive
+FAILED tests/test_m14_0_baseline_controls.py::test_the_document_graph_holds_exactly_what_the_files_declare
+FAILED tests/test_m14_0_baseline_controls.py::test_nc06_a_dependency_chain_is_a_path_never_a_stored_transitive_edge[proc002-int016-gov009]
+FAILED tests/test_m14_0_baseline_controls.py::test_nc06_a_dependency_chain_is_a_path_never_a_stored_transitive_edge[gov011-gov001-gov009]
+FAILED tests/test_m14_0_baseline_controls.py::test_nc10_a_hidden_document_reaches_no_graph_path_or_entity_graph_of_that_reader
+FAILED tests/test_m14_0_baseline_controls.py::test_gap_d11_an_edge_declared_by_an_unapproved_document_is_not_reported_as_confirmed
+5 failed, 10 passed, 21 xfailed in 4.12s
+exit=1
+
+## MUT=reorient
+FAILED tests/test_m14_0_baseline_controls.py::test_nc04_a_path_returns_every_edge_in_its_declared_direction
+1 failed, 13 passed, 22 xfailed in 5.22s
+exit=1
+
+## MUT=draft_verified
+FAILED tests/test_m14_0_baseline_controls.py::test_nc03_entity_reads_from_and_writes_to_keep_the_declared_storage_arrow
+FAILED tests/test_m14_0_baseline_controls.py::test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow
+2 failed, 12 passed, 22 xfailed in 5.59s
+exit=1
+
+## MUT=shared_projection
+FAILED tests/test_m14_0_baseline_controls.py::test_nc10_a_hidden_document_reaches_no_graph_path_or_entity_graph_of_that_reader
+FAILED tests/test_m14_0_baseline_controls.py::test_nc07_nc09_nc10_draft_and_deprecated_entity_facts_are_never_the_default_or_current_flow
+2 failed, 12 passed, 22 xfailed in 5.11s
+exit=1
+
+## MUT=fix_aud03
+FAILED tests/test_m14_0_baseline_controls.py::test_gap_aud03_the_eval_counts_one_worker_run_once
+1 failed, 14 passed, 21 xfailed in 5.65s
+exit=1
+
+## MUT=fix_t31
+FAILED tests/test_m14_0_baseline_controls.py::test_gap_t31_a_depth_limited_path_search_is_not_reported_as_plain_not_found
+1 failed, 14 passed, 21 xfailed in 5.68s
+exit=1

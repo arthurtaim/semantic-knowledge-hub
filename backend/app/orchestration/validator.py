@@ -14,10 +14,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
-from app.domain.models import DocStatus, Section
+from app.domain.models import DocStatus, DocumentRecord, Section
 from app.domain.workflow import EvidenceItem
 from app.orchestration.specialists import Candidate
-from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text, quote_is_verbatim
+from app.services.assistant import MIN_QUOTE_CHARS
+from app.services.prepared_text import prepared
 
 
 @dataclass
@@ -28,15 +29,11 @@ class Verified:
     stale: int = 0
 
 
-def _section_of(sections: tuple[Section, ...], quote: str) -> Section | None:
-    for section in sections:
-        if not section.text:
-            continue
-        if quote_is_verbatim(quote, prepare_passage_text(section.text)[0]) or quote_is_verbatim(
-            quote, section.text
-        ):
-            return section
-    return None
+def _section_of(doc: DocumentRecord, quote: str) -> Section | None:
+    """The first section holding the quote verbatim as the model saw it (prepared) or as written — over the revision's
+    prepared text, built once (M14.1 PF-03: was a re-preparation of every section for every quote)."""
+    index = prepared(doc).section_of(quote)
+    return doc.sections[index] if index is not None else None
 
 
 def verify(
@@ -60,7 +57,7 @@ def verify(
         if doc is None or doc.status not in allowed or len(quote) < MIN_QUOTE_CHARS:
             out.dropped += 1
             continue
-        section = _section_of(doc.sections, quote)
+        section = _section_of(doc, quote)
         if section is None:
             out.dropped += 1
             continue

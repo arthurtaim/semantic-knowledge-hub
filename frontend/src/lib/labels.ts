@@ -677,3 +677,15 @@ export function provenanceText(value: string): string {
   if (value.startsWith("relations.")) return `типизированная (${value})`;
   return value;
 }
+
+/** PRE-05 (M14): the neutral name of a draft whose base document the reader no longer sees (its title is withheld). */
+export const WITHHELD_DRAFT_TITLE = "Исходный документ недоступен";
+
+export function draftTitle(p: { document_title: string; withheld?: boolean }): string {
+  return p.withheld ? WITHHELD_DRAFT_TITLE : p.document_title;
+}
+
+/** What the reason column says: the person's reason, or — for a withheld draft — why its content is hidden. */
+export function draftReason(p: { reason: string; withheld?: boolean; warnings?: string[] }): string {
+  return p.withheld ? (p.warnings?.[0] ?? "") : p.reason;
+}

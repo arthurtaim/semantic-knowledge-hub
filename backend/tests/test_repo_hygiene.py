@@ -95,7 +95,12 @@ def test_fixtures_are_valid_and_marked_synthetic(path: Path) -> None:
 FIXTURES_ROOT = PROJECT_ROOT / "fixtures"
 # Knowledge-document fixtures: the base and the sync snapshots. Every document there is synthetic and says so in
 # its metadata (AGENTS.md), core SEM-* included. A README is not a document.
-FIXTURE_DOCUMENT_ROOTS = (FIXTURES_ROOT / "knowledge", FIXTURES_ROOT / "knowledge_updates")
+FIXTURE_DOCUMENT_ROOTS = (
+    FIXTURES_ROOT / "knowledge",
+    FIXTURES_ROOT / "knowledge_updates",
+    FIXTURES_ROOT / "m14" / "knowledge",  # M14.1 graph-semantics corpus
+    FIXTURES_ROOT / "m14" / "evidence",  # M14.1 evaluation corpus
+)
 # Front matter broken on purpose (a sync-rejection fixture): the loader rejects it, so it never becomes a document.
 UNPARSABLE_BY_DESIGN = {"knowledge_updates/invalid/broken.md"}
 

@@ -1,0 +1,213 @@
+{
+ "root": "<worktree>/fixtures/knowledge",
+ "documents": 83,
+ "doc_status": {
+  "approved": 73,
+  "in_review": 4,
+  "draft": 3,
+  "deprecated": 3
+ },
+ "snapshot_load_ms_once": 482.2,
+ "doc_graph": {
+  "nodes": 83,
+  "node_kinds": {
+   "document": 40,
+   "semantic_entity": 9,
+   "integration": 19,
+   "dataset": 3,
+   "source_system": 12
+  },
+  "node_status": {
+   "approved": 73,
+   "in_review": 4,
+   "draft": 3,
+   "deprecated": 3
+  },
+  "edges": 326,
+  "edges_by_type": {
+   "constrains": 7,
+   "consumes": 8,
+   "depends_on": 34,
+   "derived_from": 7,
+   "describes": 16,
+   "maps_to": 4,
+   "produces": 4,
+   "references": 241,
+   "supersedes": 2,
+   "uses_template": 3
+  },
+  "edges_by_declaration_place": {
+   "related_ids": 157,
+   "related_ids+wikilink_body": 49,
+   "wikilink_body": 35,
+   "relations.depends_on": 34,
+   "relations.describes": 16,
+   "relations.consumes": 8,
+   "relations.constrains": 7,
+   "relations.derived_from": 7,
+   "relations.produces": 4,
+   "relations.maps_to": 4,
+   "relations.uses_template": 3,
+   "relations.supersedes": 2
+  },
+  "edges_by_type_and_declarer_status": {
+   "constrains/approved": 7,
+   "consumes/approved": 8,
+   "depends_on/approved": 30,
+   "depends_on/draft": 1,
+   "depends_on/in_review": 3,
+   "derived_from/approved": 7,
+   "describes/approved": 16,
+   "maps_to/approved": 4,
+   "produces/approved": 4,
+   "references/approved": 225,
+   "references/deprecated": 3,
+   "references/draft": 4,
+   "references/in_review": 9,
+   "supersedes/approved": 2,
+   "uses_template/approved": 3
+  },
+  "dangling": 0,
+  "dangling_by_type": {},
+  "pairs_with_references_and_typed": [
+   "doc:DEMO-GOV-001->doc:DEMO-GOV-009: ['depends_on', 'references']",
+   "doc:DEMO-GOV-005->doc:DEMO-SEM-009: ['constrains', 'references']",
+   "doc:DEMO-GOV-006->doc:DEMO-INT-002: ['constrains', 'references']",
+   "doc:DEMO-GOV-006->doc:DEMO-SEM-006: ['constrains', 'references']",
+   "doc:DEMO-INT-001->doc:DEMO-SRC-002: ['consumes', 'references']",
+   "doc:DEMO-INT-001->doc:DEMO-SRC-007: ['produces', 'references']",
+   "doc:DEMO-INT-002->doc:DEMO-INT-001: ['depends_on', 'references']",
+   "doc:DEMO-INT-002->doc:DEMO-SEM-002: ['maps_to', 'references']",
+   "doc:DEMO-INT-003->doc:DEMO-GOV-003: ['depends_on', 'references']",
+   "doc:DEMO-INT-003->doc:DEMO-INT-002: ['constrains', 'references']",
+   "doc:DEMO-INT-003->doc:DEMO-SEM-009: ['constrains', 'references']",
+   "doc:DEMO-INT-004->doc:DEMO-SRC-003: ['consumes', 'references']",
+   "doc:DEMO-INT-004->doc:DEMO-SRC-007: ['produces', 'references']",
+   "doc:DEMO-INT-005->doc:DEMO-INT-004: ['depends_on', 'references']",
+   "doc:DEMO-INT-005->doc:DEMO-SEM-003: ['maps_to', 'references']",
+   "doc:DEMO-INT-005->doc:DEMO-SEM-010: ['produces', 'references']",
+   "doc:DEMO-INT-006->doc:DEMO-SRC-004: ['consumes', 'references']",
+   "doc:DEMO-INT-006->doc:DEMO-SRC-006: ['produces', 'references']",
+   "doc:DEMO-PROC-001->doc:DEMO-GOV-002: ['depends_on', 'references']",
+   "doc:DEMO-PROC-001->doc:DEMO-PROC-006: ['references', 'uses_template']"
+  ],
+  "pairs_with_references_and_typed_count": 28,
+  "reciprocal_typed_edges": [],
+  "self_loops": [],
+  "top_degree": [
+   [
+    20,
+    "doc:DEMO-SEM-002"
+   ],
+   [
+    19,
+    "doc:DEMO-INT-001"
+   ],
+   [
+    17,
+    "doc:DEMO-SRC-001"
+   ],
+   [
+    17,
+    "doc:DEMO-SEM-009"
+   ],
+   [
+    16,
+    "doc:DEMO-INT-002"
+   ]
+  ],
+  "build": {
+   "min_ms": 2.41,
+   "median_ms": 2.84,
+   "max_ms": 4.87,
+   "n": 20
+  },
+  "build_peak_kib": 174.3,
+  "path_sample": {
+   "pairs": 1560,
+   "found": 1560,
+   "timing_all_pairs": {
+    "min_ms": 169.21,
+    "median_ms": 178.43,
+    "max_ms": 198.72,
+    "n": 3
+   }
+  }
+ },
+ "entity_graph": {
+  "entities": 11,
+  "kinds": {
+   "attribute": 1,
+   "business_entity": 1,
+   "constraint": 2,
+   "dataset": 1,
+   "integration": 3,
+   "system": 3
+  },
+  "status": {
+   "verified": 9,
+   "declared": 1,
+   "deprecated": 1
+  },
+  "relations": 11,
+  "by_predicate": {
+   "applies_to": 3,
+   "has_attribute": 1,
+   "reads_from": 3,
+   "represents": 1,
+   "writes_to": 3
+  },
+  "by_status": {
+   "declared": 1,
+   "verified": 8,
+   "deprecated": 2
+  },
+  "by_predicate_status": {
+   "applies_to/declared": 1,
+   "applies_to/verified": 2,
+   "has_attribute/verified": 1,
+   "reads_from/deprecated": 1,
+   "reads_from/verified": 2,
+   "represents/verified": 1,
+   "writes_to/deprecated": 1,
+   "writes_to/verified": 2
+  },
+  "evidence_total": 11,
+  "evidence_with_quote": 11,
+  "multi_source_relations": [],
+  "relation_declaring_docs": [
+   "DEMO-INT-001",
+   "DEMO-INT-003",
+   "DEMO-INT-004",
+   "DEMO-INT-017",
+   "DEMO-INT-018",
+   "DEMO-SEM-009"
+  ],
+  "entity_declaring_docs_count": 9,
+  "diagnostics": {},
+  "diagnostics_detail": [],
+  "labels_shared_by_several_entities": {},
+  "scoped_entities": {
+   "ent:attribute:ATTR-PROCESS-ID": "DATASET-PROCESS-OVERVIEW"
+  },
+  "derived_flows_reads_from_then_writes_to": [
+   "ent:system:SYS-ARIS -> ent:integration:INT-ARIS-CAT -> ent:system:SYS-CAT",
+   "ent:system:SYS-ARIS -> ent:integration:INT-ARIS-NIGHTLY -> ent:system:SYS-CAT",
+   "ent:system:SYS-CATIA -> ent:integration:INT-CATIA-CAT -> ent:system:SYS-CAT"
+  ],
+  "build": {
+   "min_ms": 51.77,
+   "median_ms": 115.31,
+   "max_ms": 576.49,
+   "n": 20
+  },
+  "build_peak_kib": 259.1,
+  "fingerprint_ms": {
+   "min_ms": 0.36,
+   "median_ms": 0.39,
+   "max_ms": 0.8,
+   "n": 5
+  },
+  "fingerprint": "4402e0fbbdcc78b4"
+ }
+}

@@ -18128,6 +18128,17 @@ input.plan-task__title {
   margin: 0;
 }
 
+/* M14: a path heading inside the links list; a link declared only in a draft reads in the draft colour */
+.workflow__list > li.workflow__path-heading {
+  margin-left: calc(-1 * var(--space-5));
+  list-style: none;
+  font-weight: 600;
+}
+
+.workflow__eligibility--declared_unapproved {
+  color: var(--status-draft-text);
+}
+
 .workflow__scroll {
   overflow-x: auto;
   max-width: 100%;

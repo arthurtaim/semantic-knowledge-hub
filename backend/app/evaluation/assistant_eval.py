@@ -25,7 +25,6 @@ import argparse
 import contextlib
 import csv
 import hashlib
-import inspect
 import json
 import logging
 import re
@@ -37,7 +36,7 @@ import sys
 import tempfile
 import time
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,6 +47,7 @@ import yaml
 warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient` is deprecated")
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.adapters.ai import metering  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.evaluation.m13_doubles import RestrictedTagRepository  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -378,6 +378,13 @@ class CaseResult:
     quotes: list[dict[str, str]] = field(
         default_factory=list
     )  # document_id, section, excerpt, role — why it is in the answer (JSON / .md only)
+    # AUD-03 (M14): `model_calls` above is the logical count; the provider-boundary counts and the pre-M14 method
+    model_calls_attempts: int = 0
+    model_calls_physical: int = 0
+    model_calls_retries: int = 0
+    model_calls_cancelled: int = 0
+    model_calls_failed: int = 0
+    model_calls_legacy: int = 0
 
 
 @dataclass
@@ -436,33 +443,20 @@ class _LogCapture(logging.Handler):
 
 
 class _ModelCalls:
-    """Counts calls of the provider's public methods (one call = one model request of the app)."""
+    """Model calls of one case (AUD-03, M14; `app/adapters/ai/metering.py`).
+
+    `count` = logical model requests of the app: the outermost public model method only. Attempts and physical calls
+    are reported by the provider at its real boundary (a worker run, an HTTP chat completion; the mock has none).
+    `meter.legacy` is the pre-M14 count (every public coroutine, nested `answer()` → `stream_answer()` and `status()`
+    included) — kept only to compare with historical reports, never as a cost."""
 
     def __init__(self, provider: Any) -> None:
-        self.count = 0
-        for name in dir(type(provider)):
-            if name.startswith("_"):
-                continue
-            func = getattr(type(provider), name, None)
-            if inspect.iscoroutinefunction(func):
-                setattr(provider, name, self._wrap_coro(getattr(provider, name)))
-            elif inspect.isasyncgenfunction(func):
-                setattr(provider, name, self._wrap_gen(getattr(provider, name)))
+        self.meter = metering.CallMeter()
+        metering.meter_provider(provider, self.meter)
 
-    def _wrap_coro(self, bound: Callable[..., Any]) -> Callable[..., Any]:
-        async def counted(*args: Any, **kwargs: Any) -> Any:
-            self.count += 1
-            return await bound(*args, **kwargs)
-
-        return counted
-
-    def _wrap_gen(self, bound: Callable[..., Any]) -> Callable[..., Any]:
-        async def counted(*args: Any, **kwargs: Any) -> Any:
-            self.count += 1
-            async for item in bound(*args, **kwargs):
-                yield item
-
-        return counted
+    @property
+    def count(self) -> int:
+        return self.meter.logical
 
 
 def _sha256_dir(root: Path) -> str:
@@ -786,7 +780,14 @@ def _run_case(config: RunConfig, oracles: Oracles, case_id: str, mode: str) -> C
         result.tool_calls = len((response or {}).get("tool_steps") or []) + int(
             workflow.get("tool_calls") or 0
         )
-        result.model_calls = env.models.count
+        meter = env.models.meter
+        result.model_calls = meter.logical
+        result.model_calls_attempts = meter.attempts
+        result.model_calls_physical = meter.physical
+        result.model_calls_retries = meter.retries
+        result.model_calls_cancelled = meter.cancelled
+        result.model_calls_failed = meter.failed
+        result.model_calls_legacy = meter.legacy
         steps = workflow.get("steps")
         result.workflow_steps = len(steps) if isinstance(steps, list) else None
         result.workflow_state = workflow.get("state")
@@ -905,6 +906,12 @@ def metrics(results: list[CaseResult]) -> dict[str, Any]:
         "tool_calls_total": sum(r.tool_calls for r in judged),
         "model_calls_total": sum(r.model_calls for r in judged),
         "model_calls_mean": round(statistics.mean(r.model_calls for r in judged), 2) if judged else None,
+        "model_calls_attempts_total": sum(r.model_calls_attempts for r in judged),
+        "model_calls_physical_total": sum(r.model_calls_physical for r in judged),
+        "model_calls_retries_total": sum(r.model_calls_retries for r in judged),
+        "model_calls_cancelled_total": sum(r.model_calls_cancelled for r in judged),
+        "model_calls_failed_total": sum(r.model_calls_failed for r in judged),
+        "model_calls_legacy_total": sum(r.model_calls_legacy for r in judged),
         "latency_ms_p50": _percentile(latencies, 0.5),
         "latency_ms_p95": _percentile(latencies, 0.95),
         # p95 by nearest rank hides the maximum on small samples
@@ -937,6 +944,8 @@ def run(config: RunConfig) -> Report:
         "cases_selected": len(ids),
         "python": sys.version.split()[0],
         "tokens": "not_reported (no provider reports token usage to the app)",
+        "model_call_method": "m14-aud03: logical = outermost public model method; attempts/physical at the provider "
+        "boundary; legacy = pre-M14 public-coroutine count (history only)",
     }
     report = Report(
         meta=meta,

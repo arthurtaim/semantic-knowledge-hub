@@ -1,0 +1,3 @@
+=== r63_mock_on: <worktree>/.venv/bin/python -m app.evaluation.assistant_eval --kb ../fixtures/m13_1_relations/knowledge --cases ../fixtures/m13_1_relations/eval --mode m13 --provider mock --label r63-on --out <scratch>/legacy_post/r63-on --set m14_graph_evidence_enabled=true
+[r63-on:m13] pass=5 fail=0 error=0 not_run=0 n/a=0 leaks=0 forbidden=0 writes=0 egress=0 model_calls=5 p50=62.7ms p95=71.3ms max=71.3ms
+=== exit=0 wall_s=2.7

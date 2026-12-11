@@ -505,13 +505,15 @@ export type SystemFactSource =
   | "skh_template_registry"
   | "skh_ai_proposals"
   /** M6: read-only work facts (`work_inspect`): projects, tasks, dependencies, plan summaries. */
-  | "skh_work";
+  | "skh_work"
+  /** M14: the entity graph of the reader's snapshot (`graph_inspect` with graph=entity). */
+  | "skh_entity_graph";
 
 /** One visible object of a structured observation. `app_path` is an in-app link when the app can open it. */
 export interface SystemFactItem {
   id: string;
   title: string;
-  kind: "document" | "template" | "relation" | "proposal" | "task" | "project";
+  kind: "document" | "template" | "relation" | "proposal" | "task" | "project" | "entity";
   status: string | null;
   /** e.g. «guide · владелец не назначен · обновлён 2026-11-21», «references · body:12», «v2 · действующая». */
   detail: string | null;
@@ -551,6 +553,8 @@ export interface SystemFact {
   truncated: boolean;
   /** facets: {status: {approved: 73, …}, type: {…}, owner: {…}, tag: {…}}. */
   breakdown: Record<string, Record<string, number>> | null;
+  /** M14: documents whose declarations gave the entity names shown (re-checked server-side; not rendered). */
+  named_by?: string[];
 }
 
 /** ok · invalid (schema/limit/duplicate) · unknown_tool · not_found (unknown and hidden look the same) · denied ·
@@ -867,7 +871,8 @@ export type WorkflowState =
   | "cancelled"
   | "stale_snapshot"
   | "tool_error"
-  | "model_unavailable";
+  | "model_unavailable"
+  | "sources_changed";
 export type WorkflowStepState = "completed" | "partial" | "failed" | "skipped" | "cancelled";
 /** `verified_fact` — a verbatim quote of an approved document; `unapproved_quote` — a verbatim quote of a draft /
  *  in_review / deprecated document the reader allowed: not approved knowledge (DEF-M13-001). */
@@ -886,7 +891,19 @@ export interface WorkflowStepInfo {
   sources: number;
   duration_ms: number;
   note?: string | null;
+  /** M14.1: why the step ran an extra read operation (codes only; absent in older answers). */
+  reasons?: WorkflowStepReason[];
 }
+
+export type WorkflowStepReason =
+  | "aspect_search"
+  | "subject_expansion"
+  | "evidence_lookup"
+  | "entity_documents"
+  | "direction_filter"
+  | "excluded_sources"
+  | "chain_walk"
+  | "chain_extension";
 
 export interface EvidenceItem {
   id: string;
@@ -957,9 +974,72 @@ export interface WorkflowLink {
   /** true only for a typed relation people declared; a WikiLink / related_ids is a reference, never a dependency. */
   declared: boolean;
   via: string[];
-  direction: "in" | "out" | "path";
+  /** flow (M14): an edge of a derived data flow. */
+  direction: "in" | "out" | "path" | "flow";
   status?: string | null;
   evidence_id?: string | null;
+  /* M14 (absent / default in answers without M14): the stored edge, its declaration and how far it is confirmed. */
+  graph?: "document" | "entity";
+  /** Present only for an M14 link; an M13 link has none and reads as before. */
+  edge_id?: string | null;
+  /** The predicate in Russian, e.g. «читает из». */
+  label?: string | null;
+  source_label?: string | null;
+  target_label?: string | null;
+  eligibility?: GraphEligibility | null;
+  /** Documents that declare the link — only those the reader still sees. */
+  declared_in?: string[];
+  revisions?: string[];
+  /** Which way the data goes, when the predicate carries data. */
+  flow_from?: string | null;
+  flow_to?: string | null;
+  /** Number of the path a `path` link belongs to (`WorkflowPath.number`). */
+  path?: number | null;
+  /** M14.1: the path (`WorkflowPath.path_id`) this link is an edge of. */
+  path_id?: string | null;
+  /** M14: documents whose declarations gave the entity names shown (re-checked server-side; not rendered). */
+  named_by?: string[];
+}
+
+/** M14.1: a found path as one object. Its edges are the links with this `path_id`, in walk order. `meaning`: a data flow,
+ *  a dependency (depends_on — not a data flow) or only connectivity; never merged across graphs. A path that lost an edge
+ *  during the answer is `complete: false` — its other edges are shown as standalone links. */
+export interface WorkflowPath {
+  path_id: string;
+  number: number;
+  graph: "document" | "entity";
+  meaning: "data_flow" | "dependency" | "connected";
+  asked_from: string;
+  asked_to: string;
+  reverse: boolean;
+  nodes: string[];
+  edge_ids: string[];
+  traversal: ("out" | "in")[];
+  eligibility: GraphEligibility;
+  confirmed: boolean;
+  complete: boolean;
+  truncation: string[];
+  /** How many shortest paths the search found (≥ shown). */
+  found?: number | null;
+  shown: number;
+}
+
+/** verified — declared in an approved document; declared_unapproved — only in a draft / in review; historical — in a
+ *  deprecated document. */
+export type GraphEligibility = "verified" | "declared_unapproved" | "historical";
+
+/** M14: a data flow S → I → T the server derives from two declared links of one integration — not a link itself. */
+export interface DerivedFlow {
+  source: string;
+  via: string;
+  target: string;
+  source_label?: string | null;
+  via_label?: string | null;
+  target_label?: string | null;
+  edge_ids: string[];
+  eligibility: GraphEligibility;
+  derived: true;
+  named_by?: string[];
 }
 
 export interface WorkflowTraceStep {
@@ -970,6 +1050,8 @@ export interface WorkflowTraceStep {
   tools?: string[];
   model_calls: number;
   sources: number;
+  /** M14.1: reason codes of the step (absent in older answers). */
+  reasons?: WorkflowStepReason[];
 }
 
 /** Redacted: ids, codes, counts and durations only. */
@@ -989,6 +1071,92 @@ export interface WorkflowTrace {
   limits: Record<string, number>;
 }
 
+/** M14.E1 (docs/m14/09 §3.2): a derived passport — «производное знание», never a verified citation. */
+export interface SemanticProfileClaim {
+  claim_id: string;
+  aspect: string;
+  text: string;
+  modality: "asserted" | "conditional" | "negated" | "hypothesis" | "historical" | "unknown";
+  source: {
+    kind: "quote" | "edge" | "metadata";
+    document_id: string | null;
+    revision: string | null;
+    section: string | null;
+    edge_id: string | null;
+    declared_in: string[];
+    /** M14.1 SM-01: the analyst's «Актуальность» that limits the claim (outdated / needs_clarification) */
+    actuality?: string | null;
+  } | null;
+  experimental: boolean;
+}
+
+export interface SemanticProfile {
+  profile_id: string;
+  kind: "system" | "domain";
+  subject_ref: string;
+  label: string;
+  state: "usable" | "incomplete" | "stale" | "failed";
+  algorithm: string;
+  schema_version: number;
+  artifact_revision: string;
+  experimental: boolean;
+  /** M14.1 SM-02: a domain profile is an aggregate of the scope's documents, not a description of the domain */
+  aggregate?: boolean;
+  derived: true;
+  claims: SemanticProfileClaim[];
+  gaps: string[];
+  /** M14.1 SM-01, SM-06: the document's status and the analyst's «Актуальность» as the profile read them */
+  manifest: {
+    document_id: string;
+    revision: string;
+    status?: string | null;
+    actuality?: string | null;
+    assessed_revision?: string | null;
+    actuality_version?: number | null;
+  }[];
+  projection?: string | null;
+  statuses?: string[];
+}
+
+/** M14.1 ER-02: one sentence of the model-written text and what stands behind it. «model» is the answer review's
+ * interpretation of the quotes, never a proof; a free claim kind never becomes a typed relation. */
+export interface NarrativeSentence {
+  index: number;
+  text: string;
+  /** M14.1 F-141-02: only a «claim» is judged; headings, table rows and questions are listed apart */
+  kind?: "claim" | "heading" | "question" | "structure";
+  verdict: "supported" | "partial" | "unsupported" | "contradicted" | "unchecked";
+  checked_by: "server" | "model" | "none";
+  /** verified evidence ids; `citation:<n>` is the answer's own verified citation [n] */
+  evidence_ids: string[];
+  support?: "any" | "all" | null;
+  claim_kind?:
+    | "purpose"
+    | "source"
+    | "target"
+    | "attribute"
+    | "composition"
+    | "format"
+    | "constraint"
+    | "condition"
+    | "integration"
+    | "relation"
+    | "state"
+    | "change"
+    | "frequency"
+    | "other"
+    | null;
+  context?: "current" | "historical" | "planned" | "test" | "production" | "conditional" | "hypothesis" | null;
+}
+
+export interface NarrativeCheck {
+  state: "checked" | "issues" | "unchecked";
+  review: "not_needed" | "done" | "unavailable" | "failed" | "skipped";
+  /** M14 final: the signs of risk that made the review run (adaptive mode); empty when it was skipped. */
+  risks?: Array<"conflict" | "conditions" | "time" | "environment" | "number">;
+  sentences: NarrativeSentence[];
+}
+
 export interface WorkflowResult {
   skill_id: string;
   skill_version: string;
@@ -999,6 +1167,18 @@ export interface WorkflowResult {
   conflicts: ConflictItem[];
   gaps: GapItem[];
   links: WorkflowLink[];
+  /** M14: derived data flows (absent in answers without M14). */
+  derived_flows?: DerivedFlow[];
+  /** M14.1: the found paths, each a typed object (absent in older answers). */
+  paths?: WorkflowPath[];
+  /** M14: links / flows dropped because the reader lost a source during the answer. */
+  dropped_links?: number;
+  /** M14: links an exclusive document frame («только по X») left out — counted, not silently gone */
+  out_of_scope_links?: number;
+  /** M14.E1: derived semantic profiles of the subjects the question names (never citations). */
+  profiles?: SemanticProfile[];
+  /** M14.E1: profiles suppressed whole because an input became invisible during the answer. */
+  suppressed_profiles?: number;
   outline?: OutlineInfo | null;
   next_actions: WorkflowNextAction[];
   scope?: WorkflowScope | null;
@@ -1007,6 +1187,8 @@ export interface WorkflowResult {
   unfocused_evidence?: number;
   tool_calls: number;
   trace?: WorkflowTrace | null;
+  /** M14.1 ER-02: the model's text checked against the quotes (M14 evidence answers only). */
+  narrative?: NarrativeCheck | null;
 }
 
 // --- UI v2: assistant skills and conversation attachments (docs/ui-v2/specs/02_ASSISTANT.md §3–§5) ---
@@ -1318,6 +1500,10 @@ export interface ProposalSummary {
   warning_count: number;
   merge_request_url: string | null;
   merge_request_state: MergeRequestState | null;
+  /** PRE-05 (M14): the base document is no longer visible to the reader — title, texts, reason and counts are
+   * withheld (empty); only what the reader created stays, with one neutral warning. */
+  withheld?: boolean;
+  warnings?: string[];
   /** The proposal batch the draft belongs to (batch approval, ONE MR); absent on older backends. */
   proposal_batch_id?: string | null;
 }
@@ -3981,6 +4167,8 @@ export interface DiscoveryRun {
   model_version: string | null;
   prompt_version: string | null;
   note: string | null;
+  /** PRE-05 (M14): a document of the run is no longer visible — the counts are zero and `note` says why. */
+  withheld?: boolean;
 }
 
 export interface DiscoveryStatus {

@@ -478,6 +478,51 @@ class WorkflowPlanRequest:
     max_steps: int
     chosen: tuple[tuple[str, str], ...] = ()  # (document id, title) the reader chose («@»)
     repair: str = ""
+    # M14 (BL-Q1): also ask for the question frame `{"frame": {...}}` in the same reply — no extra call
+    frame: bool = False
+    # M14.E1: derived profiles of the subjects the question names — bounded notes, DATA and never evidence
+    profile_notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AnswerReviewRequest:
+    """M14.1 ER-02: ONE structured check of the sentences of a model-written answer that the server could not settle,
+    against the verified quotes of the answer. Everything here is DATA; the reply is parsed and validated strictly by
+    the server (app/orchestration/narrative.py): only the listed sentence and quote ids count, nothing else is read. The
+    model never adds evidence, changes access or decides what the reader may see."""
+
+    question: str
+    sentences: tuple[tuple[str, str], ...]  # (S1…, sentence)
+    quotes: tuple[tuple[str, str, str], ...]  # (Q1…, document id, verbatim quote)
+
+
+class AnswerReviewAIProvider(Protocol):
+    """Optional capability (M14.1): the raw reply of one answer-review call; the server parses and validates it."""
+
+    supports_answer_review: bool
+
+    async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str: ...
+
+
+@dataclass(frozen=True)
+class ProfileGenerationRequest:
+    """M14.1 SM-03 (experiment `llm/1`): ONE structured generation of a semantic profile from the verified quotes of
+    the reader's own extractive build. Everything here is DATA; the server parses the reply strictly
+    (app/services/semantic_profiles.py): only listed aspects, modalities and quote ids count; a claim without a quote
+    is dropped. The model never adds a source, raises a modality or decides what the reader may see."""
+
+    label: str  # the subject as the reader sees it
+    kind: str  # system | domain
+    aspects: tuple[str, ...]  # the aspects a claim may have
+    quotes: tuple[tuple[str, str, str], ...]  # (Q1…, document id, verbatim quote)
+
+
+class ProfileGenerationAIProvider(Protocol):
+    """Optional capability (M14.1 SM-03): the raw reply of one profile generation; the server parses and validates."""
+
+    supports_profile_generation: bool
+
+    async def generate_profile(self, request: ProfileGenerationRequest, *, max_chars: int) -> str: ...
 
 
 class WorkflowPlanningAIProvider(Protocol):

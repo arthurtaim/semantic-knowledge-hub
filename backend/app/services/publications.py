@@ -34,6 +34,7 @@ from app.adapters.knowledge.base import (
     DocumentNotFoundError,
     DuplicateDocumentIdError,
     KnowledgeRepository,
+    KnowledgeSnapshot,
     RepositoryUnavailableError,
 )
 from app.adapters.publishers.base import ConfluencePublisher, PublicationError
@@ -396,6 +397,20 @@ class PublicationService:
             raise ApiError(404, "publication_job_not_found", "Задание публикации не найдено.")
         return row
 
+    # PRE-05 (M14): a job is a derived result of ONE document (its path, the rendered body, the target title, the diff,
+    # an error naming the title). A reader who no longer sees that document (access revoked or deleted — not told
+    # apart) gets exactly the answer of a missing job on every route that takes a job id, and the job is not listed.
+    # The job itself is kept: it reads in full again when access returns.
+    @staticmethod
+    def _job_visible(row: Any, snapshot: KnowledgeSnapshot) -> bool:
+        return snapshot.get(row["document_id"]) is not None
+
+    async def _visible_job_row(self, user: UserContext, job_id: str) -> Any:
+        row = self._job_row(job_id)
+        if not self._job_visible(row, await self._knowledge.snapshot(user)):
+            raise ApiError(404, "publication_job_not_found", "Задание публикации не найдено.")
+        return row
+
     def _mapping_info(self, mapping: Any) -> PublicationMappingInfo:
         return PublicationMappingInfo(
             page_id=mapping["page_id"],
@@ -454,12 +469,14 @@ class PublicationService:
             can_prepare=self._publisher.enabled and not busy,
         )
 
-    async def get_job(self, job_id: str) -> PublicationJobDetail:
-        return self._detail(self._job_row(job_id))
+    async def get_job(self, user: UserContext, job_id: str) -> PublicationJobDetail:
+        return self._detail(await self._visible_job_row(user, job_id))
 
-    async def list_jobs(self, document_id: str | None) -> PublicationJobList:
+    async def list_jobs(self, user: UserContext, document_id: str | None) -> PublicationJobList:
         rows = self._store.jobs(self._project, document_id.lower() if document_id else None)
-        return PublicationJobList(items=[self._summary(r) for r in rows], total=len(rows))
+        snapshot = await self._knowledge.snapshot(user)
+        visible = [r for r in rows if self._job_visible(r, snapshot)]  # PRE-05: never a hidden document's job
+        return PublicationJobList(items=[self._summary(r) for r in visible], total=len(visible))
 
     # --- commands ----------------------------------------------------------------------------------
     async def _document(self, user: UserContext, document_id: str) -> DocumentRecord:
@@ -542,7 +559,7 @@ class PublicationService:
 
     async def dry_run(self, user: UserContext, job_id: str) -> PublicationJobDetail:
         self._ensure_enabled()
-        row = self._job_row(job_id)
+        row = await self._visible_job_row(user, job_id)
         async with self._lock(row["document_key"]):
             return await self._dry_run_locked(user, job_id)
 
@@ -822,7 +839,7 @@ class PublicationService:
                 "publish_disabled",
                 "Запись в Confluence выключена (CONFLUENCE_PUBLISH_ENABLED=false): доступен только предпросмотр.",
             )
-        row = self._job_row(job_id)
+        row = await self._visible_job_row(user, job_id)
         async with self._lock(row["document_key"]):
             row = self._job_row(job_id)
             if row["state"] != "dry_run_ready":
@@ -1088,7 +1105,7 @@ class PublicationService:
         """«Проверить результат / повторить»: inspect Confluence before anything else.
         result_unknown → published (write confirmed) or a fresh dry-run; failed/conflict → a fresh dry-run."""
         self._ensure_enabled()
-        row = self._job_row(job_id)
+        row = await self._visible_job_row(user, job_id)
         async with self._lock(row["document_key"]):
             row = self._job_row(job_id)
             if row["state"] == "result_unknown":
@@ -1119,7 +1136,7 @@ class PublicationService:
         """Explicit human decision after reviewing the manual-edit diff: take the current page version as
         the new baseline. The next dry-run then shows exactly what publishing would replace."""
         self._ensure_enabled()
-        row = self._job_row(job_id)
+        row = await self._visible_job_row(user, job_id)
         async with self._lock(row["document_key"]):
             row = self._job_row(job_id)
             plan = self._plan_of(row)
@@ -1155,7 +1172,7 @@ class PublicationService:
         """Recovery after the published page was deleted in Confluence: forget the local mapping (the
         page is verified to be absent right now), then dry-run again — the plan becomes «create»."""
         self._ensure_enabled()
-        row = self._job_row(job_id)
+        row = await self._visible_job_row(user, job_id)
         async with self._lock(row["document_key"]):
             row = self._job_row(job_id)
             plan = self._plan_of(row)

@@ -18,10 +18,12 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import SecretStr
 
+from app.adapters.ai import metering
 from app.adapters.ai.base import (
     AIMode,
     AIProviderError,
     AnswerOptions,
+    AnswerReviewRequest,
     AssistRequest,
     AssistResult,
     AuthoringCitation,
@@ -34,6 +36,7 @@ from app.adapters.ai.base import (
     OnboardingBatchReviewRequest,
     OnboardingProfileRequest,
     OnboardingSuggestRequest,
+    ProfileGenerationRequest,
     ProviderAnswer,
     QualityReviewRequest,
     QueryRewriteRequest,
@@ -427,6 +430,10 @@ class OpenAICompatibleAIProvider:
     # Adaptive RAG: phrasings of the question for the team search (rewrite_protocol.py), the same plain call.
     supports_query_rewrite = True
     supports_workflow_planning = True  # M13: one small planning call (app/orchestration/plan.py validates)
+    # M14.1 ER-02: one structured answer review (app/orchestration/narrative.py validates)
+    supports_answer_review = True
+    # M14.1 SM-03: one structured profile generation (app/services/semantic_profiles.py validates)
+    supports_profile_generation = True
 
     def __init__(
         self,
@@ -484,6 +491,7 @@ class OpenAICompatibleAIProvider:
             )
 
     async def _post_chat(self, messages: list[dict[str, str]]) -> str:
+        metering.record_attempt()
         self._ensure_configured()
         payload: dict[str, Any] = {"model": self._model, "temperature": 0, "messages": messages}
         try:
@@ -491,6 +499,7 @@ class OpenAICompatibleAIProvider:
                 self._client() as client,
                 client.stream("POST", "/chat/completions", json=payload) as resp,
             ):
+                metering.record_physical()
                 if resp.status_code in (401, 403):
                     raise AIProviderError("ai_auth_failed", "AI-сервис отклонил авторизацию.")
                 if resp.status_code == 429:
@@ -553,8 +562,38 @@ class OpenAICompatibleAIProvider:
 
         return await self._post_chat(
             [
-                {"role": "system", "content": workflow_plan_system_prompt(request.max_steps)},
+                {
+                    "role": "system",
+                    "content": workflow_plan_system_prompt(request.max_steps, frame=request.frame),
+                },
                 {"role": "user", "content": build_workflow_plan_message(request, max_chars)},
+            ]
+        )
+
+    async def review_answer(self, request: AnswerReviewRequest, *, max_chars: int) -> str:
+        """M14.1 ER-02: ONE structured review of the answer's unsettled sentences; the raw reply (validated by the
+        server)."""
+        from app.adapters.ai.review_protocol import answer_review_system_prompt, build_answer_review_message
+
+        return await self._post_chat(
+            [
+                {"role": "system", "content": answer_review_system_prompt()},
+                {"role": "user", "content": build_answer_review_message(request, max_chars)},
+            ]
+        )
+
+    async def generate_profile(self, request: ProfileGenerationRequest, *, max_chars: int) -> str:
+        """M14.1 SM-03: ONE structured profile generation from verified quotes; the raw reply (validated by the
+        server)."""
+        from app.adapters.ai.profile_protocol import (
+            build_profile_generation_message,
+            profile_generation_system_prompt,
+        )
+
+        return await self._post_chat(
+            [
+                {"role": "system", "content": profile_generation_system_prompt(request.aspects)},
+                {"role": "user", "content": build_profile_generation_message(request, max_chars)},
             ]
         )
 

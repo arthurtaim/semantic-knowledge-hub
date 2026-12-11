@@ -58,6 +58,8 @@ class RunOut(BaseModel):
     model_version: str | None
     prompt_version: str | None
     note: str | None
+    # PRE-05 (M14): a document of the run is no longer visible to the reader — counts and note withheld
+    withheld: bool = False
 
 
 class EntityChoiceOut(BaseModel):
@@ -239,7 +241,7 @@ async def runs(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
 ) -> list[dict[str, Any]]:
-    return container.relationship_discovery.list_runs(user)
+    return await container.relationship_discovery.list_runs(user)
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)
@@ -248,7 +250,7 @@ async def get_run(
     container: Annotated[Container, Depends(get_container)],
     user: Annotated[UserContext, Depends(require(Action.read_knowledge))],
 ) -> dict[str, Any]:
-    return container.relationship_discovery.get_run(user, run_id)
+    return await container.relationship_discovery.get_run(user, run_id)
 
 
 @router.get("/candidates", response_model=CandidatePageOut)

@@ -14,6 +14,7 @@ catalog, the FTS index and the document graph serve.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -101,6 +102,9 @@ class Entity:
     synthetic: bool
     provenance: tuple[EvidenceRef, ...]
     ontology_version: str = ONTOLOGY_VERSION
+    # (document id, frontmatter field, declared name) of every declaration: the name a reader's request shows comes
+    # from the best ADMITTED declaration, which need not be the lead one (M14.1 SA5)
+    names: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -187,10 +191,10 @@ class EntityGraph:
     def __post_init__(self) -> None:
         for ent in self.entities.values():
             self.by_key.setdefault(ent.key.casefold(), []).append(ent.id)
-            for label in {ent.canonical_name, *ent.aliases, ent.key}:
-                ids = self.by_label.setdefault(normalize_label(label), [])
-                if ent.id not in ids:
-                    ids.append(ent.id)
+            # one entry per entity and label: its own labels collapse to a set first (M14.1 PF-06 — a membership test
+            # on the growing list made N same-named entities O(N²))
+            for norm in {normalize_label(label) for label in (ent.canonical_name, *ent.aliases, ent.key)}:
+                self.by_label.setdefault(norm, []).append(ent.id)
         for rel in self.relations:
             self.out_adj.setdefault(rel.subject_id, []).append(rel)
             self.in_adj.setdefault(rel.object_id, []).append(rel)
@@ -415,6 +419,10 @@ def build_entity_graph(snapshot: KnowledgeSnapshot, generation: str) -> EntityGr
             synthetic=any(d.synthetic or d.is_demo for d, _ in sources),
             provenance=tuple(
                 _mention(doc, f"entities[{decl.index}]", (decl.name, decl.key))
+                for (doc, _), decl in sorted(zip(sources, decls, strict=True), key=lambda x: x[0][0].id)
+            ),
+            names=tuple(
+                (doc.id, f"entities[{decl.index}]", decl.name)
                 for (doc, _), decl in sorted(zip(sources, decls, strict=True), key=lambda x: x[0][0].id)
             ),
         )
@@ -643,6 +651,10 @@ _CONTRADICTION_BOUNDS_DEADLINE = math.inf
 # the first name itself (a declaration name is at most 200 characters).
 _NEAR = 160 + 200
 
+# A length shared by more needles than this is matched through the text's windows of that length (one pass per length)
+# instead of one `str.find` per needle (M14.1 F-141-10: 32k names × 416 documents was ~10 s of a cold build).
+_WINDOW_BUCKET = 64
+
 
 def _paragraph(body: str, start: int, end: int) -> tuple[int, int]:
     """The paragraph (between blank lines) around [start, end): a span that begins at a sentence break, so M10's
@@ -689,10 +701,41 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
             if words and len(" ".join(words)) >= 2:
                 needles.setdefault(max(words, key=len), set()).add(ent_id)
 
-    def named(folded_text: str) -> set[str]:
-        return {i for needle, ids in needles.items() if needle in folded_text for i in ids}
+    by_size: dict[int, list[str]] = {}
+    for needle in needles:
+        by_size.setdefault(len(needle), []).append(needle)
+    big_buckets = {
+        size: frozenset(bucket) for size, bucket in by_size.items() if len(bucket) > _WINDOW_BUCKET
+    }
 
-    pairs = {(s, o) for s, _, o in verified}
+    def present(folded_text: str) -> list[str]:
+        """The needles that occur in `folded_text` — exactly `needle in folded_text` for every needle (M14.1
+        F-141-10), in time linear in the text: a length with many needles is read once as the text's windows of that
+        length; a length with a few needles by `str.find` as before."""
+        found: list[str] = []
+        end = len(folded_text)
+        for size, bucket in by_size.items():
+            if size > end:
+                continue
+            many = big_buckets.get(size)
+            if many is None:
+                found.extend(needle for needle in bucket if needle in folded_text)
+                continue
+            hits = {w for w in (folded_text[i : i + size] for i in range(end - size + 1)) if w in many}
+            found.extend(needle for needle in bucket if needle in hits)
+        return found
+
+    # verified pairs by their subject: a document or a sentence is checked only for the pairs whose ends it names
+    # (the same pairs as a pass over every verified relation, in the relations' own order)
+    order = {key: n for n, key in enumerate(verified)}
+    by_subject: dict[str, list[tuple[str, str, str]]] = {}
+    for key in verified:
+        by_subject.setdefault(key[0], []).append(key)
+    partners = {s: {o for _, _, o in keys} for s, keys in by_subject.items()}
+
+    def both_ends(named_ids: set[str] | dict[str, list[int]]) -> bool:
+        return any(o in named_ids for s in named_ids for o in partners.get(s, ()))
+
     denial_words: tuple[Scanner, ...] = (NEGATION_RE, REFUTED_TAIL_RE, FRAME_REFUTED_RE)
     registry: Registry | None = None
     bounds = ExtractionBounds(deadline_seconds=_CONTRADICTION_BOUNDS_DEADLINE)
@@ -703,31 +746,36 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
             continue  # status is eligibility: only an approved text contradicts a verified relation
         body = doc.body
         folded = body.casefold().replace("ё", "е")
+        in_doc = present(folded)
         positions: dict[str, list[int]] = {}
-        for needle, ids in needles.items():
+        for needle in in_doc:
+            ids = needles[needle]
             at = folded.find(needle)
             while at != -1:
                 for ent_id in ids:
                     positions.setdefault(ent_id, []).append(at)
                 at = folded.find(needle, at + 1)
+
+        def named(folded_text: str, in_doc: list[str] = in_doc) -> set[str]:
+            # a sentence is a part of this document: only a needle the document names can occur in it (its case fold
+            # is a part of the document's; needles carry no «ё»)
+            return {i for needle in in_doc if needle in folded_text for i in needles[needle]}
+
         if len(folded) != len(
             body
         ):  # a length-changing case fold («ß» → «ss»): offsets drift, read every paragraph
-            spans = (
-                {_paragraph(body, 0, len(body))}
-                if any(s in positions and o in positions for s, o in pairs)
-                else set()
-            )
+            spans = {_paragraph(body, 0, len(body))} if both_ends(positions) else set()
         else:
             spans = set()
-            for s, o in pairs:
-                if s not in positions or o not in positions:
-                    continue
-                theirs = sorted(positions[o])
-                for at in positions[s]:
-                    near = theirs[bisect_left(theirs, at - _NEAR) : bisect_right(theirs, at + _NEAR)]
-                    if near:
-                        spans.add(_paragraph(body, min(at, near[0]), max(at, near[-1]) + 1))
+            for s in positions:
+                for o in partners.get(s, ()):
+                    if o not in positions:
+                        continue
+                    theirs = sorted(positions[o])
+                    for at in positions[s]:
+                        near = theirs[bisect_left(theirs, at - _NEAR) : bisect_right(theirs, at + _NEAR)]
+                        if near:
+                            spans.add(_paragraph(body, min(at, near[0]), max(at, near[-1]) + 1))
         picked: dict[tuple[int, int], str] = {}
         for lo, hi in sorted(spans):
             for a, b in _sentences(body[lo:hi]):
@@ -735,9 +783,7 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
                     continue
                 text = body[lo + a : lo + b]
                 ends_here = named(folded[lo + a : lo + b] if len(folded) == len(body) else text.casefold())
-                if any(s in ends_here and o in ends_here for s, o in pairs) and any(
-                    p.search(text) for p in denial_words
-                ):
+                if both_ends(ends_here) and any(p.search(text) for p in denial_words):
                     picked[(lo + a, lo + b)] = text
         if not picked:
             continue
@@ -777,8 +823,14 @@ def _contradictions(graph: EntityGraph, docs: list[DocumentRecord]) -> list[Grap
         for text in picked.values():
             names = _name_spans(text, registry)
             ends_here = named(text.casefold().replace("ё", "е"))
-            for (s, _, o), rel in verified.items():
-                if s not in ends_here or o not in ends_here or (rel.id, doc.id) in seen:
+            pairs_here = sorted(
+                (key for s in ends_here for key in by_subject.get(s, ()) if key[2] in ends_here),
+                key=order.__getitem__,
+            )
+            for key in pairs_here:
+                s, _, o = key
+                rel = verified[key]
+                if (rel.id, doc.id) in seen:
                     continue
                 subjects = _occurrences(text, _labels(graph.entities[s]))
                 objects = _occurrences(text, _labels(graph.entities[o])) if subjects else []
@@ -830,15 +882,53 @@ class EntityGraphService:
         self._cache: tuple[tuple[str, str, str], EntityGraph] | None = None
         self._healthy: EntityGraph | None = None
         self._scopes = ReaderScopes()
+        # M14.1 PF-02: one build per key at a time, as its OWN task (the document graph's T47 pattern)
+        self._building: dict[tuple[str, str, str], asyncio.Task[EntityGraph]] = {}
+        self.builds = 0  # projections started (observability and the single-flight tests)
 
     async def graph(self, user: UserContext) -> EntityGraph:
         snapshot = await self._knowledge.snapshot(user)
-        generation = self._knowledge.generation_label(snapshot)
+        return await self.graph_for(snapshot, self._knowledge.generation_label(snapshot))
+
+    async def graph_for(self, snapshot: KnowledgeSnapshot, generation: str) -> EntityGraph:
+        """The projection of exactly this (reader's, possibly pinned) snapshot (ADR-M14-01 §2.3)."""
         # keyed by the documents this reader sees, not only by the version: two readers share a projection only when
         # they see the same documents, and an access change rebuilds it (audit O-01)
         key = (generation, snapshot.version, self._scopes.of(snapshot))
         if self._cache is not None and self._cache[0] == key:
             return self._cache[1]
+        pending = self._building.get(key)
+        if pending is None:
+            # every reader awaits the one build through a shield: a reader that is cancelled (its tool call timed out,
+            # the client left) never cancels the build the others wait for, and the result is cached all the same
+            pending = asyncio.ensure_future(self._build(key, snapshot, generation))
+            self._building[key] = pending
+            pending.add_done_callback(functools.partial(self._built, key))
+        return await asyncio.shield(pending)
+
+    async def current_for(self, snapshot: KnowledgeSnapshot, generation: str) -> EntityGraph:
+        """`graph_for` for an ANSWER (M14.1 GR-09): the last healthy projection a failed rebuild keeps serving is the
+        projection of an older generation — the entity graph page shows it with its `stale` flag (EG-09), but an answer
+        never states its relations as the current ones. Raises 503 `entity_graph_stale` instead."""
+        graph = await self.graph_for(snapshot, generation)
+        if graph.stale:
+            raise ApiError(
+                503,
+                "entity_graph_stale",
+                "Граф сущностей текущего поколения не построен: связи сущностей не проверены.",
+            )
+        return graph
+
+    def _built(self, key: tuple[str, str, str], done: asyncio.Task[EntityGraph]) -> None:
+        if self._building.get(key) is done:
+            self._building.pop(key, None)
+        if not done.cancelled():
+            done.exception()  # retrieved: a failed build every reader stopped waiting for does not warn
+
+    async def _build(
+        self, key: tuple[str, str, str], snapshot: KnowledgeSnapshot, generation: str
+    ) -> EntityGraph:
+        self.builds += 1
         try:
             # off the event loop: the projection reads every approved text for contradictions (DEF-16)
             built = await asyncio.to_thread(self.builder, snapshot, generation)

@@ -56,7 +56,7 @@ from app.errors import ApiError
 from app.services.impact import ImpactPreview
 from app.services.knowledge import KnowledgeService
 from app.services.links import unresolved_links
-from app.services.proposals import ProposalService
+from app.services.proposals import ProposalService, withheld_draft_error
 from app.services.relationship_discovery.extract import NEGATION_RE
 
 logger = logging.getLogger(__name__)
@@ -1176,6 +1176,10 @@ class QualityReviewService:
 
     async def _draft(self, user: UserContext, draft_id: str) -> tuple[KnowledgeSnapshot, _Subject]:
         detail = await self._proposals.get(user, draft_id)  # 404 for a proposal the reader may not read
+        if (
+            detail.withheld
+        ):  # PRE-05: its base is no longer visible — no review of it, no stored review served
+            raise withheld_draft_error()
         snapshot = await self._knowledge.snapshot(user)
         base = snapshot.get(detail.document_id)
         revision, record, issues = await _off_loop(

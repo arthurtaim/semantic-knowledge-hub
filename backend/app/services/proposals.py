@@ -102,6 +102,17 @@ _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # A submission that is still "submitting" after this long was interrupted (e.g. a restart): it may
 # be retried, and the retry inspects GitLab before writing anything.
 SUBMITTING_STALE_AFTER = timedelta(minutes=5)
+# PRE-05 (M14): a draft is a derived result of its base document — an UPDATE draft stores that document's whole text,
+# its title, the diff and a copy of the text it changes. When the base is no longer in the reader's snapshot (access
+# revoked, the document deleted — the two read the same; an unreachable source fails closed), every path that serves the
+# draft withholds it — the single read, the list (and a list filtered by that document answers nothing) — and every
+# content-changing action is refused. Only what the reader created stays (id, kind, status, dates); the neutral message
+# names no document. Nothing is deleted: the draft reads in full again when access returns. New-document drafts (no
+# base) are not affected.
+DRAFT_WITHHELD_MESSAGE = "Исходный документ черновика больше недоступен вам: содержание черновика скрыто."
+DRAFT_WITHHELD_REFUSED = (
+    "Исходный документ изменился или больше недоступен вам. Ничего не изменено; содержание черновика скрыто."
+)
 _ALLOWED_SUFFIXES = (".md",)
 S = ProposalStatus
 
@@ -665,6 +676,19 @@ class ProposalStore:
             self._conn.close()
 
 
+def base_hidden(row: Any, snapshot: KnowledgeSnapshot | None) -> bool:
+    """PRE-05: the draft concerns an existing document (an UPDATE) that is not in the reader's snapshot now; `None` —
+    the source cannot be read — fails closed."""
+    if (row["operation"] or "update") == "create":
+        return False
+    return snapshot is None or snapshot.get(row["document_id"]) is None
+
+
+def withheld_draft_error() -> ApiError:
+    """The refusal of a content-changing action on a withheld draft (the stale-draft code; names no document)."""
+    return ApiError(409, "revision_conflict", DRAFT_WITHHELD_REFUSED)
+
+
 def _status(value: str) -> ProposalStatus:
     return ProposalStatus(LEGACY_STATUS_MAP.get(value, value))
 
@@ -818,6 +842,11 @@ class ProposalService:
             document_readable=snapshot is not None and snapshot.get(row["document_id"]) is not None,
         )
 
+    async def _refuse_withheld(self, user: UserContext, row: Any) -> None:
+        """PRE-05: a content-changing action on a draft whose base the reader no longer sees changes nothing."""
+        if (row["operation"] or "update") != "create" and base_hidden(row, await self._reader_snapshot(user)):
+            raise withheld_draft_error()
+
     async def readable_row(self, user: UserContext, proposal_id: str) -> Any:
         """The proposal row if `user` may read it; otherwise exactly the 404 of an unknown id (`_row`), so a hidden
         draft is indistinguishable from a missing one. Every route that takes a draft id calls this first."""
@@ -904,6 +933,85 @@ class ProposalService:
             proposal_batch_id=row["proposal_batch_id"],
         )
 
+    def _withheld_summary(self, row: Any) -> ProposalSummary:
+        """PRE-05: the summary of a draft whose base is hidden — only what the reader created."""
+        return ProposalSummary(
+            id=row["id"],
+            operation=row["operation"] or "update",
+            document_id="",
+            document_title="",
+            source=row["source"],
+            status=_status(row["status"]),
+            reason="",  # a server-made reason may quote the base (M10 promotion names its title)
+            origin=row["origin"],
+            author=row["author"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"]),
+            base_revision="",
+            additions=0,
+            deletions=0,
+            error_count=0,
+            warning_count=0,
+            merge_request_url=None,
+            merge_request_state=row["mr_state"],
+            withheld=True,
+            warnings=[DRAFT_WITHHELD_MESSAGE],
+        )
+
+    def _withheld_detail(self, row: Any) -> ProposalDetail:
+        summary = self._withheld_summary(row)
+        status = summary.status
+        if row["mr_iid"] or row["external_url"]:
+            publication = PublicationState(state="submitted", message=DRAFT_WITHHELD_MESSAGE)
+        else:
+            publication = PublicationState(
+                state="local_only" if self._publisher.enabled else "disabled", message=DRAFT_WITHHELD_MESSAGE
+            )
+        return ProposalDetail(
+            **summary.model_dump(),
+            document_path="",
+            current_revision=None,
+            is_stale=True,
+            base_content="",
+            proposed_content="",
+            validation=[],
+            diff=DiffResult(unified="", lines=[], additions=0, deletions=0, changed=False),
+            history=[
+                ProposalEvent(
+                    at=datetime.fromisoformat(e["at"]),
+                    actor=e["actor"],
+                    action=e["action"],
+                    status=_status(e["status"]) if e["status"] else None,
+                )
+                for e in self._store.history(row["id"])
+            ],
+            review_comment=None,
+            can_mark_ready=False,
+            can_reject=status in (S.draft, S.ready_for_review)
+            or (status == S.submission_failed and not row["uncertain"]),
+            can_submit=False,
+            can_refresh_status=False,
+            publication=publication,
+            source_document_state="missing",
+            branch_name=None,
+            merge_request=None,
+            submission=SubmissionInfo(
+                attempts=row["submit_attempts"] or 0,
+                last_attempt_at=_dt(row["last_attempt_at"]),
+                error_code=row["error_code"],
+                error_message=None,
+                uncertain=bool(row["uncertain"]),
+            ),
+            template_id=row["template_id"],
+            template_version=row["template_version"],
+            template_current_version=self._current_template_version(row["template_id"]),
+            edit_version=row["edit_version"] or 1,
+            can_edit=False,
+            can_delete=status == S.draft
+            or (status == S.conflict and not (row["submit_attempts"] or 0) and not row["mr_iid"]),
+            synced_at=_dt(row["synced_at"]),
+        )
+
     def _submitting_is_stale(self, row: Any) -> bool:
         updated = _dt(row["updated_at"])
         return _status(row["status"]) == S.submitting and (
@@ -911,6 +1019,8 @@ class ProposalService:
         )
 
     async def _detail(self, row: Any, user: UserContext) -> ProposalDetail:
+        if (row["operation"] or "update") != "create" and base_hidden(row, await self._reader_snapshot(user)):
+            return self._withheld_detail(row)  # PRE-05
         summary = self._summary(row)
         status = summary.status
         creating = summary.operation == "create"
@@ -1396,6 +1506,7 @@ class ProposalService:
     async def save_draft(self, user: UserContext, proposal_id: str, payload: DraftUpdate) -> ProposalDetail:
         """Save an editable draft. Only `draft` proposals change; a stale `expected_version` is a 409."""
         row = self._row(proposal_id)
+        await self._refuse_withheld(user, row)  # PRE-05
         if _status(row["status"]) != S.draft:
             raise ApiError(
                 409, "draft_not_editable", "Редактировать можно только черновик (до «Готово к ревью»)."
@@ -1636,8 +1747,18 @@ class ProposalService:
             open_only=open_only,
         )
         others = any(r["author"] != user.user_id for r in rows)
-        snapshot = await self._reader_snapshot(user) if others else None
-        items = [self._summary(r) for r in rows if self._may_read(user, r, snapshot)]
+        updates = any((r["operation"] or "update") != "create" for r in rows)
+        snapshot = await self._reader_snapshot(user) if others or updates else None
+        items: list[ProposalSummary] = []
+        for r in rows:
+            if not self._may_read(user, r, snapshot):
+                continue
+            if base_hidden(r, snapshot):  # PRE-05: the author's own draft of a document they no longer see
+                if document_id:
+                    continue  # a filter by a document the reader cannot see answers nothing (no existence oracle)
+                items.append(self._withheld_summary(r))
+            else:
+                items.append(self._summary(r))
         return ProposalList(items=items, total=len(items))
 
     async def reject(self, user: UserContext, proposal_id: str, comment: str | None) -> ProposalDetail:
@@ -1665,6 +1786,7 @@ class ProposalService:
 
     async def mark_ready(self, user: UserContext, proposal_id: str) -> ProposalDetail:
         row = self._row(proposal_id)
+        await self._refuse_withheld(user, row)  # PRE-05: never a conflict transition on a hidden base
         if _status(row["status"]) != S.draft:
             raise ApiError(
                 409, "invalid_transition", "Отметить «Готово к ревью» можно только новое предложение."
@@ -1701,6 +1823,7 @@ class ProposalService:
     async def submit(self, user: UserContext, proposal_id: str) -> ProposalDetail:
         """Create (or find) the GitLab branch, commit and MR for a reviewed proposal."""
         row = self._row(proposal_id)
+        await self._refuse_withheld(user, row)  # PRE-05
         if not self._publisher.enabled:
             raise ApiError(
                 503,

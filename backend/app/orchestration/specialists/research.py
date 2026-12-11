@@ -9,17 +9,17 @@ instruction to an AI is never quoted). Nothing here is a fact yet — the valida
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from app.domain.models import DocumentRecord
 from app.domain.text import FUNCTION_WORDS, stem, tokenize
-from app.orchestration.claims import claims_of
+from app.orchestration.claims import about_subjects, claims_of
 from app.orchestration.plan import PlannedStep
 from app.orchestration.specialists import Candidate, Excluded, StepContext, StepOutput
-from app.services.assistant import MIN_QUOTE_CHARS, prepare_passage_text
+from app.services.assistant import prepare_passage_text
+from app.services.prepared_text import prepare, prepared, quotable_sentences
 
 DOC_ID_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,12}){1,3}\b")
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
-_REDACTED = "[фрагмент скрыт"
 # Verbs of the request itself («процитируй», «сравни», …): they say what to do, not what to look for.
 _REQUEST_STEMS = frozenset(
     stem(w)
@@ -54,6 +54,9 @@ QUOTES_PER_DOCUMENT = 2
 # A2: a comparison needs the OTHER statements about the same subject — one extra authorized search per subject of a
 # typed claim (at most two subjects, counted against the workflow's tool budget).
 MAX_EXPANSION_SUBJECTS = 2
+# M14.1 ER-09 / §10: an aspect the question asks (retention, owner) that no quote covers gets one more authorized search
+# — at most two aspects, only when needed, counted against the same tool budget
+MAX_ASPECT_SEARCHES = 2
 # words that ask about the typed predicate «frequency»: a sentence that states a frequency answers them
 FREQUENCY_CUES = frozenset(
     stem(w)
@@ -101,28 +104,43 @@ def _score(text: str, terms: set[str]) -> int:
 
 
 def sentences(text: str) -> list[str]:
-    prepared, _suspicious = prepare_passage_text(text)
-    out = []
-    for raw in _SENTENCE_SPLIT.split(prepared):
-        sentence = " ".join(raw.split()).strip(" |")
-        if len(sentence) >= MIN_QUOTE_CHARS and _REDACTED not in sentence and not sentence.startswith("|"):
-            out.append(sentence)
-    return out
+    """The quotable sentences of any text (a document section is better served by `prepared_text.prepared`)."""
+    return quotable_sentences(prepare_passage_text(text)[0])
 
 
-def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool) -> list[str]:
+def best_quotes(
+    doc: DocumentRecord, terms: set[str], limit: int, *, named: bool, passages: Sequence[str] = ()
+) -> list[str]:
+    """Over the document revision's prepared sentences (M14.1 PF-03: stems and claims computed once per revision).
+
+    `passages` (M14 final RC-2): the sentences of the passages the authorized search returned for this document — the
+    sections its ranker chose. When no pick lies in a ranked section, ONE more quote is added: the best sentence of
+    the ranked sections that itself shares a word of the question. The model reads the sections of the quotes, so a
+    ranked section is no longer lost to the best-overlapping sentences of other sections; the picks themselves never
+    change. A sentence sharing no word of the question is never taken from a passage — neither one the search found
+    by a prefix («хранит» ~ «хранилище») nor one whose only match is its section heading (the opening boilerplate of
+    a section)."""
     scored: list[tuple[int, int, str]] = []
+    # the sentences of the ranked passages that share a question word
+    ranked: list[tuple[int, int, int, str]] = []
+    where: dict[str, int] = {}  # sentence → its section (first occurrence)
     order = 0
     asks_frequency = bool(terms & FREQUENCY_CUES)
-    for section in doc.sections:
-        heading_score = _score(section.heading, terms)
-        for sentence in sentences(section.text):
+    prep = prepared(doc)
+    inside = {" ".join(p.split()).casefold() for p in passages if p}
+    for si, section in enumerate(prep.sections):
+        heading_score = len(section.heading_stems & terms)
+        stems = section.stems if section.sentences else []
+        for k, sentence in enumerate(section.sentences):
             order += 1
-            score = _score(sentence, terms) + heading_score
-            if asks_frequency and claims_of(sentence):
+            where.setdefault(sentence, si)
+            score = len(stems[k] & terms) + heading_score
+            if asks_frequency and prep.claims(si, k, claims_of):
                 score += 2  # the sentence states what was asked (a typed frequency claim)
             if score > 0 or (named and order == 1):
                 scored.append((score, -order, sentence))
+            if inside and stems[k] & terms and " ".join(sentence.split()).casefold() in inside:
+                ranked.append((score, -order, si, sentence))
     scored.sort(reverse=True)
     picked: list[str] = []
     for _score_value, _order, sentence in scored:
@@ -130,11 +148,18 @@ def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool
             picked.append(sentence)
         if len(picked) >= limit:
             break
+    if ranked and limit > 0:
+        covered = {where[s] for s in picked}
+        missing = [r for r in ranked if r[2] not in covered]
+        if missing:
+            picked.append(max(missing)[3])
     return picked
 
 
 async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
     out = StepOutput()
+    if ctx.excluded:
+        out.reasons.append("excluded_sources")  # the question excluded sources: `ctx.doc` never returns them
     goal_is_model_phrased = step.goal and step.goal not in ctx.question
     terms = question_terms(ctx.question, step.goal if goal_is_model_phrased else "")
     named = [i for i in dict.fromkeys(DOC_ID_RE.findall(ctx.question)) if ctx.snapshot.get(i) is not None]
@@ -148,6 +173,8 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
     queries = [ctx.question[:300]]
     if goal_is_model_phrased:
         queries.append(step.goal[:300])
+    # M14 final RC-2: the sentences of the passages the search ranked, per document
+    ranked: dict[str, list[str]] = {}
     for query in queries:
         if len(query.strip()) < 2:
             continue
@@ -164,6 +191,8 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
         for passage in result.passages:
             if passage.document_id not in ordered:
                 ordered.append(passage.document_id)
+            if ctx.services.get("m14"):
+                ranked.setdefault(passage.document_id, []).extend(sentences(passage.text))
         for row in result.payload.get("excluded_by_status") or []:
             doc = ctx.visible_ineligible(str(row.get("document_id")))
             if doc is not None and all(e.document_id != doc.id for e in out.excluded):
@@ -187,7 +216,16 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
             out.partial = True
             out.notes.append("Достигнут предел числа источников.")
             break
-        quotes = best_quotes(doc, terms, QUOTES_PER_DOCUMENT, named=doc_id in named or doc in ctx.documents)
+        await prepare(
+            [doc], scoring=True
+        )  # the first preparation of a revision runs off the event loop (PF-03)
+        quotes = best_quotes(
+            doc,
+            terms,
+            QUOTES_PER_DOCUMENT,
+            named=doc_id in named or doc in ctx.documents,
+            passages=ranked.get(doc_id, ()),
+        )
         if not quotes:
             continue
         used += 1
@@ -196,6 +234,7 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
                 Candidate(key=f"{step.id}:{doc.id}:{n}", document_id=doc.id, quote=quote, statement=quote)
             )
     await _expand_by_subject(ctx, step, out, ordered)
+    await _search_aspects(ctx, step, out)
     if not out.candidates:
         out.unknowns.append("В доступных вам утверждённых документах подходящих утверждений не найдено.")
     return out
@@ -203,9 +242,13 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
 
 def _claim_sentences(doc: DocumentRecord, subject: str) -> list[str]:
     found: list[str] = []
-    for section in doc.sections:
-        for sentence in sentences(section.text):
-            if any(c.subject and c.subject.casefold() == subject.casefold() for c in claims_of(sentence)):
+    prep = prepared(doc)
+    for si, section in enumerate(prep.sections):
+        for k, sentence in enumerate(section.sentences):
+            if any(
+                c.subject and c.subject.casefold() == subject.casefold()
+                for c in prep.claims(si, k, claims_of)
+            ):
                 found.append(sentence)
                 if len(found) >= QUOTES_PER_DOCUMENT:
                     return found
@@ -224,6 +267,7 @@ async def _expand_by_subject(
                 subjects.append(claim.subject)
     quoted = {(c.document_id, c.quote) for c in out.candidates}
     for subject in subjects[:MAX_EXPANSION_SUBJECTS]:
+        out.reasons.append("subject_expansion")
         result = await ctx.call(
             "knowledge_search", {"operation": "search", "query": subject, "limit": MAX_DOCUMENTS}
         )
@@ -246,6 +290,7 @@ async def _expand_by_subject(
             doc = ctx.doc(doc_id)
             if doc is None:
                 continue
+            await prepare([doc])
             fresh = [q for q in _claim_sentences(doc, subject) if (doc.id, q) not in quoted]
             if not fresh:
                 continue
@@ -263,3 +308,59 @@ async def _expand_by_subject(
                         statement=quote,
                     )
                 )
+
+
+async def _search_aspects(ctx: StepContext, step: PlannedStep, out: StepOutput) -> None:
+    """The frame's aspects that no quote about the question's subject covers: one more authorized search per aspect
+    (subject + aspect), and the sentences of the hits about the subject that name the aspect. Not covered after it:
+    the answer says so (`claims.uncovered`) instead of answering from a nearby sentence."""
+    from app.orchestration.frame import aspect_covered  # the frame module imports this one
+
+    frame = ctx.frame
+    aspects: list[str] = list(getattr(frame, "aspects", None) or []) if frame is not None else []
+    if not aspects:
+        return
+    subjects: list[str] = list(getattr(frame, "subjects", None) or [])
+    quoted = {(c.document_id, c.quote) for c in out.candidates}
+    covering = [c.quote for c in out.candidates if about_subjects(ctx.snapshot.get(c.document_id), subjects)]
+    missing = [a for a in aspects if not aspect_covered(a, covering)]
+    for aspect in missing[:MAX_ASPECT_SEARCHES]:
+        out.reasons.append("aspect_search")
+        query = " ".join([*subjects[:2], aspect])[:300]
+        result = await ctx.call(
+            "knowledge_search", {"operation": "search", "query": query, "limit": MAX_DOCUMENTS}
+        )
+        if result is None:
+            out.partial = True
+            out.notes.append("Бюджет вызовов исчерпан: поиск по аспектам вопроса выполнен не полностью.")
+            return
+        if result.outcome != "ok":
+            continue
+        for doc_id in dict.fromkeys(p.document_id for p in result.passages):
+            doc = ctx.doc(doc_id)  # eligible, visible and not excluded by the question
+            if doc is None or not about_subjects(doc, subjects):
+                continue
+            await prepare([doc])
+            fresh = [
+                sentence
+                for section in prepared(doc).sections
+                for sentence in section.sentences
+                if (doc.id, sentence) not in quoted and aspect_covered(aspect, [sentence])
+            ][:QUOTES_PER_DOCUMENT]
+            if not fresh:
+                continue
+            if not ctx.budget.add_source(doc.id):
+                out.partial = True
+                out.notes.append("Достигнут предел числа источников.")
+                return
+            for n, quote in enumerate(fresh, 1):
+                quoted.add((doc.id, quote))
+                out.candidates.append(
+                    Candidate(
+                        key=f"{step.id}:{doc.id}:a{len(quoted)}{n}",
+                        document_id=doc.id,
+                        quote=quote,
+                        statement=quote,
+                    )
+                )
+            break  # one document that answers the aspect is enough

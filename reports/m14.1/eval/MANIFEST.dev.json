@@ -1,0 +1,22 @@
+{
+  "schema": "skh-m14-eval-manifest/1",
+  "scorer_version": "skh-m14-eval/2.2",
+  "code": {
+    "methodology": "0f440e042415025012aabc4697da74b80675cb89135dd0447eeb4f9ba536a66c",
+    "scorer_v2": "1af79fad046482d5c7b6ecc9ad23750a6272419c383880fe2ddeece3dac1801d",
+    "capture": "07d022e075493ad636870b9c3e1d8cd7a759ccf3239e9e597a27e4956191abf0",
+    "scorer_v1": "848d29f59683ba5c7d8f30f486273412a8e73c9c86c0adecc4ec47cfbfc63794"
+  },
+  "cases": {
+    "fixtures/eval/m14_gold_v2/dev.yaml": "9d194b8bfda6f9fef4bb5280eaa6e224cf7193bdaefcf0bc26c99b46e8bf0c63",
+    "fixtures/eval/m14_1/dev.yaml": "0268c7857b24d07e906341f4297a403d22ccd554fab60d2c264441798cc0f443",
+    "fixtures/eval/m14_1/gold_v2_errata.yaml": "ae3ba0c1385022d7b5444a7ae741cb4cd8dab42a692844069fb46c904ed36d56"
+  },
+  "corpus": {
+    "fixtures/knowledge": "2b11226b9600207e52e722e1299d6422a302230d6cd4be766db726659aca7ebe",
+    "fixtures/m14/knowledge": "82e30449369ff715127db17140c6e89a83b126b54fdd6279d8896a409cbac804",
+    "fixtures/m14/evidence": "6889b8676d43b8e49e1aaf3c67918d1b03568ffe40e4c7d61249813bbbaa346a"
+  },
+  "commit": "c0f8fdd2f5fcf5a57d04c8b666a23b9af8f8dc44",
+  "frozen_at": "2026-12-11T03:41:00+00:00"
+}

@@ -219,6 +219,14 @@ class DiscoveryCandidateStore:
                 (run_id, actor, mode, json.dumps(scope), now),
             )
 
+    def set_run_scope(self, run_id: str, documents: list[str]) -> None:
+        """M14.1 SEC-09: the documents a whole-base run READ (every approved document of the reader's snapshot then — they
+        decided which ones it processed): its dependencies, in the same list form older code reads (no schema change)."""
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE rd_runs SET scope_json = ? WHERE id = ?", (json.dumps(sorted(documents)), run_id)
+            )
+
     def set_run(self, run_id: str, **fields: Any) -> None:
         if not fields:
             return
@@ -238,6 +246,21 @@ class DiscoveryCandidateStore:
                 "SELECT * FROM rd_runs WHERE actor = ? ORDER BY created_at DESC LIMIT ?", (actor, limit)
             )
         ]
+
+    def run_sources(self, run_ids: list[str]) -> dict[str, set[str]]:
+        """Per run: the source documents of the candidates and the negative evidence that run stored (PRE-05)."""
+        if not run_ids:
+            return {}
+        marks = ", ".join("?" for _ in run_ids)
+        rows = self._read(
+            f"SELECT run_id, source_doc_id FROM rd_candidates WHERE run_id IN ({marks}) "  # noqa: S608 - placeholders
+            f"UNION SELECT run_id, source_doc_id FROM rd_negatives WHERE run_id IN ({marks})",
+            (*run_ids, *run_ids),
+        )
+        found: dict[str, set[str]] = {r: set() for r in run_ids}
+        for row in rows:
+            found[row["run_id"]].add(str(row["source_doc_id"]))
+        return found
 
     # --- candidates ------------------------------------------------------------------------------------------
     def insert_candidate(self, row: dict[str, Any]) -> bool:
