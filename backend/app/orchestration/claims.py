@@ -483,8 +483,18 @@ def uncovered(
         ),
     ]
     for aspect in aspects:
-        if not aspect_covered(aspect, on_subject):
-            whose = f" для {', '.join(subjects)}" if subjects else ""
+        # the same rule as for a term below: a line that names the aspect only to deny it («не является утверждённым
+        # SLA») does not answer it (M14.1 F-141-14)
+        named = [t for t in on_subject if aspect_covered(aspect, (t,))]
+        if any(NEGATION_RE.search(t) is None for t in named):
+            continue
+        whose = f" для {', '.join(subjects)}" if subjects else ""
+        if named:
+            out.append(
+                f"Утверждений по аспекту «{aspect}»{whose} в найденных документах не найдено: о нём сказано только "
+                "с отрицанием."
+            )
+        else:
             out.append(f"В найденных документах нет сведений по аспекту «{aspect}»{whose}.")
     for term in salient_terms(question):
         if snapshot.get(term) is not None:
