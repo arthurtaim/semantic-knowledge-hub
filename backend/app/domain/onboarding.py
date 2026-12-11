@@ -259,6 +259,9 @@ class ItemSummary(BaseModel):
     # The level the draft will get: the person's choice in the card, else a VALID one of the file's own YAML; null:
     # «Не определён» (an invalid source value is the diagnostic `invalid_importance`, never a guess).
     importance: DocumentImportance | None = None
+    tags: list[str] = Field(
+        default_factory=list
+    )  # the person's or the file's own tags (a filter of bulk importance)
     retryable: bool = False  # DEF-15: a failed parse whose bytes are kept — `POST …/reparse` can retry it
 
 
@@ -305,6 +308,12 @@ class BatchOut(BaseModel):
     items: list[ItemSummary] = Field(default_factory=list)
     ai_available: bool = False
     index_unchanged: bool = True  # staging never touches the index, the graph or the knowledge base
+    # «Готовая документация»: the person states the source texts are already agreed by the team — their NEW
+    # documents' drafts get `status: approved` (in force only after review, merge and sync); AI suggestions stay
+    # suggestions (docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование»)
+    source_ready: bool = False
+    importance_counts: dict[str, int] = Field(default_factory=dict)  # t1…t4 and `none`, files to be imported
+    proposal_batch_id: str | None = None  # the proposal batch made of this import's drafts (batch approval)
     ai_run: AiRunOut | None = (
         None  # semantic import: the batch's AI analysis (None: never started, basic mode)
     )
@@ -396,6 +405,11 @@ class PlannedItem(BaseModel):
     related_ids: list[str]
     entity_relations: int = 0  # M10: selected relation declarations written into the draft
     errors: list[Diagnostic] = Field(default_factory=list)
+    # non-blocking: no level yet (needed later for the batch approval), no template, unaccepted AI suggestions,
+    # unconfirmed relation candidates, a planned / historical state named by the analysis
+    warnings: list[Diagnostic] = Field(default_factory=list)
+    importance: DocumentImportance | None = None
+    doc_status: str | None = None  # `approved` for a NEW document of a ready batch
 
 
 class BatchPreview(BaseModel):
@@ -578,6 +592,74 @@ class MergeDecisionRequest(BaseModel):
     expected_revision: int = Field(ge=1)
 
 
+class ModePatch(BaseModel):
+    """«Готовая документация» on or off for an already loaded batch: no re-analysis, only drafts created after it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_ready: bool
+    expected_revision: int = Field(ge=1)
+
+
+class ImportanceScope(BaseModel):
+    """Which files a bulk level is for: the whole batch (`item_ids` null) or the chosen ones, narrowed by type and
+    tags (a filter only: a type never decides a level) and to the files without a level."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[str] | None = Field(default=None, max_length=2000)
+    types: list[str] = Field(default_factory=list, max_length=20)
+    tags: list[str] = Field(default_factory=list, max_length=50)
+    only_unset: bool = False
+
+
+class BulkImportanceRequest(BaseModel):
+    """The PERSON's level for many files at once. `dry_run` (the default) previews; the apply needs the dry run's
+    fingerprint (exactly the files and revisions the person saw). A level already chosen — by the person or in the
+    file — is replaced only with `overwrite`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    level: DocumentImportance | None  # null: «Не определён»
+    scope: ImportanceScope = Field(default_factory=ImportanceScope)
+    exclude_item_ids: list[str] = Field(default_factory=list, max_length=2000)
+    overwrite: bool = False
+    dry_run: bool = True
+    fingerprint: str | None = Field(default=None, min_length=16, max_length=128)
+
+
+class ImportanceChange(BaseModel):
+    item_id: str
+    path: str
+    title: str = ""
+    doc_type: str | None = None
+    previous: DocumentImportance | None = None
+    level: DocumentImportance | None = None
+    action: Literal["set", "overwrite", "unchanged", "kept", "skipped", "excluded"]
+    reason: str | None = None
+
+
+class BulkImportanceResult(BaseModel):
+    dry_run: bool
+    level: DocumentImportance | None
+    fingerprint: str
+    matched: int = 0  # files the scope selects (before the person's exclusions)
+    changes: int = 0  # set + overwrite
+    overwrites: int = 0
+    kept: int = 0  # a level already chosen, kept (no `overwrite`)
+    unchanged: int = 0
+    skipped: int = 0  # not applicable: an update, excluded / unparsed / duplicate file, a created draft
+    excluded: int = 0  # excluded by the person in this operation
+    items: list[ImportanceChange] = Field(default_factory=list)
+    distribution_before: dict[str, int] = Field(default_factory=dict)
+    distribution_after: dict[str, int] = Field(default_factory=dict)
+    revision: int = 0
+
+
+class ProposalBatchRef(BaseModel):
+    proposal_batch_id: str
+
+
 AcceptPart = Literal["fields", "tags", "entities", "relations", "doc_relations"]
 ACCEPT_PARTS: tuple[AcceptPart, ...] = ("fields", "tags", "entities", "relations", "doc_relations")
 
@@ -687,6 +769,8 @@ __all__ = [
     "BatchOut",
     "BatchPreview",
     "BatchRelation",
+    "BulkImportanceRequest",
+    "BulkImportanceResult",
     "CandidateLink",
     "ConfirmRequest",
     "ConfirmResult",
@@ -698,17 +782,21 @@ __all__ = [
     "Evidence",
     "ExistingDocRef",
     "FieldSuggestion",
+    "ImportanceChange",
+    "ImportanceScope",
     "ItemDecisions",
     "ItemDetail",
     "ItemPatch",
     "ItemProfile",
     "ItemSummary",
     "MergeDecisionRequest",
+    "ModePatch",
     "OnboardingCapabilities",
     "PlannedItem",
     "PreviewGraph",
     "ProfileEntity",
     "ProfileTag",
+    "ProposalBatchRef",
     "QuoteRef",
     "ReparseRequest",
     "SelectionRequest",

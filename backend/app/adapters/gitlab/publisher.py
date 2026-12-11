@@ -11,6 +11,10 @@ Safety rules (docs/GITLAB_KNOWLEDGE_WORKFLOW.md):
 - the MR is a request for human review. Merge happens only in GitLab, by reviewers;
 - writes go only to an allowlisted project: before every submission the configured project is resolved
   to its numeric ID and anything outside GITLAB_WRITE_ALLOWED_PROJECT_IDS is refused before any write.
+
+A proposal BATCH (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b) follows the same rules with one branch per batch
+(`kb/update/batch-<id>`), ONE commit whose actions are the members' files — GitLab applies all of them or none — and
+ONE MR. A batch is never split: a conflict of any member writes nothing and names the members.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from app.adapters.gitlab.client import GitLabClient, GitLabError, json_body
 from app.adapters.gitlab.repository import COMMIT_SHA_RE, GitLabKnowledgeRepository
 from app.adapters.knowledge.base import RepositoryUnavailableError
 from app.adapters.publishers.base import (
+    BatchForPublication,
     MergeEvidence,
     MergeRequestRef,
     ProposalForPublication,
@@ -37,6 +42,7 @@ logger = logging.getLogger("skh.gitlab.publisher")
 
 BRANCH_PREFIX = "kb/update/"
 TRAILER = "Proposal-Id"
+BATCH_TRAILER = "Proposal-Batch-Id"
 _SAFE_REF_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 _MR_STATES: frozenset[str] = frozenset({"opened", "merged", "closed", "locked"})
 # Outcomes where the write may have happened although no success answer arrived.
@@ -50,8 +56,30 @@ def branch_name(proposal_id: str, document_id: str = "") -> str:
     return f"{BRANCH_PREFIX}{slug}-{suffix}" if slug else f"{BRANCH_PREFIX}{suffix}"
 
 
+def batch_branch_name(batch_id: str) -> str:
+    """`kb/update/batch-1a2b3c4d5e6f`: one branch per proposal batch, stable across retries."""
+    return f"{BRANCH_PREFIX}batch-{_SAFE_REF_CHARS.sub('-', batch_id)[:12]}"
+
+
 def _trailer(proposal_id: str) -> str:
     return f"{TRAILER}: {proposal_id}"
+
+
+def _batch_trailer(batch_id: str) -> str:
+    return f"{BATCH_TRAILER}: {batch_id}"
+
+
+def _documents(n: int) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return "документ"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return "документа"
+    return "документов"
+
+
+def _cell(text: str) -> str:
+    """A value inside a Markdown table cell of the MR description: one line, no column break."""
+    return " ".join(text.split()).replace("|", "\\|")[:200]
 
 
 def _sha(value: Any) -> str | None:
@@ -164,15 +192,15 @@ class GitLabMRPublisher:
             raise GitLabError("gitlab_invalid_response", "GitLab вернул неожиданный ответ сравнения веток.")
         return [c for c in commits if isinstance(c, dict)]
 
-    async def _branch_state(self, branch: str, proposal_id: str) -> str:
-        """ "missing" | "empty" (created, nothing committed) | "committed" (holds our commit) |
-        "foreign" (holds commits that are not this proposal's)."""
+    async def _branch_state(self, branch: str, marker: str) -> str:
+        """ "missing" | "empty" (created, nothing committed) | "committed" (holds our commit: every commit carries the
+        `marker` trailer line — the proposal's or the batch's) | "foreign" (holds commits that are not ours)."""
         if not await self._branch_exists(branch):
             return "missing"
         commits = await self._branch_commits(branch)
         if not commits:
             return "empty"
-        ours = [c for c in commits if _trailer(proposal_id) in str(c.get("message", ""))]
+        ours = [c for c in commits if marker in str(c.get("message", ""))]
         return "committed" if len(ours) == len(commits) else "foreign"
 
     def _mr_ref(self, item: dict[str, Any], branch: str) -> MergeRequestRef:
@@ -202,9 +230,14 @@ class GitLabMRPublisher:
         return self._mr_ref(own[0], branch) if own else None
 
     async def merge_request_state(
-        self, proposal_id: str, document_id: str, iid: str | None
+        self, proposal_id: str, document_id: str, iid: str | None, *, branch: str | None = None
     ) -> MergeRequestRef | None:
-        branch = self.branch_for(proposal_id, document_id)
+        """`branch`: the branch the proposal was sent on (a member of a batch: the batch's branch)."""
+        branch = (
+            branch
+            if branch and branch.startswith(BRANCH_PREFIX)
+            else self.branch_for(proposal_id, document_id)
+        )
         try:
             if iid and iid.isdigit():
                 response = await self._client.request(
@@ -322,6 +355,17 @@ class GitLabMRPublisher:
     async def _create_mr(
         self, proposal: ProposalForPublication, branch: str, user: UserContext
     ) -> PublishResult:
+        return await self._open_mr(
+            branch,
+            self._title(proposal),
+            self._description(proposal, user),
+            f"proposal {proposal.proposal_id}",
+            "Merge Request для этого предложения уже существует.",
+        )
+
+    async def _open_mr(
+        self, branch: str, title: str, description: str, label: str, existing_message: str
+    ) -> PublishResult:
         try:
             response = await self._client.request(
                 "POST",
@@ -329,8 +373,8 @@ class GitLabMRPublisher:
                 json={
                     "source_branch": branch,
                     "target_branch": self.target_branch,
-                    "title": self._title(proposal),
-                    "description": self._description(proposal, user),
+                    "title": title,
+                    "description": description,
                     "remove_source_branch": True,
                 },
                 allowed_statuses=frozenset({400, 409, 422}),
@@ -345,7 +389,7 @@ class GitLabMRPublisher:
                 raise GitLabError(
                     "gitlab_invalid_response", "GitLab вернул неожиданный ответ при создании MR."
                 )
-            logger.info("merge request opened for proposal %s", proposal.proposal_id)
+            logger.info("merge request opened for %s", label)
             return PublishResult(
                 state="created",
                 merge_request=self._mr_ref(created, branch),
@@ -374,11 +418,7 @@ class GitLabMRPublisher:
             raise GitLabError(
                 "gitlab_mr_rejected", f"GitLab не создал Merge Request (HTTP {response.status_code})."
             )
-        return PublishResult(
-            state="existing",
-            merge_request=existing,
-            message="Merge Request для этого предложения уже существует.",
-        )
+        return PublishResult(state="existing", merge_request=existing, message=existing_message)
 
     async def publish_proposal(self, proposal: ProposalForPublication, user: UserContext) -> PublishResult:
         branch = self.branch_for(proposal.proposal_id, proposal.document_id)
@@ -398,7 +438,7 @@ class GitLabMRPublisher:
                     message=f"Merge Request для этого предложения уже существует (состояние: {existing.state}).",
                 )
             # 2. Branch: reuse only a branch that holds nothing but this proposal.
-            state = await self._branch_state(branch, proposal.proposal_id)
+            state = await self._branch_state(branch, _trailer(proposal.proposal_id))
             if state == "foreign":
                 raise PublicationError(
                     "gitlab_branch_conflict",
@@ -463,7 +503,7 @@ class GitLabMRPublisher:
                 raise
             # The commit may have been applied although the answer was lost: look before retrying.
             try:
-                applied = await self._branch_state(branch, proposal.proposal_id) == "committed"
+                applied = await self._branch_state(branch, _trailer(proposal.proposal_id)) == "committed"
             except GitLabError as inner:
                 raise PublicationError(
                     "gitlab_write_uncertain",
@@ -476,6 +516,188 @@ class GitLabMRPublisher:
                     exc.code,
                     f"{exc.message} Коммит в GitLab не найден; отправку можно безопасно повторить.",
                 ) from exc
+
+    # --- a proposal batch (§4b) -------------------------------------------------------------------------------------
+    def branch_for_batch(self, batch_id: str) -> str:
+        return batch_branch_name(batch_id)
+
+    @staticmethod
+    def _batch_title(batch: BatchForPublication) -> str:
+        n = len(batch.members)
+        prefix = f"Draft: [пакет] {n} {_documents(n)}"
+        room = min(MR_REASON_MAX, MR_TITLE_MAX - len(prefix) - len(" — "))
+        title = summary_line(batch.title, room) if room > 0 and batch.title.strip() else ""
+        return f"{prefix} — {title}" if title else prefix
+
+    def _batch_description(self, batch: BatchForPublication, user: UserContext) -> str:
+        creates = sum(1 for m in batch.members if m.operation == "create")
+        n = len(batch.members)
+        lines = [
+            "Пакет предложений из Semantic Knowledge Hub: один коммит со всеми документами пакета. Требует ревью по",
+            "правилам защищённой ветки; создание этого MR не означает утверждение изменений. Пакет сливается целиком.",
+            "",
+            f"**Документов:** {n} (новых {creates}, изменений существующих {n - creates})",
+        ]
+        if batch.importance:
+            levels = ", ".join(f"{level} — {count}" for level, count in batch.importance)
+            lines.append(f"**Важность:** {levels}")
+        lines += [
+            f"**Автор пакета:** `{batch.author or user.user_id}`",
+            "",
+            "| Операция | ID | Название | Файл | Базовая ревизия |",
+            "|---|---|---|---|---|",
+        ]
+        for m in batch.members:
+            lines.append(
+                f"| {'создание' if m.operation == 'create' else 'изменение'} | `{_cell(m.document_id)}` | "
+                f"{_cell(m.document_title) or '—'} | `{_cell(m.document_path)}` | "
+                f"{'`' + m.base_revision[:12] + '`' if m.base_revision else '— (новый файл)'} |"
+            )
+        lines += ["", _batch_trailer(batch.batch_id)]
+        if batch.batch_url:
+            lines.append(f"Пакет в приложении: {batch.batch_url}")
+        return "\n".join(lines)
+
+    async def _commit_batch(self, batch: BatchForPublication, branch: str) -> None:
+        actions: list[dict[str, Any]] = []
+        for m in batch.members:
+            action: dict[str, Any] = {
+                "action": "create" if m.operation == "create" else "update",
+                "file_path": m.document_path,
+                "content": m.proposed_content,
+            }
+            if m.operation != "create":
+                action["last_commit_id"] = m.base_revision  # GitLab rejects the WHOLE commit on a stale base
+            actions.append(action)
+        n = len(batch.members)
+        subject = f"docs(batch): {n} {_documents(n)}"
+        if batch.title.strip():
+            subject += f" — {summary_line(batch.title, COMMIT_REASON_MAX)}"
+        trailers = [
+            _batch_trailer(batch.batch_id),
+            "Operation: batch",
+            *(_trailer(m.proposal_id) for m in batch.members),
+        ]
+        payload: dict[str, Any] = {
+            "branch": branch,
+            "commit_message": f"{subject}\n\n" + "\n".join(trailers),
+            # One action per member, on the member's own file: `create` of a new file or `update` of an existing one.
+            # Never delete/move/chmod, never another path. GitLab applies the actions atomically.
+            "actions": actions,
+        }
+        await self._client.request("POST", self._client.project_path("/repository/commits"), json=payload)
+
+    async def _batch_conflicts(self, batch: BatchForPublication) -> list[str]:
+        """Members whose file changed after the base revision (update) or already exists (create), read now."""
+        out: list[str] = []
+        for m in batch.members:
+            current = await self._repository.current_file_revision(m.document_path)
+            if (m.operation == "create" and current is not None) or (
+                m.operation == "update" and current != m.base_revision
+            ):
+                out.append(m.proposal_id)
+        return out
+
+    async def _commit_batch_safely(self, batch: BatchForPublication, branch: str) -> None:
+        marker = _batch_trailer(batch.batch_id)
+        try:
+            await self._commit_batch(batch, branch)
+        except GitLabError as exc:
+            if exc.status == 400:  # decide by the files' state, never by message text
+                if await self._batch_conflicts(batch):
+                    raise _Conflict() from exc
+                raise GitLabError(
+                    "gitlab_commit_rejected", "GitLab отклонил коммит пакета (400): ничего не записано.", 400
+                ) from exc
+            if exc.status == 413:
+                raise PublicationError(
+                    "gitlab_request_too_large",
+                    "GitLab отклонил коммит пакета как слишком большой (413): ничего не записано. Уменьшите пакет — "
+                    "исключите часть документов и отправьте их отдельным пакетом.",
+                    retryable=False,
+                ) from exc
+            if exc.code not in _UNCERTAIN_CODES:
+                raise
+            # The commit may have been applied although the answer was lost: look before anything else.
+            try:
+                applied = await self._branch_state(branch, marker) == "committed"
+            except GitLabError as inner:
+                raise PublicationError(
+                    "gitlab_write_uncertain",
+                    "GitLab не подтвердил коммит пакета, и проверить его состояние не удалось. Повторная отправка "
+                    "сначала проверит ветку пакета в GitLab.",
+                    uncertain=True,
+                ) from inner
+            if not applied:
+                raise PublicationError(
+                    exc.code,
+                    f"{exc.message} Коммит пакета в GitLab не найден: ни один документ не записан, отправку можно "
+                    "безопасно повторить.",
+                ) from exc
+
+    async def publish_batch(self, batch: BatchForPublication, user: UserContext) -> PublishResult:
+        branch = self.branch_for_batch(batch.batch_id)
+        if not branch.startswith(BRANCH_PREFIX) or branch == self.target_branch:
+            raise PublicationError(
+                "gitlab_unsafe_branch", "Запрещено коммитить в основную ветку.", retryable=False
+            )
+        if not batch.members:
+            raise PublicationError("batch_empty", "В пакете нет документов.", retryable=False)
+        marker = _batch_trailer(batch.batch_id)
+        try:
+            await self._verify_write_target()
+            # 1. Idempotency: an MR of the batch's branch means the work is done (or decided by reviewers).
+            existing = await self._find_mr(branch)
+            if existing is not None:
+                return PublishResult(
+                    state="existing",
+                    merge_request=existing,
+                    message=f"Merge Request этого пакета уже существует (состояние: {existing.state}).",
+                )
+            # 2. The branch holds nothing but the batch's commit, or nothing at all.
+            state = await self._branch_state(branch, marker)
+            if state == "foreign":
+                raise PublicationError(
+                    "gitlab_branch_conflict",
+                    f"Ветка {branch} уже существует и содержит чужие коммиты; она не будет перезаписана.",
+                    retryable=False,
+                )
+            if state != "committed":
+                # 3. Conflicts right before writing; the authoritative check is GitLab's own (one commit, all or none).
+                conflicts = await self._batch_conflicts(batch)
+                if conflicts:
+                    return PublishResult(
+                        state="conflict",
+                        merge_request=None,
+                        message="Часть документов пакета изменилась или уже существует в GitLab; ничего не записано.",
+                        conflicts=tuple(conflicts),
+                    )
+                if state == "missing":
+                    await self._create_branch(branch)
+                try:
+                    await self._commit_batch_safely(batch, branch)
+                except _Conflict:
+                    return PublishResult(
+                        state="conflict",
+                        merge_request=None,
+                        message="GitLab отклонил коммит пакета: часть документов изменилась или уже существует. "
+                        "Ничего не записано.",
+                        conflicts=tuple(await self._batch_conflicts(batch)),
+                    )
+            # 4. ONE Merge Request for the whole batch.
+            return await self._open_mr(
+                branch,
+                self._batch_title(batch),
+                self._batch_description(batch, user),
+                f"batch {batch.batch_id}",
+                "Merge Request этого пакета уже существует.",
+            )
+        except RepositoryUnavailableError as exc:
+            raise PublicationError(exc.code, exc.message) from exc
+        except GitLabError as exc:
+            raise PublicationError(
+                exc.code, exc.message, retryable=exc.code not in ("gitlab_auth_failed", "gitlab_forbidden")
+            ) from exc
 
     async def status(self) -> IntegrationStatus:
         repo_status = await self._repository.status()

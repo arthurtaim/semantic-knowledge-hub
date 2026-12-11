@@ -125,6 +125,10 @@ class Settings(BaseSettings):
     # PEM bundle with the corporate CA for TLS to GitLab (empty = system trust store).
     gitlab_ca_bundle: str = ""
     gitlab_proposals_enabled: bool = False
+    # Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): the bounds of ONE multi-file commit. GitLab ≥ 18.7 caps a
+    # commit request at 300 MB and throttles requests over 20 MB; a larger batch is refused, never split silently.
+    gitlab_batch_max_files: int = Field(default=200, ge=1, le=1000)
+    gitlab_batch_max_mb: int = Field(default=10, ge=1, le=100)
     # Numeric IDs of the only GitLab projects SKH may write to (branches, commits, MRs). Required for a real
     # GitLab (live_write_staging): GITLAB_PROPOSALS_ENABLED alone never authorises writes. The publisher
     # resolves GITLAB_PROJECT_ID to its numeric ID before every submission and refuses anything else.

@@ -91,6 +91,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS onboarding_batches_expiry ON onboarding_batches (state, expires_ts)"
     )
+    if "source_ready" not in columns:  # «Готовая документация» (batch approval): off for every existing batch
+        conn.execute("ALTER TABLE onboarding_batches ADD COLUMN source_ready INTEGER NOT NULL DEFAULT 0")
     if "raw" not in {r["name"] for r in conn.execute("PRAGMA table_info(onboarding_items)")}:
         conn.execute(
             "ALTER TABLE onboarding_items ADD COLUMN raw BLOB"
@@ -136,10 +138,10 @@ class OnboardingStore:
                 raise StagingQuotaError("total", used_total, total_quota, size)
             conn.execute(
                 "INSERT INTO onboarding_batches (id, actor, source_kind, state, file_count, bytes_total, upload_hash, "
-                "revision, created_at, expires_at, expires_ts, staged_bytes) VALUES (:id, :actor, :source_kind, "
+                "revision, created_at, expires_at, expires_ts, staged_bytes, source_ready) VALUES (:id, :actor, :source_kind, "
                 ":state, :file_count, :bytes_total, :upload_hash, :revision, :created_at, :expires_at, :expires_ts, "
-                ":staged_bytes)",
-                {**batch, "staged_bytes": size},
+                ":staged_bytes, :source_ready)",
+                {"source_ready": 0, **batch, "staged_bytes": size},
             )
             conn.executemany(
                 "INSERT INTO onboarding_items (id, batch_id, ord, path, size, checksum, media_type, parser, "
@@ -307,6 +309,34 @@ class OnboardingStore:
                 return False
             conn.execute("UPDATE onboarding_batches SET revision = revision + 1 WHERE id = ?", (batch_id,))
             return True
+
+    def update_items(self, batch_id: str, changes: list[tuple[str, int, str]]) -> bool:
+        """(item_id, expected_revision, decisions_json) for MANY items in ONE transaction: all or none (a stale item
+        refuses the whole change). Bumps each item and the batch revision once."""
+        with self._tx() as conn:
+            for item_id, expected, decisions_json in changes:
+                cursor = conn.execute(
+                    "UPDATE onboarding_items SET decisions_json = ?, revision = revision + 1 WHERE batch_id = ? AND "
+                    "id = ? AND revision = ?",
+                    (decisions_json, batch_id, item_id, expected),
+                )
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return False
+            if changes:
+                conn.execute(
+                    "UPDATE onboarding_batches SET revision = revision + 1 WHERE id = ?", (batch_id,)
+                )
+            return True
+
+    def set_source_ready(self, batch_id: str, value: bool, expected_revision: int) -> bool:
+        """«Готовая документация» on / off (compare-and-set on the batch revision, which it bumps)."""
+        with self._tx() as conn:
+            cursor = conn.execute(
+                "UPDATE onboarding_batches SET source_ready = ?, revision = revision + 1 WHERE id = ? AND revision = ?",
+                (1 if value else 0, batch_id, expected_revision),
+            )
+            return cursor.rowcount == 1
 
     def set_ai(self, batch_id: str, item_id: str, ai: dict[str, Any]) -> None:
         """Model suggestions of an item (never its decisions: the item revision does not move)."""

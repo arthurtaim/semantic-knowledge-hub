@@ -59,6 +59,7 @@ from app.services.onboarding.ingest import IngestLimits
 from app.services.onboarding.service import OnboardingService
 from app.services.onboarding.store import OnboardingStore
 from app.services.onboarding.suggest import OnboardingSuggester
+from app.services.proposal_batches import ProposalBatchService
 from app.services.proposals import ProposalService, ProposalStore
 from app.services.publications import PublicationService, PublicationStore
 from app.services.quality_review import QualityReviewService, QualityReviewStore
@@ -119,6 +120,7 @@ class Container:
     work_changes: WorkChangeService
     work_drafts: TaskDraftService
     onboarding: OnboardingService
+    proposal_batches: ProposalBatchService
     entity_graph: EntityGraphService
     relationship_discovery: RelationshipDiscoveryService
     conversations: ConversationService
@@ -599,6 +601,16 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
     )
     template_hub = TemplateHubService(authoring, knowledge)
     policy = build_policy(settings)
+    proposal_batches = ProposalBatchService(
+        proposal_service,
+        policy,
+        refresh_knowledge=lambda: knowledge.refresh(),
+        max_files=settings.gitlab_batch_max_files,
+        max_bytes=settings.gitlab_batch_max_mb * 1024 * 1024,
+    )
+    proposal_batches.import_notes = onboarding.import_notes
+    onboarding.attach_drafts = proposal_batches.attach_import
+    onboarding.proposal_batch_of = proposal_batches.batch_of_source
     template_studio = TemplateStudioService(
         registry=templates, knowledge=knowledge, ai=ai, workflows=ai_workflows, policy=policy
     )
@@ -725,6 +737,7 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         work_changes=work_changes,
         work_drafts=work_drafts,
         onboarding=onboarding,
+        proposal_batches=proposal_batches,
         entity_graph=entity_graph,
         relationship_discovery=relationship_discovery,
         quality_review=quality_review,
