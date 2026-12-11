@@ -12111,6 +12111,49 @@ html.is-editor-expanded body {
   font-size: var(--fs-small);
 }
 
+/* «Состояние»: the status label first, the actuality chip only when it fits whole. A mark is inline-flex, which the
+   cell's own ellipsis never cuts, so a long state ran into «Владелец». The line wraps and shows one row: a chip
+   without room goes to the hidden second row; a label longer than the cell ends in «…». The cell's tooltip says
+   both in full. */
+.docs-table__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 1.25rem 0.375rem; /* the row gap puts a wrapped chip wholly below the visible row */
+  height: 1.25rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* the mark as a block of inline content: its text can end in «…» (an inline-flex box never shows one) */
+.docs-table__state > .status-mark {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.docs-table__state > .status-mark > .status-mark__icon,
+.docs-table__state > .status-mark > .status-mark__shape {
+  display: inline-block;
+  vertical-align: -0.125em;
+}
+
+.docs-table__state > .status-mark > .status-mark__icon {
+  margin-right: 0.375rem;
+}
+
+.docs-table__state > .status-mark > .status-mark__shape {
+  margin: 0 calc(0.375rem + 2px) 0 2px;
+  vertical-align: middle; /* the dot and the dash sit on the middle of the text, as in the inline-flex mark */
+}
+
+.docs-table__state > .actuality-mark {
+  flex: none;
+}
+
 .docs-table__no-owner {
   color: var(--danger-text);
 }
@@ -13076,6 +13119,85 @@ html.is-editor-expanded body {
   flex: 0 1 17.5rem;
   width: 17.5rem;
   min-width: 10rem;
+}
+
+/* The toolbar of «Документы» is a size container: its two actions shrink to their icons by the room the toolbar
+   really has — «Импортировать документы» first, then «Создать документ» — instead of pushing «Создать» off the
+   screen; the title, the view switch and the badges keep their size, the search field has already given way to
+   10 rem. The thresholds are the widths the toolbar needs with the widest badges of the demo stand («Демо-данные»,
+   «ИИ: Claude CLI (эксперимент)») plus a small margin, measured 2026-12-11: 1298 px with both labels, 1090 px with
+   the import icon (the switch and the search in the toolbar); 869 px and 661 px below 1280 px, where they move into
+   the content. The hidden label stays the accessible name, the tooltip shows it. */
+.page-toolbar:has(.docs-toolbar__import) {
+  container: docs-toolbar / inline-size;
+}
+
+@container docs-toolbar (max-width: 82rem) {
+  .page-toolbar:has(.view-switch) .docs-toolbar__import {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:has(.view-switch) .docs-toolbar__import > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 69rem) {
+  .page-toolbar:has(.view-switch) .docs-toolbar__create {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:has(.view-switch) .docs-toolbar__create > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 55rem) {
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__import {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__import > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 42rem) {
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__create {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__create > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* ---------- Template Studio: catalogue actions, the editor, history (pages/TemplateEditorPage.tsx) ---------- */

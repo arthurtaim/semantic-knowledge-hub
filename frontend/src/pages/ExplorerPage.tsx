@@ -150,11 +150,21 @@ export function ExplorerPage() {
         actions={
           <>
             {compact ? null : searchForm}
-            <Link to="/documents/onboarding" className={buttonClass("secondary", "md", "button--collapsible button--with-icon")}>
+            {/* On a narrow toolbar the two actions shrink to their icons, «Импорт» first (app.css «docs-toolbar»); the
+                tooltip and the hidden label keep their names. */}
+            <Link
+              to="/documents/onboarding"
+              title="Импортировать документы"
+              className={buttonClass("secondary", "md", "button--collapsible button--with-icon docs-toolbar__import")}
+            >
               <Icon name="upload" />
               <span className="button__label">Импортировать документы</span>
             </Link>
-            <Link to="/documents/new" className={buttonClass("primary", "md", "button--collapsible button--with-icon")}>
+            <Link
+              to="/documents/new"
+              title="Создать документ"
+              className={buttonClass("primary", "md", "button--collapsible button--with-icon docs-toolbar__create")}
+            >
               <Icon name="plus" />
               <span className="button__label">Создать документ</span>
             </Link>

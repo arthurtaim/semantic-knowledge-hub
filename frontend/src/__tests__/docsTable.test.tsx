@@ -50,9 +50,9 @@ function BackButton() {
   );
 }
 
-function renderTable(path = "/documents?view=table") {
+function renderTable(path = "/documents?view=table", tree: DocumentTree = demoTree) {
   const calls = mockApi([
-    { path: "/api/documents/tree", body: demoTree },
+    { path: "/api/documents/tree", body: tree },
     { path: "/api/knowledge/facets", body: facets },
   ]);
   const view = renderRoutes(path, {
@@ -208,6 +208,24 @@ describe("Таблица: columns and rows", () => {
     expect(overdue.querySelector('[data-icon="clock"]')).not.toBeNull();
     expect(within(rowOf("Шаблон описания предметной области (демо)")).getByText("не проверялся")).toBeInTheDocument();
     expect(within(rowOf("Расписание обновления метаданных v2 — проект")).getByText("не требуется")).toBeInTheDocument();
+  });
+
+  it("Состояние ends in «…» inside its cell instead of running into «Владелец»; the cell's tooltip says it in full", async () => {
+    const tree = structuredClone(demoTree);
+    (tree.documents["DEMO-INT-001"] as DocumentTreeEntry).actuality = {
+      status: "current",
+      previous_revision: false,
+    } as NonNullable<DocumentTreeEntry["actuality"]>;
+    renderTable("/documents?view=table", tree);
+    await screen.findByRole("table");
+    const review = within(rowOf("Шаблон описания предметной области (демо)")).getAllByRole("cell")[2] as HTMLElement;
+    expect(review).toHaveAttribute("title", "На рассмотрении");
+    // the marks sit in one wrapping line of one visible row: the label first (it ends in «…» when the cell is too
+    // narrow; an inline-flex mark is never cut by the cell itself), the actuality chip only when it fits whole
+    expect(review.querySelector(".docs-table__state > .status-mark")?.textContent).toBe("На рассмотрении");
+    const flow = within(rowOf("ARIS → Catalog: обзор потока (демо)")).getAllByRole("cell")[2] as HTMLElement;
+    expect(flow).toHaveAttribute("title", "Утверждён · Актуален");
+    expect(flow.querySelector(".docs-table__state > .actuality-mark")?.textContent).toBe("Актуален");
   });
 
   it("sorts by a header click (`aria-sort`, the URL); a second click turns it around", async () => {
