@@ -19,11 +19,13 @@ reviewed_commit: eb04832
 
 ## Состояние выпуска
 
-**Выпуск:** `main` `dcc1497` (2026-12-11) — M13.1 «Стабилизация ассистента» (`eb04832`, 2026-12-09, статус
-`RELEASED_WITH_KNOWN_ISSUES`) и семантический импорт (PR #51); развёрнут на демонстрационном стенде (только
-синтетические данные). Подробности — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md),
-[отчёт о готовности](../reports/m13.1/release/RELEASE_READINESS.md) и
-[KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20).
+**Выпуск:** единый `main` (2026-12-11, поручение владельца «Unified Main») — M13.1 «Стабилизация ассистента»
+(`eb04832`, статус `RELEASED_WITH_KNOWN_ISSUES`), семантический импорт (PR #51), пакетное согласование (PR #54) и Core
+M14 «Graph Intelligence & Evidence Reasoning» (PR #50, экспериментальный выпуск); развёрнут на демонстрационном
+стенде (только синтетические данные). Подробности — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md),
+[отчёт о готовности](../reports/m13.1/release/RELEASE_READINESS.md),
+[KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20),
+[GITLAB_KNOWLEDGE_WORKFLOW.md §4b](GITLAB_KNOWLEDGE_WORKFLOW.md) и [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md).
 
 Что выпущено (по этапам, ссылки — на действующие документы):
 
@@ -40,13 +42,15 @@ reviewed_commit: eb04832
 | M13, M13.1 | «Ассистент 2.0»: навыки, оркестратор, трассировка ответа; стабилизация | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md), [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) |
 | PR #41, #43, #44 | Голосовая диктовка; «Актуальность» (оценка аналитика); единый редактор | [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md), [DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md), [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) |
 | PR #51 | Семантический импорт: AI-режим массового импорта с фоновым анализом, смысловыми профилями, сверкой пакета и предварительным графом | [KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20) |
-| Пакетное согласование | Массовое назначение важности T1–T4 человеком, «Готовая документация», согласование пакета одним действием и **один** GitLab MR на пакет, одна синхронизация после merge (на стенде пока не развёрнуто) | [GITLAB_KNOWLEDGE_WORKFLOW.md §4b](GITLAB_KNOWLEDGE_WORKFLOW.md), [KNOWLEDGE_ONBOARDING.md §11](KNOWLEDGE_ONBOARDING.md) |
+| PR #54 | Пакетное согласование: массовое назначение важности T1–T4 человеком, «Готовая документация», согласование пакета одним действием и **один** GitLab MR на пакет, одна синхронизация после merge | [GITLAB_KNOWLEDGE_WORKFLOW.md §4b](GITLAB_KNOWLEDGE_WORKFLOW.md), [KNOWLEDGE_ONBOARDING.md §11](KNOWLEDGE_ONBOARDING.md) |
+| M14 (Core), PR #50 | Ассистент использует граф сущностей и граф документов: связи, пути и потоки данных из снимка читателя, доказательства с цитатами и пометками «вывод» / «неизвестно». Экспериментальный выпуск, флаг `M14_GRAPH_EVIDENCE_ENABLED`; Semantic Memory (смысловые профили) выключена | [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md), [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) |
 
 Настройки демонстрационного стенда, которые отличаются от значений по умолчанию: модель — Claude Code CLI
 (эксперимент, только синтетика); M13 включён; диктовка `web_speech` с облачным распознаванием браузера (решение
 владельца); база знаний читается из синтетического проекта GitLab; семантический импорт анализирует до 50 файлов
-пакета (`ONBOARDING_AI_ITEMS`, по умолчанию 20), по одному вызову модели одновременно. Таблицы `skh-table` и
-синхронизация с трекером выключены.
+пакета (`ONBOARDING_AI_ITEMS`, по умолчанию 20), по одному вызову модели одновременно; Core M14 включён
+(`M14_GRAPH_EVIDENCE_ENABLED=true`). Смысловые профили M14 (Semantic Memory), таблицы `skh-table` и синхронизация с
+трекером выключены.
 
 **Ограничения и технический долг** выпуска — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md#ограничения-приняты-не-скрыты)
 и [RELEASE_READINESS.md §5](../reports/m13.1/release/RELEASE_READINESS.md#5-ограничения-технический-долг-временные-тесты);
@@ -55,12 +59,16 @@ reviewed_commit: eb04832
 до промышленного использования — [PRODUCTION_BLOCKERS.md](PRODUCTION_BLOCKERS.md).
 
 **M14** (Graph Intelligence, Evidence-grounded Assistant & Semantic Memory): требования редакции 2.0 —
-[M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)). Реализован в ветке
-`feature/m14` (один Draft PR; не влит в `main`, на стенд не выкладывался, флаги по умолчанию выключены):
-[M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md), эксперимент [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md)
-(INCONCLUSIVE), решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) (принято владельцем 2026-12-09), отчёт
-[reports/m14/M14_REPORT.md](../reports/m14/M14_REPORT.md), baseline M14.0 —
-[reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md). Независимый аудит `b16b88b` (2026-12-09) — BLOCKED; стабилизация M14.1 в той же ветке — [reports/m14.1/M14_1_STABILIZATION_REPORT.md](../reports/m14.1/M14_1_STABILIZATION_REPORT.md): к выпуску не готов, исправления ждут повторного аудита, независимого holdout нет; live — только диагностическая серия. Решения владельца по тегам —
+[M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) (полный пакет в [m14/](m14/00_START_HERE.md)). Core M14 влит в `main`
+2026-12-11 как **экспериментальный выпуск** (поручение владельца «Unified Main»): [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md),
+решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md), отчёт [reports/m14/M14_REPORT.md](../reports/m14/M14_REPORT.md),
+baseline M14.0 — [reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md). Независимый аудит `b16b88b`
+(2026-12-09) — BLOCKED; стабилизация M14.1 — [reports/m14.1/M14_1_STABILIZATION_REPORT.md](../reports/m14.1/M14_1_STABILIZATION_REPORT.md);
+приёмка к экспериментальному выпуску, состояние критических дефектов аудита и принятые ограничения —
+[reports/m14.1/M14_FINAL_ACCEPTANCE.md](../reports/m14.1/M14_FINAL_ACCEPTANCE.md). Повторного независимого аудита не
+было; исторические целевые метрики качества не достигнуты, live — только ограниченные диагностические серии.
+Эксперимент Semantic Memory ([M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md), INCONCLUSIVE) выключен; M14.2 и M15
+не начаты. Решения владельца по тегам —
 [M14_REQUIREMENTS.md §3.1](M14_REQUIREMENTS.md#31-теги-и-алиасы-2026-12-09-по-итогам-tag_studymd), исследование —
 [reports/docs-governance/TAG_STUDY.md](../reports/docs-governance/TAG_STUDY.md).
 

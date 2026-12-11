@@ -85,8 +85,10 @@ Create understandable UI and documentation for engineers and analysts, not just 
   annexes you need; never edit them). M14 extends M9/M10 and M13.1 — no new graph store, no second RAG, no automatic
   acceptance of M10 hypotheses or writes; the graph stays a derived projection of the reader's snapshot. Stage order
   and gates: `docs/m14/06_IMPLEMENTATION_AND_RELEASE.md`; M14.E (Semantic Memory) only after the core M14 baseline is
-  frozen and stays off by default. Merge and deploy of M14 code only with the owner's separate permission.
-  Implementation (branch `feature/m14`, flags `M14_GRAPH_EVIDENCE_ENABLED` and `M14_SEMANTIC_PROFILES_ENABLED`, both off):
+  frozen and stays off by default. Core M14 is in `main` since 2026-12-11 as an experimental release (owner order
+  «Unified Main»); M14.2 and M15 are not started. Flags `M14_GRAPH_EVIDENCE_ENABLED` and `M14_SEMANTIC_PROFILES_ENABLED`
+  are off by default (the demo stand enables only the first); acceptance and limitations:
+  `reports/m14.1/M14_FINAL_ACCEPTANCE.md`. Implementation:
   `docs/M14_GRAPH_EVIDENCE.md`, `docs/M14_SEMANTIC_PROFILES.md`. Graph operations stay inside `graph_inspect`; an edge
   of a draft / deprecated declaration is shown only when the reader included that status, always labelled; a profile is
   derived knowledge, never a citation.

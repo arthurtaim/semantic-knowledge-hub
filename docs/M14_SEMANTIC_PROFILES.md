@@ -13,8 +13,8 @@ related: [M14_GRAPH_EVIDENCE.md, m14/09_SEMANTIC_MEMORY_EXPERIMENT.md, ENTITY_GR
 часть M14 — [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md).
 
 **Статус: эксперимент, вердикт INCONCLUSIVE** (уточнён в M14.1, §8). Флаг `M14_SEMANTIC_PROFILES_ENABLED=false` по
-умолчанию; действует только вместе с `M14_GRAPH_EVIDENCE_ENABLED`, `M13_ORCHESTRATION_ENABLED` и графом сущностей. На
-стенд не выкладывался. Экспертные примеры (H2) не реализованы и не фабрикуются: в данных SKH нет решений экспертов с
+умолчанию; действует только вместе с `M14_GRAPH_EVIDENCE_ENABLED`, `M13_ORCHESTRATION_ENABLED` и графом сущностей. Код
+вошёл в `main` вместе с Core M14 (2026-12-11), но эксперимент выключен и на стенде. Экспертные примеры (H2) не реализованы и не фабрикуются: в данных SKH нет решений экспертов с
 обоснованием.
 
 ## 1. Что такое паспорт

@@ -13,9 +13,10 @@ related: [ADR_M14_GRAPH_EVIDENCE.md, M14_REQUIREMENTS.md, M14_SEMANTIC_PROFILES.
 [M14_REQUIREMENTS.md](M14_REQUIREMENTS.md) и пакет [m14/](m14/00_START_HERE.md). Эксперимент Semantic Memory —
 [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md). Итоговый отчёт с измерениями — `reports/m14/M14_REPORT.md`.
 
-**Статус.** Реализовано в ветке `feature/m14` (один Draft PR), флаги по умолчанию выключены, на демо-стенд не
-выкладывалось. Проверено на синтетических данных и mock-провайдере; поведение с живой моделью — NOT_VERIFIED.
-Merge и deploy — только по отдельному решению владельца.
+**Статус.** Экспериментальный выпуск: влито в `main` 2026-12-11 по поручению владельца «Unified Main» (PR #50),
+флаги по умолчанию выключены; на демо-стенде включён только `M14_GRAPH_EVIDENCE_ENABLED`. Проверено на синтетических
+данных и mock-провайдере; с живой моделью — только ограниченные диагностические серии (`reports/m14.1/live/`,
+`reports/m14.1/final/live/`). Приёмка и принятые ограничения — `reports/m14.1/M14_FINAL_ACCEPTANCE.md`.
 
 ## 1. Что добавляет M14
 
