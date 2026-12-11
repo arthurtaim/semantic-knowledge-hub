@@ -3412,11 +3412,38 @@ export interface OnboardingConfirmResult {
   replayed: boolean;
 }
 
+/** What ONE suggest request did with the files it was given. */
+export interface OnboardingSuggestOutcome {
+  /** Files that got model suggestions in this request. */
+  done: number;
+  /** Files with suggestions from an earlier request: not sent again. */
+  already_done: number;
+  failed: number;
+  /** Not sent: the request stopped, the batch budget, a likely secret, not parsed. */
+  not_sent: number;
+  /** Physical model calls of this request. */
+  calls: number;
+  /** The provider error that stopped the request (rate limit, authorization, unavailable); later files were not sent. */
+  stop_code: string | null;
+  reason: string | null;
+}
+
+/** Model use of the batch: `documents_limit` (ONBOARDING_AI_ITEMS) limits files with suggestions, not attempts. */
+export interface OnboardingAiUsage {
+  documents_done: number;
+  documents_limit: number;
+  calls: number;
+  failures: number;
+  retries: number;
+}
+
 export interface OnboardingSuggestResult {
   batch_id: string;
   revision: number;
   states: Record<string, OnboardingAiState>;
   note: string | null;
+  outcome: OnboardingSuggestOutcome;
+  usage: OnboardingAiUsage;
 }
 
 

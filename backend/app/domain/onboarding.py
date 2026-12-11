@@ -345,11 +345,37 @@ class SuggestRequest(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=10)
 
 
+class SuggestOutcome(BaseModel):
+    """What ONE suggest request did, file by file of the request."""
+
+    done: int = 0  # files that got model suggestions in this request
+    already_done: int = 0  # files with suggestions from an earlier request: not sent again
+    failed: int = 0  # files whose model call ended with an error
+    not_sent: int = 0  # files not sent: stopped, batch budget, likely secret, not parsed, batch closed
+    calls: int = 0  # physical model calls of this request
+    stop_code: str | None = (
+        None  # the provider error that stopped the request (limit, authorization, unavailable)
+    )
+    reason: str | None = None  # why it stopped, and that it can be continued later
+
+
+class AiUsage(BaseModel):
+    """Model use of one batch. `ONBOARDING_AI_ITEMS` limits `documents_done`, never the attempts."""
+
+    documents_done: int = 0  # unique files with model suggestions
+    documents_limit: int = 0
+    calls: int = 0  # physical model calls, answered or not
+    failures: int = 0  # calls that ended with an error
+    retries: int = 0  # calls for a file that had been sent before
+
+
 class SuggestResult(BaseModel):
     batch_id: str
     revision: int
     states: dict[str, AiState]
     note: str | None = None
+    outcome: SuggestOutcome = Field(default_factory=SuggestOutcome)
+    usage: AiUsage = Field(default_factory=AiUsage)
 
 
 __all__ = [
@@ -357,6 +383,7 @@ __all__ = [
     "MAX_RELATION_REASON",
     "MAX_SELECTED_RELATIONS",
     "_ID_RE",
+    "AiUsage",
     "BatchCounts",
     "BatchListItem",
     "BatchOut",
@@ -378,6 +405,7 @@ __all__ = [
     "PlannedItem",
     "ReparseRequest",
     "SelectionRequest",
+    "SuggestOutcome",
     "SuggestRequest",
     "SuggestResult",
 ]

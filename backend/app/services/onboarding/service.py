@@ -58,6 +58,7 @@ from app.domain.onboarding import (
     OnboardingCapabilities,
     PlannedItem,
     RelationSuggestion,
+    SuggestOutcome,
     SuggestResult,
 )
 from app.domain.proposals import (
@@ -94,6 +95,7 @@ from app.services.onboarding.relations import (
     is_declared,
 )
 from app.services.onboarding.store import OnboardingStore, StagingQuotaError
+from app.services.onboarding.suggest import ai_usage, failure_note
 from app.services.onboarding.workers import WorkerPool, check
 from app.services.proposals import ProposalService
 
@@ -622,7 +624,8 @@ class OnboardingService:
             preview_html=a.get("preview_html") or "",
             diff=a.get("diff"),
             diff_stats=a.get("diff_stats"),
-            ai_note=ai.get("note"),
+            # a failed call: the reason of its stored code (a file failed before the reasons existed included)
+            ai_note=failure_note(ai.get("code")) if ai.get("state") == "failed" else ai.get("note"),
         )
 
     # --- decisions -------------------------------------------------------------------------------------------
@@ -1305,17 +1308,28 @@ class OnboardingService:
             raise ApiError(
                 422, "item_unknown", "В выборе есть файлы не из этого пакета.", {"item_ids": unknown}
             )
+        item_ids = list(dict.fromkeys(item_ids))  # a file listed twice is sent once
         states: dict[str, str] = {}
         note = None
         if not self.ai_available:
             note = "AI_UNAVAILABLE: языковая модель не подключена — предложения только по правилам."
             for item_id in item_ids:
                 states[item_id] = "unavailable"
+            outcome = SuggestOutcome(not_sent=len(item_ids))
         else:
-            states, note = await self.suggester.run(self, user, batch_id, [rows[i] for i in item_ids])
+            states, note, outcome = await self.suggester.run(
+                self, user, batch_id, [rows[i] for i in item_ids]
+            )
         # a batch cancelled while the model answered stays cancelled (never back to «review»)
         revision = self._store.set_batch(batch_id, state=None if self.is_closed(batch_id) else "review")
-        return SuggestResult(batch_id=batch_id, revision=revision, states=states, note=note)
+        return SuggestResult(
+            batch_id=batch_id,
+            revision=revision,
+            states=states,
+            note=note,
+            outcome=outcome,
+            usage=ai_usage(self._store.items(batch_id), self.ai_items),
+        )
 
     # --- retry of parsing (DEF-15) ----------------------------------------------------------------------------
     async def reparse(

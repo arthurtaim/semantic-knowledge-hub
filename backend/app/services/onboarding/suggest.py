@@ -9,10 +9,16 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
-from app.adapters.ai.base import AIProvider, AIProviderError, OnboardingAIProvider, OnboardingSuggestRequest
+from app.adapters.ai.base import (
+    AI_UNAVAILABLE_CODES,
+    AIProvider,
+    AIProviderError,
+    OnboardingAIProvider,
+    OnboardingSuggestRequest,
+)
 from app.adapters.ai.onboarding_protocol import OnboardingReply, parse_reply
 from app.domain.models import DocType, UserContext
-from app.domain.onboarding import Evidence, FieldSuggestion
+from app.domain.onboarding import AiUsage, Evidence, FieldSuggestion, SuggestOutcome
 from app.domain.ru_dates import normalize_quote, quote_in_text
 from app.services.onboarding.analysis import sensitive_kinds
 
@@ -23,6 +29,59 @@ logger = logging.getLogger("skh.onboarding.ai")
 
 
 MIN_SUMMARY_QUOTE = 20  # characters of a normalized quote that may support a (paraphrased) summary
+
+# The provider cannot serve right now (limit, authorization, reachability, timeout, busy): the next files of the
+# request would fail the same way, so they are not sent. A bad reply belongs to ONE file: the request goes on.
+# Nothing is retried by itself — a file is sent again only when a person asks again.
+STOP_CODES = AI_UNAVAILABLE_CODES | {"ai_busy"}
+_REASONS = {
+    "ai_rate_limited": "Лимит запросов модели исчерпан.",
+    "ai_auth_failed": "Модель отклонила авторизацию: нужен повторный вход или новый ключ доступа.",
+    "ai_busy": "Модель занята другими запросами.",
+    "ai_timeout": "Модель не ответила вовремя.",
+    "ai_invalid_response": "Модель ответила не по формату.",
+    "ai_response_too_large": "Модель ответила не по формату: ответ слишком длинный.",
+}
+
+
+def failure_reason(code: str | None) -> str:
+    if code in _REASONS:
+        return _REASONS[code]
+    return "Модель недоступна." if code in AI_UNAVAILABLE_CODES else "Модель вернула ошибку."
+
+
+def failure_note(code: str | None) -> str:
+    """The note of a file whose model call failed — the reason of ITS stored code."""
+    return f"{failure_reason(code)} Остаются подсказки по правилам; файл можно отправить модели ещё раз."
+
+
+def stop_reason(code: str) -> str:
+    return (
+        f"{failure_reason(code)} Обработка остановлена: следующие файлы модели не отправлялись. Продолжите "
+        "позже — файлы с готовыми подсказками повторно не отправляются."
+    )
+
+
+def _counters(ai: dict[str, Any]) -> tuple[int, int]:
+    """(calls, failures) of one file. A file analysed before the counters existed: one call, as its state says."""
+    state = ai.get("state")
+    calls, failures = ai.get("calls"), ai.get("failures")
+    return (
+        calls if isinstance(calls, int) else int(state in ("done", "failed")),
+        failures if isinstance(failures, int) else int(state == "failed"),
+    )
+
+
+def ai_usage(rows: list[Any], limit: int) -> AiUsage:
+    usage = AiUsage(documents_limit=limit)
+    for row in rows:
+        ai = json.loads(row["ai_json"] or "{}")
+        calls, failures = _counters(ai)
+        usage.documents_done += int(ai.get("state") == "done")
+        usage.calls += calls
+        usage.failures += failures
+        usage.retries += max(0, calls - 1)
+    return usage
 
 
 def _quoted(name: str, value: str | None, quote: str | None, text: str) -> bool:
@@ -93,42 +152,58 @@ class OnboardingSuggester:
 
     async def run(
         self, service: OnboardingService, user: UserContext, batch_id: str, rows: list[Any]
-    ) -> tuple[dict[str, str], str | None]:
+    ) -> tuple[dict[str, str], str | None, SuggestOutcome]:
+        """One call per file of `rows` (unique), in order. The batch budget counts files WITH suggestions; a file
+        with suggestions is never sent again; a provider that cannot serve stops the rest of the request."""
         provider: OnboardingAIProvider = self.provider  # type: ignore[assignment]  # checked by `available`
         snapshot = await service.knowledge.snapshot(user)
         vocabulary = sorted({tag for d in snapshot.documents.values() for tag in d.tags})
-        used = sum(
+        documents_done = sum(
             1
             for r in service.store.items(batch_id)
-            if json.loads(r["ai_json"] or "{}").get("state") in ("done", "failed")
+            if json.loads(r["ai_json"] or "{}").get("state") == "done"
         )
         states: dict[str, str] = {}
         notes: list[str] = []
+        out = SuggestOutcome()
+
+        def not_sent(item_id: str, note: str | None = None) -> None:
+            states[item_id] = "skipped"
+            out.not_sent += 1
+            if note:
+                notes.append(note)
+
         for row in rows:
             ai = json.loads(row["ai_json"] or "{}")
             if service.is_closed(batch_id):  # cancelled meanwhile: no more staged text leaves (DEF-03/05)
-                states[row["id"]] = "skipped"
+                not_sent(row["id"])
                 continue
             if (
                 row["parse_status"] not in ("parsed", "conflict")
                 or row["content"] is None
                 or row["outcome_json"]
             ):
-                states[row["id"]] = "skipped"
+                not_sent(row["id"])
                 continue
             # DEF-06: a likely secret — in the text OR in the file name, both go into the prompt — never reaches a model
             if sensitive_kinds(row["content"]) or sensitive_kinds(row["path"]):
-                states[row["id"]] = "skipped"
-                notes.append("Файлы с вероятными секретами или персональными данными модели не отправляются.")
+                not_sent(
+                    row["id"],
+                    "Файлы с вероятными секретами или персональными данными модели не отправляются.",
+                )
                 continue
             if ai.get("state") == "done":  # already suggested: not called again
                 states[row["id"]] = "done"
+                out.already_done += 1
                 continue
-            if used >= service.ai_items:
-                states[row["id"]] = "skipped"
-                notes.append(f"Лимит подсказок модели на пакет ({service.ai_items}) исчерпан.")
+            if out.stop_code:  # the provider cannot serve: the rest waits for a later request
+                not_sent(row["id"])
                 continue
-            used += 1
+            if documents_done >= service.ai_items:
+                not_sent(row["id"], f"Лимит подсказок модели на пакет ({service.ai_items}) исчерпан.")
+                continue
+            calls, failures = _counters(ai)
+            out.calls += 1
             request = self._request(row["path"].rsplit("/", 1)[-1], row["content"], vocabulary)
             try:
                 reply = parse_reply(await provider.suggest_onboarding(request))
@@ -137,19 +212,26 @@ class OnboardingSuggester:
                     continue
             except AIProviderError as exc:
                 states[row["id"]] = "failed"
+                out.failed += 1
                 service.store.set_ai(
                     batch_id,
                     row["id"],
                     {
                         "state": "failed",
                         "code": exc.code,
-                        "note": "Модель не ответила или ответила не по формату — остаются подсказки по правилам.",
+                        "note": failure_note(exc.code),
+                        "calls": calls + 1,
+                        "failures": failures + 1,
                     },
                 )
                 logger.info("onboarding ai failed batch=%s code=%s", batch_id, exc.code)
+                if exc.code in STOP_CODES:
+                    out.stop_code, out.reason = exc.code, stop_reason(exc.code)
                 continue
             suggestions = self.verify(reply, row["path"], row["content"], set(vocabulary))
             states[row["id"]] = "done"
+            out.done += 1
+            documents_done += 1
             service.store.set_ai(
                 batch_id,
                 row["id"],
@@ -162,7 +244,18 @@ class OnboardingSuggester:
                         - sum(1 for s in suggestions if s.field in ("title", "summary", "owner")),
                     ),
                     "note": f"Подсказки модели: {len(suggestions)}; без опоры в тексте отброшено — см. счётчик.",
+                    "calls": calls + 1,
+                    "failures": failures,
                 },
             )
-        logger.info("onboarding ai batch=%s states=%s", batch_id, ",".join(sorted(set(states.values()))))
-        return states, (" ".join(dict.fromkeys(notes)) or None)
+        logger.info(
+            "onboarding ai batch=%s calls=%d done=%d already=%d failed=%d not_sent=%d stop=%s",
+            batch_id,
+            out.calls,
+            out.done,
+            out.already_done,
+            out.failed,
+            out.not_sent,
+            out.stop_code or "-",
+        )
+        return states, (" ".join(dict.fromkeys(notes)) or None), out

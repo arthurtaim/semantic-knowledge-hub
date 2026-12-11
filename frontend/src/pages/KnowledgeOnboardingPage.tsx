@@ -7,6 +7,7 @@ import type {
   OnboardingCapabilities,
   OnboardingConfirmResult,
   OnboardingItem,
+  OnboardingAiUsage,
   OnboardingOutcome,
   OnboardingPreview,
 } from "../api/types";
@@ -106,6 +107,31 @@ function retryable(item: OnboardingItem): boolean {
 }
 
 const isFailed = (item: OnboardingItem) => item.parse_status === "invalid" || item.parse_status === "unsupported";
+
+interface SuggestTally {
+  done: number;
+  already: number;
+  failed: number;
+  notSent: number;
+}
+
+/** What «Подсказки ИИ для выбранных» really did, over all its portions — never «готовы» when files failed or waited. */
+function suggestSummary(selected: number, t: SuggestTally, reason: string | null, notes: string[], usage: OnboardingAiUsage | null): string {
+  const parts = [`готово ${t.done}`];
+  if (t.already) parts.push(`уже были готовы ${t.already} (повторно не отправлялись)`);
+  if (t.failed) parts.push(`ошибка ${t.failed}`);
+  if (t.notSent) parts.push(`не отправлено ${t.notSent}`);
+  const out = [`Подсказки ИИ, выбрано ${selected}: ${parts.join(", ")}.`];
+  if (reason) out.push(reason);
+  else if (t.failed) out.push("Для файлов с ошибкой остаются подсказки по правилам; их можно отправить модели ещё раз.");
+  out.push(...notes);
+  if (t.done) out.push("Откройте файл, чтобы принять нужные.");
+  if (usage)
+    out.push(
+      `Лимит пакета: ${usage.documents_done} из ${usage.documents_limit}; вызовов модели ${usage.calls}, с ошибкой ${usage.failures}, повторных ${usage.retries}.`,
+    );
+  return out.join(" ");
+}
 
 function eligible(item: OnboardingItem): boolean {
   return (
@@ -366,17 +392,34 @@ export function KnowledgeOnboardingPage() {
     const ids = selectedReady.map((i) => i.item_id);
     setBusy("suggest");
     setStatus(null);
+    const tally: SuggestTally = { done: 0, already: 0, failed: 0, notSent: 0 };
+    const notes: string[] = [];
+    let usage: OnboardingAiUsage | null = null;
+    let reason: string | null = null;
     try {
-      let note: string | null = null;
       for (let i = 0; i < ids.length; i += 10) {
         setStatus(`Подсказки ИИ: ${Math.min(i + 10, ids.length)} из ${ids.length}…`);
-        const res = await api.onboardingSuggest(batch.batch_id, ids.slice(i, i + 10));
-        note = res.note ?? note;
+        const { outcome, note, usage: batchUsage } = await api.onboardingSuggest(batch.batch_id, ids.slice(i, i + 10));
+        tally.done += outcome.done;
+        tally.already += outcome.already_done;
+        tally.failed += outcome.failed;
+        tally.notSent += outcome.not_sent;
+        if (note && !notes.includes(note)) notes.push(note);
+        usage = batchUsage;
+        if (outcome.stop_code) {
+          // the provider cannot serve now: the next portions are not sent (no automatic retry); the person continues later
+          reason = outcome.reason;
+          tally.notSent += Math.max(0, ids.length - (i + 10));
+          break;
+        }
       }
-      setStatus(note ?? "Подсказки ИИ готовы: откройте файл, чтобы принять нужные.");
+      setStatus(suggestSummary(ids.length, tally, reason, notes, usage));
       await load();
     } catch (err) {
-      setStatus(err instanceof ApiError ? err.message : "Подсказки ИИ не получены.");
+      const message = err instanceof ApiError ? err.message : "Подсказки ИИ не получены.";
+      // portions answered before the error keep their suggestions: say so and show them
+      setStatus(usage ? `${message} ${suggestSummary(ids.length, tally, null, notes, usage)}` : message);
+      if (usage) await load();
     } finally {
       setBusy(null);
     }
