@@ -78,7 +78,7 @@ def exclusive_scope(question: str, documents: Iterable[str]) -> bool:
 _EXCLUSION_CUE = re.compile(
     r"(?i)(?<![\w-])(?:кроме|помимо|за\s+исключением|исключая|не\s+используя|не\s+учитывая|не\s+опираясь\s+на|"
     r"без\s+уч[её]та|без\s+использования|игнорируя|except(?:\s+for)?|excluding|ignoring|other\s+than|besides|"
-    r"apart\s+from|without(?:\s+using)?|not\s+using)(?![\w-])"
+    r"apart\s+from|without(?:\s+using)?|not\s+using|leaving\s+out|leave\s+out)(?![\w-])"
 )
 # a word that binds a scope to the document right after it: «из X», «в документе X», «согласно X», «from X»
 _SCOPE_CUE = re.compile(
@@ -110,8 +110,20 @@ _LIST_WORDS = frozenset({",", "и", "или", "and", "or", "&"})
 _TOKEN = re.compile(r"[\w-]+|,|&")
 
 
-def _bound_after(question: str, cue: re.Pattern[str], ids: Iterable[str]) -> list[str]:
-    """The named ids a cue binds: right after it, past at most three binding words, then a list of ids."""
+_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
+
+
+def _describes(token: str) -> bool:
+    """A plain word (letters, maybe hyphenated) that is not a scope word: «расписание», «regulation», «test-environment»."""
+    return _WORD.fullmatch(token) is not None and _SCOPE_CUE.fullmatch(token) is None
+
+
+def _bound_after(
+    question: str, cue: re.Pattern[str], ids: Iterable[str], *, descriptive: bool = False
+) -> list[str]:
+    """The named ids a cue binds: right after it, past at most three binding words, then a list of ids. `descriptive`
+    also lets a plain word that describes the document stand there («не опираясь на расписание X», «excluding the
+    test-environment guide X») — never a scope word, a number or punctuation."""
     wanted = set(ids)
     found: list[str] = []
     for match in cue.finditer(question):
@@ -126,7 +138,7 @@ def _bound_after(question: str, cue: re.Pattern[str], ids: Iterable[str]) -> lis
             low = token.casefold()
             if took and low in _LIST_WORDS:
                 continue
-            if not took and low in _BINDING_WORDS and binding < 3:
+            if not took and binding < 3 and (low in _BINDING_WORDS or (descriptive and _describes(token))):
                 binding += 1
                 continue
             break
@@ -135,7 +147,7 @@ def _bound_after(question: str, cue: re.Pattern[str], ids: Iterable[str]) -> lis
 
 def excluded_documents(question: str, ids: Iterable[str]) -> list[str]:
     """The ids the question excludes («кроме X», «не используя X и Y», «except X»): read by the server itself."""
-    return _bound_after(question, _EXCLUSION_CUE, ids)
+    return _bound_after(question, _EXCLUSION_CUE, ids, descriptive=True)
 
 
 def question_excluded(question: str, snapshot: KnowledgeSnapshot) -> frozenset[str]:
