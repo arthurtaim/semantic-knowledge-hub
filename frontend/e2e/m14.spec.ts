@@ -4,9 +4,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /*
  * M14.1 TS-10 / order §15.4 — M14 «Graph Intelligence» in the browser, selected only when E2E_M14=1 (playwright.config.ts
- * «m14» / «m14-mobile»). Two OFFLINE stacks started by the config (e2e/m14-stack.sh, mock AI, synthetic corpora only):
- * «on» (:8017 → Vite :5182: M13 + M14 graph evidence + semantic profiles + voice dictation) and «off» (:8018 → Vite :5183:
- * the same corpora, every M14 flag off). Passing here is NOT evidence about a real model: the mock chooses no tools of its
+ * «m14» / «m14-mobile»). Two OFFLINE stacks started by the config (mock AI, synthetic corpora only): «on»
+ * (e2e/m14-stack.sh, :8017 → Vite :5182: M13 + M14 graph evidence + semantic profiles + voice dictation) and «off»
+ * (e2e/m14-off-stack.sh, :8018 → Vite :5183: the same corpora, every M14 flag off). Passing here is NOT evidence about a real model: the mock chooses no tools of its
  * own; what is checked is what the server computes and what the interface shows of it.
  *
  * Scenarios (§15.4): a graph answer; a multi-step path; data flow vs mere connectivity; hypotheses vs confirmed

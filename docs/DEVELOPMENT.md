@@ -218,9 +218,10 @@ make core-only-check # ядро в ОТДЕЛЬНОМ virtualenv без паке
 --project=tracker`. Сборка frontend без модуля: `VITE_SKH_EXT_TRACKER_SYNC=off npm run build`.
 
 Браузерные сценарии M14 (M14.1 TS-10): `cd frontend && E2E_SKIP_GITLAB_STACK=1 E2E_M14=1 npx playwright test
---project=m14 --project=m14-mobile`. Конфигурация сама поднимает два офлайн-стека `frontend/e2e/m14-stack.sh`
-(mock AI, синтетические корпуса оценки M14, корпус M13 и один документ только для E2E): `on` на :8017 → Vite :5182 и
-`off` (все флаги M14 выключены) на :8018 → Vite :5183. Прохождение на mock не доказывает поведение настоящей модели.
+--project=m14 --project=m14-mobile`. Конфигурация сама поднимает два офлайн-стека (mock AI, синтетические корпуса оценки
+M14, корпус M13 и один документ только для E2E; общая подготовка — `frontend/e2e/support/m14-prepare.sh`):
+`frontend/e2e/m14-stack.sh` на :8017 → Vite :5182 и `frontend/e2e/m14-off-stack.sh` (все флаги M14 выключены) на :8018 →
+Vite :5183. Прохождение на mock не доказывает поведение настоящей модели.
 
 Без `make`:
 

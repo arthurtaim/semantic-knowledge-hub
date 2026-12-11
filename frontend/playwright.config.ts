@@ -25,9 +25,9 @@ import { defineConfig, devices } from "@playwright/test";
  *   a stack started here — an offline backend with M13_ORCHESTRATION_ENABLED=true over the synthetic M13 corpus
  *   (e2e/m13-stack.sh, mock AI) on :8014 and a Vite dev server on :5178. The mock is not evidence about a real model (live runs: reports/m13/A*, assistant-eval-live).
  * - "m14" / "m14-mobile" (M14.1 TS-10, only when E2E_M14=1): e2e/m14.spec.ts against TWO stacks started here over the
- *   same synthetic corpora as the M14 evaluation plus the M13 corpus and one E2E-only document (e2e/m14-stack.sh, mock
- *   AI): «on» — M13 + M14 graph evidence + semantic profiles + dictation — on :8017 with Vite on :5182, and «off» — every
- *   M14 flag off — on :8018 with Vite on :5183. The mock is not evidence about a real model.
+ *   same synthetic corpora as the M14 evaluation plus the M13 corpus and one E2E-only document (mock AI): «on»
+ *   (e2e/m14-stack.sh) — M13 + M14 graph evidence + semantic profiles + dictation — on :8017 with Vite on :5182, and
+ *   «off» (e2e/m14-off-stack.sh) — every M14 flag off — on :8018 with Vite on :5183. The mock is not evidence about a real model.
  * - "dictation" / "dictation-mobile" (voice dictation, only when E2E_DICTATION=1): e2e/dictation.spec.ts against a stack
  *   started here — an offline backend with STT_ADAPTER=web_speech (e2e/dictation-stack.sh, mock AI) on :8015 and a Vite
  *   dev server on :5179, Russian browser locale. The browser's SpeechRecognition is a scripted fake that returns a fixed
@@ -116,7 +116,7 @@ export default defineConfig({
     ...(withM14Stack
       ? [
           {
-            command: "sh e2e/m14-stack.sh on",
+            command: "sh e2e/m14-stack.sh",
             url: "http://127.0.0.1:8017/api/health",
             reuseExistingServer: false,
             timeout: 120_000,
@@ -129,7 +129,7 @@ export default defineConfig({
             timeout: 60_000,
           },
           {
-            command: "sh e2e/m14-stack.sh off",
+            command: "sh e2e/m14-off-stack.sh",
             url: "http://127.0.0.1:8018/api/health",
             reuseExistingServer: false,
             timeout: 120_000,
