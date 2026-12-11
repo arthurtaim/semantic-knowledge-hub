@@ -253,7 +253,7 @@ export function ImportancePanel({
                   </label>{" "}
                   <span className="muted">
                     {code(c.previous)} → {c.action === "set" || c.action === "overwrite" ? code(c.level) : code(c.previous)}: {ACTION_LABEL[c.action]}
-                    {c.reason ? ` — ${c.reason}` : ""}
+                    {c.reason && c.action !== "excluded" ? ` — ${c.reason}` : ""}
                   </span>
                 </li>
               ))}
