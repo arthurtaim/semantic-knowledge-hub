@@ -13,9 +13,9 @@ These are the implemented HTTP contracts; the sections are cumulative (§1–§6
 «Implemented contract» section adds to or refines what came before). A coding agent may refine field details but must
 document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.23** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
+**Current implemented contract: v0.25** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
 history, M6–M10, M11 optional modules and tracker sync), importance v0.15, M12-G1…G5 v0.16–v0.20, voice dictation
-v0.21, document actuality v0.22, unified editor v0.23; M13 workflow skills are additive notes in v0.4 («M13 workflow
+v0.21, document actuality v0.22, unified editor v0.23, semantic import v0.24, batch approval v0.25; M13 workflow skills are additive notes in v0.4 («M13 workflow
 skills»). Earlier sections remain valid unless a later section says otherwise. The served schema is
 `GET /api/openapi.json`; its `info.version` is the backend package version (`backend/app/__init__.py`), not the
 contract number — the contract number is kept only in this document.
@@ -1485,3 +1485,56 @@ state of the batch (`onboarding_ai_runs` + the item's `ai_json`), dropped with i
   provider; the mock provider has none (the semantic analysis is then unavailable and the UI says so).
 
 Tests: `backend/tests/test_onboarding_semantic.py`, `backend/tests/test_onboarding_protocol.py`.
+
+## Implemented contract (v0.25, batch approval and one GitLab MR — `docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b)
+
+Additive. A proposal batch groups ordinary draft proposals; it adds no second lifecycle and no knowledge store
+(`proposal_batches` table in `app_state`, `proposals.proposal_batch_id`, `audit_events.operation_id` — additive columns,
+no data migration). Rights are the existing ones: `read_knowledge` to read, `create_proposal` to build and change a
+batch, `review_proposal` to approve, `submit_proposal` to send and refresh. Mutating requests need `X-SKH-Client`.
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/proposal-batches` | — | `ProposalBatchListItem[] {id, title, origin: import\|drafts, state, members, created_at, updated_at, merge_request_url}` (the reader's own) | — |
+| `POST /api/proposal-batches` | `{proposal_ids (1–500), title?}` | `201 ProposalBatchOut` | `422 proposal_unknown\|proposal_not_batchable\|proposal_in_other_batch\|conflicting_changes`, `409 proposal_changed` |
+| `GET /api/proposal-batches/{id}` | — | `ProposalBatchOut` | `404 proposal_batch_not_found` |
+| `GET /api/proposal-batches/{id}/check` | — (side-effect free, one fresh sync) | `BatchCheck {batch_id, version, fingerprint, checked_at, summary, members[], batch_errors[], approvable, may_submit}` | `404` |
+| `PATCH /api/proposal-batches/{id}/members` | `{expected_version, exclude[], add[]}` | `ProposalBatchOut` (a change resets an approval: state `open`) | `409 stale_version\|batch_locked`, `422 proposal_not_in_batch` + the `POST` codes for `add` |
+| `POST /api/proposal-batches/{id}/approve` | `{expected_version, fingerprint}` | `ProposalBatchOut` (`approved`) | `403 forbidden`, `409 stale_version\|fingerprint_mismatch\|invalid_transition`, `422 batch_not_approvable` |
+| `POST /api/proposal-batches/{id}/submit` | — | `ProposalBatchOut` (`submitted`, `merge_request`) — idempotent | `409 invalid_transition\|batch_changed\|submission_in_progress\|batch_conflict {conflicts[]}`, `422 batch_not_approvable`, `403 gitlab_write_target_not_allowed`, `413 gitlab_request_too_large`, `502/503` GitLab errors with `{batch_state: submission_failed, uncertain}`, `503 gitlab_proposals_disabled` |
+| `POST /api/proposal-batches/{id}/refresh-status` | — | `ProposalBatchOut` (`merged` → one sync, members `merged` with the attributed revision; `closed` → members `rejected`) | `502 merge_request_missing`, GitLab errors as for `submit` |
+
+- `ProposalBatchOut`: `{id, title, origin, source_batch_id, state: open|approved|submitting|submitted|submission_failed|
+  conflict|merged|closed, author, created_at, updated_at, version, approved_by, approved_at, branch_name,
+  merge_request {iid, url, state, source_branch, target_branch, checked_at}, error_code, error_message, uncertain,
+  members[BatchMember], excluded[{proposal_id, document_id, document_title, excluded_at, excluded_by}], max_files,
+  max_bytes, publisher_enabled, can_approve, can_submit, can_refresh, can_edit_members}`.
+- `BatchMember`: `{proposal_id, document_id, document_title, document_path, operation, status, origin, author,
+  additions, deletions, importance, doc_status, doc_type, template_id, owner, tags[], entities, entity_relations,
+  relations, related, errors[BatchIssue], warnings[BatchIssue], merge_request_state, merged_revision}`;
+  `BatchIssue {severity: error|warning, code, message, proposal_id?, document_id?}`.
+- `BatchSummary`: `{members, creates, updates, excluded, importance {t1…t4, none}, errors, warnings, entities,
+  entity_relations, relations, bytes}`.
+- Blocking codes: the existing «Готово к ревью» / submit validation codes, `importance_required`, `revision_conflict`,
+  `insufficient_rights`, `access_denied`, `batch_empty`, `batch_too_large`. Warning codes: `no_template`,
+  `link_target_excluded`, `link_target_missing`, and from the import's analysis `ai_suggestions_pending`,
+  `relations_unconfirmed`, `temporal_state`.
+- Proposals: `ProposalSummary.proposal_batch_id`; `ProposalEvent.operation_id` (the batch id on every member's
+  `added_to_batch`, `excluded_from_batch`, `marked_ready_for_review` / `approved_in_batch` event). A member submitted
+  alone → `409 proposal_in_batch`.
+- Configuration: `GITLAB_BATCH_MAX_FILES` (default 200), `GITLAB_BATCH_MAX_MB` (default 10) — the bounds of one commit.
+
+Onboarding additions (`docs/KNOWLEDGE_ONBOARDING.md` §11):
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `POST /api/onboarding/batches` multipart | adds `source_ready = true\|false\|1\|0` (default false) | `BatchOut` | `422 validation_failed` |
+| `PATCH /api/onboarding/batches/{batch_id}` | `{source_ready, expected_revision}` | `BatchOut` (no re-analysis) | `409 stale_revision\|batch_closed`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/importance` | `BulkImportanceRequest {level: t1\|t2\|t3\|t4\|null, scope {item_ids?, types[], tags[], only_unset}, exclude_item_ids[], overwrite = false, dry_run = true, fingerprint?}` | `BulkImportanceResult {dry_run, level, fingerprint, matched, changes, overwrites, kept, unchanged, skipped, excluded, items[{item_id, path, title, doc_type, previous, level, action: set\|overwrite\|unchanged\|kept\|skipped\|excluded, reason}], distribution_before, distribution_after, revision}` — the apply needs the dry run's `fingerprint`, all or none | `409 fingerprint_mismatch\|batch_closed`, `422 validation_failed`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/proposal-batch` | — | `{proposal_batch_id}` (repeated: the same open batch) | `409 no_drafts\|no_batchable_drafts`, `503 batch_approval_unavailable` |
+
+- `BatchOut` adds `source_ready`, `importance_counts {t1…t4, none}`, `proposal_batch_id`; `BatchItem` adds `tags[]`;
+  the preview's planned entries add `warnings[]`, `importance`, `doc_status`.
+
+Tests: `backend/tests/test_batch_approval.py`; E2E `frontend/e2e/batchApproval.spec.ts` (BATCH-01, GitLab mock).
+
