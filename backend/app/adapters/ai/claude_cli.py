@@ -37,6 +37,8 @@ from app.adapters.ai.base import (
     AuthoringRequest,
     ContextPassage,
     GapAssessmentRequest,
+    OnboardingBatchReviewRequest,
+    OnboardingProfileRequest,
     OnboardingSuggestRequest,
     ProviderAnswer,
     QualityReviewRequest,
@@ -212,6 +214,7 @@ class ClaudeCodeCLIProvider:
     supports_work_changes = True  # M7: change-set proposals for existing tasks
     supports_task_drafts = True  # «Создать задачу»: a task draft from the person's phrase
     supports_onboarding_suggestions = True  # M8: suggestions for an uploaded file
+    supports_onboarding_profiles = True  # semantic import: one profile per file + a bounded batch review
     supports_relationship_discovery = True  # M10: relation hypotheses for one document
     supports_quality_review = True  # M12-G3: findings with quotes the server verifies
     # M5.7: tool loop through the constrained text envelope. The CLI keeps every tool disabled (the worker flags are
@@ -439,6 +442,27 @@ class ClaudeCodeCLIProvider:
         return await self._collect(
             compose(self._instructions.for_task("authoring"), system_prompt()),
             build_message(request),
+            self._draft_timeout,
+        )
+
+    async def profile_onboarding(self, request: OnboardingProfileRequest) -> str:
+        """Semantic import: the structured profile of ONE staged file, the raw reply; onboarding/profile.py verifies it."""
+        from app.adapters.ai.onboarding_profile_protocol import build_message, system_prompt
+
+        return await self._collect(
+            compose(self._instructions.for_task("authoring"), system_prompt()),
+            build_message(request),
+            self._draft_timeout,
+        )
+
+    async def review_onboarding_batch(self, request: OnboardingBatchReviewRequest) -> str:
+        """Semantic import: verdicts over compact profiles of a bounded group of files; onboarding/semantic.py maps
+        the labels back and verifies every quote."""
+        from app.adapters.ai.onboarding_profile_protocol import build_review_message, review_system_prompt
+
+        return await self._collect(
+            compose(self._instructions.for_task("authoring"), review_system_prompt()),
+            build_review_message(request),
             self._draft_timeout,
         )
 

@@ -155,6 +155,9 @@ class NewDocumentMetadata(BaseModel):
     # document check validates them like a hand-written file. Empty: none (a stored draft keeps its own).
     entities: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     entity_relations: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    # Typed links to other documents (`relations:` of the frontmatter, docs/DOCUMENT_SCHEMA.md): written as they are,
+    # validated by the document check like a hand-written file. Empty: none (a stored draft keeps its own).
+    relations: dict[str, list[str]] = Field(default_factory=dict, max_length=9)
     # The catalogue section. A document of a template takes the template's type (another value is
     # `422 template_type_mismatch`); a blank document takes this one — on creation `guide` when it is empty,
     # on a save the type it already has. Only the existing `DocType` values (never invented).

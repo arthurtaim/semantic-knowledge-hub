@@ -366,6 +366,42 @@ class OnboardingAIProvider(Protocol):
 
 
 @dataclass(frozen=True)
+class OnboardingProfileRequest:
+    """Semantic import (docs/KNOWLEDGE_ONBOARDING.md «Семантический импорт»): ONE structured profile of ONE staged
+    file — type and template together, summary, owner, topic tags, terms, entities of skh-entities/1, relations,
+    links to other documents, constraints, ambiguities, each with a verbatim quote. The text is DATA; the reply is
+    parsed by app/adapters/ai/onboarding_profile_protocol.py and verified by app/services/onboarding/profile.py."""
+
+    filename: str
+    text: str
+    doc_types: tuple[str, ...]
+    templates: tuple[tuple[str, str, str], ...]  # (id, title, doc_type) of active listed templates
+    tags: tuple[str, ...]  # existing tags of the reader's base
+
+
+@dataclass(frozen=True)
+class OnboardingBatchReviewRequest:
+    """Semantic import, cross-document pass: COMPACT profiles of a bounded group of files of one batch (never their
+    whole texts) with the open questions — candidate entity pairs, relation candidates, tags. Labels (D1, E1, P1, R1)
+    are the only handles the model may name; the server maps them back and verifies every quote it returns."""
+
+    documents: str  # the compact profiles, built by the server (untrusted text inside is wrapped)
+    pairs: str
+    relations: str
+    tags: str
+
+
+class OnboardingSemanticProvider(Protocol):
+    """Optional capability: without it (mock, disabled) the import runs the basic deterministic analysis only."""
+
+    supports_onboarding_profiles: bool
+
+    async def profile_onboarding(self, request: OnboardingProfileRequest) -> str: ...
+
+    async def review_onboarding_batch(self, request: OnboardingBatchReviewRequest) -> str: ...
+
+
+@dataclass(frozen=True)
 class EvidenceCard:
     """One authorized team passage, shortened for the evidence-gap check. `eid` (E1, E2, …) is the only handle the
     model may name; the server maps it back to the passage it built the card from."""

@@ -32,6 +32,24 @@ _SCHEMA = (
     "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, raw BLOB, PRIMARY KEY (batch_id, id))",
     "CREATE TABLE IF NOT EXISTS onboarding_confirmations (batch_id TEXT NOT NULL, key TEXT NOT NULL, request_hash "
     "TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (batch_id, key))",
+    # semantic import: the batch's AI analysis (one row per batch) — its state, counters, the batch review's verdicts
+    # (quotes of the files: dropped when the batch closes) and the person's merge decisions
+    "CREATE TABLE IF NOT EXISTS onboarding_ai_runs (batch_id TEXT PRIMARY KEY, actor TEXT NOT NULL, mode TEXT NOT "
+    "NULL, state TEXT NOT NULL, phase TEXT NOT NULL, stats_json TEXT NOT NULL DEFAULT '{}', review_json TEXT NOT NULL "
+    "DEFAULT '{}', decisions_json TEXT NOT NULL DEFAULT '{}', started_at TEXT, updated_at TEXT, finished_at TEXT)",
+)
+_RUN_COLUMNS = frozenset(
+    {
+        "mode",
+        "state",
+        "phase",
+        "stats_json",
+        "review_json",
+        "decisions_json",
+        "started_at",
+        "updated_at",
+        "finished_at",
+    }
 )
 
 
@@ -159,6 +177,7 @@ class OnboardingStore:
             for batch_id in ids:
                 conn.execute("DELETE FROM onboarding_items WHERE batch_id = ?", (batch_id,))
                 conn.execute("DELETE FROM onboarding_confirmations WHERE batch_id = ?", (batch_id,))
+                conn.execute("DELETE FROM onboarding_ai_runs WHERE batch_id = ?", (batch_id,))
                 conn.execute("DELETE FROM onboarding_batches WHERE id = ?", (batch_id,))
             return len(ids)
 
@@ -304,6 +323,32 @@ class OnboardingStore:
                 (json.dumps(outcome, ensure_ascii=False), batch_id, item_id),
             )
 
+    # --- the AI analysis of a batch (semantic import) ------------------------------------------------------------
+    def run(self, batch_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            row: sqlite3.Row | None = self._conn.execute(
+                "SELECT * FROM onboarding_ai_runs WHERE batch_id = ?", (batch_id,)
+            ).fetchone()
+            return row
+
+    def put_run(self, batch_id: str, actor: str, **fields: Any) -> None:
+        """Insert the batch's run row, or update the given columns of an existing one."""
+        unknown = set(fields) - _RUN_COLUMNS
+        if unknown:
+            raise ValueError(f"unknown run columns: {sorted(unknown)}")
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO onboarding_ai_runs (batch_id, actor, mode, state, phase) VALUES "
+                "(?, ?, 'basic', 'idle', 'profiles')",
+                (batch_id, actor),
+            )
+            if fields:
+                sets = ", ".join(f"{k} = ?" for k in fields)
+                conn.execute(
+                    f"UPDATE onboarding_ai_runs SET {sets} WHERE batch_id = ?",  # noqa: S608 (whitelisted columns)
+                    (*fields.values(), batch_id),
+                )
+
     # --- confirmations (idempotency) -------------------------------------------------------------------------
     def confirmation(self, batch_id: str, key: str) -> sqlite3.Row | None:
         with self._lock:
@@ -419,6 +464,12 @@ def _scrub_decisions(decisions: dict[str, Any]) -> dict[str, Any]:
 def _scrub_items(conn: sqlite3.Connection, batch_id: str) -> None:
     """The file NAME (`path`) is kept until the purge — the closed batch still says which file became which draft —
     but a likely secret / personal identifier in it is masked (R-4; DEF-06 already kept such a file out of drafts)."""
+    # the batch review quotes the files and names their contents: dropped with the text (the counters stay)
+    conn.execute(
+        "UPDATE onboarding_ai_runs SET review_json = '{}', state = CASE WHEN state IN ('running', 'pausing') THEN "
+        "'cancelled' ELSE state END WHERE batch_id = ?",
+        (batch_id,),
+    )
     rows = conn.execute(
         "SELECT id, path, analysis_json, decisions_json FROM onboarding_items WHERE batch_id = ?", (batch_id,)
     ).fetchall()
