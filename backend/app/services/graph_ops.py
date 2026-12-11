@@ -25,12 +25,14 @@ import weakref
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal, Protocol
 
 from app.adapters.knowledge.base import KnowledgeSnapshot
 from app.domain.entities import entity_id as make_entity_id
 from app.domain.entities import normalize_label
 from app.domain.graph_semantics import PathMeaning, dependency_ends, flow_ends, semantics
+from app.domain.text import stem
 from app.services import graph as g
 from app.services.entity_graph import STATUS_RANK, Entity, EntityGraph, EntityRelation, EvidenceRef
 
@@ -660,28 +662,116 @@ MENTION_TEXT_MAX = 1000
 
 
 def mentioned_labels(
-    graph: EntityGraph, text: str, *, limit: int = 4, admitted: AdmittedLabels | None = None
+    graph: EntityGraph,
+    text: str,
+    *,
+    limit: int = 4,
+    admitted: AdmittedLabels | None = None,
+    inflected: bool = False,
 ) -> list[str]:
     """The labels (normalised names, aliases and keys) of the projection's entities that `text` names as whole words:
     longest first, non-overlapping, in the order of the text, each once. The reader's own projection is the vocabulary
     — no dictionary, no model — and a label shorter than three characters is never matched. A label is only a
     CANDIDATE: `resolve_entity` decides (an ambiguous one is never picked). With `admitted`, only the labels its
     declarations give are the vocabulary (M14.1 GR-07): a left-out draft's longer label never shadows an approved one
-    («Core Banking Ledger» of a draft would take the words «Core Banking» of the question)."""
+    («Core Banking Ledger» of a draft would take the words «Core Banking» of the question).
+
+    `inflected` (M14 final RC-1, the graph specialist only): a label made of words also matches its word forms
+    (`_inflected_spans`, the search's own suffix stripping): «личном кабинете» names «личный кабинет», «начислений»
+    names «Начисления», «сборка» does not name «Сбор». A word shorter than four letters, and a label with other signs
+    («CATIA → Catalog», a key), match only as written."""
     norm = normalize_label(text[:MENTION_TEXT_MAX])
     spans: list[tuple[int, int, str]] = []
-    for label in admitted.index if admitted is not None else graph.by_label:
+    vocabulary = admitted.index if admitted is not None else graph.by_label
+    for label in vocabulary:
         if len(label) < MENTION_MIN_CHARS or label not in norm:
             continue
         if admitted is not None and not admitted.names(graph, label):
             continue
         for match in re.finditer(rf"(?<![\w-]){re.escape(label)}(?![\w-])", norm):
             spans.append((match.start(), match.end(), label))
+    if inflected:
+        spans += _inflected_spans(graph, norm, vocabulary, admitted)
     taken: list[tuple[int, int, str]] = []
     for span in sorted(spans, key=lambda s: (s[0] - s[1], s[0])):
         if all(span[1] <= t[0] or span[0] >= t[1] for t in taken):
             taken.append(span)
     return list(dict.fromkeys(label for _start, _end, label in sorted(taken)))[:limit]
+
+
+_LABEL_WORD_RE = re.compile(r"\w+")
+_FORM_MIN_CHARS = 4  # a shorter word matches only as written
+_HEAD_CHARS = 3  # `domain.text.stem` never cuts a word below three letters
+
+
+def _word_form(word: str) -> str:
+    return stem(word) if len(word) >= _FORM_MIN_CHARS else word
+
+
+@lru_cache(maxsize=65536)
+def _label_words(label: str) -> tuple[tuple[str, str], ...]:
+    """(word, stem) of a label made of words and spaces only; () for any other label (it matches only as written)."""
+    if len(label) < MENTION_MIN_CHARS or _LABEL_WORD_RE.sub("", label).strip():
+        return ()
+    return tuple((w, _word_form(w)) for w in _LABEL_WORD_RE.findall(label))
+
+
+def _word_matches(word: str, form: str, label_word: str, label_form: str, *, prefix: bool) -> bool:
+    if len(label_word) < _FORM_MIN_CHARS:
+        return word == label_word
+    return form == label_form or (
+        prefix and len(label_form) >= _FORM_MIN_CHARS and word.startswith(label_form)
+    )
+
+
+def _inflected_spans(
+    graph: EntityGraph, norm: str, vocabulary: Iterable[str], admitted: AdmittedLabels | None
+) -> list[tuple[int, int, str]]:
+    """Word forms of the labels in `norm`. A one-word label needs the same stem («начислений» — «Начисления»; «сборка»
+    is not «Сбор»); in a label of several words, where every word must line up, a word may also begin with the
+    label word's stem — the authorized search's own rule (`term_matches_text`), which the light stemmer needs for
+    «кабинета» (stem «кабинет») against «кабинет» (stem «кабин»)."""
+    words: list[tuple[int, int, str, str]] = []
+    for m in _LABEL_WORD_RE.finditer(norm):
+        # a part of a hyphenated identifier («aris» of «int-aris-nightly») names nothing — as in the exact match — and
+        # no label runs across it
+        compound = norm[m.start() - 1 : m.start()] == "-" or norm[m.end() : m.end() + 1] == "-"
+        word = "\0" if compound else m.group()
+        words.append((m.start(), m.end(), word, word if compound else _word_form(word)))
+    by_form: dict[str, list[int]] = {}
+    by_prefix: dict[str, list[int]] = {}
+    for i, (_start, _end, word, form) in enumerate(words):
+        if word != "\0":
+            by_form.setdefault(form, []).append(i)
+            by_prefix.setdefault(word[:_FORM_MIN_CHARS], []).append(i)
+    # a stem keeps at least the first three letters of its word: only a label whose first word begins like a word of
+    # the text is stemmed (the vocabulary of a large projection costs a slice and a set lookup per label — PF-01)
+    heads = {word[:_HEAD_CHARS] for _start, _end, word, _form in words}
+    spans: list[tuple[int, int, str]] = []
+    for label in vocabulary:
+        if label.split(" ", 1)[0][:_HEAD_CHARS] not in heads:
+            continue
+        wanted = _label_words(label)
+        if not wanted:
+            continue
+        prefix = len(wanted) > 1
+        first_form = wanted[0][1]
+        starts = set(by_form.get(first_form, ()))
+        if prefix and len(first_form) >= _FORM_MIN_CHARS:
+            starts.update(by_prefix.get(first_form[:_FORM_MIN_CHARS], ()))
+        found = [
+            i
+            for i in sorted(starts)
+            if i + len(wanted) <= len(words)
+            and all(
+                _word_matches(words[i + j][2], words[i + j][3], lw, lf, prefix=prefix)
+                for j, (lw, lf) in enumerate(wanted)
+            )
+        ]
+        if not found or (admitted is not None and not admitted.names(graph, label)):
+            continue
+        spans += [(words[i][0], words[i + len(wanted) - 1][1], label) for i in found]
+    return spans
 
 
 # --- neighbourhood --------------------------------------------------------------------------------------------------

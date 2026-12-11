@@ -379,6 +379,11 @@ async def _entity_path(ctx: StepContext, out: StepOutput, labels: dict[str, str]
     )
 
 
+def _kind(egraph: Any, entity_id: str) -> str:
+    entity = egraph.entities.get(entity_id)
+    return str(entity.kind) if entity is not None else ""
+
+
 def _way(ctx: StepContext) -> str:
     """The data direction the question asks (M14.1 ER-03): «from» (where X sends), «to» (who sends to X), or «any»."""
     way = getattr(ctx.frame, "direction", "any") if ctx.frame is not None else "any"
@@ -437,12 +442,16 @@ async def _entity_neighbours(ctx: StepContext, out: StepOutput, labels: dict[str
         and all(_admit(ctx, e, admitted) == e for e in returned)
     ):
         out.facts.append(result.fact)
-    seen: set[str] = set()
+    seen: set[str] = {
+        link.edge_id for link in out.links if link.edge_id
+    }  # a path found before keeps its links
     for raw in result.payload.get("edges") or []:
         if isinstance(raw, dict) and not _along(raw, entity, way):
             continue
         if (edge := _admit(ctx, raw, admitted)) is not None:
             link = _m14_link(edge, "out" if edge.get("traversal") == "out" else "in", labels)
+            if link.edge_id and link.edge_id in seen:
+                continue
             seen.add(link.edge_id or "")
             out.links.append(link)
     for flow in (result.payload.get("derived_flows") or [])[:MAX_FLOWS]:
@@ -515,7 +524,10 @@ async def _entities(
         return "no"  # the documents are searched instead
     # M14.1 GR-07: only the declarations the reader admitted name an entity of the question
     admitted = ops.admitted_labels(egraph, ctx.snapshot, _doc_ok(ctx))
-    mentions = ops.mentioned_labels(egraph, ctx.question, limit=MAX_MENTIONS, admitted=admitted)
+    # M14 final RC-1: «личном кабинете» names «личный кабинет» (the word forms of a label)
+    mentions = ops.mentioned_labels(
+        egraph, ctx.question, limit=MAX_MENTIONS, admitted=admitted, inflected=True
+    )
     if not mentions:
         return "no"
     labels = _entity_labels(ctx, egraph)
@@ -552,6 +564,11 @@ async def _entities(
     documented = False
     if len(resolved) >= MAX_ENTITIES:
         await _entity_path(ctx, out, labels, resolved[0], resolved[1])
+        # M14 final RC-1: an integration named next to another entity — unless the question asks for the way between
+        # them, its own reads and writes answer it too («откуда читает и куда пишет поток X … обратно в Y?»)
+        flow = next((e for e in resolved[:MAX_ENTITIES] if _kind(egraph, e) == "integration"), None)
+        if flow is not None and goal != "path" and not ambiguous:
+            await _entity_neighbours(ctx, out, labels, flow)
     elif (
         resolved and goal == "path" and not ambiguous
     ):  # M14.1 F-141-03: a chain of steps from the one named end
