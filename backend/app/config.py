@@ -125,6 +125,10 @@ class Settings(BaseSettings):
     # PEM bundle with the corporate CA for TLS to GitLab (empty = system trust store).
     gitlab_ca_bundle: str = ""
     gitlab_proposals_enabled: bool = False
+    # Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): the bounds of ONE multi-file commit. GitLab ≥ 18.7 caps a
+    # commit request at 300 MB and throttles requests over 20 MB; a larger batch is refused, never split silently.
+    gitlab_batch_max_files: int = Field(default=200, ge=1, le=1000)
+    gitlab_batch_max_mb: int = Field(default=10, ge=1, le=100)
     # Numeric IDs of the only GitLab projects SKH may write to (branches, commits, MRs). Required for a real
     # GitLab (live_write_staging): GITLAB_PROPOSALS_ENABLED alone never authorises writes. The publisher
     # resolves GITLAB_PROJECT_ID to its numeric ID before every submission and refuses anything else.
@@ -216,6 +220,10 @@ class Settings(BaseSettings):
     onboarding_max_ratio: int = Field(default=50, ge=2, le=1000)  # compression ratio of one ZIP entry
     onboarding_ttl_hours: int = Field(default=72, ge=1, le=24 * 30)
     onboarding_ai_items: int = Field(default=20, ge=0, le=200)
+    # semantic import: model calls at once in a batch's AI analysis (the Claude worker serves one by default) and
+    # the batch-review calls one run may make (groups of ≤ 6 compact profiles; an unchanged group is never re-sent)
+    onboarding_ai_concurrency: int = Field(default=1, ge=1, le=8)
+    onboarding_batch_review_calls: int = Field(default=6, ge=0, le=50)
     # DEF-07: worker threads that unpack / parse / analyse uploads (= uploads analysed at once; the next one waits up
     # to 10 s, then 503 onboarding_busy) and the per-file analysis deadline in seconds (a slower file is refused).
     onboarding_analysis_workers: int = Field(default=2, ge=1, le=16)

@@ -27,6 +27,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -329,6 +330,9 @@ _NEW_COLUMNS = {
     # re-checks it with GitLab.
     "merged_revision_proof": "TEXT",
     "client_request_id": "TEXT",
+    # Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): the proposal batch the draft belongs to (NULL: none).
+    # A member is approved and sent to GitLab only with its batch — one commit, one MR.
+    "proposal_batch_id": "TEXT",
 }
 _UPDATABLE = frozenset(_NEW_COLUMNS) - {"operation", "template_id", "template_version", "edit_version"} | {
     "review_comment"
@@ -388,6 +392,9 @@ class ProposalStore:
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL,
                     action TEXT NOT NULL, proposal_id TEXT, document_id TEXT, revision TEXT, status TEXT)"""
             )
+            audit_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(audit_events)")}
+            if "operation_id" not in audit_columns:  # batch approval: the shared operation of a decision
+                self._conn.execute("ALTER TABLE audit_events ADD COLUMN operation_id TEXT")
             for old, new in LEGACY_STATUS_MAP.items():
                 self._conn.execute("UPDATE proposals SET status = ? WHERE status = ?", (new, old))
                 self._conn.execute("UPDATE audit_events SET status = ? WHERE status = ?", (new, old))
@@ -609,13 +616,38 @@ class ProposalStore:
         document_id: str | None,
         revision: str | None,
         status: str | None,
+        operation_id: str | None = None,
     ) -> None:
         with self._lock, self._conn:
-            self._conn.execute(
-                "INSERT INTO audit_events (at, actor, action, proposal_id, document_id, revision, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (_now().isoformat(), actor, action, proposal_id, document_id, revision, status),
+            self.insert_audit(
+                self._conn, actor, action, proposal_id, document_id, revision, status, operation_id
             )
+
+    @staticmethod
+    def insert_audit(
+        conn: sqlite3.Connection,
+        actor: str,
+        action: str,
+        proposal_id: str | None,
+        document_id: str | None,
+        revision: str | None,
+        status: str | None,
+        operation_id: str | None = None,
+    ) -> None:
+        """One audit event inside the caller's transaction (`atomic`). `operation_id`: the proposal batch whose
+        operation this per-document decision is part of."""
+        conn.execute(
+            "INSERT INTO audit_events (at, actor, action, proposal_id, document_id, revision, status, operation_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (_now().isoformat(), actor, action, proposal_id, document_id, revision, status, operation_id),
+        )
+
+    @contextmanager
+    def atomic(self) -> Iterator[sqlite3.Connection]:
+        """ONE transaction on the proposals store under its lock (the proposal batch's decisions over many drafts:
+        all of them or none)."""
+        with self._lock, self._conn:
+            yield self._conn
 
     def history(self, proposal_id: str) -> list[sqlite3.Row]:
         with self._lock:
@@ -898,6 +930,7 @@ class ProposalService:
             warning_count=sum(1 for i in issues if i.severity == "warning"),
             merge_request_url=row["external_url"],
             merge_request_state=row["mr_state"],
+            proposal_batch_id=row["proposal_batch_id"],
         )
 
     def _withheld_summary(self, row: Any) -> ProposalSummary:
@@ -1002,6 +1035,7 @@ class ProposalService:
                 actor=e["actor"],
                 action=e["action"],
                 status=_status(e["status"]) if e["status"] else None,
+                operation_id=e["operation_id"],
             )
             for e in self._store.history(row["id"])
         ]
@@ -1084,7 +1118,11 @@ class ProposalService:
             can_mark_ready=status == S.draft and summary.error_count == 0 and not is_stale,  # create: ID free
             can_reject=status in (S.draft, S.ready_for_review)
             or (status == S.submission_failed and not uncertain),
-            can_submit=self._publisher.enabled and submittable and summary.error_count == 0,
+            # a member of a proposal batch goes to GitLab only with its batch (one commit, one MR)
+            can_submit=self._publisher.enabled
+            and submittable
+            and summary.error_count == 0
+            and not row["proposal_batch_id"],
             can_refresh_status=self._publisher.enabled
             and (
                 status == S.submitted_to_gitlab
@@ -1609,6 +1647,87 @@ class ProposalService:
     async def get(self, user: UserContext, proposal_id: str) -> ProposalDetail:
         return await self._detail(await self.readable_row(user, proposal_id), user)
 
+    def row_of(self, proposal_id: str) -> Any:
+        """The stored proposal (404 when there is none) — for the proposal batch service of the same process."""
+        return self._row(proposal_id)
+
+    def may_read(self, user: UserContext, row: Any, snapshot: KnowledgeSnapshot | None) -> bool:
+        return self._may_read(user, row, snapshot)
+
+    async def reader_snapshot(self, user: UserContext) -> KnowledgeSnapshot | None:
+        return await self._reader_snapshot(user)
+
+    @property
+    def publisher(self) -> ProposalPublisher:
+        return self._publisher
+
+    @property
+    def store(self) -> ProposalStore:
+        return self._store
+
+    @property
+    def app_url(self) -> str:
+        return self._app_url
+
+    async def review_issues(self, user: UserContext, row: Any) -> tuple[list[ValidationIssue], str | None]:
+        """What «Готово к ревью» and the GitLab submission check, WITHOUT changing anything (a proposal batch's check,
+        docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): validation, the importance a new document needs, the ID and path of a
+        new document against the snapshot the CALLER refreshed once for the whole batch, and the base revision of an
+        update against the source read now. Returns the issues and, for an update, the source's current revision."""
+        issues: list[ValidationIssue] = []
+        if (row["operation"] or "update") == "create":
+            authoring = self.authoring
+            template = (
+                authoring.template(row["template_id"], row["template_version"])
+                if row["template_id"]
+                else None
+            )
+            check = await authoring.check_content(
+                user,
+                template,
+                row["proposed_content"],
+                row["document_path"],
+                row["origin"],
+                row["document_id"],
+                exclude_proposal_id=row["id"],
+            )
+            issues.extend(check.issues)
+            if frontmatter_importance(row["proposed_content"]) is None:
+                issues.append(
+                    ValidationIssue(
+                        severity="error",
+                        code="importance_required",
+                        message=IMPORTANCE_REQUIRED_MESSAGE,
+                        field=IMPORTANCE_KEY,
+                    )
+                )
+            return issues, None
+        try:
+            doc = await self._document(row["document_id"], user)
+        except ApiError as exc:
+            return [ValidationIssue(severity="error", code=exc.code, message=exc.message)], None
+        issues.extend(
+            validate_proposal(
+                doc.model_copy(update={"raw": row["base_content"], "path": row["document_path"]}),
+                row["proposed_content"],
+                row["origin"],
+                max_bytes=self._max_bytes,
+                knowledge_prefix=self._prefix,
+                structured_tables=self.structured_tables,
+            )
+        )
+        current = await self._fresh_revision(row["document_id"], user)
+        if current != row["base_revision"]:
+            issues.append(
+                ValidationIssue(
+                    severity="error",
+                    code="revision_conflict",
+                    message="Исходный документ изменился после создания предложения: создайте новое предложение на "
+                    "основе актуальной версии.",
+                )
+            )
+        return issues, current
+
     async def list_proposals(
         self,
         user: UserContext,
@@ -1711,6 +1830,14 @@ class ProposalService:
                 "gitlab_proposals_disabled",
                 "Создание Merge Request в GitLab отключено (GITLAB_PROPOSALS_ENABLED=false). "
                 "Предложение остаётся локальным.",
+            )
+        if row["proposal_batch_id"]:
+            raise ApiError(
+                409,
+                "proposal_in_batch",
+                "Документ входит в пакет предложений: отправьте пакет целиком одним Merge Request или исключите "
+                "документ из пакета.",
+                {"proposal_batch_id": row["proposal_batch_id"]},
             )
         status = _status(row["status"])
         allowed = {S.ready_for_review.value, S.submission_failed.value}
@@ -1871,7 +1998,12 @@ class ProposalService:
         if status not in (S.submitted_to_gitlab, S.submission_failed, S.merged, S.rejected):
             raise ApiError(409, "invalid_transition", "Предложение ещё не отправлялось в GitLab.")
         try:
-            mr = await self._publisher.merge_request_state(row["id"], row["document_id"], row["mr_iid"])
+            mr = await self._publisher.merge_request_state(
+                row["id"],
+                row["document_id"],
+                row["mr_iid"],
+                branch=row["branch_name"] if row["proposal_batch_id"] else None,  # a member: the batch's MR
+            )
         except PublicationError as exc:
             raise ApiError(502, exc.code, exc.message) from exc
         if mr is None:
@@ -1948,13 +2080,32 @@ class ProposalService:
             )
         return await self._detail(self._row(proposal_id), user)
 
-    async def _sync_after_merge(self, user: UserContext, proposal_id: str, mr: MergeRequestRef) -> None:
-        """After GitLab confirmed the merge: re-sync the knowledge base and the search index, record
-        the revision the document now has on the knowledge branch — only when GitLab proves it is this MR's — then
-        hand over to publication. A failure here never undoes the merge; the next status check retries."""
-        row = self._row(proposal_id)
+    async def sync_merged_batch(
+        self, user: UserContext, proposal_ids: list[str], mr: MergeRequestRef, operation_id: str
+    ) -> None:
+        """A merged proposal batch: ONE knowledge sync, then each member's merged revision is attributed exactly as for
+        a single proposal (its own text, GitLab's own evidence that the revision is part of the batch's MR)."""
         try:
             if self._on_merged is not None:
+                await self._on_merged()
+        except RepositoryUnavailableError:
+            logger.warning(
+                "knowledge sync after the merge of batch %s failed; next status check retries", operation_id
+            )
+            return
+        for proposal_id in proposal_ids:
+            await self._sync_after_merge(user, proposal_id, mr, refresh=False)
+
+    async def _sync_after_merge(
+        self, user: UserContext, proposal_id: str, mr: MergeRequestRef, *, refresh: bool = True
+    ) -> None:
+        """After GitLab confirmed the merge: re-sync the knowledge base and the search index, record
+        the revision the document now has on the knowledge branch — only when GitLab proves it is this MR's — then
+        hand over to publication. A failure here never undoes the merge; the next status check retries.
+        `refresh=False`: the caller has just synced (a merged batch syncs once for all its members)."""
+        row = self._row(proposal_id)
+        try:
+            if self._on_merged is not None and refresh:
                 await self._on_merged()
             revision = await self._repository.current_revision(row["document_id"], user)
             record = await self._repository.get_document(row["document_id"], user) if revision else None

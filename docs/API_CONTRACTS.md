@@ -13,9 +13,9 @@ These are the implemented HTTP contracts; the sections are cumulative (§1–§6
 «Implemented contract» section adds to or refines what came before). A coding agent may refine field details but must
 document changes, keep tests consistent and preserve adapter boundaries. All routes prefixed `/api`.
 
-**Current implemented contract: v0.24** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
+**Current implemented contract: v0.26** — v0.1–v0.14 (MVP, publication, assistant skills, Template Studio, chat
 history, M6–M10, M11 optional modules and tracker sync), importance v0.15, M12-G1…G5 v0.16–v0.20, voice dictation
-v0.21, document actuality v0.22, unified editor v0.23, M14 graph intelligence and evidence v0.24; M13 workflow skills are additive notes in v0.4 («M13 workflow
+v0.21, document actuality v0.22, unified editor v0.23, semantic import v0.24, batch approval v0.25, M14 graph intelligence and evidence v0.26; M13 workflow skills are additive notes in v0.4 («M13 workflow
 skills»). Earlier sections remain valid unless a later section says otherwise. The served schema is
 `GET /api/openapi.json`; its `info.version` is the backend package version (`backend/app/__init__.py`), not the
 contract number — the contract number is kept only in this document.
@@ -898,13 +898,13 @@ merge and sync (`BatchOut.index_unchanged = true`).
 
 | Route | Body | Success | Errors |
 |---|---|---|---|
-| `GET /api/onboarding/capabilities` | — | `{formats[], parsers{markdown,text,pdf,docx: available\|unavailable}, upload_mb, expanded_mb, max_files, file_mb, ttl_hours, ai_available, ai_items_per_batch}` | — |
+| `GET /api/onboarding/capabilities` | — | `{formats[], parsers{markdown,text,pdf,docx: available\|unavailable}, upload_mb, expanded_mb, max_files, file_mb, ttl_hours, ai_available, ai_items_per_batch}` (+ v0.24 semantic fields) | — |
 | `POST /api/onboarding/batches` | multipart: `files` parts (filename = relative path; one `.zip` part = an archive), `source_kind` = `zip\|folder\|files` | `201 BatchOut` | `413 upload_too_large\|too_many_files\|archive_too_large\|archive_ratio_exceeded`, `422 upload_empty\|archive_corrupt\|archive_encrypted` (no batch stored) |
 | `GET /api/onboarding/batches` | — | `[BatchListItem {batch_id, state, created_at, expires_at, file_count, counts}]` (own, newest first) | — |
 | `GET /api/onboarding/batches/{batch_id}` | — | `BatchOut` | `404` |
 | `GET /api/onboarding/batches/{batch_id}/items/{item_id}` | — | `ItemDetail` | `404 item_not_found` |
 | `PATCH /api/onboarding/batches/{batch_id}/items/{item_id}` | `ItemPatch {expected_revision, excluded?, operation?, fields?, selected_links?, selected_relations? (≤ 25), relation_reasons? {relation_id: reason ≤ 500}, reviewed?}`; text limits = the draft's (`title` 300, `owner` 100, `summary` 1000). Waits for a running confirm of the batch | `200 ItemDetail` (revision + 1) | `409 stale_revision\|item_confirmed\|batch_closed`, `410 staging_expired`, `422 item_not_importable\|operation_invalid\|update_fields_locked\|field_not_editable\|field_invalid {field, max_length}\|link_unknown\|link_unresolved\|relation_unknown\|relation_unresolved\|conflict_reason_required {relation_id}` |
-| `POST /api/onboarding/batches/{batch_id}/suggest` | `{item_ids (1–10)}` | `SuggestResult {batch_id, revision, states{item_id: done\|failed\|skipped\|unavailable}, note}` (no model → every file `unavailable`) | `422 item_unknown`, `409`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/suggest` | `{item_ids (1–10)}` | `SuggestResult {batch_id, revision, states{item_id: done\|failed\|skipped\|unavailable}, note, outcome{done, already_done, failed, not_sent, calls, stop_code, reason}, usage{documents_done, documents_limit, calls, failures, retries}}` (no model → every file `unavailable`; a provider that cannot serve stops the request: `stop_code`; the batch budget counts files with suggestions, not attempts; ids are de-duplicated) | `422 item_unknown`, `409`, `410` |
 | `POST /api/onboarding/batches/{batch_id}/preview` | `{item_ids}` | `BatchPreview {batch_id, revision, fingerprint, planned[PlannedItem], blocked[PlannedItem with errors], skipped[ItemSummary], creates, updates, index_unchanged}` — no side effects | `422 item_unknown`, `409`, `410` |
 | `POST /api/onboarding/batches/{batch_id}/confirm` | `{expected_revision, fingerprint, item_ids, idempotency_key (8–64)}` | `ConfirmResult {batch_id, state, outcomes{item_id: DraftOutcome{state, proposal_id, document_id, operation, code, message}}, created, failed, replayed}`. Drafts are made from the rows the plan was built from. A file's own failure is its outcome (`draft_failed` with `code`: an API code, `draft_invalid`, `staging_missing`, `batch_closed` when the batch was cancelled/expired during the confirm — then `state` stays `rejected`/`expired`) | `409 stale_revision\|fingerprint_mismatch\|idempotency_key_reused`, `422 selection_invalid` (blocked items carry `secret_detected`, `conflict_reason_required`, `field_invalid`, …), `410` |
 | `POST /api/onboarding/batches/{batch_id}/cancel` | — | `BatchOut` (`state = rejected`, staged text and every quote dropped in one transaction; created drafts stay). Does not wait for a running confirm or model call: they stop before their next file | `409 batch_closed` |
@@ -1439,7 +1439,122 @@ key the file does not have adds nothing. Accepted AI items of an update draft us
 when the proposed file cannot be read). Tests: `backend/tests/test_document_edit.py`,
 `frontend/src/__tests__/documentEdit.test.tsx`, `frontend/e2e/unifiedEditor.spec.ts`.
 
-## Implemented contract (v0.24, M14 graph intelligence and evidence — `docs/M14_GRAPH_EVIDENCE.md`)
+## Implemented contract (v0.24, semantic import «AI Knowledge Onboarding 2.0» — `docs/KNOWLEDGE_ONBOARDING.md` §10)
+
+Additive to v0.11/v0.12; every route requires `create_proposal` and the batch's author, like v0.11. Nothing here
+changes the catalog, the FTS index, the graph or GitLab: profiles, batch-review verdicts and merge decisions are staging
+state of the batch (`onboarding_ai_runs` + the item's `ai_json`), dropped with its text on cancel or expiry.
+
+- `POST /api/onboarding/batches` multipart adds `ai_mode = basic | ai` (API default `basic`, as before; `ai` starts the
+  semantic analysis in the background right after parsing). Other values → `422 validation_failed`.
+- `GET /api/onboarding/capabilities` adds `{ai_semantic_available, ai_concurrency, ai_batch_review_calls, ai_model}`.
+- `ItemDetail` adds `profile: ItemProfile | null` and `relation_candidates[]` entries with `method: "model"`,
+  `polarity`, `state`, `review_verdict: confirm | reject | unclear | null`. `ItemPatch` adds `selected_entities[] (≤ 50,
+  be: ids)` and `selected_doc_relations[] (≤ 50, dl: ids)`.
+- `NewDocumentMetadata.relations?: {relation_type: [document_id]}` (≤ 9 types, the schema's `relations` keys) — typed
+  links to other documents written into the generated front matter.
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/onboarding/batches/{batch_id}/ai-run` | — | `AiRunOut` | `404`, `410 staging_expired` |
+| `POST /api/onboarding/batches/{batch_id}/ai-run` | `{action: start\|pause\|cancel, item_ids?}` (`start` with `item_ids` re-analyses only those files; a start while pausing continues) | `AiRunOut` (the run goes on in the background; poll `GET`) | `409 ai_unavailable\|batch_closed`, `422 item_unknown`, `410` |
+| `GET /api/onboarding/batches/{batch_id}/semantic` | — | `SemanticView` | `404`, `410` |
+| `GET /api/onboarding/batches/{batch_id}/graph?layer=entities\|documents` | — | `PreviewGraph {preliminary: true, note, nodes[], edges[]}`; edges carry `origin: "ai_suggestion"`, `verified: false`, `status: "candidate"`; negative relations are not drawn | `404`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/merges/{merge_id}` | `{decision: pending\|accepted\|rejected, expected_revision}` (`merge_id` `^em:[0-9a-f]{12}$`) | `SemanticView` | `404 merge_not_found`, `409 stale_revision\|batch_closed`, `422 merge_existing_entities` (two entities of the verified graph), `410` |
+| `POST /api/onboarding/batches/{batch_id}/accept` | `AcceptRequest {item_ids (1–200), parts[] ⊆ fields\|tags\|entities\|relations\|doc_relations (all by default), dry_run = true, expected_revisions?}` | `AcceptResult {dry_run, items[AcceptItem {item_id, path, changes[{part, name, label, value, previous}], skipped[{part, name, reason}], revision, refused}], changes, skipped, refused}` — `dry_run` stores nothing; apply writes each file's decisions under its revision (a stale or closed file is `refused`, not an error) | `422 item_unknown`, `409 batch_closed`, `410` |
+
+- `AiRunOut`: `{mode: ai|basic, available, state: idle|running|pausing|paused|stopped|interrupted|completed|cancelled,
+  phase: profiles|batch_review|done, documents, done, failed, pending, stale, not_eligible, calls, batch_review_calls,
+  failures, retries, documents_limit, batch_review_limit, concurrency, estimate_calls, stop_code, reason, note,
+  started_at, updated_at, finished_at}`. `calls` counts physical model calls (profiles + batch review), answered or not;
+  `documents_limit` (`ONBOARDING_AI_ITEMS`) counts unique files with a successful analysis; a provider that cannot serve
+  stops the run (`state = stopped`, `stop_code` = `ai_rate_limited | ai_auth_failed | ai_unavailable | ai_busy |
+  ai_timeout | …`); there are no automatic retries.
+- `ItemProfile`: `{version: "skh-onboarding-profile/1", stale, temporal: current|historical|planned|unknown,
+  temporal_quote, tags[ProfileTag {tag, canonical, kind, reason, quote, existing}], terms[], entities[ProfileEntity
+  {entity_id (be:), name, kind, kind_label, aliases, quote, key, status: new|existing|ambiguous, existing_id,
+  selectable, unresolved_reason, selected_by_user}], doc_relations[DocRelationSuggestion], constraints[], ambiguities[],
+  template_note, dropped{field: count}}`. No confidence numbers.
+- `DocRelationSuggestion`: `{rel_id (dl:), predicate, predicate_label, target_label, target_item_id, target_path,
+  target_document_id, resolve_state: in_batch|resolved|missing|ambiguous, excerpt, polarity, state, origin:
+  profile|batch_review, reason, selectable, unresolved_reason, selected_by_user}`.
+- `SemanticView`: `{batch_id, revision, run: AiRunOut, summary {documents, parsed, duplicates, errors, ai_done,
+  ai_failed, ai_pending, types{}, tags, entities, relations, doc_relations, disputed}, entities[SemanticEntity
+  {entity_id, key, kind, kind_label, name, aliases, status, existing_id, documents[QuoteRef {item_id, path, quote}]}],
+  merges[EntityMerge {merge_id, entity_ids, names, basis: alias|similar_name, evidence[QuoteRef], model_verdict:
+  same|different|unclear|null, model_reason, decision: pending|accepted|rejected}], relations[RelationSuggestion +
+  {item_id, path}], doc_relations[DocRelationSuggestion + {item_id, path}], conflicts[BatchConflict {kind:
+  negation|contradiction|same_name_other_kind|template_mismatch|planned_or_historical, message, item_ids, relation_ids,
+  quotes, origin: rules|batch_review}], tags[TagGroup {tag, kind, count, variants, existing, item_ids}]}`. It is
+  computed on every read from the verified profiles; nothing of it is knowledge.
+- Provider protocol `skh-onboarding-profile/1` (`app/adapters/ai/onboarding_profile_protocol.py`): `AIProvider`
+  flag `supports_onboarding_profiles` and two methods, `profile_onboarding(message)` and
+  `review_onboarding_batch(message)`; implemented by the internal OpenAI-compatible provider and the Claude CLI
+  provider; the mock provider has none (the semantic analysis is then unavailable and the UI says so).
+
+Tests: `backend/tests/test_onboarding_semantic.py`, `backend/tests/test_onboarding_protocol.py`.
+
+## Implemented contract (v0.25, batch approval and one GitLab MR — `docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b)
+
+Additive. A proposal batch groups ordinary draft proposals; it adds no second lifecycle and no knowledge store
+(`proposal_batches` table in `app_state`, `proposals.proposal_batch_id`, `audit_events.operation_id` — additive columns,
+no data migration). Rights are the existing ones: `read_knowledge` to read, `create_proposal` to build and change a
+batch, `review_proposal` to approve, `submit_proposal` to send and refresh. Mutating requests need `X-SKH-Client`.
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/proposal-batches` | — | `ProposalBatchListItem[] {id, title, origin: import\|drafts, state, members, created_at, updated_at, merge_request_url}` (the reader's own) | — |
+| `POST /api/proposal-batches` | `{proposal_ids (1–500), title?}` | `201 ProposalBatchOut` | `422 proposal_unknown\|proposal_not_batchable\|proposal_in_other_batch\|conflicting_changes`, `409 proposal_changed` |
+| `GET /api/proposal-batches/{id}` | — | `ProposalBatchOut` | `404 proposal_batch_not_found` |
+| `GET /api/proposal-batches/{id}/check` | — (side-effect free, one fresh sync) | `BatchCheck {batch_id, version, fingerprint, checked_at, summary, members[], batch_errors[], approvable, may_submit}` | `404` |
+| `PATCH /api/proposal-batches/{id}/members` | `{expected_version, exclude[], add[]}` | `ProposalBatchOut` (a change resets an approval: state `open`) | `409 stale_version\|batch_locked`, `422 proposal_not_in_batch` + the `POST` codes for `add` |
+| `POST /api/proposal-batches/{id}/importance` | `MemberEditRequest {expected_version, level: t1\|t2\|t3\|t4\|null, proposal_ids? (null: every member), exclude[], only_unset, overwrite = false, dry_run = true, fingerprint?}` | `MemberEditResult` — the level written into the NEW documents' drafts (`importance:` line only); apply with the dry run's `fingerprint`, all or none | `403 forbidden`, `409 invalid_transition\|stale_version\|fingerprint_mismatch`, `422 proposal_not_in_batch` |
+| `POST /api/proposal-batches/{id}/source-ready` | `MemberEditRequest` without `level` | `MemberEditResult` — «Готовая документация»: `status: approved` in the NEW documents' drafts (not `deprecated`) | as above, `422 validation_failed` with `level` |
+| `POST /api/proposal-batches/{id}/approve` | `{expected_version, fingerprint}` | `ProposalBatchOut` (`approved`) | `403 forbidden`, `409 stale_version\|fingerprint_mismatch\|invalid_transition`, `422 batch_not_approvable` |
+| `POST /api/proposal-batches/{id}/submit` | — | `ProposalBatchOut` (`submitted`, `merge_request`) — idempotent | `409 invalid_transition\|batch_changed\|submission_in_progress\|batch_conflict {conflicts[]}`, `422 batch_not_approvable`, `403 gitlab_write_target_not_allowed`, `413 gitlab_request_too_large`, `502/503` GitLab errors with `{batch_state: submission_failed, uncertain}`, `503 gitlab_proposals_disabled` |
+| `POST /api/proposal-batches/{id}/refresh-status` | — | `ProposalBatchOut` (`merged` → one sync, members `merged` with the attributed revision; `closed` → members `rejected`) | `502 merge_request_missing`, GitLab errors as for `submit` |
+
+- `ProposalBatchOut`: `{id, title, origin, source_batch_id, state: open|approved|submitting|submitted|submission_failed|
+  conflict|merged|closed, author, created_at, updated_at, version, approved_by, approved_at, branch_name,
+  merge_request {iid, url, state, source_branch, target_branch, checked_at}, error_code, error_message, uncertain,
+  members[BatchMember], excluded[{proposal_id, document_id, document_title, excluded_at, excluded_by}], max_files,
+  max_bytes, publisher_enabled, can_approve, can_submit, can_refresh, can_edit_members}`.
+- `BatchMember`: `{proposal_id, document_id, document_title, document_path, operation, status, origin, author,
+  additions, deletions, importance, doc_status, doc_type, template_id, owner, tags[], entities, entity_relations,
+  relations, related, errors[BatchIssue], warnings[BatchIssue], merge_request_state, merged_revision}`;
+  `BatchIssue {severity: error|warning, code, message, proposal_id?, document_id?}`.
+- `BatchSummary`: `{members, creates, updates, excluded, importance {t1…t4, none}, errors, warnings, entities,
+  entity_relations, relations, bytes}`.
+- `MemberEditResult`: `{kind: importance|source_ready, dry_run, value, fingerprint, matched, changes, overwrites, kept,
+  unchanged, skipped, excluded, items[{proposal_id, document_id, document_title, previous, value, action:
+  set|overwrite|unchanged|kept|skipped|excluded, reason}], distribution_before, distribution_after, version}`. Only an
+  OPEN batch; only `create` members still in `draft` change (an update and a draft after «Готово к ревью» are
+  `skipped` with the reason); each changed draft gets a new `edit_version`, a fresh validation and a history event
+  `importance_set_in_batch` / `source_ready_in_batch` with `operation_id` = the batch id. Right: `create_proposal`.
+- Blocking codes: the existing «Готово к ревью» / submit validation codes, `importance_required`, `revision_conflict`,
+  `insufficient_rights`, `access_denied`, `batch_empty`, `batch_too_large`. Warning codes: `no_template`,
+  `link_target_excluded`, `link_target_missing`, and from the import's analysis `ai_suggestions_pending`,
+  `relations_unconfirmed`, `temporal_state`.
+- Proposals: `ProposalSummary.proposal_batch_id`; `ProposalEvent.operation_id` (the batch id on every member's
+  `added_to_batch`, `excluded_from_batch`, `marked_ready_for_review` / `approved_in_batch` event). A member submitted
+  alone → `409 proposal_in_batch`.
+- Configuration: `GITLAB_BATCH_MAX_FILES` (default 200), `GITLAB_BATCH_MAX_MB` (default 10) — the bounds of one commit.
+
+Onboarding additions (`docs/KNOWLEDGE_ONBOARDING.md` §11):
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `POST /api/onboarding/batches` multipart | adds `source_ready = true\|false\|1\|0` (default false) | `BatchOut` | `422 validation_failed` |
+| `PATCH /api/onboarding/batches/{batch_id}` | `{source_ready, expected_revision}` | `BatchOut` (no re-analysis) | `409 stale_revision\|batch_closed`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/importance` | `BulkImportanceRequest {level: t1\|t2\|t3\|t4\|null, scope {item_ids?, types[], tags[], only_unset}, exclude_item_ids[], overwrite = false, dry_run = true, fingerprint?}` | `BulkImportanceResult {dry_run, level, fingerprint, matched, changes, overwrites, kept, unchanged, skipped, excluded, items[{item_id, path, title, doc_type, previous, level, action: set\|overwrite\|unchanged\|kept\|skipped\|excluded, reason}], distribution_before, distribution_after, revision}` — the apply needs the dry run's `fingerprint`, all or none | `409 fingerprint_mismatch\|batch_closed`, `422 validation_failed`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/proposal-batch` | — | `{proposal_batch_id}` (repeated: the same open batch) | `409 no_drafts\|no_batchable_drafts`, `503 batch_approval_unavailable` |
+
+- `BatchOut` adds `source_ready`, `importance_counts {t1…t4, none}`, `proposal_batch_id`; `BatchItem` adds `tags[]`;
+  the preview's planned entries add `warnings[]`, `importance`, `doc_status`.
+
+Tests: `backend/tests/test_batch_approval.py`; E2E `frontend/e2e/batchApproval.spec.ts` (BATCH-01, GitLab mock).
+
+## Implemented contract (v0.26, M14 graph intelligence and evidence — `docs/M14_GRAPH_EVIDENCE.md`)
 
 All additions are additive: old clients skip unknown fields, and with the flags off every response is the M13.1 one
 except for the defect fixes marked «no flag».

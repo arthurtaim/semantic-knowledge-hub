@@ -110,6 +110,7 @@ class ProposalEvent(BaseModel):
     actor: str
     action: str
     status: ProposalStatus | None
+    operation_id: str | None = None  # the shared operation (a proposal batch) the decision was part of
 
 
 class DraftCreate(BaseModel):
@@ -155,6 +156,9 @@ class NewDocumentMetadata(BaseModel):
     # document check validates them like a hand-written file. Empty: none (a stored draft keeps its own).
     entities: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     entity_relations: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    # Typed links to other documents (`relations:` of the frontmatter, docs/DOCUMENT_SCHEMA.md): written as they are,
+    # validated by the document check like a hand-written file. Empty: none (a stored draft keeps its own).
+    relations: dict[str, list[str]] = Field(default_factory=dict, max_length=9)
     # The catalogue section. A document of a template takes the template's type (another value is
     # `422 template_type_mismatch`); a blank document takes this one — on creation `guide` when it is empty,
     # on a save the type it already has. Only the existing `DocType` values (never invented).
@@ -465,6 +469,8 @@ class ProposalSummary(BaseModel):
     # the texts, the diff, the reason and the counts are withheld, with one neutral warning. Nothing is deleted.
     withheld: bool = False
     warnings: list[str] = Field(default_factory=list)
+    # the proposal batch the draft belongs to (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b): sent to GitLab only with it
+    proposal_batch_id: str | None = None
 
 
 class NewDocumentView(BaseModel):

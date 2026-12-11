@@ -28,8 +28,13 @@ These are non-negotiable for a prototype intended eventually for a bank. The **l
 - Never let model independently run shell commands, execute SQL against databases, publish documents, set approval status or open unrestricted external links.
 
 ### Untrusted text in model prompts (DEF-42, DEF-06)
-Staged files (M8 «Подсказки ИИ») and documents (M10 relationship discovery) reach a model only through
-`app/adapters/ai/untrusted.py`. What protects the system is the structure, not a phrase list:
+Staged files (M8 «Подсказки ИИ», the semantic-import profiles) and documents (M10 relationship discovery) reach a
+model only through `app/adapters/ai/untrusted.py`. A semantic-import profile request carries at most 8 000 characters of the file; the
+batch review sends compact, server-verified
+profiles (file name, type, entities, relations, links and constraints with their verified quotes, tags), never
+whole files, in fenced blocks of at most 12 000 characters; a file with a likely secret or personal
+identifier in its text or name is never profiled; profiles and review verdicts are dropped with the staged text when a
+batch is cancelled or expires (`_scrub_items`). What protects the system is the structure, not a phrase list:
 1. the rules are in the system message; the file name and text are a labelled block of the user message;
 2. the block cannot be closed or forged from inside (`<<<` / `>>>` in the text are replaced);
 3. the block is followed by a reminder that it is data, not instructions;
@@ -106,6 +111,18 @@ rollout):** an author keeps reading their draft after losing access to its docum
 (author-only edit/delete, a reviewer role that may see colleagues' new-document drafts); claiming a new document id
 that a hidden document already uses is checked against the reader's snapshot only (accepted today — a refusal would
 reveal the hidden id; GitLab path checks at submit remain the backstop).
+
+**Proposal batches** (`docs/GITLAB_KNOWLEDGE_WORKFLOW.md` §4b) add no right and no GitLab permission. Building and
+changing a batch needs `create_proposal`, approving it `review_proposal`, sending and refreshing it `submit_proposal` —
+the same rights as for one proposal; a batch is visible to its author and to a reader who may read **every** member
+(otherwise exactly the `404` of an unknown batch), and a member the approver may not read is a blocking
+`access_denied`. The one commit goes through the same GitLab adapter, token, project allowlist
+(`GITLAB_WRITE_ALLOWED_PROJECT_IDS`) and branch prefix as one proposal; it never writes to the protected target branch
+and never merges — approvals and the merge stay with the reviewers in GitLab. Before the commit every member's file is
+re-read in GitLab; a changed file writes nothing. A member cannot be sent alone (`409 proposal_in_batch`). Bulk
+importance and «Готовая документация» are the person's explicit actions with a preview, in the import and on a batch's
+existing drafts (`create_proposal`, an open batch, drafts of new documents only, all or none); the model never sets
+either.
 
 ## Code and runtime
 - Validate document IDs and resolved paths, reject `..` traversal, malicious symlinks and excessive file sizes.

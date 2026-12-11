@@ -24,6 +24,19 @@ import type {
   OnboardingItemPatch,
   OnboardingPreview,
   OnboardingSuggestResult,
+  OnboardingAcceptRequest,
+  OnboardingAcceptResult,
+  OnboardingAiMode,
+  OnboardingAiRun,
+  OnboardingPreviewGraph,
+  OnboardingSemanticView,
+  OnboardingImportanceRequest,
+  OnboardingImportanceResult,
+  BatchCheck,
+  BatchMemberEditRequest,
+  BatchMemberEditResult,
+  ProposalBatch,
+  ProposalBatchListItem,
   AiDraftRequest,
   AiDraftResponse,
   AiMode,
@@ -880,10 +893,19 @@ export const api = {
   // --- M8 knowledge onboarding: a staged batch; drafts only on an explicit confirm -------------------------------
   onboardingCapabilities: () => request<OnboardingCapabilities>("/onboarding/capabilities"),
   onboardingBatches: () => request<OnboardingBatchListItem[]>("/onboarding/batches"),
-  /** One ZIP or several files; a file name may carry its folder path (`webkitRelativePath`). Analysed at once. */
-  onboardingUpload: (files: { file: Blob; path: string }[], sourceKind: "zip" | "files" | "folder", options: { signal?: AbortSignal } = {}) => {
+  /**
+   * One ZIP or several files; a file name may carry its folder path (`webkitRelativePath`). Analysed at once
+   * (deterministic rules); `aiMode: "ai"` also starts the semantic AI analysis in the background.
+   */
+  onboardingUpload: (
+    files: { file: Blob; path: string }[],
+    sourceKind: "zip" | "files" | "folder",
+    options: { signal?: AbortSignal; aiMode?: OnboardingAiMode; sourceReady?: boolean } = {},
+  ) => {
     const form = new FormData();
     form.append("source_kind", sourceKind);
+    if (options.aiMode) form.append("ai_mode", options.aiMode);
+    if (options.sourceReady) form.append("source_ready", "true");
     for (const entry of files) form.append("files", entry.file, entry.path);
     return request<OnboardingBatch>("/onboarding/batches", { method: "POST", body: form, signal: options.signal, timeoutMs: 180_000 });
   },
@@ -906,6 +928,58 @@ export const api = {
   onboardingConfirm: (batchId: string, payload: { expected_revision: number; fingerprint: string; item_ids: string[]; idempotency_key: string }) =>
     request<OnboardingConfirmResult>(`/onboarding/batches/${seg(batchId)}/confirm`, { method: "POST", body: json(payload) }),
   onboardingCancel: (batchId: string) => request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/cancel`, { method: "POST" }),
+  // Semantic import: the background AI analysis, the batch's semantic view, bulk acceptance (dry run first).
+  onboardingAiRun: (batchId: string) => request<OnboardingAiRun>(`/onboarding/batches/${seg(batchId)}/ai-run`),
+  /** start (also «continue»), pause, cancel; `itemIds` — only these files (≤ 200), else every eligible one. */
+  onboardingAiRunAction: (batchId: string, action: "start" | "pause" | "cancel", itemIds?: string[]) =>
+    request<OnboardingAiRun>(`/onboarding/batches/${seg(batchId)}/ai-run`, {
+      method: "POST",
+      body: json(itemIds && itemIds.length ? { action, item_ids: itemIds } : { action }),
+    }),
+  onboardingSemantic: (batchId: string) => request<OnboardingSemanticView>(`/onboarding/batches/${seg(batchId)}/semantic`),
+  /** The PRELIMINARY graph of the batch (never stored): entity candidates or the batch's documents. */
+  onboardingGraph: (batchId: string, layer: "entities" | "documents") =>
+    request<OnboardingPreviewGraph>(`/onboarding/batches/${seg(batchId)}/graph?layer=${layer}`),
+  /** «Это одна сущность» / «Разные» (or back to pending) under the batch revision the view was shown at. */
+  onboardingMerge: (batchId: string, mergeId: string, decision: "pending" | "accepted" | "rejected", expectedRevision: number) =>
+    request<OnboardingSemanticView>(`/onboarding/batches/${seg(batchId)}/merges/${seg(mergeId)}`, {
+      method: "POST",
+      body: json({ decision, expected_revision: expectedRevision }),
+    }),
+  /** Accept the compatible model suggestions of these files: `dry_run` shows the changes and the skips first. */
+  onboardingAccept: (batchId: string, payload: OnboardingAcceptRequest) =>
+    request<OnboardingAcceptResult>(`/onboarding/batches/${seg(batchId)}/accept`, { method: "POST", body: json(payload) }),
+  /** «Готовая документация» on / off for a loaded batch (no re-analysis). */
+  onboardingSetMode: (batchId: string, sourceReady: boolean, expectedRevision: number) =>
+    request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}`, {
+      method: "PATCH",
+      body: json({ source_ready: sourceReady, expected_revision: expectedRevision }),
+    }),
+  /** The person's level for many files: `dry_run` previews, the apply needs the preview's fingerprint. */
+  onboardingImportance: (batchId: string, payload: OnboardingImportanceRequest) =>
+    request<OnboardingImportanceResult>(`/onboarding/batches/${seg(batchId)}/importance`, { method: "POST", body: json(payload) }),
+  /** The drafts of this import join ONE proposal batch (batch approval, ONE GitLab MR). */
+  onboardingProposalBatch: (batchId: string) =>
+    request<{ proposal_batch_id: string }>(`/onboarding/batches/${seg(batchId)}/proposal-batch`, { method: "POST" }),
+
+  // --- Batch approval: one check, one approval, ONE commit and ONE MR (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b) ---
+  proposalBatches: () => request<ProposalBatchListItem[]>("/proposal-batches"),
+  proposalBatch: (id: string) => request<ProposalBatch>(`/proposal-batches/${seg(id)}`),
+  createProposalBatch: (proposalIds: string[], title?: string) =>
+    request<ProposalBatch>("/proposal-batches", { method: "POST", body: json({ proposal_ids: proposalIds, title: title ?? null }) }),
+  checkProposalBatch: (id: string) => request<BatchCheck>(`/proposal-batches/${seg(id)}/check`, { timeoutMs: 120_000 }),
+  updateProposalBatchMembers: (id: string, payload: { expected_version: number; exclude?: string[]; add?: string[] }) =>
+    request<ProposalBatch>(`/proposal-batches/${seg(id)}/members`, { method: "PATCH", body: json(payload) }),
+  proposalBatchImportance: (id: string, payload: BatchMemberEditRequest) =>
+    request<BatchMemberEditResult>(`/proposal-batches/${seg(id)}/importance`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
+  proposalBatchSourceReady: (id: string, payload: BatchMemberEditRequest) =>
+    request<BatchMemberEditResult>(`/proposal-batches/${seg(id)}/source-ready`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
+  approveProposalBatch: (id: string, payload: { expected_version: number; fingerprint: string }) =>
+    request<ProposalBatch>(`/proposal-batches/${seg(id)}/approve`, { method: "POST", body: json(payload), timeoutMs: 120_000 }),
+  submitProposalBatch: (id: string) =>
+    request<ProposalBatch>(`/proposal-batches/${seg(id)}/submit`, { method: "POST", timeoutMs: 180_000 }),
+  refreshProposalBatch: (id: string) =>
+    request<ProposalBatch>(`/proposal-batches/${seg(id)}/refresh-status`, { method: "POST", timeoutMs: 180_000 }),
 
   // --- M5.6.3: AI proposals (evidence + explicit Accept/Reject; nothing is applied without Accept) ---
   /** Long timeout: a Claude Code CLI provider may take minutes; `signal` cancels. */

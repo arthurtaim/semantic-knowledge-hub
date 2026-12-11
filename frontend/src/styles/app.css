@@ -12111,6 +12111,49 @@ html.is-editor-expanded body {
   font-size: var(--fs-small);
 }
 
+/* «Состояние»: the status label first, the actuality chip only when it fits whole. A mark is inline-flex, which the
+   cell's own ellipsis never cuts, so a long state ran into «Владелец». The line wraps and shows one row: a chip
+   without room goes to the hidden second row; a label longer than the cell ends in «…». The cell's tooltip says
+   both in full. */
+.docs-table__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 1.25rem 0.375rem; /* the row gap puts a wrapped chip wholly below the visible row */
+  height: 1.25rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* the mark as a block of inline content: its text can end in «…» (an inline-flex box never shows one) */
+.docs-table__state > .status-mark {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.docs-table__state > .status-mark > .status-mark__icon,
+.docs-table__state > .status-mark > .status-mark__shape {
+  display: inline-block;
+  vertical-align: -0.125em;
+}
+
+.docs-table__state > .status-mark > .status-mark__icon {
+  margin-right: 0.375rem;
+}
+
+.docs-table__state > .status-mark > .status-mark__shape {
+  margin: 0 calc(0.375rem + 2px) 0 2px;
+  vertical-align: middle; /* the dot and the dash sit on the middle of the text, as in the inline-flex mark */
+}
+
+.docs-table__state > .actuality-mark {
+  flex: none;
+}
+
 .docs-table__no-owner {
   color: var(--danger-text);
 }
@@ -13076,6 +13119,85 @@ html.is-editor-expanded body {
   flex: 0 1 17.5rem;
   width: 17.5rem;
   min-width: 10rem;
+}
+
+/* The toolbar of «Документы» is a size container: its two actions shrink to their icons by the room the toolbar
+   really has — «Импортировать документы» first, then «Создать документ» — instead of pushing «Создать» off the
+   screen; the title, the view switch and the badges keep their size, the search field has already given way to
+   10 rem. The thresholds are the widths the toolbar needs with the widest badges of the demo stand («Демо-данные»,
+   «ИИ: Claude CLI (эксперимент)») plus a small margin, measured 2026-12-11: 1298 px with both labels, 1090 px with
+   the import icon (the switch and the search in the toolbar); 869 px and 661 px below 1280 px, where they move into
+   the content. The hidden label stays the accessible name, the tooltip shows it. */
+.page-toolbar:has(.docs-toolbar__import) {
+  container: docs-toolbar / inline-size;
+}
+
+@container docs-toolbar (max-width: 82rem) {
+  .page-toolbar:has(.view-switch) .docs-toolbar__import {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:has(.view-switch) .docs-toolbar__import > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 69rem) {
+  .page-toolbar:has(.view-switch) .docs-toolbar__create {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:has(.view-switch) .docs-toolbar__create > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 55rem) {
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__import {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__import > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container docs-toolbar (max-width: 42rem) {
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__create {
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+  }
+
+  .page-toolbar:not(:has(.view-switch)) .docs-toolbar__create > .button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* ---------- Template Studio: catalogue actions, the editor, history (pages/TemplateEditorPage.tsx) ---------- */
@@ -16745,24 +16867,46 @@ input.plan-task__title {
   font-size: var(--fs-small);
 }
 
+/*
+ * DEF-10, revised for the semantic import: a long name (or ID) without spaces never widens the table — and ordinary
+ * words are no longer broken letter by letter (`overflow-wrap: anywhere` let every column shrink to one character).
+ * The columns keep a minimum width, words wrap only at their ends (`break-word`), and a name longer than its column
+ * ends with an ellipsis; the full text is in the `title` and in the file card.
+ */
 .onb-file__path {
   display: block;
-  overflow-wrap: anywhere;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* DEF-10: a long name (or ID) without spaces wraps inside its column instead of widening the table. */
 .onb-col-file {
-  min-width: 10rem;
-  overflow-wrap: anywhere;
+  min-width: 12rem;
+  overflow-wrap: break-word;
 }
 
 .onb-col-id {
-  overflow-wrap: anywhere;
+  min-width: 7rem;
+  overflow-wrap: break-word;
+}
+
+.onb-id {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .onb-file {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  display: block;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 .onb-draft-link {
@@ -16797,10 +16941,23 @@ input.plan-task__title {
 
 .onb-layout--open {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+/* «Шире»: the file card takes the larger share; the table keeps its minimum widths and scrolls sideways */
+.onb-layout--wide {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
 }
 
 .onb-table-wrap {
   overflow-x: auto;
+}
+
+/* the table and the open file card scroll on their own: a long card never pushes the table away */
+.onb-layout--open > .onb-table-wrap,
+.onb-layout--open > .onb-inspector {
+  max-height: max(24rem, calc(100vh - 12rem));
+  overflow: auto;
 }
 
 .onb-table {
@@ -16944,6 +17101,303 @@ input.plan-task__title {
   font-family: inherit;
 }
 
+.onb-preview--full {
+  max-height: none;
+  border-top: 0;
+}
+
+.onb-inspector__tools,
+.onb-inspector__subhead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onb-inspector__subhead {
+  justify-content: space-between;
+}
+
+/* a field: the current value next to the model's recommendation (shown only when they differ) */
+.onb-field--compare {
+  grid-column: 1 / -1;
+}
+
+.onb-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.onb-field--compare .onb-compare {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.onb-compare__current {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onb-compare__model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-small);
+  min-width: 0;
+}
+
+.onb-compare__label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.onb-compare__value {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+/* --- semantic import: the AI run, the semantic view, the profile and the accept preview ------------------------ */
+.onb-mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.onb-mode__hint p {
+  margin: 0 0 var(--space-1);
+}
+
+.onb-airun {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+}
+
+.onb-airun__head,
+.onb-airun__actions,
+.onb-merge__actions,
+.onb-graph__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onb-airun__head .onb-section-title {
+  margin: 0;
+}
+
+.onb-airun__state {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.onb-airun__state--running,
+.onb-airun__state--completed {
+  color: var(--accent-text);
+}
+
+.onb-airun__state--stopped,
+.onb-airun__state--interrupted {
+  color: var(--danger);
+}
+
+.onb-airun__progress {
+  width: 100%;
+  max-width: 32rem;
+}
+
+.onb-airun__counts,
+.onb-airun__note {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.onb-tabs {
+  align-self: flex-start;
+}
+
+.onb-semsum p {
+  margin: 0 0 var(--space-1);
+}
+
+.onb-disputed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.onb-semantic {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.onb-semlist {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+.onb-semlist > li {
+  margin-bottom: var(--space-2);
+}
+
+.onb-quotes {
+  margin: 2px 0 0;
+  padding-left: var(--space-3);
+  list-style: none;
+}
+
+.onb-quote__file {
+  display: inline-block;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.onb-semtable-wrap {
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.onb-col-name {
+  min-width: 10rem;
+  overflow-wrap: break-word;
+}
+
+.onb-aliases,
+.onb-unresolved,
+.onb-semconflict {
+  display: block;
+  font-size: var(--fs-small);
+}
+
+.onb-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.onb-badge {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.onb-badge--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.onb-badge--warning {
+  border-color: var(--status-draft-text);
+  color: var(--status-draft-text);
+}
+
+.onb-badge--ok {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+.onb-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.onb-tag {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.onb-profile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.onb-profile__line {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.onb-profile__sub {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.onb-accept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.onb-accept--one {
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.onb-accept__item p {
+  margin: 0;
+}
+
+.onb-accept__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onb-accept__changes,
+.onb-accept__skipped {
+  margin: 2px 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+.onb-accept__skipped,
+.onb-accept__refused {
+  color: var(--text-secondary);
+}
+
+.onb-bulk__filter {
+  font-size: var(--fs-small);
+}
+
+.onb-graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.onb-graph__canvas {
+  height: 60vh;
+  min-height: 26rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  overflow: hidden;
+}
+
 .onb-summary p,
 .onb-plan p,
 .onb-result p {
@@ -16964,8 +17418,15 @@ input.plan-task__title {
   }
 
   .onb-layout--open,
-  .onb-fields {
+  .onb-layout--wide,
+  .onb-fields,
+  .onb-field--compare .onb-compare {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .onb-layout--open > .onb-table-wrap,
+  .onb-layout--open > .onb-inspector {
+    max-height: none;
   }
 }
 
@@ -17962,4 +18423,135 @@ td > .actuality-mark,
     grid-template-columns: 1fr;
     gap: 0.125rem;
   }
+}
+
+/* --- Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b, docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование») --- */
+.onb-ready {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+.onb-ready__hint {
+  display: block;
+  font-size: var(--fs-small);
+}
+
+.onb-importance,
+.batch-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-block);
+  background: var(--bg-surface);
+}
+
+.onb-importance p,
+.batch-panel p,
+.batch-summary p {
+  margin: 0;
+}
+
+.onb-importance__form,
+.onb-filters,
+.batch-actions,
+.batch-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.onb-filters {
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.onb-importance__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.onb-importance__items {
+  max-height: 18rem;
+  overflow: auto;
+  margin: var(--space-1) 0 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.batch-distribution {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.batch-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-subtle);
+}
+
+.batch-stages {
+  margin: 0;
+}
+
+.batch-message--success {
+  color: var(--accent-text);
+}
+
+.batch-message--danger {
+  color: var(--danger-text);
+}
+
+.batch-issues {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-small);
+}
+
+.batch-issues--error {
+  color: var(--danger-text);
+}
+
+.batch-issues--warning {
+  color: var(--text-secondary);
+}
+
+.batch-table__actions {
+  white-space: nowrap;
+}
+
+.batch-table__details td {
+  background: var(--bg-subtle);
+}
+
+.batch-excluded summary,
+.onb-plan__warnings summary {
+  cursor: pointer;
+}
+
+.batch-pick {
+  margin-bottom: var(--space-2);
+}
+
+.batch-link {
+  display: block;
+  font-size: var(--fs-caption);
+}
+
+.onb-to-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }

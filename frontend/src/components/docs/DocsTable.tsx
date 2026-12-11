@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode }
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { DocumentTreeEntry, FreshnessState, SourceType } from "../../api/types";
+import { ACTUALITY_LABEL } from "../../lib/actuality";
 import { canAsk } from "../../lib/aiMode";
 import {
   ATTENTION_PARAM,
@@ -834,13 +835,25 @@ function Row({ id, entry, index, columns, mixedSources, tabStop, linkRef, onOpen
           </td>
         );
       }
-      case "status":
+      case "status": {
+        // One shrinkable line: the label and the actuality chip end in «…» inside the cell (an inline-flex mark is
+        // never cut with an ellipsis by the cell itself); the tooltip says both in full.
+        const actuality = entry.actuality?.status;
+        const stateText = [
+          STATUS_LABEL[entry.status],
+          actuality && actuality !== "unreviewed" ? ACTUALITY_LABEL[actuality] : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
-          <td key={key}>
-            <StatusMark status={entry.status} className="docs-table__status" />
-            <ActualityMark actuality={entry.actuality} hideUnreviewed />
+          <td key={key} title={stateText}>
+            <span className="docs-table__state">
+              <StatusMark status={entry.status} className="docs-table__status" />
+              <ActualityMark actuality={entry.actuality} hideUnreviewed />
+            </span>
           </td>
         );
+      }
       case "owner":
         return entry.owner_missing ? (
           <td key={key} className="docs-table__no-owner">

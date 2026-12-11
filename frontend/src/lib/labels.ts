@@ -141,6 +141,12 @@ export const PROPOSAL_ACTION_LABEL: Record<string, string> = {
   merge_request_checked: "Состояние MR проверено в GitLab",
   merged_in_gitlab: "Merge подтверждён GitLab",
   merge_request_closed: "MR закрыт без merge",
+  // batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b)
+  added_to_batch: "Добавлено в пакет на согласование",
+  excluded_from_batch: "Исключено из пакета",
+  approved_in_batch: "Согласовано в составе пакета",
+  importance_set_in_batch: "Важность назначена в составе пакета",
+  source_ready_in_batch: "«Готовая документация»: статус approved в составе пакета",
 };
 
 /** What a proposal does to the knowledge base. */

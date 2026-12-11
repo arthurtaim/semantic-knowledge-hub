@@ -32,6 +32,24 @@ _SCHEMA = (
     "ai_json TEXT NOT NULL, revision INTEGER NOT NULL, outcome_json TEXT, raw BLOB, PRIMARY KEY (batch_id, id))",
     "CREATE TABLE IF NOT EXISTS onboarding_confirmations (batch_id TEXT NOT NULL, key TEXT NOT NULL, request_hash "
     "TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (batch_id, key))",
+    # semantic import: the batch's AI analysis (one row per batch) — its state, counters, the batch review's verdicts
+    # (quotes of the files: dropped when the batch closes) and the person's merge decisions
+    "CREATE TABLE IF NOT EXISTS onboarding_ai_runs (batch_id TEXT PRIMARY KEY, actor TEXT NOT NULL, mode TEXT NOT "
+    "NULL, state TEXT NOT NULL, phase TEXT NOT NULL, stats_json TEXT NOT NULL DEFAULT '{}', review_json TEXT NOT NULL "
+    "DEFAULT '{}', decisions_json TEXT NOT NULL DEFAULT '{}', started_at TEXT, updated_at TEXT, finished_at TEXT)",
+)
+_RUN_COLUMNS = frozenset(
+    {
+        "mode",
+        "state",
+        "phase",
+        "stats_json",
+        "review_json",
+        "decisions_json",
+        "started_at",
+        "updated_at",
+        "finished_at",
+    }
 )
 
 
@@ -73,6 +91,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS onboarding_batches_expiry ON onboarding_batches (state, expires_ts)"
     )
+    if "source_ready" not in columns:  # «Готовая документация» (batch approval): off for every existing batch
+        conn.execute("ALTER TABLE onboarding_batches ADD COLUMN source_ready INTEGER NOT NULL DEFAULT 0")
     if "raw" not in {r["name"] for r in conn.execute("PRAGMA table_info(onboarding_items)")}:
         conn.execute(
             "ALTER TABLE onboarding_items ADD COLUMN raw BLOB"
@@ -118,10 +138,10 @@ class OnboardingStore:
                 raise StagingQuotaError("total", used_total, total_quota, size)
             conn.execute(
                 "INSERT INTO onboarding_batches (id, actor, source_kind, state, file_count, bytes_total, upload_hash, "
-                "revision, created_at, expires_at, expires_ts, staged_bytes) VALUES (:id, :actor, :source_kind, "
+                "revision, created_at, expires_at, expires_ts, staged_bytes, source_ready) VALUES (:id, :actor, :source_kind, "
                 ":state, :file_count, :bytes_total, :upload_hash, :revision, :created_at, :expires_at, :expires_ts, "
-                ":staged_bytes)",
-                {**batch, "staged_bytes": size},
+                ":staged_bytes, :source_ready)",
+                {"source_ready": 0, **batch, "staged_bytes": size},
             )
             conn.executemany(
                 "INSERT INTO onboarding_items (id, batch_id, ord, path, size, checksum, media_type, parser, "
@@ -159,6 +179,7 @@ class OnboardingStore:
             for batch_id in ids:
                 conn.execute("DELETE FROM onboarding_items WHERE batch_id = ?", (batch_id,))
                 conn.execute("DELETE FROM onboarding_confirmations WHERE batch_id = ?", (batch_id,))
+                conn.execute("DELETE FROM onboarding_ai_runs WHERE batch_id = ?", (batch_id,))
                 conn.execute("DELETE FROM onboarding_batches WHERE id = ?", (batch_id,))
             return len(ids)
 
@@ -289,6 +310,34 @@ class OnboardingStore:
             conn.execute("UPDATE onboarding_batches SET revision = revision + 1 WHERE id = ?", (batch_id,))
             return True
 
+    def update_items(self, batch_id: str, changes: list[tuple[str, int, str]]) -> bool:
+        """(item_id, expected_revision, decisions_json) for MANY items in ONE transaction: all or none (a stale item
+        refuses the whole change). Bumps each item and the batch revision once."""
+        with self._tx() as conn:
+            for item_id, expected, decisions_json in changes:
+                cursor = conn.execute(
+                    "UPDATE onboarding_items SET decisions_json = ?, revision = revision + 1 WHERE batch_id = ? AND "
+                    "id = ? AND revision = ?",
+                    (decisions_json, batch_id, item_id, expected),
+                )
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return False
+            if changes:
+                conn.execute(
+                    "UPDATE onboarding_batches SET revision = revision + 1 WHERE id = ?", (batch_id,)
+                )
+            return True
+
+    def set_source_ready(self, batch_id: str, value: bool, expected_revision: int) -> bool:
+        """«Готовая документация» on / off (compare-and-set on the batch revision, which it bumps)."""
+        with self._tx() as conn:
+            cursor = conn.execute(
+                "UPDATE onboarding_batches SET source_ready = ?, revision = revision + 1 WHERE id = ? AND revision = ?",
+                (1 if value else 0, batch_id, expected_revision),
+            )
+            return cursor.rowcount == 1
+
     def set_ai(self, batch_id: str, item_id: str, ai: dict[str, Any]) -> None:
         """Model suggestions of an item (never its decisions: the item revision does not move)."""
         with self._tx() as conn:
@@ -303,6 +352,32 @@ class OnboardingStore:
                 "UPDATE onboarding_items SET outcome_json = ? WHERE batch_id = ? AND id = ?",
                 (json.dumps(outcome, ensure_ascii=False), batch_id, item_id),
             )
+
+    # --- the AI analysis of a batch (semantic import) ------------------------------------------------------------
+    def run(self, batch_id: str) -> sqlite3.Row | None:
+        with self._lock:
+            row: sqlite3.Row | None = self._conn.execute(
+                "SELECT * FROM onboarding_ai_runs WHERE batch_id = ?", (batch_id,)
+            ).fetchone()
+            return row
+
+    def put_run(self, batch_id: str, actor: str, **fields: Any) -> None:
+        """Insert the batch's run row, or update the given columns of an existing one."""
+        unknown = set(fields) - _RUN_COLUMNS
+        if unknown:
+            raise ValueError(f"unknown run columns: {sorted(unknown)}")
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO onboarding_ai_runs (batch_id, actor, mode, state, phase) VALUES "
+                "(?, ?, 'basic', 'idle', 'profiles')",
+                (batch_id, actor),
+            )
+            if fields:
+                sets = ", ".join(f"{k} = ?" for k in fields)
+                conn.execute(
+                    f"UPDATE onboarding_ai_runs SET {sets} WHERE batch_id = ?",  # noqa: S608 (whitelisted columns)
+                    (*fields.values(), batch_id),
+                )
 
     # --- confirmations (idempotency) -------------------------------------------------------------------------
     def confirmation(self, batch_id: str, key: str) -> sqlite3.Row | None:
@@ -419,6 +494,12 @@ def _scrub_decisions(decisions: dict[str, Any]) -> dict[str, Any]:
 def _scrub_items(conn: sqlite3.Connection, batch_id: str) -> None:
     """The file NAME (`path`) is kept until the purge — the closed batch still says which file became which draft —
     but a likely secret / personal identifier in it is masked (R-4; DEF-06 already kept such a file out of drafts)."""
+    # the batch review quotes the files and names their contents: dropped with the text (the counters stay)
+    conn.execute(
+        "UPDATE onboarding_ai_runs SET review_json = '{}', state = CASE WHEN state IN ('running', 'pausing') THEN "
+        "'cancelled' ELSE state END WHERE batch_id = ?",
+        (batch_id,),
+    )
     rows = conn.execute(
         "SELECT id, path, analysis_json, decisions_json FROM onboarding_items WHERE batch_id = ?", (batch_id,)
     ).fetchall()

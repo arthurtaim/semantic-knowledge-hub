@@ -19,9 +19,11 @@ reviewed_commit: eb04832
 
 ## Состояние выпуска
 
-**Выпуск:** `main` `eb04832` (2026-12-09) — M13.1 «Стабилизация ассистента», статус `RELEASED_WITH_KNOWN_ISSUES`;
-развёрнут на демонстрационном стенде (только синтетические данные). Подробности —
-[M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) и [отчёт о готовности](../reports/m13.1/release/RELEASE_READINESS.md).
+**Выпуск:** `main` `dcc1497` (2026-12-11) — M13.1 «Стабилизация ассистента» (`eb04832`, 2026-12-09, статус
+`RELEASED_WITH_KNOWN_ISSUES`) и семантический импорт (PR #51); развёрнут на демонстрационном стенде (только
+синтетические данные). Подробности — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md),
+[отчёт о готовности](../reports/m13.1/release/RELEASE_READINESS.md) и
+[KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20).
 
 Что выпущено (по этапам, ссылки — на действующие документы):
 
@@ -37,11 +39,14 @@ reviewed_commit: eb04832
 | M12 | Плановая проверка, влияние изменений, проверка качества, таблицы `skh-table` (флаг выключен), история решений | [M12_DOCUMENT_GOVERNANCE.md](M12_DOCUMENT_GOVERNANCE.md) |
 | M13, M13.1 | «Ассистент 2.0»: навыки, оркестратор, трассировка ответа; стабилизация | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md), [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) |
 | PR #41, #43, #44 | Голосовая диктовка; «Актуальность» (оценка аналитика); единый редактор | [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md), [DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md), [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) |
+| PR #51 | Семантический импорт: AI-режим массового импорта с фоновым анализом, смысловыми профилями, сверкой пакета и предварительным графом | [KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20) |
+| Пакетное согласование | Массовое назначение важности T1–T4 человеком, «Готовая документация», согласование пакета одним действием и **один** GitLab MR на пакет, одна синхронизация после merge (на стенде пока не развёрнуто) | [GITLAB_KNOWLEDGE_WORKFLOW.md §4b](GITLAB_KNOWLEDGE_WORKFLOW.md), [KNOWLEDGE_ONBOARDING.md §11](KNOWLEDGE_ONBOARDING.md) |
 
 Настройки демонстрационного стенда, которые отличаются от значений по умолчанию: модель — Claude Code CLI
 (эксперимент, только синтетика); M13 включён; диктовка `web_speech` с облачным распознаванием браузера (решение
-владельца); база знаний читается из синтетического проекта GitLab. Таблицы `skh-table` и синхронизация с трекером
-выключены.
+владельца); база знаний читается из синтетического проекта GitLab; семантический импорт анализирует до 50 файлов
+пакета (`ONBOARDING_AI_ITEMS`, по умолчанию 20), по одному вызову модели одновременно. Таблицы `skh-table` и
+синхронизация с трекером выключены.
 
 **Ограничения и технический долг** выпуска — [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md#ограничения-приняты-не-скрыты)
 и [RELEASE_READINESS.md §5](../reports/m13.1/release/RELEASE_READINESS.md#5-ограничения-технический-долг-временные-тесты);
@@ -80,7 +85,7 @@ reviewed_commit: eb04832
 | [WORK_USER_GUIDE.md](WORK_USER_GUIDE.md) | «Работа»: проекты, задачи, Гант, навыки «Работы» в чате, «Создать задачу» |
 | [DOCUMENT_CREATION_WORKFLOW.md](DOCUMENT_CREATION_WORKFLOW.md) | Новый документ: черновик → ревью → база знаний → публикация |
 | [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) | «Редактировать»: существующий документ в той же форме, что и новый; меняются только изменённые поля, связи и служебный YAML сохраняются |
-| [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10) |
+| [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10); §10 — семантический импорт (AI-профили, сверка пакета, предварительный граф, массовое принятие) |
 | [ENTITY_GRAPH.md](ENTITY_GRAPH.md) | «Предметные сущности»: системы, интеграции, датасеты и связи с доказательствами (M9) |
 | [RELATIONSHIP_DISCOVERY.md](RELATIONSHIP_DISCOVERY.md) | «Связи на проверке»: поиск связей, ревью, отправка через черновики, оценка (M10) |
 | [TEMPLATE_HUB.md](TEMPLATE_HUB.md) | Каталог шаблонов документов |

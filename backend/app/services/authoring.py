@@ -247,7 +247,7 @@ class AuthoringService:
         """The file of a new document. With a template: its type and pinned version. Without one (blank): the chosen
         type and no `template` (an unknown `template` of an imported file is kept as it was)."""
         kept = stored or {}
-        fields = metadata.model_dump(exclude={"type", "entities", "entity_relations"})
+        fields = metadata.model_dump(exclude={"type", "entities", "entity_relations", "relations"})
         fields["owner"] = metadata.owner.strip() or UNASSIGNED_OWNER
         if template is not None:
             fields["type"] = template.doc_type
@@ -262,7 +262,8 @@ class AuthoringService:
         for name in (
             "entities",
             "entity_relations",
-        ):  # M9/M10 declarations of a new document (else the stored ones)
+            "relations",
+        ):  # M9/M10 declarations and typed document links of a new document (else the stored ones)
             if getattr(metadata, name):
                 extra[name] = getattr(metadata, name)
         return compose_document(fields, body, extra)

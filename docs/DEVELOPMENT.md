@@ -279,10 +279,12 @@ cd frontend && npx playwright test                             # нужен за
 | `M14_GRAPH_EVIDENCE_ENABLED` | `false` | M14 (`docs/M14_GRAPH_EVIDENCE.md`): графовые операции по графам документов и сущностей, допуск рёбер, потоки данных, рамка вопроса, сопоставление утверждений и доказательств внутри навыков M13. Действует только при `M13_ORCHESTRATION_ENABLED=true`; `false` — ассистент как в M13.1 |
 | `M14_SEMANTIC_PROFILES_ENABLED` | `false` | Эксперимент M14.E1 «семантические паспорта» (`docs/M14_SEMANTIC_PROFILES.md`): производное знание, не цитаты. Только вместе с M14 и графом сущностей; иначе `/api/semantic-profiles` отвечает `503 feature_disabled` |
 | `M13_ORCHESTRATION_WALL_SECONDS` | `45` | Общий бюджет времени одного процесса M13 (секунды, не больше 300 — бюджета существующего цикла инструментов) |
-| `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 подсказок модели на пакет |
+| `ONBOARDING_*` | см. `.env.example` | «Массовый импорт»: лимиты пакета (200 файлов, 20 МБ загрузки, 100 МБ после распаковки, 10 МБ на файл, сжатие ≤ 50), хранение 72 ч, ≤ 20 файлов с AI-анализом на пакет; семантический импорт: `ONBOARDING_AI_CONCURRENCY` (1) вызовов одновременно, `ONBOARDING_BATCH_REVIEW_CALLS` (6) вызовов сверки пакета за запуск ([§10](KNOWLEDGE_ONBOARDING.md)) |
 | `CONFLUENCE_CONNECTOR` | `disabled` | `mock` — синтетические страницы для демо; `mcp` — утверждённый MCP-сервер (только чтение) |
 | `GITLAB_PROPOSALS_ENABLED` | `false` | `true` — ветка + коммит + Draft MR (нужен `KNOWLEDGE_BACKEND=gitlab`; запрещено в `live_read_only`) |
 | `GITLAB_WRITE_ALLOWED_PROJECT_IDS` | пусто | Числовые ID проектов GitLab, в которые разрешена запись. Обязателен в `live_write_staging`: без него backend не стартует, другой проект — отказ `403 gitlab_write_target_not_allowed` до записи |
+| `GITLAB_BATCH_MAX_FILES` | `200` | Пакетное согласование: предел документов в одном коммите пакета; больший пакет не делится молча — проверка называет причину ([§4b](GITLAB_KNOWLEDGE_WORKFLOW.md)) |
+| `GITLAB_BATCH_MAX_MB` | `10` | Пакетное согласование: предел объёма текстов одного коммита пакета, МБ |
 | `DOCUMENT_TEMPLATES_DIR` | пусто | Каталог шаблонов; пусто — встроенные `backend/app/document_templates/` |
 | `CONFLUENCE_REST_URL` | пусто | Confluence DC с context path; пусто — публикация выключена; задан — задания и dry-run (только чтение) |
 | `CONFLUENCE_REST_TOKEN_FILE` | пусто | Файл с **отдельным** токеном публикации (совпадение с токеном MCP блокирует старт) |

@@ -1,6 +1,6 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type { ProposalStatus, ProposalSummary } from "../api/types";
 import { EmptyState, ErrorState, Loading, Notice } from "../components/Feedback";
 import { MergeRequestStateLabel, OperationBadge, ProposalStateLabel } from "../components/ProposalState";
@@ -9,7 +9,7 @@ import { useAsync } from "../lib/useAsync";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { When } from "../components/When";
 import { PageToolbar } from "../components/shell/PageToolbar";
-import { buttonClass } from "../components/ui/Button";
+import { Button, buttonClass } from "../components/ui/Button";
 import { Icon } from "../components/ui/Icon";
 
 /** A status, «Открытые» (every open status: `open_only` in the API) or «Все» (""). */
@@ -22,6 +22,9 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
 ];
 
 const KNOWN = new Set<string>(PROPOSAL_STATUS_ORDER);
+/** Drafts that may join a batch for batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b). */
+const batchable = (p: ProposalSummary) =>
+  (p.status === "draft" || p.status === "ready_for_review") && !p.proposal_batch_id && !p.withheld;
 const isHttpUrl = (value: string | null): value is string => Boolean(value && /^https?:\/\//i.test(value));
 
 /** Phones: card rows instead of the table, as in the catalog (docs/ui-v2/specs/03_SCREENS.md §6). */
@@ -138,6 +141,31 @@ export function ProposalsPage() {
     `drafts-${status}-${excludeOwn ? "others" : "all"}`,
   );
   const title = review ? "Ревью" : "Предложения";
+  const navigate = useNavigate();
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const picked = (data?.items ?? []).filter((p) => chosen.has(p.id) && batchable(p));
+
+  function pick(id: string, on: boolean) {
+    const next = new Set(chosen);
+    if (on) next.add(id);
+    else next.delete(id);
+    setChosen(next);
+  }
+
+  async function makeBatch() {
+    setCreating(true);
+    setBatchError(null);
+    try {
+      const batch = await api.createProposalBatch(picked.map((p) => p.id));
+      navigate(`/proposals/batches/${batch.id}`);
+    } catch (err) {
+      setBatchError(err instanceof ApiError ? err.message : "Пакет не создан.");
+    } finally {
+      setCreating(false);
+    }
+  }
 
   return (
     <div className="proposals">
@@ -219,12 +247,30 @@ export function ProposalsPage() {
           ))}
         </ul>
       ) : null}
+      {data && data.items.length > 0 && !phone && data.items.some(batchable) ? (
+        <div className="batch-pick" role="group" aria-label="Пакетное согласование">
+          <Button size="sm" disabled={picked.length < 2 || creating} onClick={() => void makeBatch()}>
+            Собрать пакет на согласование ({picked.length})
+          </Button>
+          <span className="muted">
+            Отметьте черновики: пакет проверяют и согласуют одним действием и отправляют в GitLab одним Merge Request.
+          </span>
+          {batchError ? (
+            <p className="onb-message" role="status">
+              {batchError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {data && data.items.length > 0 && !phone ? (
         <div className="table-wrap">
           <table className="data-table">
             <caption className="visually-hidden">Предложения изменений</caption>
             <thead>
               <tr>
+                <th scope="col">
+                  <span className="visually-hidden">Выбор для пакета</span>
+                </th>
                 <th scope="col">Документ</th>
                 <th scope="col">Операция</th>
                 <th scope="col">Причина</th>
@@ -239,6 +285,16 @@ export function ProposalsPage() {
               {data.items.map((p) => (
                 <tr key={p.id}>
                   <td>
+                    {batchable(p) ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Выбрать для пакета: ${draftTitle(p)}`}
+                        checked={chosen.has(p.id)}
+                        onChange={(e) => pick(p.id, e.target.checked)}
+                      />
+                    ) : null}
+                  </td>
+                  <td>
                     <Link to={`/proposals/${p.id}`}>{draftTitle(p)}</Link>
                     {p.document_id ? <code className="doc-id doc-id--block">{p.document_id}</code> : null}
                   </td>
@@ -248,6 +304,11 @@ export function ProposalsPage() {
                   <td>{draftReason(p)}</td>
                   <td>
                     <ProposalStateLabel status={p.status} />
+                    {p.proposal_batch_id ? (
+                      <Link className="batch-link" to={`/proposals/batches/${p.proposal_batch_id}`}>
+                        в пакете
+                      </Link>
+                    ) : null}
                   </td>
                   <td>
                     <MergeRequestCell p={p} />

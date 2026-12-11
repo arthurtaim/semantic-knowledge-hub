@@ -1476,6 +1476,8 @@ export interface ProposalEvent {
   actor: string;
   action: string;
   status: ProposalStatus | null;
+  /** The shared operation (a proposal batch) the decision was part of; absent on older backends. */
+  operation_id?: string | null;
 }
 
 export interface ProposalSummary {
@@ -1502,6 +1504,8 @@ export interface ProposalSummary {
    * withheld (empty); only what the reader created stays, with one neutral warning. */
   withheld?: boolean;
   warnings?: string[];
+  /** The proposal batch the draft belongs to (batch approval, ONE MR); absent on older backends. */
+  proposal_batch_id?: string | null;
 }
 
 export interface PublicationState {
@@ -3478,6 +3482,8 @@ export interface OnboardingItem {
    * «Не определён» (an invalid source value is the diagnostic `invalid_importance`). Absent on older backends.
    */
   importance?: DocumentImportance | null;
+  /** The person's or the file's own tags (a filter of bulk importance); absent on older backends. */
+  tags?: string[];
 }
 
 export interface OnboardingDecisions {
@@ -3489,6 +3495,10 @@ export interface OnboardingDecisions {
   /** relation_id → why a contradicted relation is still right (required to select it). */
   relation_reasons?: Record<string, string>;
   reviewed: boolean;
+  /** Semantic import: the entity candidates of the profile the person declares (`entity_id`); null — none chosen. */
+  selected_entities?: string[] | null;
+  /** Semantic import: the links to other documents the person chose (`rel_id`); null — none chosen. */
+  selected_doc_relations?: string[] | null;
 }
 
 export interface OnboardingItemDetail extends OnboardingItem {
@@ -3504,6 +3514,8 @@ export interface OnboardingItemDetail extends OnboardingItem {
   diff: DiffLine[] | null;
   diff_stats: { additions: number; deletions: number } | null;
   ai_note: string | null;
+  /** Semantic import: the file's semantic profile from the AI analysis (null — not analysed); absent on older backends. */
+  profile?: OnboardingItemProfile | null;
 }
 
 export interface OnboardingCounts {
@@ -3532,6 +3544,14 @@ export interface OnboardingBatch {
   items: OnboardingItem[];
   ai_available: boolean;
   index_unchanged: boolean;
+  /** Semantic import: the batch's AI analysis (null — never started: basic mode); absent on older backends. */
+  ai_run?: OnboardingAiRun | null;
+  /** «Готовая документация»: drafts of NEW documents get `status: approved` (in force only after merge and sync). */
+  source_ready?: boolean;
+  /** Levels of the files to be imported: t1…t4 and `none`. */
+  importance_counts?: Record<string, number>;
+  /** The proposal batch made of this import's drafts (batch approval, ONE MR). */
+  proposal_batch_id?: string | null;
 }
 
 export interface OnboardingBatchListItem {
@@ -3553,6 +3573,12 @@ export interface OnboardingCapabilities {
   ttl_hours: number;
   ai_available: boolean;
   ai_items_per_batch: number;
+  /** Semantic import (absent on older backends): the model can make semantic profiles, its parallel calls, the calls
+   * of the batch review and the model's name. */
+  ai_semantic_available?: boolean;
+  ai_concurrency?: number;
+  ai_batch_review_calls?: number;
+  ai_model?: string | null;
 }
 
 export interface OnboardingItemPatch {
@@ -3564,6 +3590,8 @@ export interface OnboardingItemPatch {
   selected_relations?: string[];
   relation_reasons?: Record<string, string>;
   reviewed?: boolean;
+  selected_entities?: string[];
+  selected_doc_relations?: string[];
 }
 
 export interface OnboardingPlanned {
@@ -3575,6 +3603,10 @@ export interface OnboardingPlanned {
   template_id: string | null;
   related_ids: string[];
   errors: OnboardingDiagnostic[];
+  /** Non-blocking: no level yet, no template, unaccepted AI suggestions, unconfirmed relations, planned / historical. */
+  warnings?: OnboardingDiagnostic[];
+  importance?: DocumentImportance | null;
+  doc_status?: string | null;
 }
 
 export interface OnboardingPreview {
@@ -3598,11 +3630,280 @@ export interface OnboardingConfirmResult {
   replayed: boolean;
 }
 
+/** What ONE suggest request did with the files it was given. */
+export interface OnboardingSuggestOutcome {
+  /** Files that got model suggestions in this request. */
+  done: number;
+  /** Files with suggestions from an earlier request: not sent again. */
+  already_done: number;
+  failed: number;
+  /** Not sent: the request stopped, the batch budget, a likely secret, not parsed. */
+  not_sent: number;
+  /** Physical model calls of this request. */
+  calls: number;
+  /** The provider error that stopped the request (rate limit, authorization, unavailable); later files were not sent. */
+  stop_code: string | null;
+  reason: string | null;
+}
+
+/** Model use of the batch: `documents_limit` (ONBOARDING_AI_ITEMS) limits files with suggestions, not attempts. */
+export interface OnboardingAiUsage {
+  documents_done: number;
+  documents_limit: number;
+  calls: number;
+  failures: number;
+  retries: number;
+}
+
 export interface OnboardingSuggestResult {
   batch_id: string;
   revision: number;
   states: Record<string, OnboardingAiState>;
   note: string | null;
+  outcome: OnboardingSuggestOutcome;
+  usage: OnboardingAiUsage;
+}
+
+
+// --- Semantic import (AI Knowledge Onboarding 2.0): a background AI analysis of a staged batch ----------------------
+// The model's profile of each file and a bounded batch review are SUGGESTIONS: nothing is applied by itself; the person
+// accepts them per file or in bulk (dry run first). The preliminary graph is never stored.
+
+export type OnboardingAiMode = "ai" | "basic";
+export type OnboardingRunState = "idle" | "running" | "pausing" | "paused" | "stopped" | "interrupted" | "completed" | "cancelled";
+export type OnboardingRunPhase = "profiles" | "batch_review" | "done";
+export type OnboardingPolarity = "positive" | "negative";
+export type OnboardingTemporalState = "current" | "planned" | "historical";
+
+/** The batch's AI analysis (`AiRunOut`): counts are the batch's over every run; no confidence anywhere. */
+export interface OnboardingAiRun {
+  mode: OnboardingAiMode;
+  available: boolean;
+  state: OnboardingRunState;
+  phase: OnboardingRunPhase;
+  /** Files the analysis covers: parsed, not a duplicate, no likely secret. */
+  documents: number;
+  done: number;
+  failed: number;
+  pending: number;
+  /** Profiles made for another text or analysis configuration: the next run redoes them. */
+  stale: number;
+  /** Duplicates, unparsed files, likely secrets: never sent. */
+  not_eligible: number;
+  /** Physical model calls (profiles + batch review), failures and retries — counted separately. */
+  calls: number;
+  batch_review_calls: number;
+  failures: number;
+  retries: number;
+  documents_limit: number;
+  batch_review_limit: number;
+  concurrency: number;
+  /** The most calls a run started now would make. */
+  estimate_calls: number;
+  stop_code: string | null;
+  reason: string | null;
+  note: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  finished_at: string | null;
+}
+
+export interface OnboardingProfileTag {
+  tag: string;
+  canonical: string;
+  kind: string;
+  reason: string;
+  quote: string;
+  existing: boolean;
+}
+
+export interface OnboardingProfileEntity {
+  entity_id: string;
+  name: string;
+  kind: string;
+  kind_label: string;
+  aliases: string[];
+  quote: string;
+  key: string | null;
+  status: "new" | "existing" | "ambiguous";
+  existing_id: string | null;
+  selectable: boolean;
+  unresolved_reason: string | null;
+  selected_by_user: boolean;
+}
+
+export interface OnboardingDocRelation {
+  rel_id: string;
+  predicate: string;
+  predicate_label: string;
+  target_label: string;
+  target_item_id: string | null;
+  target_path: string | null;
+  target_document_id: string | null;
+  resolve_state: "in_batch" | "resolved" | "missing" | "ambiguous";
+  excerpt: string;
+  polarity: OnboardingPolarity;
+  state: OnboardingTemporalState;
+  origin: "profile" | "batch_review";
+  reason: string;
+  selectable: boolean;
+  unresolved_reason: string | null;
+  selected_by_user: boolean;
+}
+
+/** One file's semantic profile: every value carries a quote verified in the file's text. */
+export interface OnboardingItemProfile {
+  version: string;
+  stale: boolean;
+  temporal: string;
+  temporal_quote: string;
+  tags: OnboardingProfileTag[];
+  terms: { term: string; quote: string }[];
+  entities: OnboardingProfileEntity[];
+  doc_relations: OnboardingDocRelation[];
+  constraints: { text: string; quote: string }[];
+  ambiguities: string[];
+  template_note: string | null;
+  /** What the server dropped (a quote not found in the text, an unknown kind…): kind → count. */
+  dropped: Record<string, number>;
+}
+
+export interface OnboardingQuoteRef {
+  item_id: string;
+  path: string;
+  quote: string;
+}
+
+export interface OnboardingSemanticEntity {
+  /** `be:…` — the batch's temporary identity. */
+  entity_id: string;
+  key: string | null;
+  kind: string;
+  kind_label: string;
+  name: string;
+  aliases: string[];
+  status: "new" | "existing" | "ambiguous";
+  existing_id: string | null;
+  documents: OnboardingQuoteRef[];
+}
+
+export interface OnboardingEntityMerge {
+  merge_id: string;
+  entity_ids: string[];
+  names: string[];
+  basis: "alias" | "similar_name";
+  evidence: OnboardingQuoteRef[];
+  model_verdict: "same" | "different" | "unclear" | null;
+  model_reason: string | null;
+  decision: "pending" | "accepted" | "rejected";
+}
+
+export interface OnboardingBatchConflict {
+  kind: "negation" | "contradiction" | "same_name_other_kind" | "template_mismatch" | "planned_or_historical";
+  message: string;
+  item_ids: string[];
+  relation_ids: string[];
+  quotes: OnboardingQuoteRef[];
+  origin: "rules" | "batch_review";
+}
+
+export interface OnboardingTagGroup {
+  tag: string;
+  kind: string;
+  count: number;
+  variants: string[];
+  existing: boolean;
+  item_ids: string[];
+}
+
+export interface OnboardingBatchRelation extends OnboardingRelation {
+  item_id: string;
+  path: string;
+}
+
+export interface OnboardingBatchDocRelation extends OnboardingDocRelation {
+  item_id: string;
+  path: string;
+}
+
+export interface OnboardingSemanticSummary {
+  documents: number;
+  parsed: number;
+  duplicates: number;
+  errors: number;
+  ai_done: number;
+  ai_failed: number;
+  ai_pending: number;
+  types: Record<string, number>;
+  tags: number;
+  entities: number;
+  relations: number;
+  doc_relations: number;
+  disputed: number;
+}
+
+/** GET …/semantic: the batch as a whole — entities, merges, relations, conflicts, tag groups. */
+export interface OnboardingSemanticView {
+  batch_id: string;
+  revision: number;
+  run: OnboardingAiRun;
+  summary: OnboardingSemanticSummary;
+  entities: OnboardingSemanticEntity[];
+  merges: OnboardingEntityMerge[];
+  relations: OnboardingBatchRelation[];
+  doc_relations: OnboardingBatchDocRelation[];
+  conflicts: OnboardingBatchConflict[];
+  tags: OnboardingTagGroup[];
+}
+
+export type OnboardingAcceptPart = "fields" | "tags" | "entities" | "relations" | "doc_relations";
+
+export interface OnboardingAcceptRequest {
+  item_ids: string[];
+  parts?: OnboardingAcceptPart[];
+  /** true (the default): only shows what WOULD change and what is skipped and why. */
+  dry_run: boolean;
+  expected_revisions?: Record<string, number>;
+}
+
+export interface OnboardingAcceptChange {
+  part: OnboardingAcceptPart;
+  name: string;
+  label: string;
+  value?: unknown;
+  previous?: unknown;
+}
+
+export interface OnboardingAcceptSkip {
+  part: OnboardingAcceptPart;
+  name: string;
+  reason: string;
+}
+
+export interface OnboardingAcceptItem {
+  item_id: string;
+  path: string;
+  changes: OnboardingAcceptChange[];
+  skipped: OnboardingAcceptSkip[];
+  revision: number | null;
+  /** Why nothing of this file can be accepted (a draft exists, excluded, no current profile, changed elsewhere). */
+  refused: string | null;
+}
+
+export interface OnboardingAcceptResult {
+  dry_run: boolean;
+  items: OnboardingAcceptItem[];
+  changes: number;
+  skipped: number;
+  refused: number;
+}
+
+/** GET …/graph: the PRELIMINARY graph of a batch (graph API shapes; edges are hypotheses, never stored). */
+export interface OnboardingPreviewGraph {
+  preliminary: true;
+  note: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
 }
 
 
@@ -3945,6 +4246,10 @@ export interface OnboardingRelation {
   selected_by_user: boolean;
   status: "candidate";
   bound_to_entity_graph: false;
+  /** Semantic import (absent on older backends): a denial, a planned or past state, the batch review's verdict. */
+  polarity?: OnboardingPolarity | null;
+  state?: OnboardingTemporalState | null;
+  review_verdict?: "confirm" | "reject" | "unclear" | null;
 }
 
 // --- Optional extensions (GET /api/extensions, a core route readable by every viewer) -------------------------------
@@ -4257,4 +4562,217 @@ export interface DecisionHistory {
   summary: { decisions: number; supersedes: number; superseded_by: number };
   notes: string[];
   warnings: string[];
+}
+
+// --- Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b, docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование») ---
+export interface OnboardingImportanceScope {
+  item_ids?: string[] | null;
+  types?: string[];
+  tags?: string[];
+  only_unset?: boolean;
+}
+
+export interface OnboardingImportanceRequest {
+  level: DocumentImportance | null;
+  scope?: OnboardingImportanceScope;
+  exclude_item_ids?: string[];
+  overwrite?: boolean;
+  dry_run: boolean;
+  fingerprint?: string | null;
+}
+
+export interface OnboardingImportanceChange {
+  item_id: string;
+  path: string;
+  title: string;
+  doc_type: string | null;
+  previous: DocumentImportance | null;
+  level: DocumentImportance | null;
+  action: "set" | "overwrite" | "unchanged" | "kept" | "skipped" | "excluded";
+  reason: string | null;
+}
+
+export interface OnboardingImportanceResult {
+  dry_run: boolean;
+  level: DocumentImportance | null;
+  fingerprint: string;
+  matched: number;
+  changes: number;
+  overwrites: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  excluded: number;
+  items: OnboardingImportanceChange[];
+  distribution_before: Record<string, number>;
+  distribution_after: Record<string, number>;
+  revision: number;
+}
+
+/** The person's bulk change of an open proposal batch's drafts (docs/KNOWLEDGE_ONBOARDING.md §11): a level T1–T4 or
+ * «Готовая документация». `dry_run` previews; the apply needs its fingerprint — all drafts or none. */
+export interface BatchMemberEditRequest {
+  expected_version: number;
+  level?: DocumentImportance | null;
+  proposal_ids?: string[] | null;
+  exclude?: string[];
+  only_unset?: boolean;
+  overwrite?: boolean;
+  dry_run: boolean;
+  fingerprint?: string | null;
+}
+
+export interface BatchMemberEditChange {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  previous: string | null;
+  value: string | null;
+  action: "set" | "overwrite" | "unchanged" | "kept" | "skipped" | "excluded";
+  reason: string | null;
+}
+
+export interface BatchMemberEditResult {
+  kind: "importance" | "source_ready";
+  dry_run: boolean;
+  value: string | null;
+  fingerprint: string;
+  matched: number;
+  changes: number;
+  overwrites: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  excluded: number;
+  items: BatchMemberEditChange[];
+  distribution_before: Record<string, number>;
+  distribution_after: Record<string, number>;
+  version: number;
+}
+
+export type ProposalBatchState =
+  | "open"
+  | "approved"
+  | "submitting"
+  | "submitted"
+  | "submission_failed"
+  | "conflict"
+  | "merged"
+  | "closed";
+
+export interface BatchIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  proposal_id: string | null;
+  document_id: string | null;
+}
+
+export interface BatchMember {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  document_path: string;
+  operation: "create" | "update";
+  status: ProposalStatus;
+  origin: string;
+  author: string;
+  additions: number;
+  deletions: number;
+  importance: DocumentImportance | null;
+  doc_status: string | null;
+  doc_type: string | null;
+  template_id: string | null;
+  owner: string | null;
+  tags: string[];
+  entities: number;
+  entity_relations: number;
+  relations: number;
+  related: number;
+  errors: BatchIssue[];
+  warnings: BatchIssue[];
+  merge_request_state: string | null;
+  merged_revision: string | null;
+}
+
+export interface BatchExcluded {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  excluded_at: string;
+  excluded_by: string;
+}
+
+export interface BatchSummary {
+  members: number;
+  creates: number;
+  updates: number;
+  excluded: number;
+  importance: Record<string, number>;
+  errors: number;
+  warnings: number;
+  entities: number;
+  entity_relations: number;
+  relations: number;
+  bytes: number;
+}
+
+export interface BatchMergeRequest {
+  iid: string | null;
+  url: string | null;
+  state: string | null;
+  source_branch: string | null;
+  target_branch: string | null;
+  checked_at: string | null;
+}
+
+export interface ProposalBatch {
+  id: string;
+  title: string;
+  origin: "import" | "drafts";
+  source_batch_id: string | null;
+  state: ProposalBatchState;
+  author: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  approved_by: string | null;
+  approved_at: string | null;
+  branch_name: string | null;
+  merge_request: BatchMergeRequest | null;
+  error_code: string | null;
+  error_message: string | null;
+  uncertain: boolean;
+  members: BatchMember[];
+  excluded: BatchExcluded[];
+  max_files: number;
+  max_bytes: number;
+  publisher_enabled: boolean;
+  can_approve: boolean;
+  can_submit: boolean;
+  can_refresh: boolean;
+  can_edit_members: boolean;
+}
+
+export interface BatchCheck {
+  batch_id: string;
+  version: number;
+  fingerprint: string;
+  checked_at: string;
+  summary: BatchSummary;
+  members: BatchMember[];
+  batch_errors: BatchIssue[];
+  approvable: boolean;
+  may_submit: boolean;
+}
+
+export interface ProposalBatchListItem {
+  id: string;
+  title: string;
+  origin: "import" | "drafts";
+  state: ProposalBatchState;
+  members: number;
+  created_at: string;
+  updated_at: string;
+  merge_request_url: string | null;
 }

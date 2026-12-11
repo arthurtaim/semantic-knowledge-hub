@@ -94,6 +94,19 @@ describe("Документы: the views", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Документы" })).toBeInTheDocument();
   });
 
+  it("the toolbar actions keep their names as tooltips: on a narrow toolbar they shrink to icons, «Импорт» first", () => {
+    routes();
+    renderPage("/documents");
+    const importLink = screen.getByRole("link", { name: "Импортировать документы" });
+    const createLink = screen.getByRole("link", { name: "Создать документ" });
+    expect(importLink).toHaveAttribute("href", "/documents/onboarding");
+    expect(importLink).toHaveAttribute("title", "Импортировать документы");
+    expect(createLink).toHaveAttribute("title", "Создать документ");
+    // the classes the toolbar's container query (app.css «docs-toolbar») collapses, in this order
+    expect(importLink).toHaveClass("button--collapsible", "docs-toolbar__import");
+    expect(createLink).toHaveClass("button--collapsible", "docs-toolbar__create");
+  });
+
   it("puts the chosen view in the URL; «Назад» returns to the previous one", async () => {
     routes();
     renderPage("/documents");
