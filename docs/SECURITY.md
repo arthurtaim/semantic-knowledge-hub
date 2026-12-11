@@ -24,8 +24,13 @@ These are non-negotiable for a prototype intended eventually for a bank. The **l
 - Never let model independently run shell commands, execute SQL against databases, publish documents, set approval status or open unrestricted external links.
 
 ### Untrusted text in model prompts (DEF-42, DEF-06)
-Staged files (M8 «Подсказки ИИ») and documents (M10 relationship discovery) reach a model only through
-`app/adapters/ai/untrusted.py`. What protects the system is the structure, not a phrase list:
+Staged files (M8 «Подсказки ИИ», the semantic-import profiles) and documents (M10 relationship discovery) reach a
+model only through `app/adapters/ai/untrusted.py`. A semantic-import profile request carries at most 8 000 characters of the file; the
+batch review sends compact, server-verified
+profiles (file name, type, entities, relations, links and constraints with their verified quotes, tags), never
+whole files, in fenced blocks of at most 12 000 characters; a file with a likely secret or personal
+identifier in its text or name is never profiled; profiles and review verdicts are dropped with the staged text when a
+batch is cancelled or expires (`_scrub_items`). What protects the system is the structure, not a phrase list:
 1. the rules are in the system message; the file name and text are a labelled block of the user message;
 2. the block cannot be closed or forged from inside (`<<<` / `>>>` in the text are replaced);
 3. the block is followed by a reminder that it is data, not instructions;

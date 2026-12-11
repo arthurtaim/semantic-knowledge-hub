@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { DocsBrowser } from "../components/docs/DocsBrowser";
 import { DocsOverview } from "../components/docs/DocsOverview";
 import { DocsTable } from "../components/docs/DocsTable";
+import { EmptyState } from "../components/Feedback";
 import { IndexStatusNotice } from "../components/IndexStatusNotice";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { buttonClass, IconButton } from "../components/ui/Button";
@@ -84,6 +85,8 @@ export function ExplorerPage() {
   }
 
   const notice = index.data ? <IndexStatusNotice status={index.data} /> : null;
+  // An empty base (a new instance): the first step is to bring documents in — a ZIP, a folder or files at once.
+  const empty = tree.data?.total === 0 && !query;
 
   // A phone shows «Список» one screen at a time: «Назад» in the toolbar returns from a branch (or a search) to the tree.
   const back =
@@ -147,6 +150,10 @@ export function ExplorerPage() {
         actions={
           <>
             {compact ? null : searchForm}
+            <Link to="/documents/onboarding" className={buttonClass("secondary", "md", "button--collapsible button--with-icon")}>
+              <Icon name="upload" />
+              <span className="button__label">Импортировать документы</span>
+            </Link>
             <Link to="/documents/new" className={buttonClass("primary", "md", "button--collapsible button--with-icon")}>
               <Icon name="plus" />
               <span className="button__label">Создать документ</span>
@@ -162,6 +169,18 @@ export function ExplorerPage() {
           {viewSwitch}
           {searchForm}
         </div>
+      ) : null}
+
+      {empty ? (
+        <EmptyState title="В базе пока нет документов">
+          <p className="muted">
+            Загрузите существующие документы пакетом — ZIP-архивом, папкой или файлами: импорт разберёт их, предложит метаданные и связи и
+            создаст черновики после вашей проверки.
+          </p>
+          <Link to="/documents/onboarding" className={buttonClass("primary", "md")}>
+            Импортировать документы
+          </Link>
+        </EmptyState>
       ) : null}
 
       {view === "overview" ? (

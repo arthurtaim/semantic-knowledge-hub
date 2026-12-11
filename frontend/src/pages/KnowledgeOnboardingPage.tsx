@@ -1,20 +1,28 @@
-import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client";
 import type {
+  OnboardingAcceptResult,
+  OnboardingAiMode,
   OnboardingBatch,
   OnboardingBatchListItem,
   OnboardingCapabilities,
   OnboardingConfirmResult,
   OnboardingItem,
+  OnboardingAiUsage,
   OnboardingOutcome,
   OnboardingPreview,
+  OnboardingSemanticView,
 } from "../api/types";
 import { ErrorState, Loading, Notice } from "../components/Feedback";
 import { ImportanceMark } from "../components/ImportanceMark";
+import { AcceptDialog, acceptSummary } from "../components/onboarding/AcceptPreview";
+import { AiRunPanel } from "../components/onboarding/AiRunPanel";
 import { ItemInspector } from "../components/onboarding/ItemInspector";
+import { PreviewGraphView, SemanticEntitiesView, SemanticSummaryView } from "../components/onboarding/SemanticPanel";
 import { PageToolbar } from "../components/shell/PageToolbar";
 import { Button } from "../components/ui/Button";
+import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { pluralRu } from "../lib/labels";
 import { newRequestId } from "../lib/requestId";
 
@@ -28,6 +36,9 @@ import { newRequestId } from "../lib/requestId";
  * Bulk template / exclude (DEF-15) are the ordinary per-file PATCH with each file's revision, one file after another —
  * they never create a draft; «Повторить разбор» sends failed `retryable` files to POST …/reparse with their revisions
  * (a failed file can be selected only for that, never for drafts); focus follows the inspector and every action (DEF-13).
+ * Semantic import (AI Knowledge Onboarding 2.0): the upload chooses «AI-анализ» (a background semantic profile of each
+ * file plus a bounded batch review) or «Только базовый анализ» (deterministic rules); the batch shows the run, the
+ * semantic view («Сущности и связи») and the PRELIMINARY graph; «Принять совместимое» previews before it applies.
  */
 
 const STATUS_LABEL: Record<string, string> = {
@@ -107,6 +118,31 @@ function retryable(item: OnboardingItem): boolean {
 
 const isFailed = (item: OnboardingItem) => item.parse_status === "invalid" || item.parse_status === "unsupported";
 
+interface SuggestTally {
+  done: number;
+  already: number;
+  failed: number;
+  notSent: number;
+}
+
+/** What «Подсказки ИИ для выбранных» really did, over all its portions — never «готовы» when files failed or waited. */
+function suggestSummary(selected: number, t: SuggestTally, reason: string | null, notes: string[], usage: OnboardingAiUsage | null): string {
+  const parts = [`готово ${t.done}`];
+  if (t.already) parts.push(`уже были готовы ${t.already} (повторно не отправлялись)`);
+  if (t.failed) parts.push(`ошибка ${t.failed}`);
+  if (t.notSent) parts.push(`не отправлено ${t.notSent}`);
+  const out = [`Подсказки ИИ, выбрано ${selected}: ${parts.join(", ")}.`];
+  if (reason) out.push(reason);
+  else if (t.failed) out.push("Для файлов с ошибкой остаются подсказки по правилам; их можно отправить модели ещё раз.");
+  out.push(...notes);
+  if (t.done) out.push("Откройте файл, чтобы принять нужные.");
+  if (usage)
+    out.push(
+      `Лимит пакета: ${usage.documents_done} из ${usage.documents_limit}; вызовов модели ${usage.calls}, с ошибкой ${usage.failures}, повторных ${usage.retries}.`,
+    );
+  return out.join(" ");
+}
+
 function eligible(item: OnboardingItem): boolean {
   return (
     (item.parse_status === "parsed" || item.parse_status === "conflict") &&
@@ -140,8 +176,59 @@ const UPLOAD_ERROR_TITLE: Record<string, string> = {
   storage_busy: "Хранилище занято",
 };
 
+/** The analysis chosen on upload: the model's semantic profile, or deterministic rules only. */
+function ModeChoice({ caps, mode, onChange }: { caps: OnboardingCapabilities; mode: OnboardingAiMode; onChange: (mode: OnboardingAiMode) => void }) {
+  const hintId = useId();
+  const available = caps.ai_semantic_available === true;
+  return (
+    <div className="onb-mode">
+      <SegmentedControl<OnboardingAiMode>
+        label="Анализ пакета"
+        showLabel
+        options={[
+          {
+            value: "ai",
+            label: "AI-анализ — рекомендуемый",
+            disabled: !available,
+            hint: "Модель не подключена: доступен только базовый анализ.",
+          },
+          { value: "basic", label: "Только базовый анализ" },
+        ]}
+        value={mode}
+        onChange={onChange}
+        describedBy={hintId}
+      />
+      <div id={hintId} className="onb-mode__hint">
+        {mode === "ai" ? (
+          <p>
+            Модель прочитает каждый файл в фоне и составит смысловой профиль — тип, теги, сущности, связи с документами, каждое с цитатой
+            из текста; затем сверит пакет целиком. Предложения не применяются сами: вы принимаете их в карточке файла или списком после
+            предпросмотра. Анализ можно поставить на паузу и продолжить.
+          </p>
+        ) : (
+          <p>
+            Базовый анализ — детерминированный, только по правилам: YAML, заголовки, ID и ссылки в тексте. Смыслового анализа нет: сущности,
+            теги и связи между документами модель не предлагает. AI-анализ можно запустить позже на странице пакета.
+          </p>
+        )}
+        {available ? (
+          <p className="muted">
+            Лимиты AI-анализа: до {caps.ai_items_per_batch} {pluralRu(caps.ai_items_per_batch, "документа", "документов", "документов")} в
+            пакете, сверка пакета — до {caps.ai_batch_review_calls ?? 0}{" "}
+            {pluralRu(caps.ai_batch_review_calls ?? 0, "вызова", "вызовов", "вызовов")} модели, одновременно {caps.ai_concurrency ?? 1}
+            {caps.ai_model ? `; модель ${caps.ai_model}` : ""}.
+          </p>
+        ) : (
+          <p className="muted">AI-анализ недоступен: модель не подключена. Пакет будет разобран только по правилам.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) {
   const [caps, setCaps] = useState<OnboardingCapabilities | null>(null);
+  const [modeChoice, setModeChoice] = useState<OnboardingAiMode | null>(null);
   const [recent, setRecent] = useState<OnboardingBatchListItem[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -157,6 +244,10 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
     folderRef.current?.setAttribute("webkitdirectory", "");  // folder selection (Chromium, Safari, Firefox)
   }, []);
 
+  // «AI-анализ» is the default when the model can make semantic profiles; never sent when it cannot
+  const semantic = caps?.ai_semantic_available === true;
+  const mode: OnboardingAiMode = semantic ? (modeChoice ?? "ai") : "basic";
+
   async function send(files: File[], kind: "zip" | "files" | "folder") {
     if (files.length === 0 || pending) return;
     lastUpload.current = { files, kind };
@@ -167,6 +258,7 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
       const batch = await api.onboardingUpload(
         files.map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name })),
         sourceKind,
+        { aiMode: caps ? mode : undefined },
       );
       onBatch(batch);
     } catch (err) {
@@ -193,6 +285,8 @@ function UploadStep({ onBatch }: { onBatch: (batch: OnboardingBatch) => void }) 
       <h2 id="onb-upload-title" className="onb-section-title">
         Загрузка
       </h2>
+      {/* chosen before the files: the upload starts as soon as they are picked */}
+      {caps && caps.ai_semantic_available !== undefined ? <ModeChoice caps={caps} mode={mode} onChange={setModeChoice} /> : null}
       <div
         className={`onb-drop${dragging ? " onb-drop--over" : ""}`}
         onDragOver={(e) => {
@@ -275,6 +369,14 @@ export function KnowledgeOnboardingPage() {
   const [interrupted, setInterrupted] = useState(false);
   const [bulkTemplate, setBulkTemplate] = useState("");
   const [inspectorVersion, setInspectorVersion] = useState(0);
+  // semantic import: the batch's semantic view, the tab shown, the «Только спорные» filter, the bulk-accept dialog
+  const [semantic, setSemantic] = useState<OnboardingSemanticView | null>(null);
+  const [semanticVersion, setSemanticVersion] = useState(0);
+  const [semanticAvailable, setSemanticAvailable] = useState(false);
+  const [tab, setTab] = useState<"files" | "semantic" | "graph">("files");
+  const [onlyDisputed, setOnlyDisputed] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [acceptTargets, setAcceptTargets] = useState<{ item_id: string; revision: number }[] | null>(null);
   const bulkTemplateId = useId();
   const cancelQuestionId = useId();
 
@@ -311,14 +413,40 @@ export function KnowledgeOnboardingPage() {
     }
   }, [batchId]);
 
+  const loadSemantic = useCallback(async () => {
+    if (!batchId) return;
+    try {
+      setSemantic(await api.onboardingSemantic(batchId));
+      setSemanticVersion((v) => v + 1);
+    } catch {
+      // the semantic view is an addition: the files table works without it
+    }
+  }, [batchId]);
+
   useEffect(() => {
     setBatch(null);
     setPlan(null);
     setResult(null);
     setSelected(new Set());
     setOpen(null);
+    setSemantic(null);
+    setTab("files");
+    setOnlyDisputed(false);
     void load();
   }, [load]);
+  useEffect(() => {
+    if (!batchId) return;
+    api
+      .onboardingCapabilities()
+      .then((caps) => setSemanticAvailable(caps.ai_semantic_available === true))
+      .catch(() => setSemanticAvailable(false));
+  }, [batchId]);
+  // the semantic view follows the run (a new profile, a finished batch review) and the batch's revision
+  const run = batch?.ai_run ?? null;
+  const runKey = run ? `${run.state}|${run.phase}|${run.done}|${run.failed}|${batch?.revision ?? 0}` : null;
+  useEffect(() => {
+    if (runKey) void loadSemantic();
+  }, [runKey, loadSemantic]);
   useEffect(() => {
     api
       .templates()
@@ -334,6 +462,9 @@ export function KnowledgeOnboardingPage() {
 
   const closed = batch ? batch.state === "rejected" || batch.state === "expired" : false;
   const items = batch?.items ?? [];
+  const hasSemantic = run !== null;
+  const disputed = useMemo(() => new Set((semantic?.conflicts ?? []).flatMap((c) => c.item_ids)), [semantic]);
+  const shown = onlyDisputed ? items.filter((i) => disputed.has(i.item_id)) : items;
   const ready = items.filter(eligible);
   const failedRetryable = items.filter(retryable);
   // the selection may hold failed files ticked for «Повторить разбор»; drafts, hints and bulk edits use only ready ones
@@ -366,17 +497,34 @@ export function KnowledgeOnboardingPage() {
     const ids = selectedReady.map((i) => i.item_id);
     setBusy("suggest");
     setStatus(null);
+    const tally: SuggestTally = { done: 0, already: 0, failed: 0, notSent: 0 };
+    const notes: string[] = [];
+    let usage: OnboardingAiUsage | null = null;
+    let reason: string | null = null;
     try {
-      let note: string | null = null;
       for (let i = 0; i < ids.length; i += 10) {
         setStatus(`Подсказки ИИ: ${Math.min(i + 10, ids.length)} из ${ids.length}…`);
-        const res = await api.onboardingSuggest(batch.batch_id, ids.slice(i, i + 10));
-        note = res.note ?? note;
+        const { outcome, note, usage: batchUsage } = await api.onboardingSuggest(batch.batch_id, ids.slice(i, i + 10));
+        tally.done += outcome.done;
+        tally.already += outcome.already_done;
+        tally.failed += outcome.failed;
+        tally.notSent += outcome.not_sent;
+        if (note && !notes.includes(note)) notes.push(note);
+        usage = batchUsage;
+        if (outcome.stop_code) {
+          // the provider cannot serve now: the next portions are not sent (no automatic retry); the person continues later
+          reason = outcome.reason;
+          tally.notSent += Math.max(0, ids.length - (i + 10));
+          break;
+        }
       }
-      setStatus(note ?? "Подсказки ИИ готовы: откройте файл, чтобы принять нужные.");
+      setStatus(suggestSummary(ids.length, tally, reason, notes, usage));
       await load();
     } catch (err) {
-      setStatus(err instanceof ApiError ? err.message : "Подсказки ИИ не получены.");
+      const message = err instanceof ApiError ? err.message : "Подсказки ИИ не получены.";
+      // portions answered before the error keep their suggestions: say so and show them
+      setStatus(usage ? `${message} ${suggestSummary(ids.length, tally, null, notes, usage)}` : message);
+      if (usage) await load();
     } finally {
       setBusy(null);
     }
@@ -573,6 +721,28 @@ export function KnowledgeOnboardingPage() {
     }
   }
 
+  function openItem(itemId: string) {
+    setTab("files");
+    setOnlyDisputed(false);
+    setOpen(itemId);
+  }
+
+  function acceptCompatible() {
+    if (!batch || closed || selectedReady.length === 0 || busy !== null) return;
+    setStatus(null);
+    setAcceptTargets(selectedReady.map((i) => ({ item_id: i.item_id, revision: i.revision })));
+  }
+
+  function accepted(res: OnboardingAcceptResult) {
+    const targets = acceptTargets ?? [];
+    setAcceptTargets(null);
+    setPlan(null);
+    setStatus(`${acceptSummary(res, targets.length)} Файлы не отмечены проверенными: откройте каждый и проверьте решения.`);
+    if (open && targets.some((t) => t.item_id === open)) setInspectorVersion((v) => v + 1);
+    focusAfter(() => statusRef.current);
+    void load();
+  }
+
   // DEF-12: the stored per-file outcomes (they survive a reload) plus this tab's last confirm, one entry per file
   const outcomes: [string, OnboardingOutcome][] = items.filter((i) => i.outcome).map((i) => [i.item_id, i.outcome as OnboardingOutcome]);
   for (const [itemId, outcome] of Object.entries(result?.outcomes ?? {})) if (!outcomes.some(([id]) => id === itemId)) outcomes.push([itemId, outcome]);
@@ -613,159 +783,226 @@ export function KnowledgeOnboardingPage() {
               <Notice tone="warning">{CLOSED_SENTENCE[batch.state] ?? batch.state}: изменить его нельзя.</Notice>
             </div>
           ) : null}
-          <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
-            <Button
-              ref={selectReadyRef}
-              size="sm"
-              disabled={closed || ready.length === 0}
-              onClick={() => setSelected(new Set([...selected, ...ready.map((i) => i.item_id)]))}
-            >
-              Выбрать готовые ({ready.length})
-            </Button>
-            <Button
-              size="sm"
-              disabled={selected.size === 0}
-              onClick={() => {
-                setSelected(new Set());
-                setPlan(null);
-                focusAfter(() => selectReadyRef.current);
-              }}
-            >
-              Снять выбор
-            </Button>
-            <Button
-              size="sm"
-              aria-disabled={bulkOff || !batch.ai_available || undefined}
-              title={batch.ai_available ? undefined : "Языковая модель не подключена"}
-              onClick={() => void suggest()}
-            >
-              Подсказки ИИ для выбранных
-            </Button>
-            <span className="onb-bulk__template">
-              <label htmlFor={bulkTemplateId}>Шаблон для выбранных</label>
-              <select id={bulkTemplateId} value={bulkTemplate} disabled={closed} onChange={(e) => setBulkTemplate(e.target.value)}>
-                <option value="">— выберите —</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
-                ))}
-                <option value={NO_TEMPLATE}>Без шаблона</option>
-              </select>
-              <Button size="sm" aria-disabled={bulkOff || !bulkTemplate || undefined} onClick={() => void applyToSelected("template")}>
-                Назначить шаблон ({selectedReady.length})
-              </Button>
-            </span>
-            <Button size="sm" aria-disabled={bulkOff || undefined} onClick={() => void applyToSelected("exclude")}>
-              Исключить выбранные ({selectedReady.length})
-            </Button>
-            {failedRetryable.length > 0 ? (
-              <span className="onb-bulk__retry">
+          {hasSemantic || (semanticAvailable && !closed) ? (
+            <AiRunPanel batchId={batch.batch_id} run={run} available={run?.available ?? semanticAvailable} locked={closed} onChanged={() => void load()} />
+          ) : null}
+          {hasSemantic && semantic ? <SemanticSummaryView view={semantic} /> : null}
+          {hasSemantic ? (
+            <SegmentedControl<"files" | "semantic" | "graph">
+              label="Вид пакета"
+              className="onb-tabs"
+              options={[
+                { value: "files", label: "Файлы" },
+                { value: "semantic", label: "Сущности и связи" },
+                { value: "graph", label: "Предварительный граф" },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          ) : null}
+          {tab === "semantic" && hasSemantic ? (
+            semantic ? (
+              <SemanticEntitiesView
+                batchId={batch.batch_id}
+                view={semantic}
+                locked={closed}
+                onChanged={(next) => {
+                  if (next) {
+                    setSemantic(next);
+                    setSemanticVersion((v) => v + 1);
+                  } else void loadSemantic();
+                  void load();
+                }}
+                onOpenItem={openItem}
+                nameOf={(itemId) => items.find((i) => i.item_id === itemId)?.path ?? itemId}
+              />
+            ) : (
+              <Loading label="Загружаю смысловой вид пакета…" />
+            )
+          ) : null}
+          {tab === "graph" && hasSemantic ? <PreviewGraphView batchId={batch.batch_id} version={semanticVersion} /> : null}
+          {tab === "files" ? (
+            <>
+              <div className="onb-bulk" role="group" aria-label="Действия с выбранными файлами">
+                <Button
+                  ref={selectReadyRef}
+                  size="sm"
+                  disabled={closed || ready.length === 0}
+                  onClick={() => setSelected(new Set([...selected, ...ready.map((i) => i.item_id)]))}
+                >
+                  Выбрать готовые ({ready.length})
+                </Button>
                 <Button
                   size="sm"
-                  disabled={closed}
-                  onClick={() => setSelected(new Set([...selected, ...failedRetryable.map((i) => i.item_id)]))}
+                  disabled={selected.size === 0}
+                  onClick={() => {
+                    setSelected(new Set());
+                    setPlan(null);
+                    focusAfter(() => selectReadyRef.current);
+                  }}
                 >
-                  Выбрать для повтора разбора ({failedRetryable.length})
+                  Снять выбор
                 </Button>
-                <Button ref={retryRef} size="sm" aria-disabled={closed || selectedRetry.length === 0 || busy !== null || undefined} onClick={() => void retrySelected()}>
-                  Повторить разбор ({selectedRetry.length})
+                <Button
+                  size="sm"
+                  aria-disabled={bulkOff || !batch.ai_available || undefined}
+                  title={batch.ai_available ? undefined : "Языковая модель не подключена"}
+                  onClick={() => void suggest()}
+                >
+                  Подсказки ИИ для выбранных
                 </Button>
-              </span>
-            ) : null}
-            <span className="muted">
-              Выбрано: {selected.size}
-              {selectedRetry.length ? ` (к повтору разбора: ${selectedRetry.length})` : ""}
-            </span>
-          </div>
-          {status ? (
-            <p ref={statusRef} tabIndex={-1} className="onb-message" role="status">
-              {status}
-            </p>
+                <span className="onb-bulk__template">
+                  <label htmlFor={bulkTemplateId}>Шаблон для выбранных</label>
+                  <select id={bulkTemplateId} value={bulkTemplate} disabled={closed} onChange={(e) => setBulkTemplate(e.target.value)}>
+                    <option value="">— выберите —</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                    <option value={NO_TEMPLATE}>Без шаблона</option>
+                  </select>
+                  <Button size="sm" aria-disabled={bulkOff || !bulkTemplate || undefined} onClick={() => void applyToSelected("template")}>
+                    Назначить шаблон ({selectedReady.length})
+                  </Button>
+                </span>
+                <Button size="sm" aria-disabled={bulkOff || undefined} onClick={() => void applyToSelected("exclude")}>
+                  Исключить выбранные ({selectedReady.length})
+                </Button>
+                {hasSemantic ? (
+                  <Button size="sm" aria-disabled={bulkOff || undefined} onClick={acceptCompatible}>
+                    Принять совместимое для выбранных ({selectedReady.length})
+                  </Button>
+                ) : null}
+                {disputed.size > 0 ? (
+                  <label className="checkbox onb-bulk__filter">
+                    <input type="checkbox" checked={onlyDisputed} onChange={(e) => setOnlyDisputed(e.target.checked)} /> Только спорные ({disputed.size})
+                  </label>
+                ) : null}
+                {failedRetryable.length > 0 ? (
+                  <span className="onb-bulk__retry">
+                    <Button
+                      size="sm"
+                      disabled={closed}
+                      onClick={() => setSelected(new Set([...selected, ...failedRetryable.map((i) => i.item_id)]))}
+                    >
+                      Выбрать для повтора разбора ({failedRetryable.length})
+                    </Button>
+                    <Button ref={retryRef} size="sm" aria-disabled={closed || selectedRetry.length === 0 || busy !== null || undefined} onClick={() => void retrySelected()}>
+                      Повторить разбор ({selectedRetry.length})
+                    </Button>
+                  </span>
+                ) : null}
+                <span className="muted">
+                  Выбрано: {selected.size}
+                  {selectedRetry.length ? ` (к повтору разбора: ${selectedRetry.length})` : ""}
+                </span>
+              </div>
+              {status ? (
+                <p ref={statusRef} tabIndex={-1} className="onb-message" role="status">
+                  {status}
+                </p>
+              ) : null}
+              <div className={`onb-layout${open ? " onb-layout--open" : ""}${open && wide ? " onb-layout--wide" : ""}`}>
+                <div className="onb-table-wrap">
+                  <table className="onb-table" ref={tableRef}>
+                    <caption className="visually-hidden">Файлы пакета</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">
+                          <span className="visually-hidden">Выбор</span>
+                        </th>
+                        <th scope="col" className="onb-col-file">
+                          Файл
+                        </th>
+                        <th scope="col">Состояние</th>
+                        <th scope="col">Операция</th>
+                        <th scope="col" className="onb-col-id">
+                          Тип / шаблон
+                        </th>
+                        <th scope="col" className="onb-col-id">
+                          ID
+                        </th>
+                        <th scope="col">Связи</th>
+                        <th scope="col">Замечания</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((item) => (
+                        <tr key={item.item_id} data-item={item.item_id} className={open === item.item_id ? "onb-row--open" : undefined}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Выбрать «${item.display_name}»`}
+                              checked={selected.has(item.item_id)}
+                              disabled={closed || !(eligible(item) || retryable(item))}
+                              onChange={(e) => toggle(item.item_id, e.target.checked)}
+                            />
+                          </td>
+                          <td className="onb-col-file">
+                            <button type="button" className="link-button onb-file" title={item.display_name} onClick={() => setOpen(item.item_id)}>
+                              {item.display_name}
+                            </button>
+                            {item.path !== item.display_name ? (
+                              <span className="muted onb-file__path" title={item.path}>
+                                {item.path}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td>
+                            <span className={`onb-status onb-status--${item.status}`}>{STATUS_LABEL[item.status] ?? item.status}</span>
+                            {item.outcome?.state === "draft_created" && item.outcome.proposal_id ? (
+                              <Link className="onb-draft-link" to={`/proposals/${item.outcome.proposal_id}`}>
+                                {draftLabel(item.outcome)}
+                              </Link>
+                            ) : null}
+                            {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
+                          </td>
+                          <td>{OPERATION_LABEL[item.proposed_operation]}</td>
+                          <td className="onb-col-id">
+                            <span className="onb-id" title={[item.doc_type, item.template_id].filter(Boolean).join(" / ") || undefined}>
+                              {[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}
+                            </span>{" "}
+                            <ImportanceMark value={item.importance} compact />
+                          </td>
+                          <td className="onb-col-id">
+                            <span className="onb-id" title={item.existing_doc?.document_id ?? item.document_id ?? undefined}>
+                              {item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}
+                            </span>
+                          </td>
+                          <td>{item.links}</td>
+                          <td>
+                            {remarks(item)}
+                            {item.risky_markup ? <span className="onb-risky">опасная разметка</span> : null}
+                            {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
+                            {!item.errors && !item.warnings && !item.duplicates.length && !item.risky_markup ? "—" : ""}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {open ? (
+                  <ItemInspector
+                    batchId={batch.batch_id}
+                    itemId={open}
+                    path={items.find((i) => i.item_id === open)?.path}
+                    version={inspectorVersion}
+                    onRetry={(target) => reparse([target])}
+                    templates={templates}
+                    locked={closed}
+                    onChanged={() => void load()}
+                    onClose={closeInspector}
+                    wide={wide}
+                    onToggleWide={() => setWide((w) => !w)}
+                  />
+                ) : null}
+              </div>
+            </>
           ) : null}
-          <div className={`onb-layout${open ? " onb-layout--open" : ""}`}>
-            <div className="onb-table-wrap">
-              <table className="onb-table" ref={tableRef}>
-                <caption className="visually-hidden">Файлы пакета</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">
-                      <span className="visually-hidden">Выбор</span>
-                    </th>
-                    <th scope="col" className="onb-col-file">
-                      Файл
-                    </th>
-                    <th scope="col">Состояние</th>
-                    <th scope="col">Операция</th>
-                    <th scope="col" className="onb-col-id">
-                      Тип / шаблон
-                    </th>
-                    <th scope="col" className="onb-col-id">
-                      ID
-                    </th>
-                    <th scope="col">Связи</th>
-                    <th scope="col">Замечания</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.item_id} data-item={item.item_id} className={open === item.item_id ? "onb-row--open" : undefined}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Выбрать «${item.display_name}»`}
-                          checked={selected.has(item.item_id)}
-                          disabled={closed || !(eligible(item) || retryable(item))}
-                          onChange={(e) => toggle(item.item_id, e.target.checked)}
-                        />
-                      </td>
-                      <td className="onb-col-file">
-                        <button type="button" className="link-button onb-file" onClick={() => setOpen(item.item_id)}>
-                          {item.display_name}
-                        </button>
-                        {item.path !== item.display_name ? <span className="muted onb-file__path">{item.path}</span> : null}
-                      </td>
-                      <td>
-                        <span className={`onb-status onb-status--${item.status}`}>{STATUS_LABEL[item.status] ?? item.status}</span>
-                        {item.outcome?.state === "draft_created" && item.outcome.proposal_id ? (
-                          <Link className="onb-draft-link" to={`/proposals/${item.outcome.proposal_id}`}>
-                            {draftLabel(item.outcome)}
-                          </Link>
-                        ) : null}
-                        {item.needs_review ? <span className="onb-needs">нужна проверка</span> : null}
-                      </td>
-                      <td>{OPERATION_LABEL[item.proposed_operation]}</td>
-                      <td className="onb-col-id">
-                        {[item.doc_type, item.template_id].filter(Boolean).join(" / ") || "—"}{" "}
-                        <ImportanceMark value={item.importance} compact />
-                      </td>
-                      <td className="onb-col-id">{item.existing_doc?.document_id ?? item.document_id ?? "выделит сервер"}</td>
-                      <td>{item.links}</td>
-                      <td>
-                        {remarks(item)}
-                        {item.risky_markup ? <span className="onb-risky">опасная разметка</span> : null}
-                        {item.duplicates.length ? <span className="onb-dup"> {item.duplicates[0]?.message}</span> : null}
-                        {!item.errors && !item.warnings && !item.duplicates.length && !item.risky_markup ? "—" : ""}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {open ? (
-              <ItemInspector
-                batchId={batch.batch_id}
-                itemId={open}
-                path={items.find((i) => i.item_id === open)?.path}
-                version={inspectorVersion}
-                onRetry={(target) => reparse([target])}
-                templates={templates}
-                locked={closed}
-                onChanged={() => void load()}
-                onClose={closeInspector}
-              />
-            ) : null}
-          </div>
+          {acceptTargets ? (
+            <AcceptDialog batchId={batch.batch_id} targets={acceptTargets} onClose={() => setAcceptTargets(null)} onApplied={accepted} />
+          ) : null}
 
           <section className="onb-confirm" aria-labelledby="onb-confirm-title">
             <h2 id="onb-confirm-title" className="onb-section-title">

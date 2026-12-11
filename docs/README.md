@@ -38,6 +38,10 @@ reviewed_commit: eb04832
 | M13, M13.1 | «Ассистент 2.0»: навыки, оркестратор, трассировка ответа; стабилизация | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md), [M13_1_STABILIZATION.md](M13_1_STABILIZATION.md) |
 | PR #41, #43, #44 | Голосовая диктовка; «Актуальность» (оценка аналитика); единый редактор | [SPEECH_TO_TEXT.md](SPEECH_TO_TEXT.md), [DOCUMENT_ACTUALITY.md](DOCUMENT_ACTUALITY.md), [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) |
 
+Подготовлено, но не выпущено (Draft PR, не в `main`, не на стенде): семантический импорт — AI-режим массового
+импорта с фоновым анализом, смысловыми профилями, сверкой пакета и предварительным графом
+([KNOWLEDGE_ONBOARDING.md §10](KNOWLEDGE_ONBOARDING.md#10-семантический-импорт-ai-knowledge-onboarding-20), PR #51).
+
 Настройки демонстрационного стенда, которые отличаются от значений по умолчанию: модель — Claude Code CLI
 (эксперимент, только синтетика); M13 включён; диктовка `web_speech` с облачным распознаванием браузера (решение
 владельца); база знаний читается из синтетического проекта GitLab. Таблицы `skh-table` и синхронизация с трекером
@@ -74,7 +78,7 @@ reviewed_commit: eb04832
 | [WORK_USER_GUIDE.md](WORK_USER_GUIDE.md) | «Работа»: проекты, задачи, Гант, навыки «Работы» в чате, «Создать задачу» |
 | [DOCUMENT_CREATION_WORKFLOW.md](DOCUMENT_CREATION_WORKFLOW.md) | Новый документ: черновик → ревью → база знаний → публикация |
 | [UNIFIED_DOCUMENT_EDITOR.md](UNIFIED_DOCUMENT_EDITOR.md) | «Редактировать»: существующий документ в той же форме, что и новый; меняются только изменённые поля, связи и служебный YAML сохраняются |
-| [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10) |
+| [KNOWLEDGE_ONBOARDING.md](KNOWLEDGE_ONBOARDING.md) | Массовый импорт: ZIP, папка или файлы → проверка → черновики (руководство, безопасность, лимиты, M9/M10); §10 — семантический импорт (AI-профили, сверка пакета, предварительный граф, массовое принятие) |
 | [ENTITY_GRAPH.md](ENTITY_GRAPH.md) | «Предметные сущности»: системы, интеграции, датасеты и связи с доказательствами (M9) |
 | [RELATIONSHIP_DISCOVERY.md](RELATIONSHIP_DISCOVERY.md) | «Связи на проверке»: поиск связей, ревью, отправка через черновики, оценка (M10) |
 | [TEMPLATE_HUB.md](TEMPLATE_HUB.md) | Каталог шаблонов документов |

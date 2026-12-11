@@ -27,6 +27,11 @@ services:
       GITLAB_PROPOSALS_ENABLED: ${GITLAB_PROPOSALS_ENABLED:-false}
       # DEF-53: switch M8 / M9 / M10 off on a stand without a release (a disabled section answers 503)
       ONBOARDING_ENABLED: ${ONBOARDING_ENABLED:-true}
+      # Semantic import (docs/KNOWLEDGE_ONBOARDING.md §10.2): files analysed per batch, model calls at once, batch-review
+      # calls per run; the defaults are the code defaults
+      ONBOARDING_AI_ITEMS: ${ONBOARDING_AI_ITEMS:-20}
+      ONBOARDING_AI_CONCURRENCY: ${ONBOARDING_AI_CONCURRENCY:-1}
+      ONBOARDING_BATCH_REVIEW_CALLS: ${ONBOARDING_BATCH_REVIEW_CALLS:-6}
       ENTITY_GRAPH_ENABLED: ${ENTITY_GRAPH_ENABLED:-true}
       RELATIONSHIP_DISCOVERY_ENABLED: ${RELATIONSHIP_DISCOVERY_ENABLED:-true}
       # M12-G4: merged table cells (```skh-table blocks shown as tables, «Объединить» in the editor); off by default

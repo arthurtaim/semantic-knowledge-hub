@@ -1,19 +1,26 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../../api/client";
-import type { DocType, OnboardingField, OnboardingItemDetail, OnboardingItemPatch } from "../../api/types";
+import type { DocType, OnboardingAcceptResult, OnboardingField, OnboardingItemDetail, OnboardingItemPatch } from "../../api/types";
 import { IMPORTANCE_VALUES, importanceLabel, importanceMeaning, isImportance, UNDEFINED_NAME } from "../../lib/importance";
 import { TYPE_LABEL } from "../../lib/labels";
 import { DiffView } from "../DiffView";
 import { ErrorState, Loading, Notice } from "../Feedback";
 import { SafeHtml } from "../SafeHtml";
 import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { AcceptItemView, acceptSummary } from "./AcceptPreview";
+import { RelationBadges } from "./SemanticPanel";
+import { DROPPED_LABEL, ENTITY_STATUS_LABEL, RESOLVE_LABEL as DOC_RESOLVE_LABEL, TAG_KIND_LABEL, TEMPORAL_LABEL } from "./semanticLabels";
 
 /*
  * M8 (docs/KNOWLEDGE_ONBOARDING.md): one staged file — diagnostics, the sanitized preview (raw bytes are never
  * rendered), every suggestion with its origin and evidence, relation candidates (unchecked unless the author declared
  * them in YAML), and the person's decisions saved with the item revision (a stale edit is refused, nothing is lost).
- * Model suggestions are never applied by themselves: «Принять» turns one into the person's value.
+ * Model suggestions are never applied by themselves: «Принять» turns one into the person's value. Semantic import: the
+ * file's semantic profile (tags, entities, links to documents — each with a quote) is chosen by checkboxes; «Принять всё
+ * совместимое» shows a dry run first and applies only on «Применить». A field shows the current value next to the
+ * model's recommendation (never the same value twice); no confidence percentage is shown.
  * Accessibility (audit DEF-13): the panel takes focus when a file is opened (it stands after the whole table), Escape
  * outside a form field closes it, and a busy action is aria-disabled — a disabled button would drop focus to <body>.
  */
@@ -101,9 +108,12 @@ interface Props {
   locked: boolean;
   onChanged: () => void;
   onClose: () => void;
+  /** The panel takes the wider share of the page (the table narrows; both scroll on their own). */
+  wide?: boolean;
+  onToggleWide?: () => void;
 }
 
-export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, templates, locked, onChanged, onClose }: Props) {
+export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, templates, locked, onChanged, onClose, wide = false, onToggleWide }: Props) {
   const id = useId();
   const panelRef = useRef<HTMLElement>(null);
   const refocus = useRef(false);
@@ -113,6 +123,10 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   const [links, setLinks] = useState<Set<string>>(new Set());
   const [relations, setRelations] = useState<Set<string>>(new Set());
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [entities, setEntities] = useState<Set<string>>(new Set());
+  const [docRelations, setDocRelations] = useState<Set<string>>(new Set());
+  const [accept, setAccept] = useState<OnboardingAcceptResult | null>(null);
+  const [fullPreview, setFullPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -122,6 +136,8 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
     setLinks(new Set(item.candidate_links.filter((l) => l.selected_by_user).map((l) => l.link_id)));
     setRelations(new Set((item.relation_candidates ?? []).filter((r) => r.selected_by_user).map((r) => r.relation_id)));
     setReasons({ ...(item.decisions.relation_reasons ?? {}) });
+    setEntities(new Set((item.profile?.entities ?? []).filter((e) => e.selected_by_user).map((e) => e.entity_id)));
+    setDocRelations(new Set((item.profile?.doc_relations ?? []).filter((r) => r.selected_by_user).map((r) => r.rel_id)));
   }
 
   // A reload of the same file (`version`: a bulk change, «Повторить разбор») keeps the shown file until the new one
@@ -141,6 +157,7 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   useEffect(() => {
     setDetail(null);
     setMessage(null);
+    setAccept(null);
     panelRef.current?.focus();
   }, [itemId]);
   // after «Повторить разбор» the button may be gone (the file parsed): focus stays in the panel, never on <body>
@@ -210,7 +227,46 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
           relation_reasons: Object.fromEntries(contested.map((r) => [r.relation_id, (reasons[r.relation_id] ?? "").trim()])),
         }
       : {};
-    void save({ fields, selected_links: selected, ...relationPatch, reviewed: true }, "Решения сохранены, файл отмечен как проверенный.");
+    void save({ fields, selected_links: selected, ...relationPatch, ...profilePatch(), reviewed: true }, "Решения сохранены, файл отмечен как проверенный.");
+  }
+
+  /** The profile's chosen entities and links to documents (only when the file has a profile). */
+  function profilePatch(): Pick<OnboardingItemPatch, "selected_entities" | "selected_doc_relations"> {
+    if (!detail?.profile) return {};
+    const update = detail.proposed_operation === "update";
+    return update ? { selected_entities: [...entities] } : { selected_entities: [...entities], selected_doc_relations: [...docRelations] };
+  }
+
+  /* «Принять всё совместимое» for this file: a dry run first (inline), then «Применить» with the file's revision. */
+  async function previewAccept() {
+    if (!detail || saving) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      setAccept(await api.onboardingAccept(batchId, { item_ids: [itemId], dry_run: true }));
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : "Нет связи с сервером.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function applyAccept() {
+    if (!detail || !accept || saving || accept.changes === 0) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await api.onboardingAccept(batchId, { item_ids: [itemId], dry_run: false, expected_revisions: { [itemId]: detail.revision } });
+      const refused = res.items.find((i) => i.refused)?.refused;
+      setAccept(null);
+      adopt(await api.onboardingItem(batchId, itemId));
+      setMessage(refused ? `Не принято: ${refused}` : `${acceptSummary(res, 1)} Файл ещё не отмечен проверенным — проверьте и нажмите «Сохранить решения».`);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : "Нет связи с сервером.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const label = `Файл ${detail?.path ?? path ?? ""}`.trim();
@@ -228,7 +284,9 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   const update = detail.proposed_operation === "update";
   const importable = detail.parse_status !== "invalid" && detail.parse_status !== "unsupported";
   const editable = importable && !locked && detail.outcome?.state !== "draft_created"; // a failed draft can be fixed and retried
-  const modelFields = detail.fields.filter((f) => f.origin === "model");
+  // model values of the editable fields stand next to the field; only the others are listed apart
+  const modelFields = detail.fields.filter((f) => f.origin === "model" && !(EDITABLE as readonly string[]).includes(f.field));
+  const profile = detail.profile ?? null;
   const serverChecked = detail.risky_markup !== undefined || detail.diagnostics.some((d) => RISKY_CODES.has(d.code));
   const risky = serverChecked ? [] : riskyMarkup(detail.body_preview);
   const outcome = detail.outcome;
@@ -236,10 +294,19 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
   return (
     <section ref={panelRef} tabIndex={-1} className="onb-inspector" aria-label={label} onKeyDown={onKeyDown}>
       <div className="onb-inspector__head">
-        <h2 className="onb-inspector__title">{detail.display_name}</h2>
-        <Button size="sm" onClick={onClose}>
-          Закрыть
-        </Button>
+        <h2 className="onb-inspector__title" title={detail.display_name}>
+          {detail.display_name}
+        </h2>
+        <span className="onb-inspector__tools">
+          {onToggleWide ? (
+            <Button size="sm" variant="quiet" aria-pressed={wide} onClick={onToggleWide}>
+              {wide ? "Уже" : "Шире"}
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={onClose}>
+            Закрыть
+          </Button>
+        </span>
       </div>
       <p className="muted onb-inspector__path">
         {detail.path} · {detail.parser} · {Math.max(1, Math.round(detail.size / 1024))} КБ
@@ -303,95 +370,267 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
             {EDITABLE.map((name) => {
               const suggestion = current(detail.fields, name);
               const inputId = `${id}-${name}`;
+              // the model's value next to the current one — only when it differs (never the same value twice)
+              const model = detail.fields.find((f) => f.field === name && f.origin === "model");
+              const modelText = model ? asText(model.value) : "";
+              const showModel = model !== undefined && modelText !== "" && modelText !== asText(suggestion?.value) && name !== "importance";
+              const taken = showModel && (draft[name] ?? "") === modelText;
               return (
-                <div key={name} className="field onb-field">
+                <div key={name} className={`field onb-field${showModel ? " onb-field--compare" : ""}`}>
                   <label htmlFor={inputId}>{FIELD_LABEL[name]}</label>
-                  {name === "type" ? (
-                    <select id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}>
-                      <option value="">— по шаблону —</option>
-                      {(Object.keys(TYPE_LABEL) as DocType[]).map((t) => (
-                        <option key={t} value={t}>
-                          {TYPE_LABEL[t]}
-                        </option>
-                      ))}
-                    </select>
-                  ) : name === "importance" ? (
-                    <select
-                      id={inputId}
-                      value={draft[name] ?? ""}
-                      disabled={!editable || update}
-                      aria-describedby={`${inputId}-hint`}
-                      onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}
-                    >
-                      <option value="">{UNDEFINED_NAME}</option>
-                      {IMPORTANCE_VALUES.map((level) => (
-                        <option key={level} value={level}>
-                          {importanceLabel(level)}
-                        </option>
-                      ))}
-                    </select>
-                  ) : name === "template_id" ? (
-                    <select id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}>
-                      <option value="">Без шаблона</option>
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title}
-                        </option>
-                      ))}
-                    </select>
-                  ) : name === "summary" ? (
-                    <textarea id={inputId} rows={2} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
-                  ) : (
-                    <input id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
-                  )}
-                  {name === "importance" ? (
-                    <span id={`${inputId}-hint`} className="field__hint">
-                      {importanceMeaning(isImportance(draft[name]) ? draft[name] : null)} Уровень выбирает человек: ни
-                      импорт, ни ИИ его не назначают.
-                    </span>
-                  ) : null}
-                  {suggestion ? (
-                    <span className="onb-origin">
-                      {ORIGIN_LABEL[suggestion.origin] ?? suggestion.origin}
-                      {suggestion.evidence[0]?.snippet && suggestion.evidence[0].snippet !== ORIGIN_LABEL[suggestion.origin]
-                        ? ` · «${suggestion.evidence[0].snippet}»`
-                        : ""}
-                    </span>
-                  ) : (
-                    <span className="onb-origin onb-origin--missing">не определено</span>
-                  )}
+                  <div className="onb-compare">
+                    <div className="onb-compare__current">
+                      {name === "type" ? (
+                        <select id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}>
+                          <option value="">— по шаблону —</option>
+                          {(Object.keys(TYPE_LABEL) as DocType[]).map((t) => (
+                            <option key={t} value={t}>
+                              {TYPE_LABEL[t]}
+                            </option>
+                          ))}
+                        </select>
+                      ) : name === "importance" ? (
+                        <select
+                          id={inputId}
+                          value={draft[name] ?? ""}
+                          disabled={!editable || update}
+                          aria-describedby={`${inputId}-hint`}
+                          onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}
+                        >
+                          <option value="">{UNDEFINED_NAME}</option>
+                          {IMPORTANCE_VALUES.map((level) => (
+                            <option key={level} value={level}>
+                              {importanceLabel(level)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : name === "template_id" ? (
+                        <select id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })}>
+                          <option value="">Без шаблона</option>
+                          {templates.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.title}
+                            </option>
+                          ))}
+                        </select>
+                      ) : name === "summary" ? (
+                        <textarea id={inputId} rows={2} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+                      ) : (
+                        <input id={inputId} value={draft[name] ?? ""} disabled={!editable || update} onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+                      )}
+                      {name === "importance" ? (
+                        <span id={`${inputId}-hint`} className="field__hint">
+                          {importanceMeaning(isImportance(draft[name]) ? draft[name] : null)} Уровень выбирает человек: ни
+                          импорт, ни ИИ его не назначают.
+                        </span>
+                      ) : null}
+                      {suggestion ? (
+                        <span className="onb-origin">
+                          {ORIGIN_LABEL[suggestion.origin] ?? suggestion.origin}
+                          {suggestion.evidence[0]?.snippet && suggestion.evidence[0].snippet !== ORIGIN_LABEL[suggestion.origin]
+                            ? ` · «${suggestion.evidence[0].snippet}»`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="onb-origin onb-origin--missing">не определено</span>
+                      )}
+                    </div>
+                    {showModel && model ? (
+                      <div className="onb-compare__model">
+                        <span className="onb-compare__label">Модель</span>
+                        <span className="onb-compare__value">{modelText}</span>
+                        {model.evidence[0]?.snippet ? <span className="onb-evidence">опора: «{model.evidence[0].snippet}»</span> : null}
+                        {editable && !update ? (
+                          <Button
+                            size="sm"
+                            aria-disabled={taken || undefined}
+                            title={taken ? "Значение уже подставлено в поле" : undefined}
+                            onClick={() => {
+                              if (taken) return;
+                              setDraft({ ...draft, [name]: modelText });
+                              setMessage(`Значение подставлено в поле «${FIELD_LABEL[name]}»: нажмите «Сохранить решения», чтобы записать его.`);
+                            }}
+                          >
+                            Принять
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
           </div>
           {modelFields.length > 0 ? (
             <div className="onb-model">
-              <h3 className="onb-inspector__sub">Предложения ИИ (не проверены)</h3>
+              <h3 className="onb-inspector__sub">Другие предложения модели (не проверены)</h3>
               <ul>
                 {modelFields.map((f) => (
                   <li key={`${f.field}-${asText(f.value)}`}>
                     <span>
-                      {FIELD_LABEL[f.field as Editable] ?? f.field}: <strong>{asText(f.value)}</strong>
-                      {f.confidence !== null ? ` · уверенность ${Math.round(f.confidence * 100)}%` : ""}
+                      {f.field}: <strong>{asText(f.value)}</strong>
                       {f.evidence[0]?.snippet ? ` · опора: «${f.evidence[0].snippet}»` : ""}
                     </span>
-                    {editable && !update && (EDITABLE as readonly string[]).includes(f.field) ? (
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setDraft({ ...draft, [f.field]: asText(f.value) });
-                          setMessage(`Значение подставлено в поле «${FIELD_LABEL[f.field as Editable]}»: нажмите «Сохранить решения», чтобы записать его.`);
-                        }}
-                      >
-                        Принять
-                      </Button>
-                    ) : null}
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
           {detail.ai_note ? <p className="muted">{detail.ai_note}</p> : null}
+
+          {profile ? (
+            <section className="onb-profile" aria-labelledby={`${id}-profile`}>
+              <h3 id={`${id}-profile`} className="onb-inspector__sub">
+                Смысловой профиль
+              </h3>
+              {profile.stale ? (
+                <Notice tone="warning">Профиль устарел: файл или настройки анализа изменились. Следующий запуск AI-анализа составит его заново.</Notice>
+              ) : null}
+              {profile.template_note ? <Notice tone="info">{profile.template_note}</Notice> : null}
+              <p className="onb-profile__line">
+                Время: {TEMPORAL_LABEL[profile.temporal] ?? profile.temporal}
+                {profile.temporal_quote ? <span className="onb-evidence"> «{profile.temporal_quote}»</span> : null}
+              </p>
+              {profile.tags.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Теги</h4>
+                  <ul className="onb-tags" aria-label="Теги профиля">
+                    {profile.tags.map((t) => (
+                      <li key={t.canonical || t.tag} className="onb-tag" title={t.quote ? `«${t.quote}»` : undefined}>
+                        {t.tag} <span className="muted">· {TAG_KIND_LABEL[t.kind] ?? t.kind}{t.existing ? " · есть в базе" : " · новый"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {profile.entities.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Сущности</h4>
+                  <ul className="onb-links" aria-label="Сущности профиля">
+                    {profile.entities.map((e) => (
+                      <li key={e.entity_id}>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={entities.has(e.entity_id)}
+                            disabled={!editable || !e.selectable}
+                            onChange={(ev) => {
+                              const next = new Set(entities);
+                              if (ev.target.checked) next.add(e.entity_id);
+                              else next.delete(e.entity_id);
+                              setEntities(next);
+                            }}
+                          />{" "}
+                          {e.name} — {e.kind_label}, {ENTITY_STATUS_LABEL[e.status] ?? e.status}
+                          {e.aliases.length ? ` (также: ${e.aliases.join(", ")})` : ""}
+                        </label>
+                        {e.quote ? <span className="onb-evidence">«{e.quote}»</span> : null}
+                        {!e.selectable ? <span className="muted onb-unresolved">Нельзя объявить: {e.unresolved_reason ?? "не разрешена"}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {profile.doc_relations.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Связи с документами</h4>
+                  <ul className="onb-links" aria-label="Связи с документами (профиль)">
+                    {profile.doc_relations.map((r) => (
+                      <li key={r.rel_id}>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={docRelations.has(r.rel_id)}
+                            disabled={!editable || update || !r.selectable}
+                            onChange={(ev) => {
+                              const next = new Set(docRelations);
+                              if (ev.target.checked) next.add(r.rel_id);
+                              else next.delete(r.rel_id);
+                              setDocRelations(next);
+                            }}
+                          />{" "}
+                          {r.predicate_label} {r.target_path ?? r.target_document_id ?? r.target_label} — {DOC_RESOLVE_LABEL[r.resolve_state] ?? r.resolve_state}
+                        </label>
+                        <RelationBadges polarity={r.polarity} state={r.state} model />
+                        {r.excerpt ? <span className="onb-evidence">«{r.excerpt}»</span> : null}
+                        {r.reason ? <span className="muted onb-unresolved">{r.reason}</span> : null}
+                        {!r.selectable ? <span className="muted onb-unresolved">Нельзя принять: {r.unresolved_reason ?? "цель не найдена"}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {profile.terms.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Термины</h4>
+                  <ul className="onb-diagnostics" aria-label="Термины профиля">
+                    {profile.terms.map((t) => (
+                      <li key={t.term}>
+                        {t.term} <span className="onb-evidence">«{t.quote}»</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {profile.constraints.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Ограничения и правила</h4>
+                  <ul className="onb-diagnostics" aria-label="Ограничения профиля">
+                    {profile.constraints.map((c, n) => (
+                      <li key={`${c.text}-${n}`}>
+                        {c.text} <span className="onb-evidence">«{c.quote}»</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {profile.ambiguities.length ? (
+                <>
+                  <h4 className="onb-profile__sub">Неясности</h4>
+                  <ul className="onb-diagnostics" aria-label="Неясности профиля">
+                    {profile.ambiguities.map((a, n) => (
+                      <li key={`${a}-${n}`}>{a}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {Object.keys(profile.dropped).length ? (
+                <p className="muted onb-links__note">
+                  Отброшено сервером (цитата не найдена в тексте или значение недопустимо):{" "}
+                  {Object.entries(profile.dropped)
+                    .map(([kind, n]) => `${DROPPED_LABEL[kind] ?? kind} — ${n}`)
+                    .join(", ")}
+                  .
+                </p>
+              ) : null}
+              <p className="muted onb-links__note">
+                Отмеченные сущности и связи попадут в черновик после «Сохранить решения»; фактами графа они станут только после ревью, merge и
+                синхронизации.
+              </p>
+              {editable ? (
+                accept ? (
+                  <div className="onb-accept onb-accept--one" role="region" aria-label="Что будет принято">
+                    {accept.items[0] ? <AcceptItemView item={accept.items[0]} showPath={false} /> : null}
+                    <div className="onb-inspector__actions">
+                      <Button variant="primary" size="sm" aria-disabled={saving || accept.changes === 0 || undefined} onClick={() => void applyAccept()}>
+                        Применить ({accept.changes})
+                      </Button>
+                      <Button size="sm" onClick={() => setAccept(null)}>
+                        Отмена
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="onb-inspector__actions">
+                    <Button size="sm" aria-disabled={saving || profile.stale || undefined} onClick={() => void previewAccept()}>
+                      Принять всё совместимое
+                    </Button>
+                    <span className="muted">Сначала покажет, что изменится и что пропускается; несохранённые правки формы будут заменены.</span>
+                  </div>
+                )
+              ) : null}
+            </section>
+          ) : null}
 
           <h3 className="onb-inspector__sub">Кандидаты связей</h3>
           {detail.candidate_links.length === 0 ? (
@@ -447,6 +686,7 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
                       />{" "}
                       {rel.subject.label} {rel.predicate_label} {rel.object.label}
                     </label>
+                    <RelationBadges polarity={rel.polarity} state={rel.state} verdict={rel.review_verdict} model={rel.method === "model"} />
                     <span className="onb-evidence">«{rel.excerpt}»</span>
                     {rel.unresolved_reason ? <span className="muted"> {rel.unresolved_reason}</span> : null}
                     {rel.conflicts.map((c, i) => (
@@ -490,7 +730,7 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
                   Сохранить решения
                 </Button>
               ) : (
-                <Button variant="primary" onClick={() => void save({ reviewed: true }, "Файл отмечен как проверенный.")} aria-disabled={saving || undefined}>
+                <Button variant="primary" onClick={() => void save({ ...profilePatch(), reviewed: true }, "Файл отмечен как проверенный.")} aria-disabled={saving || undefined}>
                   Отметить проверенным
                 </Button>
               )}
@@ -512,7 +752,14 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
       ) : null}
       {importable ? (
         <>
-          <h3 className="onb-inspector__sub">{update ? "Изменения относительно текущей версии" : "Предпросмотр"}</h3>
+          <div className="onb-inspector__subhead">
+            <h3 className="onb-inspector__sub">{update ? "Изменения относительно текущей версии" : "Предпросмотр"}</h3>
+            {!(update && detail.diff) ? (
+              <Button size="sm" variant="quiet" onClick={() => setFullPreview(true)}>
+                Во весь экран
+              </Button>
+            ) : null}
+          </div>
           {update && detail.diff ? (
             <DiffView
               diff={{ unified: "", lines: detail.diff, additions: detail.diff_stats?.additions ?? 0, deletions: detail.diff_stats?.deletions ?? 0, changed: true }}
@@ -523,6 +770,15 @@ export function ItemInspector({ batchId, itemId, path, version = 0, onRetry, tem
           ) : (
             <pre className="onb-preview onb-preview--plain">{detail.body_preview}</pre>
           )}
+          {fullPreview ? (
+            <Dialog title={`Предпросмотр: ${detail.display_name}`} size="large" onClose={() => setFullPreview(false)} dismissOnScrim>
+              {detail.preview_html ? (
+                <SafeHtml html={detail.preview_html} className="prose onb-preview onb-preview--full" />
+              ) : (
+                <pre className="onb-preview onb-preview--plain onb-preview--full">{detail.body_preview}</pre>
+              )}
+            </Dialog>
+          ) : null}
         </>
       ) : null}
     </section>

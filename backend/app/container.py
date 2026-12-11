@@ -553,6 +553,8 @@ def build_container(settings: Settings, extensions: ExtensionHost | None = None)
         retention_days=settings.onboarding_retention_days,
     )
     onboarding.suggester = OnboardingSuggester(ai, authoring.registry)
+    onboarding.runner.concurrency = settings.onboarding_ai_concurrency
+    onboarding.runner.review_calls = settings.onboarding_batch_review_calls
     # DEF-53: the import's relation hypotheses are M10 rule extraction and follow its feature gate
     onboarding.relation_hypotheses = settings.relationship_discovery_enabled and settings.entity_graph_enabled
     onboarding.entity_graph = entity_graph  # M10: relation hypotheses across the staged files

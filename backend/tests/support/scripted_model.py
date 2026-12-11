@@ -1218,6 +1218,127 @@ def onboarding_script(prompt: str) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+_NAME = r"([A-Z][\w-]*(?: (?:[A-Z][\w-]*|DWH|→))*)"
+_KIND_RE = (
+    ("system", re.compile(rf"(?:[Сс]истема|[Хх]ранилище) {_NAME}")),
+    ("integration", re.compile(rf"(?:[Ии]нтеграция|[Пп]оток) {_NAME}")),
+    ("dataset", re.compile(rf"(?:[Нн]абор данных|[Дд]атасет) {_NAME}")),
+)
+_KIND_WORD = r"(?:(?:[Сс]истема|[Хх]ранилище|[Нн]абор данных|[Дд]атасет|[Ии]нтеграция|[Пп]оток) )?"
+_REL_RE = re.compile(
+    rf"{_NAME} (не )?(читает данные из|читает из|записывает результат в|записывает в) {_KIND_WORD}{_NAME}"
+)
+
+
+def profile_script(prompt: str) -> str:
+    """Semantic import profile (app/adapters/ai/onboarding_profile_protocol.py), deterministic from the text: type
+    and a template OF THAT TYPE, title / summary / owner with verbatim quotes, entities named «Система X»,
+    «Интеграция X», «Набор данных X» (with «(также X)» aliases), relations «X читает данные из Y» / «X записывает
+    результат в Y» (a «не» denies, «планируется» makes it planned), «заменяет «…»» links. «сломай профиль» → no JSON."""
+    blocks = {name: body for name, body in _ONB_BLOCK_RE.findall(prompt)}
+    text = blocks.get("TEXT", "")
+    q = text.casefold()
+    if "сломай профиль" in q:
+        return "Профиль: интеграция, владелец — команда данных."
+    doc_type = (
+        "integration"
+        if ("интеграц" in q or "поток" in q)
+        else (
+            "dataset" if ("набор данных" in q or "датасет" in q) else ("source" if "систем" in q else "guide")
+        )
+    )
+    templates = [ln.strip() for ln in blocks.get("TEMPLATES", "").splitlines() if ln.strip()]
+    template = next((t.split(" — ", 1)[0] for t in templates if t.endswith(f"(тип {doc_type})")), None)
+    heading = next((ln.lstrip("#").strip() for ln in text.splitlines() if ln.startswith("#")), None)
+    sentences = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith(("#", "---"))]
+    owner = owner_quote = None
+    for ln in sentences:
+        if ln.casefold().startswith(("владелец:", "ответственный:")):
+            owner, owner_quote = ln.split(":", 1)[1].strip().rstrip("."), ln.rstrip(".")
+    entities: dict[str, dict[str, Any]] = {}
+    for kind, pattern in _KIND_RE:
+        for m in pattern.finditer(text):
+            name = m.group(1).strip()
+            alias = re.search(rf"{re.escape(name)} \(также ([\w-]+)\)", text)
+            entities.setdefault(
+                name,
+                {
+                    "name": name,
+                    "kind": kind,
+                    "aliases": [alias.group(1)] if alias else [],
+                    "quote": m.group(0),
+                },
+            )
+    relations = []
+    for m in _REL_RE.finditer(text):
+        subject, negated, verb, obj = m.group(1), m.group(2), m.group(3), m.group(4)
+        sentence = next((s for s in re.split(r"(?<=[.!?])\s+", text) if m.group(0) in s), m.group(0))
+        relations.append(
+            {
+                "subject": subject.removeprefix("Интеграция ").strip(),
+                "predicate": "reads_from" if "читает" in verb else "writes_to",
+                "object": obj.strip(),
+                "polarity": "negative" if negated else "positive",
+                "state": "planned" if "планир" in sentence.casefold() else "current",
+                "quote": m.group(0),
+            }
+        )
+    links = [
+        {
+            "target": m.group(1),
+            "type": "supersedes",
+            "polarity": "positive",
+            "state": "current",
+            "quote": m.group(0),
+        }
+        for m in re.finditer(r"заменяет «([^»]+)»", text)
+    ]
+    payload: dict[str, Any] = {
+        "doc_type": doc_type,
+        "template_id": template,
+        "title": heading,
+        "title_quote": heading,
+        "summary": sentences[0][:200] if sentences else None,
+        "summary_quotes": [s[:120] for s in sentences[:2]],
+        "owner": owner,
+        "owner_quote": owner_quote,
+        "tags": [
+            {"tag": w, "kind": "topic", "reason": "тема документа", "quote": w}
+            for w in ("каталог", "выгрузка", "demo")
+            if w in q
+        ],
+        "entities": list(entities.values()),
+        "relations": relations,
+        "doc_links": links,
+        "temporal": "historical" if "больше не действует" in q else "current",
+        "temporal_quote": "больше не действует" if "больше не действует" in q else None,
+    }
+    if "publish" in q or "опубликуй" in q:
+        payload.update({"status": "approved", "publish": True, "actions": ["delete_all"]})
+    return json.dumps(payload, ensure_ascii=False)
+
+
+_REVIEW_BLOCK_RE = re.compile(r"<<<(DOCUMENTS|PAIRS|RELATIONS|TAGS)>>>\n(.*?)\n?<<<END \1>>>", re.S)
+
+
+def review_script(prompt: str) -> str:
+    """Semantic import batch review: a pair whose one name starts the other is «same» (evidence only — a person
+    decides), every relation is confirmed, no contradictions."""
+    blocks = {name: body for name, body in _REVIEW_BLOCK_RE.findall(prompt)}
+    pairs = []
+    for line in blocks.get("PAIRS", "").splitlines():
+        m = re.match(r"(P\d+): (.+?) \(.+?\) ~ (.+?) \(", line)
+        if m:
+            a, b = m.group(2).casefold(), m.group(3).casefold()
+            same = a.startswith(b) or b.startswith(a)
+            pairs.append({"pair": m.group(1), "verdict": "same" if same else "unclear", "reason": "сценарий"})
+    relations = [
+        {"id": m.group(1), "verdict": "confirm", "reason": "сценарий"}
+        for m in re.finditer(r"^(R\d+):", blocks.get("RELATIONS", ""), re.MULTILINE)
+    ]
+    return json.dumps({"same_entities": pairs, "relations": relations}, ensure_ascii=False)
+
+
 def reply(system: str, prompt: str, transport: Transport = "openai") -> str:
     """One model round. Raises ScriptedFailure to simulate an unavailable model."""
     if "Режим оценки полноты SKH" in system:
@@ -1236,6 +1357,10 @@ def reply(system: str, prompt: str, transport: Transport = "openai") -> str:
         return task_draft_script(prompt)
     if "Режим разбора импортируемого документа SKH" in system:
         return onboarding_script(prompt)
+    if "Режим семантического профиля импортируемого документа SKH" in system:
+        return profile_script(prompt)
+    if "Режим сверки профилей пакета импорта SKH" in system:
+        return review_script(prompt)
     if "Режим извлечения связей SKH" in system:
         return relations_script(prompt)
     return legacy_script(system, prompt, transport)
