@@ -191,6 +191,19 @@ batch-level duplicates / conflicts / UPDATE detection → person's decisions →
 `ProposalService` (`origin=import`). Canonical knowledge, FTS5 and the graph change only after review + merge + sync.
 Optional model suggestions go through the vendor-neutral `onboarding_protocol.py` and are verified by the server.
 
+Semantic import (AI Knowledge Onboarding 2.0, `docs/KNOWLEDGE_ONBOARDING.md` §10) extends the same batch rather than
+adding a second import, graph or ontology. A background `asyncio` task of the backend process (`onboarding/run.py`,
+state in the app-state table `onboarding_ai_runs`, no broker or extra service) asks the model for one **profile** per
+unique file and then for a bounded **batch review** over compact profiles, both through the vendor-neutral
+`onboarding_profile_protocol.py` (`skh-onboarding-profile/1`). The server verifies every quote, the type/template
+pair and the `skh-entities/1` vocabulary (`onboarding/profile.py`); negated, planned and historical relations are
+never selectable. Batch semantics — entities, merge proposals, in-batch relations, conflicts and the preliminary graph
+— are computed at read time from the stored profiles and the person's decisions (`onboarding/semantic.py`); the
+preliminary graph is never stored and never enters the entity graph. Batch review groups cover the file pairs that
+share entities or links first (`review_groups`, at most `ONBOARDING_BATCH_REVIEW_CALLS` calls). Accepted entities and
+relations reach knowledge only as the fields of an ordinary `origin=import` draft — review, merge and sync as before.
+A provider failure stops the run with its reason; there are no automatic retries.
+
 ## 13. M9 entity graph and M10 relationship discovery
 
 Entities and typed entity relations are declared in document frontmatter (`entities`, `entity_relations`, ontology

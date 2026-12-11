@@ -23,6 +23,8 @@ tags: [bulk-import, staging-batch]
 
 ![Массовый импорт: пакет из 7 файлов, проверка файла, изменение существующего документа](images/onboarding.png)
 
+*Снимок сделан до семантического импорта (§10): панели AI-анализа и вкладки «Сущности и связи» на нём ещё нет.*
+
 ## 1. Руководство пользователя
 
 Где найти: «Документы» → кнопка «Импортировать документы» (в пустой базе она же — в центре страницы), или «Создать
@@ -144,12 +146,18 @@ tags: [bulk-import, staging-batch]
 | `backend/app/services/onboarding/ingest.py` | Безопасный приём ZIP, папки и файлов в памяти (`io.BytesIO`, на диск ничего не пишется), лимиты, нормализация путей |
 | `.../parsing.py` | Разбор: Markdown и текст (UTF-8, UTF-16 с BOM, cp1251 с предупреждением), PDF и DOCX через существующий `attachments.extract` |
 | `.../analysis.py` | Анализ файла через существующий `MetadataService.import_preview`, затем по пакету: дубликаты, конфликты, UPDATE, кандидаты связей |
-| `.../store.py` | `OnboardingStore` — три таблицы в app-state SQLite: `onboarding_batches`, `onboarding_items`, `onboarding_confirmations` |
+| `.../store.py` | `OnboardingStore` — таблицы в app-state SQLite: `onboarding_batches`, `onboarding_items`, `onboarding_confirmations`, `onboarding_ai_runs` (состояние AI-анализа, §10.8) |
 | `.../service.py` | `OnboardingService`: пакеты, решения (compare-and-set по `revision`), план, подтверждение, отмена, TTL |
 | `.../suggest.py` | `OnboardingSuggester`: ограниченные подсказки модели с серверной проверкой |
 | `backend/app/adapters/ai/onboarding_protocol.py` | Независимый от поставщика протокол модели: строгий JSON, дословные цитаты |
+| `.../relations.py` | Гипотезы связей сущностей по правилам M10 между файлами пакета и с базой (§6) |
+| `.../profile.py` | Семантический импорт (§10): серверная проверка профиля — цитаты, пара тип/шаблон, словарь `skh-entities/1` |
+| `.../semantic.py` | Семантика пакета, вычисляемая при чтении: сущности, предложения объединить, связи, конфликты, предварительный граф |
+| `.../run.py` | Фоновый AI-анализ пакета (`asyncio`-задача процесса): профили, сверка пакета, пауза/остановка/продолжение, учёт вызовов |
+| `backend/app/adapters/ai/onboarding_profile_protocol.py` | Протокол профиля и сверки пакета `skh-onboarding-profile/1` |
 | `backend/app/api/onboarding.py` | HTTP API `/api/onboarding/*` |
 | `frontend/src/pages/KnowledgeOnboardingPage.tsx`, `frontend/src/components/onboarding/ItemInspector.tsx` | Экран «Массовый импорт» |
+| `.../onboarding/AiRunPanel.tsx`, `SemanticPanel.tsx`, `AcceptPreview.tsx`, `semanticLabels.ts` | AI-анализ в фоне, «Сущности и связи» с предварительным графом, предпросмотр массового принятия |
 
 **Состояния пакета:** `uploaded → parsed → review → confirmed | partially_confirmed | rejected | expired`.
 **Состояние файла:** `parse_status` (`parsed`, `invalid`, `unsupported`, `duplicate`, `conflict`) и вычисляемый
@@ -358,6 +366,18 @@ source: batch|knowledge, excerpt, requires_reason, message}`; `path` — фай�
 Все проверки выполнены на синтетических данных. Подсказки модели проверены на сценарном двойнике
 (`backend/tests/support/scripted_model.py`). Это проверка протокола и серверной проверки, а не качества реальной
 модели (`TARGET_MODEL_NOT_VALIDATED`).
+
+**Семантический импорт (§10).** `backend/tests/test_onboarding_semantic.py` — AI-режим профилирует каждый
+уникальный файл в фоне и не меняет граф; базовый режим не вызывает модель; псевдоним объединяется только решением
+человека, похожие имена не склеиваются, известные сущности сопоставляются с графом; направление, отрицание, планы и
+противоречия связей не смешиваются; лимит провайдера останавливает анализ, «Продолжить» отправляет только остаток;
+пауза после текущего вызова; массовое принятие — сначала предпросмотр, затем только бесспорное; подтверждение
+записывает сущности и связи в черновики; вердикты сверки проверяются сервером, не применяются сами и не
+запрашиваются повторно. `test_onboarding_review_groups.py` — группы сверки покрывают пары файлов с общими
+сущностями и детерминированы. `test_onboarding_ai_outcome.py` — учёт вызовов и остановка подсказок M8 при лимите
+провайдера. Vitest: `onboardingSemantic.test.tsx`, `onboardingAiOutcome.test.tsx`. Playwright: сценарий «semantic
+import: AI mode by default…» в `frontend/e2e/onboarding.spec.ts` (сценарный двойник отвечает и на протокол профиля,
+и на сверку). Остальные сценарии E2E выбирают базовый режим явно.
 
 ## 9. Ограничения
 
