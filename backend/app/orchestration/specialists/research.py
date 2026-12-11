@@ -9,6 +9,7 @@ instruction to an AI is never quoted). Nothing here is a fact yet — the valida
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from app.domain.models import DocumentRecord
 from app.domain.text import FUNCTION_WORDS, stem, tokenize
@@ -107,22 +108,39 @@ def sentences(text: str) -> list[str]:
     return quotable_sentences(prepare_passage_text(text)[0])
 
 
-def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool) -> list[str]:
-    """Over the document revision's prepared sentences (M14.1 PF-03: stems and claims computed once per revision)."""
+def best_quotes(
+    doc: DocumentRecord, terms: set[str], limit: int, *, named: bool, passages: Sequence[str] = ()
+) -> list[str]:
+    """Over the document revision's prepared sentences (M14.1 PF-03: stems and claims computed once per revision).
+
+    `passages` (M14 final RC-2): the sentences of the passages the authorized search returned for this document — the
+    sections its ranker chose. When a ranked section has no pick, the last pick gives way to the best sentence of that
+    section that shares a word of the question or of its heading (unless the last pick is the only one standing for
+    another ranked section): the model reads the sections of the quotes, and a ranked section is no longer lost to the
+    two best-overlapping sentences of other sections. A sentence sharing no word of the question is never taken from
+    a passage (a section the search found by a prefix such as «хранит» ~ «хранилище» says nothing about the question).
+    The number of quotes does not change."""
     scored: list[tuple[int, int, str]] = []
+    # the sentences of the ranked passages that share a question word
+    ranked: list[tuple[int, int, int, str]] = []
+    where: dict[str, int] = {}  # sentence → its section (first occurrence)
     order = 0
     asks_frequency = bool(terms & FREQUENCY_CUES)
     prep = prepared(doc)
+    inside = {" ".join(p.split()).casefold() for p in passages if p}
     for si, section in enumerate(prep.sections):
         heading_score = len(section.heading_stems & terms)
         stems = section.stems if section.sentences else []
         for k, sentence in enumerate(section.sentences):
             order += 1
+            where.setdefault(sentence, si)
             score = len(stems[k] & terms) + heading_score
             if asks_frequency and prep.claims(si, k, claims_of):
                 score += 2  # the sentence states what was asked (a typed frequency claim)
             if score > 0 or (named and order == 1):
                 scored.append((score, -order, sentence))
+            if score > 0 and inside and " ".join(sentence.split()).casefold() in inside:
+                ranked.append((score, -order, si, sentence))
     scored.sort(reverse=True)
     picked: list[str] = []
     for _score_value, _order, sentence in scored:
@@ -130,6 +148,19 @@ def best_quotes(doc: DocumentRecord, terms: set[str], limit: int, *, named: bool
             picked.append(sentence)
         if len(picked) >= limit:
             break
+    if ranked and limit > 0:
+        sections = {si for _s, _o, si, _t in ranked}
+        covered = {where[s] for s in picked} & sections
+        missing = [r for r in ranked if r[2] not in covered]
+        if missing:
+            best = max(missing)[3]
+            if len(picked) < limit:
+                picked.append(best)
+            else:
+                last = where[picked[-1]]
+                alone = last in sections and sum(where[s] == last for s in picked) == 1
+                if not alone:  # the last pick gives way unless it alone stands for another ranked passage
+                    picked[-1] = best
     return picked
 
 
@@ -150,6 +181,8 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
     queries = [ctx.question[:300]]
     if goal_is_model_phrased:
         queries.append(step.goal[:300])
+    # M14 final RC-2: the sentences of the passages the search ranked, per document
+    ranked: dict[str, list[str]] = {}
     for query in queries:
         if len(query.strip()) < 2:
             continue
@@ -166,6 +199,8 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
         for passage in result.passages:
             if passage.document_id not in ordered:
                 ordered.append(passage.document_id)
+            if ctx.services.get("m14"):
+                ranked.setdefault(passage.document_id, []).extend(sentences(passage.text))
         for row in result.payload.get("excluded_by_status") or []:
             doc = ctx.visible_ineligible(str(row.get("document_id")))
             if doc is not None and all(e.document_id != doc.id for e in out.excluded):
@@ -192,7 +227,13 @@ async def research(ctx: StepContext, step: PlannedStep) -> StepOutput:
         await prepare(
             [doc], scoring=True
         )  # the first preparation of a revision runs off the event loop (PF-03)
-        quotes = best_quotes(doc, terms, QUOTES_PER_DOCUMENT, named=doc_id in named or doc in ctx.documents)
+        quotes = best_quotes(
+            doc,
+            terms,
+            QUOTES_PER_DOCUMENT,
+            named=doc_id in named or doc in ctx.documents,
+            passages=ranked.get(doc_id, ()),
+        )
         if not quotes:
             continue
         used += 1

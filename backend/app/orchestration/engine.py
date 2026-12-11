@@ -636,7 +636,11 @@ class WorkflowOrchestrator:
         # (a skill whose own first step is graph_analysis — explain_graph — is about links whatever the wording)
         about_links = skill.default_plan[0].task == "graph_analysis"
         focus = question_focus(
-            plan.request.question, snapshot, (d.id for d in plan.documents), links=about_links
+            plan.request.question,
+            snapshot,
+            (d.id for d in plan.documents),
+            links=about_links,
+            subject_documents=self.m14_evidence,
         )
         apply_focus(result, focus, snapshot)
         settle_paths(result)  # a path left out by focus goes whole
