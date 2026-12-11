@@ -24,6 +24,12 @@ import type {
   OnboardingItemPatch,
   OnboardingPreview,
   OnboardingSuggestResult,
+  OnboardingAcceptRequest,
+  OnboardingAcceptResult,
+  OnboardingAiMode,
+  OnboardingAiRun,
+  OnboardingPreviewGraph,
+  OnboardingSemanticView,
   AiDraftRequest,
   AiDraftResponse,
   AiMode,
@@ -880,10 +886,18 @@ export const api = {
   // --- M8 knowledge onboarding: a staged batch; drafts only on an explicit confirm -------------------------------
   onboardingCapabilities: () => request<OnboardingCapabilities>("/onboarding/capabilities"),
   onboardingBatches: () => request<OnboardingBatchListItem[]>("/onboarding/batches"),
-  /** One ZIP or several files; a file name may carry its folder path (`webkitRelativePath`). Analysed at once. */
-  onboardingUpload: (files: { file: Blob; path: string }[], sourceKind: "zip" | "files" | "folder", options: { signal?: AbortSignal } = {}) => {
+  /**
+   * One ZIP or several files; a file name may carry its folder path (`webkitRelativePath`). Analysed at once
+   * (deterministic rules); `aiMode: "ai"` also starts the semantic AI analysis in the background.
+   */
+  onboardingUpload: (
+    files: { file: Blob; path: string }[],
+    sourceKind: "zip" | "files" | "folder",
+    options: { signal?: AbortSignal; aiMode?: OnboardingAiMode } = {},
+  ) => {
     const form = new FormData();
     form.append("source_kind", sourceKind);
+    if (options.aiMode) form.append("ai_mode", options.aiMode);
     for (const entry of files) form.append("files", entry.file, entry.path);
     return request<OnboardingBatch>("/onboarding/batches", { method: "POST", body: form, signal: options.signal, timeoutMs: 180_000 });
   },
@@ -906,6 +920,27 @@ export const api = {
   onboardingConfirm: (batchId: string, payload: { expected_revision: number; fingerprint: string; item_ids: string[]; idempotency_key: string }) =>
     request<OnboardingConfirmResult>(`/onboarding/batches/${seg(batchId)}/confirm`, { method: "POST", body: json(payload) }),
   onboardingCancel: (batchId: string) => request<OnboardingBatch>(`/onboarding/batches/${seg(batchId)}/cancel`, { method: "POST" }),
+  // Semantic import: the background AI analysis, the batch's semantic view, bulk acceptance (dry run first).
+  onboardingAiRun: (batchId: string) => request<OnboardingAiRun>(`/onboarding/batches/${seg(batchId)}/ai-run`),
+  /** start (also «continue»), pause, cancel; `itemIds` — only these files (≤ 200), else every eligible one. */
+  onboardingAiRunAction: (batchId: string, action: "start" | "pause" | "cancel", itemIds?: string[]) =>
+    request<OnboardingAiRun>(`/onboarding/batches/${seg(batchId)}/ai-run`, {
+      method: "POST",
+      body: json(itemIds && itemIds.length ? { action, item_ids: itemIds } : { action }),
+    }),
+  onboardingSemantic: (batchId: string) => request<OnboardingSemanticView>(`/onboarding/batches/${seg(batchId)}/semantic`),
+  /** The PRELIMINARY graph of the batch (never stored): entity candidates or the batch's documents. */
+  onboardingGraph: (batchId: string, layer: "entities" | "documents") =>
+    request<OnboardingPreviewGraph>(`/onboarding/batches/${seg(batchId)}/graph?layer=${layer}`),
+  /** «Это одна сущность» / «Разные» (or back to pending) under the batch revision the view was shown at. */
+  onboardingMerge: (batchId: string, mergeId: string, decision: "pending" | "accepted" | "rejected", expectedRevision: number) =>
+    request<OnboardingSemanticView>(`/onboarding/batches/${seg(batchId)}/merges/${seg(mergeId)}`, {
+      method: "POST",
+      body: json({ decision, expected_revision: expectedRevision }),
+    }),
+  /** Accept the compatible model suggestions of these files: `dry_run` shows the changes and the skips first. */
+  onboardingAccept: (batchId: string, payload: OnboardingAcceptRequest) =>
+    request<OnboardingAcceptResult>(`/onboarding/batches/${seg(batchId)}/accept`, { method: "POST", body: json(payload) }),
 
   // --- M5.6.3: AI proposals (evidence + explicit Accept/Reject; nothing is applied without Accept) ---
   /** Long timeout: a Claude Code CLI provider may take minutes; `signal` cancels. */
