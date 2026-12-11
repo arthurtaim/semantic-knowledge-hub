@@ -709,3 +709,63 @@ def test_batch_review_verdicts_are_verified_never_applied_and_not_repeated(
     assert (
         json.loads(store.run(batch["batch_id"])["review_json"]) == {}
     )  # the review's quotes left with the text
+
+
+# --- the scripted double of the E2E stack speaks the same protocol ---------------------------------------------------
+def test_scripted_double_speaks_the_profile_and_review_protocol() -> None:
+    from app.adapters.ai.base import OnboardingProfileRequest
+    from app.adapters.ai.onboarding_profile_protocol import build_message, parse_profile, system_prompt
+    from app.services.onboarding.profile import verify_profile
+    from tests.support.scripted_model import reply
+
+    text = (
+        "# Поток выгрузки\nОтветственный: Команда интеграций.\n\nИнтеграция Catalog Sync читает данные из "
+        "Хранилище Vega DWH (также Vega). Интеграция Catalog Sync не записывает результат в Система Atlas.\n"
+    )
+    request = OnboardingProfileRequest(
+        "a.md", text, ("integration", "guide"), (("integration", "Интеграция", "integration"),), ()
+    )
+    profile = parse_profile(reply(system_prompt(), build_message(request)))
+    assert profile.doc_type == "integration" and profile.template_id == "integration"
+    assert profile.owner == "Команда интеграций"
+    assert {(r["predicate"], r["polarity"]) for r in profile.relations} == {
+        ("reads_from", "positive"),
+        ("writes_to", "negative"),
+    }
+
+    class _T:
+        def __init__(self, i: str, k: str) -> None:
+            self.id, self.doc_type, self.listed, self.status = i, k, True, "active"
+
+    verified = verify_profile(
+        profile,
+        item_id="x",
+        path="a.md",
+        content=text,
+        body=text,
+        templates=[_T("integration", "integration")],
+        vocabulary=set(),
+        model="scripted",
+    )
+    assert {e["name"] for e in verified.profile["entities"]} >= {"Catalog Sync", "Vega DWH"}
+    from app.adapters.ai.base import OnboardingBatchReviewRequest
+    from app.adapters.ai.onboarding_profile_protocol import (
+        build_review_message,
+        parse_review,
+        review_system_prompt,
+    )
+
+    review = parse_review(
+        reply(
+            review_system_prompt(),
+            build_review_message(
+                OnboardingBatchReviewRequest(
+                    "D1: файл a.md",
+                    "P1: Vega (D2) ~ Vega DWH (D1); основание: x",
+                    "R1: D1 A reads_from B",
+                    "",
+                )
+            ),
+        )
+    )
+    assert review.same_entities[0]["verdict"] == "same" and review.relations[0]["verdict"] == "confirm"
