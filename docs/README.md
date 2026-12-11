@@ -55,7 +55,7 @@ reviewed_commit: eb04832
 [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md), эксперимент [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md)
 (INCONCLUSIVE), решение [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) (принято владельцем 2026-12-09), отчёт
 [reports/m14/M14_REPORT.md](../reports/m14/M14_REPORT.md), baseline M14.0 —
-[reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md). Живая модель — NOT_VERIFIED. Решения владельца по тегам —
+[reports/m14/M14_BASELINE.md](../reports/m14/M14_BASELINE.md). Независимый аудит `b16b88b` (2026-12-09) — BLOCKED; стабилизация M14.1 в той же ветке — [reports/m14.1/M14_1_STABILIZATION_REPORT.md](../reports/m14.1/M14_1_STABILIZATION_REPORT.md): к выпуску не готов, исправления ждут повторного аудита, независимого holdout нет; live — только диагностическая серия. Решения владельца по тегам —
 [M14_REQUIREMENTS.md §3.1](M14_REQUIREMENTS.md#31-теги-и-алиасы-2026-12-09-по-итогам-tag_studymd), исследование —
 [reports/docs-governance/TAG_STUDY.md](../reports/docs-governance/TAG_STUDY.md).
 
@@ -114,7 +114,7 @@ reviewed_commit: eb04832
 |---|---|
 | [ADR_M13_ORCHESTRATION.md](ADR_M13_ORCHESTRATION.md) | ADR-M13-01: один оркестратор поверх ToolLoop и SystemToolExecutor, бюджеты «строже из двух», типы доказательств, отклонённые SDK |
 | [M14_GRAPH_EVIDENCE.md](M14_GRAPH_EVIDENCE.md) | M14: операции `graph_inspect` по графам документов и сущностей, специалист связей, повторная проверка перед ответом, рамка вопроса, контракт утверждение–доказательство, T20, PRE-05/PRE-08…12/AUD-03, флаг `M14_GRAPH_EVIDENCE_ENABLED`, оценка `make m14-eval` |
-| [M14_1_EVALUATION.md](M14_1_EVALUATION.md) | M14.1: методика оценки v2 (`skh-m14-eval/2`) — исправления EV-01…EV-19, классы цитат, строгое совпадение, отказ, ошибки в знаменателях, агрегация с интервалами, фиксация MANIFEST, независимый holdout, live-оценка; `make m14-eval`, `make m14-eval-freeze` |
+| [M14_1_EVALUATION.md](M14_1_EVALUATION.md) | M14.1: методика оценки v2.1 (`skh-m14-eval/2.1`) — исправления EV-01…EV-19, классы цитат и классы ответа, утверждения на уровне ответа и сервера, строгое совпадение, отказ, ошибки в знаменателях, агрегация с интервалами, время по стадиям, фиксация MANIFEST, независимый holdout, live-оценка с бюджетом вызовов; `make m14-eval`, `make m14-eval-freeze` |
 | [M14_SEMANTIC_PROFILES.md](M14_SEMANTIC_PROFILES.md) | Эксперимент M14.E1: семантические паспорта систем проекции и объявленных людьми областей — производное знание, не цитаты; флаг `M14_SEMANTIC_PROFILES_ENABLED`; вердикт INCONCLUSIVE |
 | [ADR_M14_GRAPH_EVIDENCE.md](ADR_M14_GRAPH_EVIDENCE.md) | ADR-M14-01 (принят 2026-12-09): графовые операции M14 внутри `graph_inspect` над двумя существующими проекциями, один снимок на workflow, допуск рёбер по статусу, аддитивный контракт claim/evidence; отклонены графовая СУБД, GraphRAG, эмбеддинги |
 | [M13_AI_ASSISTANT.md](M13_AI_ASSISTANT.md) | M13 «Ассистент 2.0»: навыки, контракты, флаг `M13_ORCHESTRATION_ENABLED`, оценка `make assistant-eval` |
