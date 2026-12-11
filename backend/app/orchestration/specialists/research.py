@@ -114,12 +114,12 @@ def best_quotes(
     """Over the document revision's prepared sentences (M14.1 PF-03: stems and claims computed once per revision).
 
     `passages` (M14 final RC-2): the sentences of the passages the authorized search returned for this document — the
-    sections its ranker chose. When a ranked section has no pick, the last pick gives way to the best sentence of that
-    section that shares a word of the question or of its heading (unless the last pick is the only one standing for
-    another ranked section): the model reads the sections of the quotes, and a ranked section is no longer lost to the
-    two best-overlapping sentences of other sections. A sentence sharing no word of the question is never taken from
-    a passage (a section the search found by a prefix such as «хранит» ~ «хранилище» says nothing about the question).
-    The number of quotes does not change."""
+    sections its ranker chose. When no pick lies in a ranked section, ONE more quote is added: the best sentence of
+    the ranked sections that itself shares a word of the question. The model reads the sections of the quotes, so a
+    ranked section is no longer lost to the best-overlapping sentences of other sections; the picks themselves never
+    change. A sentence sharing no word of the question is never taken from a passage — neither one the search found
+    by a prefix («хранит» ~ «хранилище») nor one whose only match is its section heading (the opening boilerplate of
+    a section)."""
     scored: list[tuple[int, int, str]] = []
     # the sentences of the ranked passages that share a question word
     ranked: list[tuple[int, int, int, str]] = []
@@ -139,7 +139,7 @@ def best_quotes(
                 score += 2  # the sentence states what was asked (a typed frequency claim)
             if score > 0 or (named and order == 1):
                 scored.append((score, -order, sentence))
-            if score > 0 and inside and " ".join(sentence.split()).casefold() in inside:
+            if inside and stems[k] & terms and " ".join(sentence.split()).casefold() in inside:
                 ranked.append((score, -order, si, sentence))
     scored.sort(reverse=True)
     picked: list[str] = []
@@ -149,18 +149,10 @@ def best_quotes(
         if len(picked) >= limit:
             break
     if ranked and limit > 0:
-        sections = {si for _s, _o, si, _t in ranked}
-        covered = {where[s] for s in picked} & sections
+        covered = {where[s] for s in picked}
         missing = [r for r in ranked if r[2] not in covered]
         if missing:
-            best = max(missing)[3]
-            if len(picked) < limit:
-                picked.append(best)
-            else:
-                last = where[picked[-1]]
-                alone = last in sections and sum(where[s] == last for s in picked) == 1
-                if not alone:  # the last pick gives way unless it alone stands for another ranked passage
-                    picked[-1] = best
+            picked.append(max(missing)[3])
     return picked
 
 

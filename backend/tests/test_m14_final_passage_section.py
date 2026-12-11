@@ -4,7 +4,7 @@ Live series b51601c: in 9 of the 17 not-counted text facts the authorized search
 holds the gold sentence, yet `research` re-picked two sentences per document by bare word overlap with the question
 and the model — which reads the SECTIONS of the picked quotes — never saw that passage. With M14 on, one of the two
 quotes of a document is the best sentence of the passage the search returned for it (the ranker's section: synonyms
-of the dictionary, heading and field weights); the number of quotes per document does not change. M14 off: as before.
+of the dictionary, heading and field weights) — one quote more when no pick lies in it. M14 off: as before.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def test_the_passage_the_search_ranked_reaches_the_evidence(
     )
     quotes = _quotes(client, ASK_ERRORS)
     assert ERRORS in quotes, quotes
-    assert len(quotes) <= research.QUOTES_PER_DOCUMENT
+    assert len(quotes) <= research.QUOTES_PER_DOCUMENT + 1
 
 
 def test_a_schedule_of_a_document_not_about_the_subject_stays_out(
@@ -146,19 +146,19 @@ def test_a_passage_already_represented_changes_nothing() -> None:
     assert ranked == plain
 
 
-def test_the_ranked_section_replaces_only_the_second_pick() -> None:
+def test_the_ranked_section_is_added_after_the_picks() -> None:
     doc = _record("SYNQ-INT-904", BODY)
-    terms = research.question_terms(ASK)
+    terms = research.question_terms(ASK_ERRORS)
     plain = research.best_quotes(doc, terms, 2, named=False)
-    ranked = research.best_quotes(doc, terms, 2, named=False, passages=(SCHEDULE,))
-    assert ranked[0] == plain[0]
-    assert ranked[1] == SCHEDULE
+    assert ERRORS not in plain
+    assert research.best_quotes(doc, terms, 2, named=False, passages=(ERRORS,)) == [*plain, ERRORS]
 
 
-def test_a_second_ranked_section_takes_the_second_slot() -> None:
-    """The question's passage is already represented; the passage of the model's goal search gets the second slot."""
+def test_a_second_ranked_section_adds_its_sentence() -> None:
+    """The question's passage is already represented; the passage of the model's goal search adds its sentence."""
     doc = _record("SYNQ-INT-905", BODY)
     terms = research.question_terms("Кто ведёт поток SYN-QFLOW?", "расписание запуска потока")
+    plain = research.best_quotes(doc, terms, 2, named=False)
     ranked = research.best_quotes(
         doc,
         terms,
@@ -166,8 +166,17 @@ def test_a_second_ranked_section_takes_the_second_slot() -> None:
         named=False,
         passages=("Поток SYN-QFLOW переносит карточки товаров из SYN-PIM в SYN-SHOP.", SCHEDULE),
     )
-    assert ranked[0] == research.best_quotes(doc, terms, 2, named=False)[0]
-    assert ranked[1] == SCHEDULE
+    assert ranked == [*plain, SCHEDULE]
+
+
+def test_at_most_one_quote_is_added() -> None:
+    """Two ranked sections without a pick: one sentence is added, the picks stay."""
+    doc = _record("SYNQ-INT-908", BODY)
+    terms = research.question_terms(ASK_ERRORS, "расписание запуска")
+    plain = research.best_quotes(doc, terms, 2, named=False)
+    ranked = research.best_quotes(doc, terms, 2, named=False, passages=(SCHEDULE, ERRORS))
+    assert ranked[:2] == plain
+    assert len(ranked) == 3 and ranked[2] in (SCHEDULE, ERRORS)
 
 
 def test_a_passage_sentence_sharing_no_question_word_is_not_taken() -> None:
@@ -178,6 +187,16 @@ def test_a_passage_sentence_sharing_no_question_word_is_not_taken() -> None:
     terms = research.question_terms("Что хранит скрытый профиль?")
     assert research.best_quotes(doc, terms, 2, named=False, passages=(SCHEDULE,)) == []
     assert research.best_quotes(doc, terms, 2, named=False) == []
+
+
+def test_a_passage_sentence_matched_only_by_its_heading_is_not_taken() -> None:
+    """Negative control (mock dev G2-D-055 shape): the section's heading is a word of the question, its sentence is
+    not — the opening sentence of a section is not taken for its heading."""
+    doc = _record("SYNQ-INT-909", BODY)
+    terms = research.question_terms(ASK)
+    assert research.best_quotes(doc, terms, 2, named=False, passages=(SCHEDULE,)) == research.best_quotes(
+        doc, terms, 2, named=False
+    )
 
 
 def test_a_period_said_without_a_cue_word_in_the_subjects_document_stays(
