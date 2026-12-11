@@ -890,7 +890,7 @@ merge and sync (`BatchOut.index_unchanged = true`).
 
 | Route | Body | Success | Errors |
 |---|---|---|---|
-| `GET /api/onboarding/capabilities` | — | `{formats[], parsers{markdown,text,pdf,docx: available\|unavailable}, upload_mb, expanded_mb, max_files, file_mb, ttl_hours, ai_available, ai_items_per_batch}` | — |
+| `GET /api/onboarding/capabilities` | — | `{formats[], parsers{markdown,text,pdf,docx: available\|unavailable}, upload_mb, expanded_mb, max_files, file_mb, ttl_hours, ai_available, ai_items_per_batch}` (+ v0.24 semantic fields) | — |
 | `POST /api/onboarding/batches` | multipart: `files` parts (filename = relative path; one `.zip` part = an archive), `source_kind` = `zip\|folder\|files` | `201 BatchOut` | `413 upload_too_large\|too_many_files\|archive_too_large\|archive_ratio_exceeded`, `422 upload_empty\|archive_corrupt\|archive_encrypted` (no batch stored) |
 | `GET /api/onboarding/batches` | — | `[BatchListItem {batch_id, state, created_at, expires_at, file_count, counts}]` (own, newest first) | — |
 | `GET /api/onboarding/batches/{batch_id}` | — | `BatchOut` | `404` |
@@ -1430,3 +1430,58 @@ key the file does not have adds nothing. Accepted AI items of an update draft us
 `ProposalDetail.document_fields: {metadata, body} | null` — the form of an `update` proposal (null for `create`, or
 when the proposed file cannot be read). Tests: `backend/tests/test_document_edit.py`,
 `frontend/src/__tests__/documentEdit.test.tsx`, `frontend/e2e/unifiedEditor.spec.ts`.
+
+## Implemented contract (v0.24, semantic import «AI Knowledge Onboarding 2.0» — `docs/KNOWLEDGE_ONBOARDING.md` §10)
+
+Additive to v0.11/v0.12; every route requires `create_proposal` and the batch's author, like v0.11. Nothing here
+changes the catalog, the FTS index, the graph or GitLab: profiles, batch-review verdicts and merge decisions are staging
+state of the batch (`onboarding_ai_runs` + the item's `ai_json`), dropped with its text on cancel or expiry.
+
+- `POST /api/onboarding/batches` multipart adds `ai_mode = basic | ai` (API default `basic`, as before; `ai` starts the
+  semantic analysis in the background right after parsing). Other values → `422 validation_failed`.
+- `GET /api/onboarding/capabilities` adds `{ai_semantic_available, ai_concurrency, ai_batch_review_calls, ai_model}`.
+- `ItemDetail` adds `profile: ItemProfile | null` and `relation_candidates[]` entries with `method: "model"`,
+  `polarity`, `state`, `review_verdict: confirm | reject | unclear | null`. `ItemPatch` adds `selected_entities[] (≤ 50,
+  be: ids)` and `selected_doc_relations[] (≤ 50, dl: ids)`.
+- `NewDocumentMetadata.relations?: {relation_type: [document_id]}` (≤ 9 types, the schema's `relations` keys) — typed
+  links to other documents written into the generated front matter.
+
+| Route | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/onboarding/batches/{batch_id}/ai-run` | — | `AiRunOut` | `404`, `410 staging_expired` |
+| `POST /api/onboarding/batches/{batch_id}/ai-run` | `{action: start\|pause\|cancel, item_ids?}` (`start` with `item_ids` re-analyses only those files; a start while pausing continues) | `AiRunOut` (the run goes on in the background; poll `GET`) | `409 ai_unavailable\|batch_closed`, `422 item_unknown`, `410` |
+| `GET /api/onboarding/batches/{batch_id}/semantic` | — | `SemanticView` | `404`, `410` |
+| `GET /api/onboarding/batches/{batch_id}/graph?layer=entities\|documents` | — | `PreviewGraph {preliminary: true, note, nodes[], edges[]}`; edges carry `origin: "ai_suggestion"`, `verified: false`, `status: "candidate"`; negative relations are not drawn | `404`, `410` |
+| `POST /api/onboarding/batches/{batch_id}/merges/{merge_id}` | `{decision: pending\|accepted\|rejected, expected_revision}` (`merge_id` `^em:[0-9a-f]{12}$`) | `SemanticView` | `404 merge_not_found`, `409 stale_revision\|batch_closed`, `422 merge_existing_entities` (two entities of the verified graph), `410` |
+| `POST /api/onboarding/batches/{batch_id}/accept` | `AcceptRequest {item_ids (1–200), parts[] ⊆ fields\|tags\|entities\|relations\|doc_relations (all by default), dry_run = true, expected_revisions?}` | `AcceptResult {dry_run, items[AcceptItem {item_id, path, changes[{part, name, label, value, previous}], skipped[{part, name, reason}], revision, refused}], changes, skipped, refused}` — `dry_run` stores nothing; apply writes each file's decisions under its revision (a stale or closed file is `refused`, not an error) | `422 item_unknown`, `409 batch_closed`, `410` |
+
+- `AiRunOut`: `{mode: ai|basic, available, state: idle|running|pausing|paused|stopped|interrupted|completed|cancelled,
+  phase: profiles|batch_review|done, documents, done, failed, pending, stale, not_eligible, calls, batch_review_calls,
+  failures, retries, documents_limit, batch_review_limit, concurrency, estimate_calls, stop_code, reason, note,
+  started_at, updated_at, finished_at}`. `calls` counts physical model calls (profiles + batch review), answered or not;
+  `documents_limit` (`ONBOARDING_AI_ITEMS`) counts unique files with a successful analysis; a provider that cannot serve
+  stops the run (`state = stopped`, `stop_code` = `ai_rate_limited | ai_auth_failed | ai_unavailable | ai_busy |
+  ai_timeout | …`); there are no automatic retries.
+- `ItemProfile`: `{version: "skh-onboarding-profile/1", stale, temporal: current|historical|planned|unknown,
+  temporal_quote, tags[ProfileTag {tag, canonical, kind, reason, quote, existing}], terms[], entities[ProfileEntity
+  {entity_id (be:), name, kind, kind_label, aliases, quote, key, status: new|existing|ambiguous, existing_id,
+  selectable, unresolved_reason, selected_by_user}], doc_relations[DocRelationSuggestion], constraints[], ambiguities[],
+  template_note, dropped{field: count}}`. No confidence numbers.
+- `DocRelationSuggestion`: `{rel_id (dl:), predicate, predicate_label, target_label, target_item_id, target_path,
+  target_document_id, resolve_state: in_batch|resolved|missing|ambiguous, excerpt, polarity, state, origin:
+  profile|batch_review, reason, selectable, unresolved_reason, selected_by_user}`.
+- `SemanticView`: `{batch_id, revision, run: AiRunOut, summary {documents, parsed, duplicates, errors, ai_done,
+  ai_failed, ai_pending, types{}, tags, entities, relations, doc_relations, disputed}, entities[SemanticEntity
+  {entity_id, key, kind, kind_label, name, aliases, status, existing_id, documents[QuoteRef {item_id, path, quote}]}],
+  merges[EntityMerge {merge_id, entity_ids, names, basis: alias|similar_name, evidence[QuoteRef], model_verdict:
+  same|different|unclear|null, model_reason, decision: pending|accepted|rejected}], relations[RelationSuggestion +
+  {item_id, path}], doc_relations[DocRelationSuggestion + {item_id, path}], conflicts[BatchConflict {kind:
+  negation|contradiction|same_name_other_kind|template_mismatch|planned_or_historical, message, item_ids, relation_ids,
+  quotes, origin: rules|batch_review}], tags[TagGroup {tag, kind, count, variants, existing, item_ids}]}`. It is
+  computed on every read from the verified profiles; nothing of it is knowledge.
+- Provider protocol `skh-onboarding-profile/1` (`app/adapters/ai/onboarding_profile_protocol.py`): `AIProvider`
+  flag `supports_onboarding_profiles` and two methods, `profile_onboarding(message)` and
+  `review_onboarding_batch(message)`; implemented by the internal OpenAI-compatible provider and the Claude CLI
+  provider; the mock provider has none (the semantic analysis is then unavailable and the UI says so).
+
+Tests: `backend/tests/test_onboarding_semantic.py`, `backend/tests/test_onboarding_protocol.py`.

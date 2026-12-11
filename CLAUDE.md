@@ -53,6 +53,8 @@ the chat never applies — a person confirms in the project review (`docs/WORK_C
 task via the regular task API; dates enter tasks only from verified quotes of the request (`WORK_CHAT_SKILLS.md` §12).
 M8 «Массовый импорт»: ZIP/folder/files → actor-bound staging batch → review → ONE explicit idempotent confirm into
 ordinary `origin=import` drafts; model suggestions quote-verified and person-applied (`docs/KNOWLEDGE_ONBOARDING.md`).
+Semantic import (§10 there): background per-file AI profiles + bounded batch review → candidates only (preliminary
+batch graph, never indexed), accepted by a person into the drafts.
 M9 entity graph: `entities`/`entity_relations` declarations → a deterministic projection of the reader's snapshot
 (`docs/ENTITY_GRAPH.md`); M10 relationship candidates (rules + optional model, quote-verified) reach it only as reviewed
 UPDATE drafts (`docs/RELATIONSHIP_DISCOVERY.md`, `make discovery-eval`).
