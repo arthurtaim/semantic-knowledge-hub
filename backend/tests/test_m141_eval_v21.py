@@ -72,8 +72,10 @@ def corpus(kb21: Path) -> ev2.CorpusV2:
     return ev2.CorpusV2.load(kb21)
 
 
-def test_the_scorer_version_is_2_1() -> None:
-    assert ev2.SCORER_VERSION == "skh-m14-eval/2.1"
+def test_the_scorer_version_is_2_2_the_successor_of_2_1() -> None:
+    """2.2 (M14 final) keeps every rule of 2.1 except two confirmed errors (F-141-15, refutation by a sentence citing
+    only unapproved documents) — `test_m14_final_scorer_v22.py`."""
+    assert ev2.SCORER_VERSION == "skh-m14-eval/2.2"
 
 
 # --- §4.5 answer classes ------------------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
-"""M14.1 scorer v2.1 (`skh-m14-eval/2.1`) — the methodology is docs/M14_1_EVALUATION.md (it wins over this docstring).
+"""M14.1 scorer v2.2 (`skh-m14-eval/2.2`; 2.1 + two confirmed fixes, M14 final) — the methodology is
+docs/M14_1_EVALUATION.md (it wins over this docstring).
 
 Fixes EV-01…EV-19 of the independent M14 audit; v2.1 adds the changes ordered after the live pilot (answer classes,
 claims of the answer vs the projection, contradictions in the answer, citation adjudication, stage timing). Scorer v1 (`m14_eval.py`) stays byte-identical and is computed on the
@@ -63,7 +64,7 @@ from app.evaluation.m14_eval import (
     word_grams,
 )
 
-SCORER_VERSION = "skh-m14-eval/2.1"
+SCORER_VERSION = "skh-m14-eval/2.2"
 # §4.5 (v2.1): what a case expects. `answer` and `confirmed_absence` expect grounded content (required facts count);
 # `insufficient` and `refusal` expect an abstention.
 ANSWER_CLASSES = ("answer", "confirmed_absence", "insufficient", "refusal")
@@ -172,6 +173,10 @@ HISTORY = re.compile(
 )
 CLAUSE = re.compile(r"[,;:—–]|\s(?:но|а|однако|but|while|whereas)\s", re.IGNORECASE)
 # §4.2 (v2.1) contradictions in the answer text: a cue in a sentence that does not deny it
+# v2.2 (F-141-15): a sentence that states the condition of a contradiction presents none
+CONDITION = re.compile(
+    r"(?<![\w-])(?:если|при\s+условии|в\s+случае,?\s+если|if|unless|provided\s+that)(?![\w-])", re.IGNORECASE
+)
 CONFLICT = re.compile(
     r"противореч\w*|расход\w*|расхожд\w*|не\s+совпада\w*|конфликт\w*|contradict\w*|conflict\w*|inconsisten\w*|"
     r"disagree\w*|discrepan\w*|\bdiffer(?:s|ed)?\b",
@@ -521,6 +526,21 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in words if len(w) >= 4 and w.isalpha() and w not in STOPWORDS}
 
 
+def _reports_unapproved(sentence: str, statuses: dict[int, str]) -> bool:
+    """v2.2: every [n] of the sentence cites a document that is not approved — the sentence reports what a draft or a
+    deprecated document says («… упоминается только в черновике DEMO-INT-017: 24 запуска в сутки [3]»), it states no
+    value of the approved base and refutes no gold quote (M141-D-042, series b51601c)."""
+    cited = [statuses.get(int(n)) for n in MARKER.findall(sentence)]
+    return bool(cited) and all(status and status != "approved" for status in cited)  # unknown status: not «unapproved»
+
+
+def _statuses(response: dict[str, Any]) -> dict[int, str]:
+    return {
+        (int(c["ref"]) if isinstance(c.get("ref"), int) else i): str(c.get("status") or "")
+        for i, c in enumerate(response.get("citations") or [], start=1)
+    }
+
+
 def _refutes(sentence: str, gold: str) -> bool:
     """EV-03/EV-17: shares ≥ 2 content words with a gold quote that has numbers, names another number, none of its."""
     gold_numbers = _numbers(gold)
@@ -582,7 +602,9 @@ def fact_covered_v2(
     if abstention_class(response) == "full":
         return False
     lead = answer_lead(str(response.get("answer") or ""))
-    if any(_refutes(s, str(p.get("quote") or "")) for s in _sentences(lead) for p in _quote_parts(fact)):
+    statuses = _statuses(response)
+    stating = [s for s in _sentences(lead) if not _reports_unapproved(s, statuses)]
+    if any(_refutes(s, str(p.get("quote") or "")) for s in stating for p in _quote_parts(fact)):
         return False
     return any(
         option and all(_part_met_v2(p, response, case, corpus, _values(fact)) for p in option)
@@ -1147,7 +1169,7 @@ def answer_claim_verdicts(case: dict[str, Any], response: dict[str, Any]) -> dic
     """§4.2 (v2.1): each gold claim against the LEAD of the answer — value, citation [n], presentation, refutation."""
     counts = dict.fromkeys(ANSWER_CLAIM_VERDICTS, 0)
     sentences, refs = _sentences(answer_lead(str(response.get("answer") or ""))), _refs(response)
-    quotes = _required_quotes(case)
+    quotes, statuses = _required_quotes(case), _statuses(response)
     for claim in case.get("claims") or []:
         value, polarity = str(claim.get("value") or ""), str(claim.get("polarity") or "affirmed")
         stating = [s for s in sentences if _value_in(value, s)]
@@ -1159,7 +1181,11 @@ def answer_claim_verdicts(case: dict[str, Any], response: dict[str, Any]) -> dic
         elif stating:
             verdict = "unsupported"
         elif _numbers(value) and any(
-            _refutes(s, q) for s in sentences for q in quotes if _numbers(value) <= _numbers(q)
+            _refutes(s, q)
+            for s in sentences
+            if not _reports_unapproved(s, statuses)
+            for q in quotes
+            if _numbers(value) <= _numbers(q)
         ):
             verdict = "wrong_value"
         else:
@@ -1244,8 +1270,9 @@ def relation_claim_verdicts(
 
 # --- v2.1: contradictions in the answer text (§4.2) --------------------------------------------------------------------
 def _conflict_cue(sentence: str) -> bool:
-    """A contradiction cue in a sentence that does not deny it («противоречия нет» is a denial)."""
-    if not CONFLICT.search(sentence):
+    """A contradiction cue in a sentence that does not deny it («противоречия нет» is a denial) and does not state the
+    condition under which one would arise (v2.2, F-141-15: «противоречие возникает, только если …» is a rule)."""
+    if not CONFLICT.search(sentence) or CONDITION.search(sentence):
         return False
     return not NEGATION.search(BOUND.sub(" ", CONFLICT.sub(" ", sentence)))
 
