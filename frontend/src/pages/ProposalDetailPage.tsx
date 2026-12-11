@@ -394,6 +394,7 @@ export function ProposalDetailPage() {
   let submitHint: string | null = null;
   if (showSubmit || showRetry) {
     if (!gitlabEnabled) submitHint = "Отправка в GitLab не настроена — предложение остаётся локальным.";
+    else if (p.proposal_batch_id) submitHint = "Предложение входит в пакет: в GitLab оно уходит вместе с пакетом, одним MR.";
     else if (p.status === "draft") submitHint = "Отправить в GitLab можно после отметки «Готово к ревью».";
     else if (p.status === "submitting") submitHint = "Отправка уже выполняется. Проверьте статус чуть позже.";
     else if (needsImportance) submitHint = "Сначала выберите уровень важности нового документа.";
@@ -486,6 +487,18 @@ export function ProposalDetailPage() {
       <div className="proposal__layout">
         <div className="proposal__flow">
           <ProposalLifecycle proposal={p} />
+          {p.proposal_batch_id ? (
+            <Notice tone="info" className="batch-member-notice">
+              <p>
+                Входит в{" "}
+                <Link to={`/proposals/batches/${encodeURIComponent(p.proposal_batch_id)}`} className="text-link">
+                  пакет на согласование
+                </Link>
+                : пакет проверяют и согласуют одним действием и отправляют в GitLab одним Merge Request. Чтобы отправить документ
+                отдельно, исключите его из пакета.
+              </p>
+            </Notice>
+          ) : null}
           <SourceStatement proposal={p} />
           {creating && p.status !== "merged" ? <TemplateVersionNotice proposal={p} /> : null}
           {p.status === "merged" && session?.features.confluence_publish ? <PublicationLink proposal={p} /> : null}
@@ -718,6 +731,14 @@ export function ProposalDetailPage() {
               <li key={index}>
                 <When value={event.at} /> —{" "}
                 {PROPOSAL_ACTION_LABEL[event.action] ?? event.action}
+                {event.operation_id ? (
+                  <>
+                    {" "}
+                    <Link to={`/proposals/batches/${encodeURIComponent(event.operation_id)}`} className="muted">
+                      (в составе пакета)
+                    </Link>
+                  </>
+                ) : null}
                 {event.status ? <span className="muted"> → {PROPOSAL_STATUS_LABEL[event.status] ?? event.status}</span> : null}
                 <span className="muted"> ({event.actor})</span>
               </li>

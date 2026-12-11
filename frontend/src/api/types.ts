@@ -1294,6 +1294,8 @@ export interface ProposalEvent {
   actor: string;
   action: string;
   status: ProposalStatus | null;
+  /** The shared operation (a proposal batch) the decision was part of; absent on older backends. */
+  operation_id?: string | null;
 }
 
 export interface ProposalSummary {
@@ -1316,6 +1318,8 @@ export interface ProposalSummary {
   warning_count: number;
   merge_request_url: string | null;
   merge_request_state: MergeRequestState | null;
+  /** The proposal batch the draft belongs to (batch approval, ONE MR); absent on older backends. */
+  proposal_batch_id?: string | null;
 }
 
 export interface PublicationState {
@@ -3292,6 +3296,8 @@ export interface OnboardingItem {
    * «Не определён» (an invalid source value is the diagnostic `invalid_importance`). Absent on older backends.
    */
   importance?: DocumentImportance | null;
+  /** The person's or the file's own tags (a filter of bulk importance); absent on older backends. */
+  tags?: string[];
 }
 
 export interface OnboardingDecisions {
@@ -3354,6 +3360,12 @@ export interface OnboardingBatch {
   index_unchanged: boolean;
   /** Semantic import: the batch's AI analysis (null — never started: basic mode); absent on older backends. */
   ai_run?: OnboardingAiRun | null;
+  /** «Готовая документация»: drafts of NEW documents get `status: approved` (in force only after merge and sync). */
+  source_ready?: boolean;
+  /** Levels of the files to be imported: t1…t4 and `none`. */
+  importance_counts?: Record<string, number>;
+  /** The proposal batch made of this import's drafts (batch approval, ONE MR). */
+  proposal_batch_id?: string | null;
 }
 
 export interface OnboardingBatchListItem {
@@ -3405,6 +3417,10 @@ export interface OnboardingPlanned {
   template_id: string | null;
   related_ids: string[];
   errors: OnboardingDiagnostic[];
+  /** Non-blocking: no level yet, no template, unaccepted AI suggestions, unconfirmed relations, planned / historical. */
+  warnings?: OnboardingDiagnostic[];
+  importance?: DocumentImportance | null;
+  doc_status?: string | null;
 }
 
 export interface OnboardingPreview {
@@ -4358,4 +4374,176 @@ export interface DecisionHistory {
   summary: { decisions: number; supersedes: number; superseded_by: number };
   notes: string[];
   warnings: string[];
+}
+
+// --- Batch approval (docs/GITLAB_KNOWLEDGE_WORKFLOW.md §4b, docs/KNOWLEDGE_ONBOARDING.md «Пакетное согласование») ---
+export interface OnboardingImportanceScope {
+  item_ids?: string[] | null;
+  types?: string[];
+  tags?: string[];
+  only_unset?: boolean;
+}
+
+export interface OnboardingImportanceRequest {
+  level: DocumentImportance | null;
+  scope?: OnboardingImportanceScope;
+  exclude_item_ids?: string[];
+  overwrite?: boolean;
+  dry_run: boolean;
+  fingerprint?: string | null;
+}
+
+export interface OnboardingImportanceChange {
+  item_id: string;
+  path: string;
+  title: string;
+  doc_type: string | null;
+  previous: DocumentImportance | null;
+  level: DocumentImportance | null;
+  action: "set" | "overwrite" | "unchanged" | "kept" | "skipped" | "excluded";
+  reason: string | null;
+}
+
+export interface OnboardingImportanceResult {
+  dry_run: boolean;
+  level: DocumentImportance | null;
+  fingerprint: string;
+  matched: number;
+  changes: number;
+  overwrites: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  excluded: number;
+  items: OnboardingImportanceChange[];
+  distribution_before: Record<string, number>;
+  distribution_after: Record<string, number>;
+  revision: number;
+}
+
+export type ProposalBatchState =
+  | "open"
+  | "approved"
+  | "submitting"
+  | "submitted"
+  | "submission_failed"
+  | "conflict"
+  | "merged"
+  | "closed";
+
+export interface BatchIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  proposal_id: string | null;
+  document_id: string | null;
+}
+
+export interface BatchMember {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  document_path: string;
+  operation: "create" | "update";
+  status: ProposalStatus;
+  origin: string;
+  author: string;
+  additions: number;
+  deletions: number;
+  importance: DocumentImportance | null;
+  doc_status: string | null;
+  doc_type: string | null;
+  template_id: string | null;
+  owner: string | null;
+  tags: string[];
+  entities: number;
+  entity_relations: number;
+  relations: number;
+  related: number;
+  errors: BatchIssue[];
+  warnings: BatchIssue[];
+  merge_request_state: string | null;
+  merged_revision: string | null;
+}
+
+export interface BatchExcluded {
+  proposal_id: string;
+  document_id: string;
+  document_title: string;
+  excluded_at: string;
+  excluded_by: string;
+}
+
+export interface BatchSummary {
+  members: number;
+  creates: number;
+  updates: number;
+  excluded: number;
+  importance: Record<string, number>;
+  errors: number;
+  warnings: number;
+  entities: number;
+  entity_relations: number;
+  relations: number;
+  bytes: number;
+}
+
+export interface BatchMergeRequest {
+  iid: string | null;
+  url: string | null;
+  state: string | null;
+  source_branch: string | null;
+  target_branch: string | null;
+  checked_at: string | null;
+}
+
+export interface ProposalBatch {
+  id: string;
+  title: string;
+  origin: "import" | "drafts";
+  source_batch_id: string | null;
+  state: ProposalBatchState;
+  author: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  approved_by: string | null;
+  approved_at: string | null;
+  branch_name: string | null;
+  merge_request: BatchMergeRequest | null;
+  error_code: string | null;
+  error_message: string | null;
+  uncertain: boolean;
+  members: BatchMember[];
+  excluded: BatchExcluded[];
+  max_files: number;
+  max_bytes: number;
+  publisher_enabled: boolean;
+  can_approve: boolean;
+  can_submit: boolean;
+  can_refresh: boolean;
+  can_edit_members: boolean;
+}
+
+export interface BatchCheck {
+  batch_id: string;
+  version: number;
+  fingerprint: string;
+  checked_at: string;
+  summary: BatchSummary;
+  members: BatchMember[];
+  batch_errors: BatchIssue[];
+  approvable: boolean;
+  may_submit: boolean;
+}
+
+export interface ProposalBatchListItem {
+  id: string;
+  title: string;
+  origin: "import" | "drafts";
+  state: ProposalBatchState;
+  members: number;
+  created_at: string;
+  updated_at: string;
+  merge_request_url: string | null;
 }
