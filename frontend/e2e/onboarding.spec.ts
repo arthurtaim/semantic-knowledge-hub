@@ -63,7 +63,7 @@ test.describe("M8 «Массовый импорт» (scripted stack)", () => {
     const hostileBox = page.getByRole("checkbox", { name: "Выбрать «hostile.md»" });
     await hostileBox.check();
     await page.getByRole("button", { name: "Подсказки ИИ для выбранных" }).click();
-    await expect(page.getByText(/Подсказки ИИ готовы/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Подсказки ИИ, выбрано 1: готово 1\./)).toBeVisible({ timeout: 30_000 });
     await hostileBox.uncheck();
     await page.getByRole("button", { name: "hostile.md" }).click();
     const hostile = page.getByRole("region", { name: "Файл hostile.md" });
